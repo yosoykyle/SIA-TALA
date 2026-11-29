@@ -32,7 +32,7 @@ The goal is a capstone-sized system people can understand and use without a deve
 5. Submit/release final results and reach academic records, completion and TOR.
 6. Review an account, establish a verified financial effect and obtain its permitted output.
 
-This list describes the product. Delivery order, assignments and completion belong to [#48](https://github.com/yosoykyle/SIA-TALA/issues/48) and child Issues.
+This list describes the product. Delivery order, assignments, and completion belong to GitHub Issues.
 
 ## Operating context and boundaries
 

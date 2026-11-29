@@ -7,18 +7,18 @@ Use the document that owns your question:
 - **What should a role see/do, and how do they navigate/recover?** [Blueprint](ui_surface_blueprint.md)
 - **What should colors, typography, controls and motion look like?** [DESIGN.md](../DESIGN.md); [surface briefs](../.impeccable/surfaces/) apply it to a task.
 - **How do components, data, security, integrations and operations work?** [Architecture](architecture_specification.md)
-- **How do we execute, verify, report and publish?** [AGENTS](../AGENTS.md) and [Protocol](TALA-Orchestrator-Protocol.md)
-- **What is done, assigned or next?** [#48](https://github.com/yosoykyle/SIA-TALA/issues/48) and child Issues. [TALA Development](https://github.com/users/yosoykyle/projects/3) is their view.
+- **How do we execute, verify, and publish?** [`AGENTS.md`](../AGENTS.md) and [`TALA-Development-Workflow.md`](TALA-Development-Workflow.md)
+- **What is done, assigned or next?** GitHub Issues and the [TALA Development](https://github.com/users/yosoykyle/projects/3) project view.
 
 Keep one owner for each rule; derived summaries link to it. Code/tests/schema and dated evidence describe implementation. Their presence or success creates no product requirement or proof of a whole usable journey. PRODUCT, DESIGN, PRDs, Blueprint and Architecture remain foundational.
 
 ## Authority and companions
 
-The approved numbered product set is Baseline 00 and PRDs 01–06, with their index. Blueprint and Architecture govern their own domains. The [Lifecycle Flowchart](TALA-System-Lifecycle-Flowchart.md) is a derived reader aid; the [Cheat Sheet](TALA-Orchestration-Cheat-Sheet.md) is a derived Protocol companion. [README](../README.md), [CONTRIBUTING](../CONTRIBUTING.md) and [developer guides](developer-guides/) retain setup commands, examples and runbooks. Generated agent instructions route compatibility; they do not define school policy.
+The approved numbered product set is Baseline 00 and PRDs 01–06, with their index. Blueprint and Architecture govern their own domains. The [Lifecycle Flowchart](TALA-System-Lifecycle-Flowchart.md) is a derived reader aid. [`README.md`](../README.md), [`CONTRIBUTING.md`](../CONTRIBUTING.md) and [developer guides](developer-guides/) retain setup commands, examples and runbooks. Generated agent instructions route compatibility; they do not define school policy.
 
-Impeccable leads UI/UX judgment. Relevant skills, Laravel Boost, Serena and installed-version official documentation support the task; Filament demo content is not school authority. Surface briefs hold durable direction, not progress.
+`PRODUCT.md` and `DESIGN.md` hold product and visual system context (and may be maintained with the `impeccable` skill). Relevant installed skills, Laravel Boost, and official documentation support the task; Filament demo content is not school authority. Surface briefs hold durable direction, not progress.
 
-Portable instructions name project-local skills and required outcomes, such as an inspectable prototype, rather than requiring an environment-only plugin. Current delivery method and executor continuity belong to Protocol Sections 5–6. Dated design iterations remain in Issues and the [historical source index](archive/project-progress/2026-11-12-executor-continuity-and-design-history.md); archived evidence never reactivates a superseded command.
+Portable instructions name project-local skills and required outcomes rather than requiring an environment-only plugin or harness. Dated design iterations remain in Issues and the [historical source index](archive/project-progress/2026-11-12-executor-continuity-and-design-history.md); archived evidence never reactivates a superseded command.
 
 Keep original F/S/M/C concern IDs, D decisions, surface IDs and AC criteria. The [#48 source register](https://github.com/yosoykyle/SIA-TALA/issues/48#issuecomment-5918342932) retains feedback provenance.
 

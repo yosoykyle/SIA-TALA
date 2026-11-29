@@ -54,11 +54,10 @@ Ensure the following variables are present in your `.env` file:
 
 ```env
 TALA_SCHEDULING_SOLVER_DRIVER=cloud_run
-TALA_SCHEDULING_SOLVER_AUTH=iam_private
 TALA_SCHEDULING_SOLVER_URL=https://tala-scheduler-solver-783866300038.asia-southeast1.run.app
 TALA_SCHEDULING_SOLVER_AUDIENCE=https://tala-scheduler-solver-783866300038.asia-southeast1.run.app
 TALA_SCHEDULING_SOLVER_CREDENTIALS="storage/app/private/credentials/tala-dev-ocr-3s-aba571363fdf.json"
-TALA_SCHEDULING_SOLVER_TIMEOUT_SECONDS=330
+TALA_SCHEDULING_SOLVER_HTTP_TIMEOUT_SECONDS=330
 TALA_SCHEDULING_SOLVER_CONNECT_TIMEOUT_SECONDS=10
 ```
 

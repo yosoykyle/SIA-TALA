@@ -4,9 +4,9 @@ TALA is the college information-system project for Servitech Institute Asia. Pro
 
 ## Contributor onboarding
 
-New developer? Start with [contributor onboarding](CONTRIBUTING.md#start-here-no-issue-required). You can ask your preferred coding assistant for help as soon as your local clone is open, before installing PHP, creating databases, or connecting MCPs. No assigned Issue is needed. The guide covers setup, coding tools, and familiarization; it does not authorize implementation or publication.
+New developer? Start with [contributor onboarding](CONTRIBUTING.md#1-local-setup--verification). You can ask your preferred coding assistant for help as soon as your local clone is open, before installing PHP, creating databases, or connecting MCPs. No assigned Issue is needed. The guide covers setup, coding tools, and familiarization; it does not authorize implementation or publication.
 
-Prefer to set up manually? Follow the steps below, then continue with the coding tools in [`CONTRIBUTING.md`](CONTRIBUTING.md#2-connect-your-coding-tools).
+Prefer to set up manually? Follow the steps below, then continue with the optional tools in [`CONTRIBUTING.md`](CONTRIBUTING.md#2-optional-developer--ai-tooling).
 
 ## Prerequisites
 
@@ -78,7 +78,7 @@ composer run dev
 
 The command starts Laravel (with `--no-reload` for reliable startup on Windows), the canonical `scheduling,default` queue listener, and Vite together in one terminal on native Windows or a supported Linux environment. Because `--no-reload` disables automatic environment reloading, any changes to `.env` require stopping and restarting the command. Laravel continues writing application logs normally without a required live-log process. When active log inspection is useful on Windows, run `Get-Content storage\logs\laravel.log -Wait -Tail 80` separately.
 
-Use the local addresses printed by the processes; stop them together with `Ctrl+C` and confirm `Y` if Windows asks to terminate the batch job. The example environment uses the local solver stub and email written to the application log. These let you start locally without external service credentials; they do not prove real email or solver connectivity. See [task-specific integration setup](CONTRIBUTING.md#3-add-integration-credentials-only-when-needed). Legacy OCR environment entries do not configure an active OCR client in the current application.
+Use the local addresses printed by the processes; stop them together with `Ctrl+C` and confirm `Y` if Windows asks to terminate the batch job. The example environment uses the local solver stub and email written to the application log. These let you start locally without external service credentials; they do not prove real email or solver connectivity. See [integration runbooks](CONTRIBUTING.md#integration-runbooks). Legacy OCR environment entries do not configure an active OCR client in the current application.
 
 <details>
 <summary>When your task needs timed background jobs</summary>

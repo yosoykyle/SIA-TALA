@@ -1,6 +1,6 @@
 <!-- 
 TALA PULL REQUEST TEMPLATE
-Governed by AGENTS.md, CONTRIBUTING.md, and the TALA Orchestrator Protocol.
+Governed by AGENTS.md, CONTRIBUTING.md, and 00_Project_Documents/TALA-Development-Workflow.md.
 -->
 
 ## Issue Linkage
@@ -30,17 +30,16 @@ Closes #
 
 ## Pre-Merge Verification Checklist
 <!-- All items must be completed before requesting review or human merge authorization: -->
-- [ ] **Automated Tests**: All unit and feature tests pass against `test_tala_db` (`php artisan test --compact`).
-- [ ] **Code Formatting**: Code passes Laravel Pint (`vendor/bin/pint --format agent`).
-- [ ] **Browser Qualification**: Rendered interactions verified on port 8008 (`php -S 127.0.0.1:8008 -t public`) if UI-bearing.
+- [ ] **Automated Tests**: Affected unit and feature tests pass (`php artisan test --compact`).
+- [ ] **Code Formatting**: Code passes Laravel Pint (`vendor/bin/pint --dirty`).
+- [ ] **UI / Browser Review**: Rendered interactions checked in browser if UI-bearing (ready for human QA).
 - [ ] **Clean Diff**: Working tree is clean and diff contains only in-scope target files.
-- [ ] **Acceptance Ledger**: Every criterion in the owning Issue's acceptance criteria is marked `Verified` with direct evidence.
-- [ ] **Branch Currency**: Branch is strictly up-to-date with `origin/main` (satisfying `required_status_checks.strict: true`).
+- [ ] **Branch Currency**: Branch is up-to-date with `origin/main`.
 
 ---
 
 > [!IMPORTANT]
-> ### 🛡️ Human Lead Merge Gate
-> Under the **TALA Orchestrator Protocol**, Pull Requests are **NEVER auto-merged**.
-> Even when GitHub Actions CI checks pass completely, merge requires the **Human Project Owner's (`@yosoykyle`) explicit authorization and manual merge action**.
-> The linked issue and GitHub Project item will remain **`In Progress`** until the PR is merged into `main`.
+> ### 🛡️ Human Merge Gate
+> Under [`00_Project_Documents/TALA-Development-Workflow.md`](00_Project_Documents/TALA-Development-Workflow.md), Pull Requests are **never auto-merged**.
+> Even when CI checks pass, merging requires explicit human authorization and manual merge action.
+> The linked issue and GitHub Project item remain **`In Progress`** until the PR is merged into `main`.
