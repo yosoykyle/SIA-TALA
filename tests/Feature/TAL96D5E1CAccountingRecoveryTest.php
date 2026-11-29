@@ -112,9 +112,9 @@ final class TAL96D5E1CAccountingRecoveryTest extends TestCase
         Livewire::actingAs($accounting)->withQueryParams(['view' => 'account'])
             ->test(ViewEnrollment::class, ['record' => $assessment->enrollment->getRouteKey()])
             ->assertSee('Approved charges')
-            ->assertSee('Payment dates')
+            ->assertSee('Payment schedule')
             ->assertSee('Remaining term fees')
-            ->assertSee('Payments and coverage')
+            ->assertSee('Payments, coverage & receipts')
             ->assertSee('Account history')
             ->assertSee('Open account statement');
     }

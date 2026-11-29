@@ -34,6 +34,5 @@
         'channels' => $channels ?? [],
         'variant' => 'compact',
         'compact' => true,
-        'hideHeader' => true,
     ])
 </x-supporting-details>

@@ -15,6 +15,7 @@ use App\Actions\StudentHub\StudentHubPriorityResolver;
 use App\Actions\StudentHub\StudentStudyContext;
 use App\Models\AcademicYear;
 use App\Models\AdmissionApplication;
+use App\Models\ApplicantIntake;
 use App\Models\CourseEnrollment;
 use App\Models\CurriculumVersion;
 use App\Models\DegreeConferral;
@@ -47,7 +48,7 @@ class Dashboard extends BaseDashboard
                 abort_unless($user instanceof User && $user->hasRole('student'), 403);
 
                 $student = $user->studentProfile;
-                $student?->loadMissing(['program', 'entryAcademicYear', 'entryTerm.academicYear', 'applicantIntake.admissionApplication']);
+                $student?->loadMissing(['program', 'entryAcademicYear', 'entryTerm.academicYear', 'applicantIntake']);
 
                 $context = app(RegistrationEntryContext::class)->forUser($user);
                 $activeOfficialEnrollments = app(CurrentOfficialEnrollmentResolver::class)->allActiveForStudent($user);
@@ -419,8 +420,8 @@ class Dashboard extends BaseDashboard
 
         // 2. Student Type / Standing (Regular, Irregular, Transferee, Alumni).
         $isTransferee = ($priorCreditsSummary['external_transfer_count'] ?? 0) > 0
-            || $case?->admissionApplication?->admission_path === AdmissionApplication::PathTransferee
-            || $student?->applicantIntake?->admissionApplication?->admission_path === AdmissionApplication::PathTransferee;
+            || $case?->admissionApplication?->application_path === AdmissionApplication::PathTransferee
+            || $student?->applicantIntake?->admission_category === ApplicantIntake::AdmissionCategoryTransfer;
         $isIrregular = $student?->academic_standing === StudentProfile::StandingIrregular
             || $case?->student_type === 'irregular'
             || $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised;

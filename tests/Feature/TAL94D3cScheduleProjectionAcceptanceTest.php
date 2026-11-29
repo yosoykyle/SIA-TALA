@@ -118,7 +118,6 @@ final class TAL94D3cScheduleProjectionAcceptanceTest extends TestCase
 
         Livewire::actingAs($owned['student'])
             ->test(ScheduleView::class)
-            ->assertSee($owned['profile']->student_number)
             ->assertSee('Class Schedule')
             ->assertSee('Academic Calendar')
             ->assertSee($owned['course']->code)
@@ -129,6 +128,11 @@ final class TAL94D3cScheduleProjectionAcceptanceTest extends TestCase
             ->assertSee($owned['room']->code)
             ->assertSee('Face to face')
             ->assertDontSee('Asia/Manila');
+
+        $this->actingAs($owned['student'])
+            ->get(ScheduleView::getUrl(panel: 'student'))
+            ->assertOk()
+            ->assertSee($owned['profile']->student_number);
 
         $this->assertDatabaseHas('output_access_logs', [
             'output_type' => 'STUDENT_SCHEDULE',

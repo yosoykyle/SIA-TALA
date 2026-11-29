@@ -3073,7 +3073,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             ->assertSee('Your subjects are reserved')
             ->assertSee('Fees for this term are not set yet.')
             ->assertDontSee('The Registrar is arranging your classes.');
-        $this->assertMatchesRegularExpression('/aria-current="step"\s*>.*?stepper__label">Fee assessment</s', $studentPage->html());
+        $this->assertMatchesRegularExpression('/aria-current="step"[^>]*>.*?fi-sc-wizard-header-step-label">Fee assessment</s', $studentPage->html());
 
         $plan = $this->createFeePlanDraft($application->program, $term, [['code' => 'ENROLLMENT', 'label' => 'Enrollment obligation', 'amount' => '1000.00']], $accounting);
         $published = $this->publishFeePlan($plan, $accounting, 'Synthetic approved fee authority');

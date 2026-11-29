@@ -367,7 +367,7 @@ class Enrollment extends Page
     {
         return $this->cachedEntryContext ??= app(RegistrationEntryContext::class)->forUser(
             $this->actor(),
-            $this->term !== null ? Term::query()->find($this->term) : null,
+            $this->term !== null ? Term::query()->findOrFail($this->term) : null,
         );
     }
 
