@@ -408,7 +408,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         Livewire::actingAs($application->user->fresh())->test(ScheduleView::class)
             ->assertSee('Class Schedule')->assertSee('2:00 PM')->assertDontSee('8:00 AM');
         Livewire::actingAs($application->user->fresh())->test(StudentEnrollmentPage::class)
-            ->assertSee('Registered subjects')->assertSee('View registration')
+            ->assertSee('Registered subjects')->assertSee('Open Certificate (COR)')
             ->assertSee('Sec. CHANGED-AFTER-FINALIZATION')
             ->assertDontSee('View class schedule')
             ->assertDontSee('View grades and results')

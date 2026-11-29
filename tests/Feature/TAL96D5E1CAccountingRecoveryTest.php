@@ -113,7 +113,7 @@ final class TAL96D5E1CAccountingRecoveryTest extends TestCase
             ->test(ViewEnrollment::class, ['record' => $assessment->enrollment->getRouteKey()])
             ->assertSee('Approved charges')
             ->assertSee('Payment schedule')
-            ->assertSee('Remaining term fees')
+            ->assertSee('Total assessed')
             ->assertSee('Payments, coverage & receipts')
             ->assertSee('Account history')
             ->assertSee('Open account statement');
