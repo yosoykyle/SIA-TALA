@@ -682,13 +682,16 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
     private function core(): TermCalendarPackage
     {
-        $term = Term::factory()->create(['state' => Term::StateDraft]);
-        $ayStart = $term->academicYear?->starts_on?->copy() ?? now()->startOfYear();
+        $academicYear = AcademicYear::factory()->create([
+            'starts_on' => '2026-08-01',
+            'ends_on' => '2027-05-31',
+        ]);
+        $term = Term::factory()->for($academicYear)->create(['state' => Term::StateDraft]);
         $package = TermCalendarPackage::factory()->for($term)->create([
-            'administrative_starts_on' => $ayStart->copy()->addDays(5)->toDateString(),
-            'administrative_ends_on' => $ayStart->copy()->addMonths(4)->toDateString(),
-            'classes_start_on' => $ayStart->copy()->addDays(15)->toDateString(),
-            'classes_end_on' => $ayStart->copy()->addMonths(3)->addDays(15)->toDateString(),
+            'administrative_starts_on' => '2026-08-10',
+            'administrative_ends_on' => '2026-12-20',
+            'classes_start_on' => '2026-08-17',
+            'classes_end_on' => '2026-12-12',
         ]);
         TermTeachingGridRow::factory()->for($package, 'package')->create(['day_of_week' => 1, 'starts_at' => '08:00', 'ends_at' => '12:00', 'breaks' => []]);
 
