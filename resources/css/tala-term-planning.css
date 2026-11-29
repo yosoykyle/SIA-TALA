@@ -1681,10 +1681,10 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 }
 
 :is(.dark, [data-theme='dark']) :is(.tala-operation-status[data-tala-solver-stage], .tala-timetable-empty-stage[data-tala-ambient-stage]) {
-    --stage-accent: #6acb7c;
-    --stage-glow-a: #6acb7c;
+    --stage-accent: var(--tala-brand-foreground, #6bc47c);
+    --stage-glow-a: var(--tala-brand-foreground, #6bc47c);
     --stage-glow-b: #ebca90;
-    --stage-trinket-primary: #6acb7c;
+    --stage-trinket-primary: var(--tala-brand-foreground, #6bc47c);
     --stage-trinket-secondary: #ebca90;
     --stage-glow-opacity: 0.24;
     --stage-edge-mix: 26%;
@@ -1767,7 +1767,7 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 
 .dark .tala-ambient.tala-ambient--stage,
 [data-theme='dark'] .tala-ambient.tala-ambient--stage {
-    --ambient-green: var(--stage-trinket-primary, #6acb7c);
+    --ambient-green: var(--stage-trinket-primary, #6bc47c);
     --ambient-gold: var(--stage-trinket-secondary, #ebca90);
     --ambient-glow-low: 0.16;
     --ambient-glow-mid: var(--stage-glow-opacity, 0.24);
@@ -2252,9 +2252,9 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 
 .dark .tala-operation-status[data-tala-solver-stage],
 [data-theme='dark'] .tala-operation-status[data-tala-solver-stage] {
-    --solver-accent: #6acb7c;
-    --solver-accent-strong: #8de698;
-    --solver-accent-soft: rgb(106 203 124 / 16%);
+    --solver-accent: var(--tala-brand-foreground, #6bc47c);
+    --solver-accent-strong: var(--tala-brand-foreground, #6bc47c);
+    --solver-accent-soft: rgb(107 196 124 / 16%);
     --solver-gold: #f4d598;
     --solver-gold-strong: #ebca90;
 }
@@ -2583,7 +2583,7 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 
 .tala-operation-status__bar-fill.is-validating {
     inline-size: 78cqi;
-    background: linear-gradient(90deg, #1f5f2c, #48ab58, #6acb7c);
+    background: linear-gradient(90deg, var(--tala-link, #1f5f2c), #48ab58, var(--tala-brand-foreground, #6bc47c));
     background-size: 200% 100%;
 }
 
@@ -4437,11 +4437,11 @@ p.tala-stage-next__copy {
 }
 
 :is(.dark, [data-theme='dark']) .tala-readiness-progress::-webkit-progress-value {
-    background: #6acb7c;
+    background: var(--tala-brand-foreground, #6bc47c);
 }
 
 :is(.dark, [data-theme='dark']) .tala-readiness-progress::-moz-progress-bar {
-    background: #6acb7c;
+    background: var(--tala-brand-foreground, #6bc47c);
 }
 
 @media (prefers-reduced-motion: no-preference) {

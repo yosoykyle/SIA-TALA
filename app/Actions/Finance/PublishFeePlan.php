@@ -4,6 +4,7 @@ namespace App\Actions\Finance;
 
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
 use App\Models\FeePlan;
+use App\Models\FeePlanObligation;
 use App\Models\User;
 use App\Support\DecimalMoney;
 use Carbon\CarbonImmutable;
@@ -16,6 +17,8 @@ class PublishFeePlan
     public function __construct(
         private readonly DecimalMoney $money,
         private readonly RetryStandardRegistrationPreparation $retryWaitingRegularCases,
+        private readonly CreateFeePlanDraft $draftCreator,
+        private readonly FeePlanCalculator $calculator,
     ) {}
 
     public function execute(FeePlan $feePlan, User $actor, ?string $authorityReference = null, ?CarbonImmutable $authorityDate = null, ?string $noPaymentRequiredAuthorityReference = null, ?string $expectedContentFingerprint = null): FeePlan
@@ -34,9 +37,11 @@ class PublishFeePlan
                 return $locked;
             }
             $this->assertStructure($locked);
-            if ($this->money->toCents($locked->obligations->first()->amount) === 0 && blank($noPaymentRequiredAuthorityReference)) {
+
+            if ($this->requiresZeroEnrollmentAuthority($locked) && blank($noPaymentRequiredAuthorityReference)) {
                 throw ValidationException::withMessages(['no_payment_required_authority_reference' => 'A zero enrollment requirement needs explicit institutional NoPaymentRequired authority.']);
             }
+
             if ($locked->state !== FeePlan::StateDraft || $locked->charges->isEmpty()
                 || $locked->obligations->isEmpty()) {
                 throw ValidationException::withMessages(['fee_plan' => 'Only a complete Draft with balanced charges and payment dates may be published.']);
@@ -64,8 +69,8 @@ class PublishFeePlan
                 'term_id' => $locked->term_id,
                 'version' => $locked->version,
                 'no_payment_required_authority_reference' => $noPaymentRequiredAuthorityReference,
-                'charges' => $locked->charges->map->only(['sequence', 'code', 'label', 'category', 'amount'])->all(),
-                'obligations' => $locked->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
+                'charges' => $locked->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'amount'])->all(),
+                'obligations' => $locked->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'allocation_mode', 'percentage', 'due_at', 'required_for_enrollment'])->all(),
             ];
             $locked->update([
                 'state' => FeePlan::StatePublished,
@@ -102,6 +107,21 @@ class PublishFeePlan
         }
     }
 
+    private function requiresZeroEnrollmentAuthority(FeePlan $plan): bool
+    {
+        $first = $plan->obligations->first();
+        if (! $first instanceof FeePlanObligation) {
+            return false;
+        }
+
+        if ($first->allocation_mode === FeePlanObligation::AllocationFixed) {
+            return $this->money->toCents($first->amount) === 0;
+        }
+
+        return $this->calculator->fixedChargesTotalCents($plan->charges) === 0
+            && $this->calculator->perUnitRateTotalCents($plan->charges) === 0;
+    }
+
     private function assertStructure(FeePlan $plan): void
     {
         $plan->loadMissing(['charges', 'obligations']);
@@ -114,7 +134,9 @@ class PublishFeePlan
         if ($plan->obligations->contains(fn ($row): bool => blank($row->code) || blank($row->label) || blank($row->purpose))) {
             throw ValidationException::withMessages(['fee_plan' => 'Each payment needs a recorded code, label and purpose.']);
         }
-        app(CreateFeePlanDraft::class)->validateRows($plan->charges->toArray(), $plan->obligations->toArray());
+        $chargesArray = $plan->charges->toArray();
+        $obligationsArray = $plan->obligations->toArray();
+        $this->draftCreator->validateRows($chargesArray, $obligationsArray);
         $enrollmentPayments = $plan->obligations->where('required_for_enrollment', true);
         if ($enrollmentPayments->count() !== 1 || $enrollmentPayments->first()->id !== $plan->obligations->first()->id) {
             throw ValidationException::withMessages(['fee_plan' => 'The first payment must be the only enrollment-required payment.']);
@@ -123,10 +145,6 @@ class PublishFeePlan
             || $plan->obligations->contains(fn ($row): bool => $this->money->toCents($row->amount) < 0)) {
             throw ValidationException::withMessages(['fee_plan' => 'Charge and payment amounts must be non-negative.']);
         }
-        $chargeTotal = $plan->charges->sum(fn ($line): int => $this->money->toCents($line->amount));
-        $paymentTotal = $plan->obligations->sum(fn ($row): int => $this->money->toCents($row->amount));
-        if ($chargeTotal !== $paymentTotal) {
-            throw ValidationException::withMessages(['fee_plan' => 'Payment amounts must add up exactly to the total charges.']);
-        }
+        $this->draftCreator->validateSchedule($chargesArray, $obligationsArray, errorKey: 'fee_plan', publishContext: true);
     }
 }

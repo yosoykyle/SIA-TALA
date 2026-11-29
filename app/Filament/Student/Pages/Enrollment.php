@@ -21,6 +21,7 @@ use App\Models\CourseEnrollment;
 use App\Models\Enrollment as EnrollmentRecord;
 use App\Models\IrregularEnrollmentRequest;
 use App\Models\OperationalEvent;
+use App\Models\PaymentEvidenceVersion;
 use App\Models\RegistrationProposalVersion;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -255,7 +256,14 @@ class Enrollment extends Page
 
     public function submitPaymentEvidenceAction(): Action
     {
-        return StudentPaymentActions::submitReceiptAction(Action::make('submitPaymentEvidence')->label('Submit receipt')->icon('heroicon-o-arrow-up-tray')->color('primary'))
+        return StudentPaymentActions::submitReceiptAction(
+            Action::make('submitPaymentEvidence')
+                ->label(fn (): string => $this->currentEnrollment()?->termAccount?->latestPaymentEvidenceVersion?->state === PaymentEvidenceVersion::StateRejected
+                    ? 'Upload corrected receipt'
+                    : 'Submit receipt')
+                ->icon('heroicon-o-arrow-up-tray')
+                ->color('primary')
+        )
             ->visible(function (): bool {
                 $case = $this->currentEnrollment();
 
@@ -345,7 +353,7 @@ class Enrollment extends Page
                 ->where('is_current', true)->where('status', CourseEnrollment::StatusActive)
                 ->with(['termOffering.curriculumEntry.courseSpecification.course', 'section'])->get() : collect(),
             'latestEvidence' => $case?->termAccount?->latestPaymentEvidenceVersion,
-            'corHistory' => $this->corHistory($case), 'isStudent' => $this->actor()->hasRole('student'),
+            'isStudent' => $this->actor()->hasRole('student'),
             'irregularRequest' => (! $official && $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised)
                 ? IrregularEnrollmentRequest::query()->where('enrollment_id', $case->id)->first()
                 : null,
@@ -359,7 +367,7 @@ class Enrollment extends Page
     {
         return $this->cachedEntryContext ??= app(RegistrationEntryContext::class)->forUser(
             $this->actor(),
-            $this->term !== null ? Term::query()->findOrFail($this->term) : null,
+            $this->term !== null ? Term::query()->find($this->term) : null,
         );
     }
 
@@ -392,18 +400,6 @@ class Enrollment extends Page
     private function schedulePresentation(?RegistrationProposalVersion $proposal, ?EnrollmentRecord $case): ?array
     {
         return app(RegistrationSchedulePresentation::class)->for($proposal, $case);
-    }
-
-    /** @return list<array<string, mixed>> */
-    private function corHistory(?EnrollmentRecord $currentEnrollment): array
-    {
-        return EnrollmentRecord::query()->with(['term', 'corVersions'])->where('credential_user_id', $this->actor()->id)
-            ->whereHas('corVersions')->latest('officially_enrolled_at')->get()
-            ->flatMap(fn (EnrollmentRecord $case) => $case->corVersions->sortByDesc('version')->map(fn ($version): array => [
-                'term' => $case->term?->label, 'version' => $version->version,
-                'status' => (int) $case->current_cor_version_id !== (int) $version->id ? 'Superseded' : ($case->is($currentEnrollment) ? 'Current' : 'Previous term'),
-                'url' => route('cor.print', ['enrollment' => $case->id, 'version' => $version->version]),
-            ]))->values()->all();
     }
 
     protected function actor(): User

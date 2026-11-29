@@ -8,9 +8,8 @@
         <p class="mt-2"><strong>Registrar's instructions</strong></p>
         <p class="whitespace-pre-line">{{ $activeCorrection->applicant_instruction }}</p>
         <p class="mt-2">Resubmit by {{ $activeCorrection->due_at->timezone(config('app.display_timezone'))->format('F j, Y, g:i A') }}.@if ($activeCorrection->isOverdue()) You can still resubmit.@endif</p>
-        <details class="mt-3">
-            <summary class="cursor-pointer">View requested fields and copies</summary>
-            <div class="mt-3 space-y-3">
+        <x-supporting-details summary="View requested fields and copies" class="mt-3" inset>
+            <div class="space-y-3">
                 @if ($correctionSteps ?? [])
                     <ul class="space-y-2" aria-label="Requested corrections">
                         @foreach ($correctionSteps as $scope)
@@ -27,6 +26,6 @@
                     </ul>
                 @endif
             </div>
-        </details>
+        </x-supporting-details>
     </x-slot>
 </x-filament::callout>

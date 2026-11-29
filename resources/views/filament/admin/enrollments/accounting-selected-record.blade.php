@@ -1,57 +1,275 @@
 @php
     $ordinary = $reviewState === 'ordinary';
-    $history = $accountingView === 'accounting-history';
+    $workSections = ! empty($workSections) ? $workSections : $this->accountingWorkspaceSections();
+    $historyGroups = $historyGroups ?? ($account !== null ? $this->accountingHistoryGroups() : []);
+    $lifecycleData = isset($pendingReviews, $reviewHistory, $reviewAccountAvailable)
+        ? ['pendingReviews' => $pendingReviews, 'reviewHistory' => $reviewHistory, 'reviewAccountAvailable' => $reviewAccountAvailable]
+        : $this->lifecycleReviewData();
+    $headingLevel = $this->isAccountingWorkspace() ? 'h2' : 'h1';
+    $money = app(\App\Support\DecimalMoney::class);
+
+    $paymentsMissingOr = $account?->payments
+        ? $account->payments
+            ->filter(fn (\App\Models\Payment $payment): bool => \App\Actions\Finance\AccountingDisplay::isVerifiedPayment($payment)
+                && blank($payment->or_number)
+                && ($this->getAction('mapOfficialReceipt', isMounting: false))(['payment' => $payment->id])->isVisible())
+            ->sortByDesc('paid_at')
+            ->values()
+        : collect();
+
+    $canRecordOnsite = $account && $this->getAction('recordOnsitePayment', isMounting: false)?->isVisible();
+    $canRecordCoverage = $account && $ordinary && $this->getAction('recordApprovedCoverage', isMounting: false)?->isVisible();
+
+    $paidCents = $position !== null
+        ? $money->toCents((string) ($position['payment_applied'] ?? '0')) + $money->toCents((string) ($position['coverage_applied'] ?? '0'))
+        : 0;
+
+    $balanceClass = '';
+    $balanceLabel = 'Balance due';
+    $balanceText = 'Under review';
+    if ($ordinary && $position !== null) {
+        $dueCents = $money->toCents((string) ($position['current_due'] ?? '0'));
+        $remainingCents = $money->toCents((string) ($position['remaining_balance'] ?? '0'));
+        if ($dueCents > 0) {
+            $balanceClass = 'is-due';
+            $balanceLabel = 'Due now';
+            $balanceText = \App\Actions\Finance\AccountingDisplay::money($position['current_due']);
+        } elseif ($remainingCents > 0) {
+            $balanceLabel = 'Remaining term fees';
+            $balanceText = \App\Actions\Finance\AccountingDisplay::money($position['remaining_balance']);
+        } else {
+            $balanceClass = 'is-cleared';
+            $balanceLabel = 'Balance due';
+            $balanceText = 'PHP 0.00';
+        }
+    }
+
+    $accountStatusBadge = match (true) {
+        ! $ordinary => ['label' => 'Needs review', 'color' => 'warning'],
+        $requirement['state'] === 'Cleared' && $position !== null && $money->toCents((string) ($position['remaining_balance'] ?? '0')) === 0 => ['label' => 'Paid in full', 'color' => 'success'],
+        $requirement['state'] === 'Cleared' => ['label' => 'Enrollment payment satisfied', 'color' => 'success'],
+        default => ['label' => 'Enrollment payment pending', 'color' => 'warning'],
+    };
+
+    $outcomeLabel = \App\Actions\Finance\AccountingDisplay::enrollmentOutcomeLabel($case->canonical_outcome);
+    $termLabel = collect([$case->term?->academicYear?->label, $case->term?->label])->filter()->implode(' · ') ?: 'Term unavailable';
+    $reservationDeadline = $proposal?->items?->map(fn ($item) => $item->reservation?->deadline)->filter()->sort()->first();
+
+    $shownProofIds = $account?->payments
+        ? $account->payments
+            ->whereIn('state', [\App\Models\Payment::StatePosted, \App\Models\Payment::StateReversal])
+            ->pluck('payment_evidence_version_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->all()
+        : [];
+
+    $visibleHistoryGroups = collect($historyGroups)->map(function (array $group, string $kind) use ($assessment, $shownProofIds): ?array {
+        if (in_array($kind, ['payment', 'coverage'], true)) {
+            return null;
+        }
+
+        if ($kind === 'assessment' && $assessment !== null) {
+            $filtered = $group['records']->getCollection()
+                ->reject(fn (array $entry): bool => (int) $entry['record']->id === (int) $assessment->id)
+                ->values();
+
+            if ($group['records']->total() <= 1 && $filtered->isEmpty()) {
+                return null;
+            }
+
+            $removed = $group['records']->getCollection()->count() - $filtered->count();
+
+            return [
+                ...$group,
+                'records' => new \Illuminate\Pagination\LengthAwarePaginator(
+                    $filtered,
+                    max(0, $group['records']->total() - $removed),
+                    $group['records']->perPage(),
+                    $group['records']->currentPage(),
+                    ['pageName' => $group['records']->getPageName()],
+                ),
+            ];
+        }
+
+        if ($kind === 'proof') {
+            $filtered = $group['records']->getCollection()
+                ->reject(fn (array $entry): bool => $entry['record']->state === \App\Models\PaymentEvidenceVersion::StateRejected
+                    || in_array((int) $entry['record']->id, $shownProofIds, true))
+                ->values();
+
+            if ($filtered->isEmpty() && $group['records']->total() === $group['records']->getCollection()->count()) {
+                return null;
+            }
+
+            $removed = $group['records']->getCollection()->count() - $filtered->count();
+
+            return [
+                ...$group,
+                'records' => new \Illuminate\Pagination\LengthAwarePaginator(
+                    $filtered,
+                    max(0, $group['records']->total() - $removed),
+                    $group['records']->perPage(),
+                    $group['records']->currentPage(),
+                    ['pageName' => $group['records']->getPageName()],
+                ),
+            ];
+        }
+
+        return $group;
+    })->filter()->all();
+
+    $historyEntryCount = collect($visibleHistoryGroups)->sum(fn (array $group): int => $group['records']->total())
+        + ($lifecycleData['reviewHistory']->total() ?? 0);
+
+    $hasSubjects = $proposal && $proposal->items->isNotEmpty();
+    $showTorCard = $student && ($hasTranscriptRequests ?? false)
+        && \App\Filament\Resources\TranscriptRequests\TranscriptRequestResource::canViewAny();
 @endphp
 <div class="accounting-selected-record">
-    <x-record-identity :name="$name" :number="\App\Actions\Finance\AccountingDisplay::learnerIdentifier($case)"
+    <x-record-identity
+        :name="$name"
+        :number="\App\Actions\Finance\AccountingDisplay::learnerIdentifier($case)"
         :program="\App\Actions\Finance\AccountingDisplay::learnerProgram($case, '') ?: null"
-        :initials="$initials" :photo-url="$student?->adminPhotoUrl()" class="tala-record-identity--compact">
-        <x-slot:supporting><p>{{ $case->term?->label ?? 'Term unavailable' }}</p></x-slot:supporting>
-    </x-record-identity>
-    @if ($account || ($lifecycleStatus['reviewed'] ?? 0) > 0)
-        <x-tala-navigation label="Student account section" stretch>
-            <x-filament::tabs.item tag="button" type="button" wire:click="$parent.showAccountingSection('work')" :active="! $history" :aria-current="! $history ? 'page' : null">Current work</x-filament::tabs.item>
-            <x-filament::tabs.item tag="button" type="button" wire:click="$parent.showAccountingSection('history')" :active="$history" :aria-current="$history ? 'page' : null">History</x-filament::tabs.item>
-        </x-tala-navigation>
-    @endif
-    @if ($history)
-        @include('filament.admin.enrollments.accounting-history')
-    @else
-        @foreach ($workSections as $section => $sectionData)
-            <div class="accounting-current-task" wire:key="account-work-{{ $section }}">
-                @include('filament.admin.enrollments.'.$section, $sectionData)
-            </div>
-        @endforeach
-        @if ($account)
-            <div class="accounting-account-context">
-                @if ($ordinary)
-                    <div class="accounting-workspace-position">
-                        <dl>
-                            <div><dt>{{ (float) $position['current_due'] > 0 ? 'Due now' : 'Current payment' }}</dt><dd>{{ (float) $position['current_due'] > 0 ? \App\Actions\Finance\AccountingDisplay::money($position['current_due']) : 'No payment due now' }}</dd><p class="accounting-workspace-status">{{ $requirement['state'] === 'Cleared' ? 'Enrollment payment satisfied' : 'Enrollment payment pending' }}</p></div>
-                            <div><dt>Remaining term fees</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::money($position['remaining_balance']) }}</dd></div>
-                        </dl>
+        :initials="$initials"
+        :photo-url="$student?->adminPhotoUrl()"
+        :heading-level="$headingLevel"
+        class="tala-record-identity--compact accounting-identity-card"
+    >
+        <x-slot:details>
+            <section class="accounting-context-strip" aria-labelledby="accounting-enrollment-details-heading">
+                <h2 id="accounting-enrollment-details-heading" class="sr-only">Enrollment details</h2>
+                <dl class="accounting-context-strip__items">
+                    <div>
+                        <dt>Status</dt>
+                        <dd>{{ $outcomeLabel }}</dd>
                     </div>
-                @endif
-                @include('filament.admin.enrollments.accounting-financial-summary')
-            </div>
-            @php
-                $canRecordOnsite = $this->getAction('recordOnsitePayment', isMounting: false)?->isVisible();
-                $canRecordCoverage = $ordinary && $this->getAction('recordApprovedCoverage', isMounting: false)?->isVisible();
-            @endphp
-            @if ($canRecordOnsite || $canRecordCoverage)
-                <div class="registrar-case-task-actions">
+                    <div>
+                        <dt>Term</dt>
+                        <dd>{{ $termLabel }}</dd>
+                    </div>
+                    @if ($case->case_reference)
+                        <div>
+                            <dt>Ref</dt>
+                            <dd>{{ $case->case_reference }}</dd>
+                        </div>
+                    @endif
+                    @if ($case->updated_at)
+                        <div>
+                            <dt>Updated</dt>
+                            <dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($case->updated_at) }}</dd>
+                        </div>
+                    @endif
+                    @if ($reservationDeadline)
+                        <div>
+                            <dt>Seats reserved until</dt>
+                            <dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($reservationDeadline) }}</dd>
+                        </div>
+                    @endif
+                </dl>
+            </section>
+        </x-slot:details>
+    </x-record-identity>
+
+    @if ($account)
+        <section class="tala-task-surface accounting-balance-bar" aria-label="Account financial summary">
+            <dl class="accounting-balance-bar__metrics">
+                <div class="accounting-balance-bar__metric">
+                    <dt>Total assessed</dt>
+                    <dd>{{ $recordedAssessment !== null ? \App\Actions\Finance\AccountingDisplay::money($recordedAssessment->total) : 'Not assessed' }}</dd>
+                </div>
+                <div class="accounting-balance-bar__metric">
+                    <dt>Paid</dt>
+                    <dd>{{ $position !== null ? \App\Actions\Finance\AccountingDisplay::cents($paidCents) : 'Not recorded' }}</dd>
+                </div>
+                <div @class(['accounting-balance-bar__metric', $balanceClass])>
+                    <dt>{{ $balanceLabel }}</dt>
+                    <dd>{{ $balanceText }}</dd>
+                </div>
+                <div class="accounting-balance-bar__metric">
+                    <dt>Status</dt>
+                    <dd><x-filament::badge :color="$accountStatusBadge['color']">{{ $accountStatusBadge['label'] }}</x-filament::badge></dd>
+                </div>
+            </dl>
+            @if ($canRecordOnsite || $canRecordCoverage || $recordedAssessment)
+                <div class="accounting-balance-bar__actions">
                     @if ($canRecordOnsite){{ $this->getAction('recordOnsitePayment', isMounting: false) }}@endif
                     @if ($canRecordCoverage){{ $this->getAction('recordApprovedCoverage', isMounting: false)->color('gray') }}@endif
+                    @if ($recordedAssessment)
+                        <x-filament::button tag="a" color="gray" icon="heroicon-o-document-text" :href="route('finance.statement', $recordedAssessment)" target="_blank" rel="noopener">Open account statement</x-filament::button>
+                    @endif
                 </div>
             @endif
-        @endif
-    @endif
-    @if ($student && ($hasTranscriptRequests ?? false)
-        && \App\Filament\Resources\TranscriptRequests\TranscriptRequestResource::canViewAny())
-        <section class="accounting-document-context">
-            <h2>TOR restrictions</h2>
-            <p>Check Transcript of Records (TOR) requests for this student and record or lift a financial restriction if needed.</p>
-            <x-filament::link icon="heroicon-o-shield-exclamation" :href="\App\Filament\Resources\TranscriptRequests\TranscriptRequestResource::getUrl('index', ['search' => $student->student_number])">Review TOR restrictions</x-filament::link>
         </section>
+    @endif
+
+    @foreach ($workSections as $section => $sectionData)
+        <div wire:key="account-work-{{ $section }}">
+            @include('filament.admin.enrollments.'.$section, [...$sectionData, 'inAccountWorkspace' => true])
+        </div>
+    @endforeach
+
+    @if ($account && $paymentsMissingOr->isNotEmpty())
+        @php($latestMissingOr = $paymentsMissingOr->first())
+        <div class="tala-notice--warning accounting-or-cue" role="status">
+            <div class="accounting-or-cue__copy">
+                <h3>{{ $paymentsMissingOr->count() === 1 ? 'Official Receipt (OR) needed' : $paymentsMissingOr->count().' verified payments need an Official Receipt (OR)' }}</h3>
+                <p>{{ \App\Actions\Finance\AccountingDisplay::money($latestMissingOr->amount) }} verified payment on {{ \App\Actions\Finance\AccountingDisplay::date($latestMissingOr->paid_at) }} has no OR number yet.</p>
+            </div>
+            <div class="accounting-or-cue__actions">
+                {{ ($this->getAction('mapOfficialReceipt', isMounting: false))(['payment' => $latestMissingOr->id])->button() }}
+            </div>
+        </div>
+    @endif
+
+    @if ($account)
+        @include('filament.admin.enrollments.accounting-financial-summary', ['inAccountWorkspace' => true])
+        @include('filament.admin.enrollments.accounting-account-activity', ['inAccountWorkspace' => true])
+    @endif
+
+    @if ($account || ($lifecycleStatus['reviewed'] ?? 0) > 0)
+        <section id="account-audit-disclosure" class="tala-task-surface accounting-section-card" aria-labelledby="account-audit-heading">
+            <header class="accounting-section-card__header">
+                <div>
+                    <h2 id="account-audit-heading">Audit &amp; review history</h2>
+                    <p class="accounting-payment-row__meta">Earlier assessments, submitted receipts, exports, and reviewed student changes.</p>
+                </div>
+                <span class="accounting-payment-row__meta">{{ $historyEntryCount === 0 ? 'No audit entries yet' : $historyEntryCount.' '.str('entry')->plural($historyEntryCount) }}</span>
+            </header>
+            <div class="accounting-section-card__body">
+                @include('filament.admin.enrollments.accounting-history', [
+                    'historyGroups' => $historyGroups,
+                    'visibleHistoryGroups' => $visibleHistoryGroups,
+                    'lifecycleHistory' => $lifecycleData,
+                    'inAccountWorkspace' => true,
+                ])
+            </div>
+        </section>
+    @endif
+
+    @if ($hasSubjects || $showTorCard)
+        <div class="accounting-bottom-grid">
+            @if ($hasSubjects)
+                <section class="tala-task-surface accounting-enrollment-card" aria-labelledby="accounting-subjects-heading">
+                    <header class="accounting-enrollment-card__header">
+                        <h2 id="accounting-subjects-heading">Subjects</h2>
+                        <span class="accounting-subjects-head__count">{{ $proposal->items->count() }} {{ \Illuminate\Support\Str::plural('subject', $proposal->items->count()) }} · {{ (float) $proposal->items->sum('units_snapshot') }} units</span>
+                    </header>
+                    @include('filament.admin.enrollments.subjects', ['sourceKey' => 'accounting-bottom'])
+                </section>
+            @endif
+
+            @if ($showTorCard)
+                <section class="tala-task-surface accounting-tor-card" aria-labelledby="accounting-tor-heading">
+                    <header class="accounting-enrollment-card__header">
+                        <h2 id="accounting-tor-heading">TOR restrictions</h2>
+                    </header>
+                    <p class="accounting-payment-row__meta">Check Transcript of Records (TOR) requests for this student and place or lift a payment hold if needed.</p>
+                    <div>
+                        <x-filament::link icon="heroicon-o-shield-exclamation" :href="\App\Filament\Resources\TranscriptRequests\TranscriptRequestResource::getUrl('index', ['search' => $student->student_number])">Review TOR restrictions</x-filament::link>
+                    </div>
+                </section>
+            @endif
+        </div>
     @endif
 </div>

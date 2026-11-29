@@ -113,25 +113,27 @@ class PaymentPostedNotificationService
         $formattedAmount = 'PHP '.number_format((float) $this->money->normalize((string) $payment->amount), 2);
         $termLabel = $payment->term instanceof Term ? (string) $payment->term->label : 'your current term';
 
-        if ($recipient->hasRole('student')) {
-            $financeUrl = Route::has('filament.student.pages.finance')
-                ? route('filament.student.pages.finance')
-                : null;
+        $isStudent = $recipient->hasRole('student');
+        $isApplicant = ! $isStudent && $recipient->hasRole('applicant');
 
-            $studentNotification = Notification::make()
+        if ($isStudent || $isApplicant) {
+            $routeName = $isStudent ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard';
+            $learnerUrl = Route::has($routeName) ? route($routeName) : null;
+
+            $learnerNotification = Notification::make()
                 ->title('Payment posted')
                 ->body("{$formattedAmount} was verified and posted for {$termLabel}.")
                 ->success();
 
-            if ($financeUrl !== null) {
-                $studentNotification->actions([
-                    Action::make('viewFinance')
-                        ->label('View finance')
-                        ->url($financeUrl),
+            if ($learnerUrl !== null) {
+                $learnerNotification->actions([
+                    Action::make($isStudent ? 'viewFinance' : 'viewDashboard')
+                        ->label($isStudent ? 'View finance' : 'View enrollment')
+                        ->url($learnerUrl),
                 ]);
             }
 
-            $studentNotification->sendToDatabase($recipient);
+            $learnerNotification->sendToDatabase($recipient);
         }
 
         if ($suppressRegistrarAlert) {

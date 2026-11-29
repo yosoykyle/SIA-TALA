@@ -8,8 +8,8 @@
 html:has(.tala-idle:not([hidden])), body:has(.tala-idle:not([hidden])) { overflow: clip !important; overscroll-behavior: none; }
 .tala-idle[data-phase='warm'] { --idle-accent: #a16207; --idle-accent-soft: rgb(161 98 7 / 13%); --idle-glow-a: #a16207; --idle-glow-b: #2f7d3b; --idle-trinket-secondary: #2f7d3b; }
 .tala-idle[data-phase='hot'] { --idle-accent: #b4113f; --idle-accent-soft: rgb(180 17 63 / 11%); --idle-glow-a: #b4113f; --idle-glow-b: #a16207; --idle-trinket-secondary: #805b16; }
-.dark .tala-idle { --idle-stage: var(--tala-canvas, #151619); --idle-accent: #6acb7c; --idle-accent-soft: rgb(106 203 124 / 15%); --idle-glow-a: #6acb7c; --idle-glow-b: #ebca90; --idle-trinket-secondary: #ebca90; }
-.dark .tala-idle[data-phase='warm'] { --idle-accent: #f4d598; --idle-accent-soft: rgb(244 213 152 / 15%); --idle-glow-a: #f4d598; --idle-glow-b: #6acb7c; --idle-trinket-secondary: #6acb7c; }
+.dark .tala-idle { --idle-stage: var(--tala-canvas, #111215); --idle-accent: var(--tala-brand-foreground, #6bc47c); --idle-accent-soft: rgb(107 196 124 / 15%); --idle-glow-a: var(--tala-brand-foreground, #6bc47c); --idle-glow-b: #ebca90; --idle-trinket-secondary: #ebca90; }
+.dark .tala-idle[data-phase='warm'] { --idle-accent: #f4d598; --idle-accent-soft: rgb(244 213 152 / 15%); --idle-glow-a: #f4d598; --idle-glow-b: var(--tala-brand-foreground, #6bc47c); --idle-trinket-secondary: var(--tala-brand-foreground, #6bc47c); }
 .dark .tala-idle[data-phase='hot'] { --idle-accent: #ffc0cc; --idle-accent-soft: rgb(255 192 204 / 15%); --idle-glow-a: #fb7185; --idle-glow-b: #ebca90; --idle-trinket-secondary: #ebca90; }
 .tala-idle-glow { position: absolute; z-index: -1; inline-size: 36rem; block-size: 36rem; border-radius: 50%; filter: blur(100px); opacity: .3; transition: background 1.2s ease; }
 .tala-idle-glow-a { background: var(--idle-glow-a); inset-block-start: -12rem; inset-inline-start: -12rem; }

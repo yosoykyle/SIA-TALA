@@ -41,6 +41,9 @@ class RecordAuthorizedIndividualAssessment
         Validator::make(['charges' => $charges, 'obligations' => $obligations], [
             'charges' => ['required', 'array', 'min:1'], 'charges.*.code' => ['required', 'string', 'max:255', 'distinct'],
             'charges.*.label' => ['required', 'string', 'max:255'], 'charges.*.amount' => ['required', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'charges.*.quantity' => ['sometimes', 'nullable', 'numeric', 'min:0'],
+            'charges.*.rate' => ['sometimes', 'nullable', 'regex:/^\d+(\.\d{1,2})?$/'],
+            'charges.*.line_type' => ['sometimes', 'nullable', 'string', 'in:fixed,per_unit'],
             'obligations' => ['required', 'array', 'min:1'], 'obligations.*.code' => ['required', 'string', 'max:255', 'distinct'],
             'obligations.*.label' => ['required', 'string', 'max:255'], 'obligations.*.purpose' => ['required', 'string', 'max:255'],
             'obligations.*.amount' => ['required', 'regex:/^\d+(\.\d{1,2})?$/'], 'obligations.*.due_at' => ['required', 'date'],
@@ -52,7 +55,19 @@ class RecordAuthorizedIndividualAssessment
                 throw ValidationException::withMessages(['charges' => 'Each authorized line requires a code, label, and non-negative fixed amount.']);
             }
 
-            return ['code' => $charge['code'], 'label' => $charge['label'], 'amount' => $this->money->normalize($charge['amount'])];
+            $row = ['code' => $charge['code'], 'label' => $charge['label'], 'amount' => $this->money->normalize($charge['amount'])];
+
+            if (isset($charge['quantity']) && $charge['quantity'] !== '') {
+                $row['quantity'] = number_format((float) $charge['quantity'], 4, '.', '');
+            }
+            if (isset($charge['rate']) && $charge['rate'] !== '') {
+                $row['rate'] = $this->money->normalize($charge['rate']);
+            }
+            if (isset($charge['line_type']) && $charge['line_type'] !== '') {
+                $row['line_type'] = (string) $charge['line_type'];
+            }
+
+            return $row;
         })->values()->all();
         $normalizedObligations = collect($obligations)->map(function (array $obligation, int $index): array {
             if (blank($obligation['code']) || blank($obligation['label']) || blank($obligation['purpose']) || blank($obligation['due_at']) || (float) $obligation['amount'] < 0) {

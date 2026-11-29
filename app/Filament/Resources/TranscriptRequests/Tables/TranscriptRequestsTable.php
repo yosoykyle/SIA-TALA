@@ -10,7 +10,9 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 
 class TranscriptRequestsTable
 {
@@ -41,7 +43,9 @@ class TranscriptRequestsTable
         return $table
             ->deferFilters(false)
             ->extraAttributes(['class' => 'tala-data-table'])
-            ->emptyState(fn (Table $table, $livewire) => $livewire->hasTableSearch() ? null : view('filament.components.accounting-table-empty-state', ['table' => $table]))
+            ->emptyState(fn (Table $table, mixed $livewire): ?View => self::hasSearchOrFilters($livewire)
+                ? null
+                : view('filament.components.accounting-table-empty-state', ['table' => $table]))
             ->columns([
                 TextColumn::make('studentProfile.last_name')->label('Student')
                     ->formatStateUsing(fn ($record): string => $record->studentProfile->last_name.', '.$record->studentProfile->first_name)
@@ -100,9 +104,16 @@ class TranscriptRequestsTable
                         : $query),
             ])
             ->recordActions([ViewAction::make()->label('Open request')->icon(Heroicon::Eye)])
-            ->emptyStateHeading(fn ($livewire): string => $livewire->hasTableSearch() ? 'No matching TOR requests' : 'No TOR requests recorded')
-            ->emptyStateDescription(fn ($livewire): string => $livewire->hasTableSearch() ? 'Try another student name, number or request reference.' : 'The Registrar records an actual request from Completion & TOR. Graduation is not a prerequisite.')
+            ->emptyStateIcon(Heroicon::OutlinedMagnifyingGlass)
+            ->emptyStateHeading(fn (mixed $livewire): string => self::hasSearchOrFilters($livewire) ? 'No matching TOR requests' : 'No TOR requests recorded')
+            ->emptyStateDescription(fn (mixed $livewire): string => self::hasSearchOrFilters($livewire) ? 'Try another student name, number or request reference.' : 'The Registrar records an actual request from Completion & TOR. Graduation is not a prerequisite.')
             ->stackedOnMobile()
             ->defaultSort('requested_on', 'asc');
+    }
+
+    private static function hasSearchOrFilters(mixed $livewire): bool
+    {
+        return $livewire->hasTableSearch()
+            || collect(Arr::dot($livewire->tableFilters ?? []))->contains(fn (mixed $value): bool => filled($value));
     }
 }

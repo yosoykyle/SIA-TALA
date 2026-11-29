@@ -6,7 +6,7 @@
  --guide-course-4-bg:#f4f4f5; --guide-course-4-ink:#27272a; --guide-course-4-edge:#52525b;
 }
 .dark :is(.tala-timetable, .tala-timetable-master, .tala-term-workspace, .tala-studio-details) {
- --guide-course-1-bg:#1c3824; --guide-course-1-ink:#d2f4d8; --guide-course-1-edge:#6acb7c;
+ --guide-course-1-bg:#1c3824; --guide-course-1-ink:#d2f4d8; --guide-course-1-edge:var(--tala-brand-foreground, #6bc47c);
  --guide-course-2-bg:#50351d; --guide-course-2-ink:#ffe0b6; --guide-course-2-edge:#c79c68;
  --guide-course-3-bg:#4a232e; --guide-course-3-ink:#ffd6df; --guide-course-3-edge:#e56b86;
  --guide-course-4-bg:#323238; --guide-course-4-ink:#e4e4e7; --guide-course-4-edge:#a1a1aa;
@@ -907,10 +907,13 @@
 .tala-timetable-mobile-guide { display: none; color: var(--tala-muted); font-size: .875rem; margin-block-end: .75rem; }
 .tala-timetable-empty { padding: 1rem 1.25rem; line-height: 1.5; max-inline-size: 65ch; }
 .tala-timetable [x-cloak] { display: none !important; }
-@media (max-width: 63.99rem) {
+@media (max-width: 63.999rem) {
     .tala-timetable:not(.tala-timetable-interactive) .tala-timetable-weekly { display: none; }
     .tala-timetable:not(.tala-timetable-interactive) .tala-timetable-list { display: block; }
     .tala-timetable:not(.tala-timetable-interactive) .tala-timetable-list:not(.tala-timetable-list-active) .tala-timetable-list-meeting:not(.tala-timetable-unplaced) { display: block; }
+    .enrollment-schedule .enrollment-schedule-tools { display: none !important; }
+    .enrollment-schedule .enrollment-schedule-week { display: none; }
+    .enrollment-schedule .tala-timetable:not(.tala-timetable-interactive) .tala-timetable-list { display: none; }
     .tala-timetable-mobile-guide { display: block; }
     .tala-timetable-mobile-meeting { grid-template-columns:7rem minmax(0,1fr); gap:.5rem; }
     .tala-timetable-mobile-meeting > span:last-of-type { grid-column:2; }

@@ -4,8 +4,7 @@
     @endassets
     @if ($termId === null)
         <section class="oversight-welcome" aria-labelledby="oversight-welcome-title">
-            <div class="oversight-welcome-main servitech-journey-scene">
-                <x-servitech-journey-scenery />
+            <div class="oversight-welcome-main">
                 <h2 id="oversight-welcome-title">Choose an academic term</h2>
                 <p>{{ $terms->isEmpty() ? 'No academic terms are recorded. The Registrar records term setup.' : 'Select an academic year and term to view its calendar, enrollment and class rosters.' }}</p>
                 <div class="oversight-welcome-picker">{{ $this->termSelection }}</div>

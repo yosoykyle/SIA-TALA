@@ -73,7 +73,7 @@ These are conceptual product records and projections. They are not approved tabl
 
 #### Fee Plan — ordinary assessment authority
 
-One `FeePlan` exists per Program and Term version and is the fixed ordinary assessment authority. It does not contain a rate, formula, inheritance rule, or selection-specific calculation.
+One `FeePlan` exists per Program and Term version and is the ordinary assessment authority. A plan may combine **fixed charges** (`fixed`) and **per-unit tuition/charge rates** (`per_unit`, storing the approved PHP rate per unit) rather than forcing a single fixed unit load across all year levels. No global inheritance or cross-program precedence is allowed.
 
 | Field | Required meaning |
 |---|---|
@@ -81,20 +81,20 @@ One `FeePlan` exists per Program and Term version and is the fixed ordinary asse
 | Program and Term | Exact scope; no global inheritance or precedence |
 | Currency | `PHP` only for MVP |
 | Authority reference and authority date | External institutional approval evidence |
-| Charge lines | Code, label, category, nonnegative amount, and explicit display order |
-| Total assessment | Exact sum of published charge lines |
-| Enrollment-required amount | Exact first obligation that Clinic 4 must satisfy |
-| Obligations | Ordered label, due date, amount, and purpose; their amounts sum to the total assessment |
+| Charge lines | Code, label, category, calculation type (`fixed` or `per_unit`), nonnegative peso amount or per-unit rate, and explicit display order |
+| Total assessment / rate structure | Exact sum of fixed charges for fixed-only plans, or fixed charges plus per-unit rate(s) materialized against each student's enrolled units |
+| Enrollment-required amount | Exact first obligation that Clinic 4 must satisfy (fixed peso, percentage of assessed total, or remaining balance) |
+| Obligations | Ordered label, due date, allocation mode (`fixed`, `percentage`, or `balance`), amount/percentage, and purpose; materialized amounts reconcile to 100% of each student's assessed total |
 | State | `Draft`, `Published`, or `Superseded` |
 | Audit | Creator, publisher, times, predecessor/successor reference, and publication result |
 
-There is always at least one obligation. If no later installment schedule exists, the enrollment obligation equals the total. If later obligations exist, their sum plus the enrollment obligation equals the total. A zero Fee Plan enrollment obligation requires explicit institutional `NoPaymentRequired` authority rather than an implicit default. Student-specific approved coverage does not rewrite the Fee Plan amount; it satisfies the corresponding Term Account obligation and remains visible as the projection basis.
+There is always at least one obligation. For fixed-only plans, the fixed obligations must sum to the exact total charges. For plans using per-unit charges or variable schedules, each obligation specifies `fixed` (fixed peso downpayment), `percentage` (percentage of the assessed total or remaining balance after fixed downpayments), or `balance` (automatic remaining balance), ensuring that `FeePlanCalculator` always reconciles 100% of a student's materialized total down to the centavo. A zero Fee Plan enrollment obligation requires explicit institutional `NoPaymentRequired` authority rather than an implicit default. Student-specific approved coverage does not rewrite the Fee Plan amount; it satisfies the corresponding Term Account obligation and remains visible as the projection basis.
 
-Drafts are editable. Publication requires complete authority evidence, one or more charge lines, reconciled totals, valid obligation dates and ordering, and no other published version for the same Program and Term. Published plans are immutable. A successor publication marks the previous version `Superseded`; it never edits the old plan.
+Drafts are editable and preview a **live Curriculum Unit Breakdown per Year Level** from the Program's active curriculum entries for the selected Term so Accounting can verify estimated totals for 1st, 2nd, 3rd, and subsequent year levels before publishing. Publication requires complete authority evidence, one or more charge lines, reconciled fixed or variable schedule rules, valid obligation dates and ordering, and no other published version for the same Program and Term. **Published plans remain strictly immutable** — publishing freezes the rates, fixed charges, and schedule rules; when an `AssessmentVersion` is created (including automatic assessment on publication for waiting regular enrollments), TALA materializes and freezes the student's actual enrolled units into immutable `AssessmentLine` snapshots (`quantity`, `rate`, `amount`, `line_type`) and exact peso `AssessmentObligation` rows. A successor publication marks the previous version `Superseded`; it never edits the old plan.
 
-The Fee Plan list shows the full Program and Term, current/draft/superseded status and relevant date, total charges and enrollment payment, with one explicit open/continue action. The selected plan leads with readable charge amounts and dated payments. Approval evidence remains visible for published plans; numeric version history, source codes, categories, purposes and linked plans are secondary and reachable. Irrelevant zero-payment authority placeholders are omitted.
+The Fee Plan list shows the full Program and Term, current/draft/superseded status and relevant date, total charges (or per-unit rate + fixed charges and year-level estimate summary) and enrollment payment (or percentage/balance rule), with one explicit open/continue action. The selected plan leads with readable charge amounts/rates, a year-level curriculum unit breakdown when per-unit charges apply, and dated payments. Approval evidence remains visible for published plans; numeric version history, source codes, categories, purposes and linked plans are secondary and reachable. Irrelevant zero-payment authority placeholders are omitted.
 
-The shared create/edit form asks for charge names/amounts and ordered payment names/amounts/dates. TALA generates identifiers for new lines and retains existing identifiers, charge categories and nonempty purposes as source metadata. The form explicitly identifies the first payment as the enrollment requirement; saving records that first payment as the only enrollment-required row. All other payment rows remain scheduled later payments. Dates are entered in Asia/Manila and stored in UTC; entered money has at most two decimal places. A live total comparison supports correction, while the server still enforces required fields, chronology and exact reconciliation before saving. Saving a draft does not publish it or change an existing assessment.
+The shared create/edit form asks for charge names, calculation type (`Fixed amount` or `Per unit (PHP/unit)`), amounts/rates (with an optional `Tuition fee (per unit)` rate helper and live Curriculum Unit Breakdown by Year Level), and ordered payment names, allocation modes (`Fixed peso`, `Percentage (%)`, or `Remaining balance`), amounts/percentages, and dates. TALA generates identifiers for new lines and retains existing identifiers, charge categories and nonempty purposes as source metadata. The form explicitly identifies the first payment as the enrollment requirement; saving records that first payment as the only enrollment-required row. All other payment rows remain scheduled later payments. Dates are entered in Asia/Manila and stored in UTC; entered money has at most two decimal places. A live total and schedule-readiness comparison supports correction, while the server still enforces required fields, chronology and exact reconciliation before saving. Saving a draft does not publish it or change an existing assessment.
 
 Edit, publication and successor confirmations bind the reviewed stored content, including child lines, rather than relying only on the parent update timestamp. A changed version rejects the action and tells the user to review the current record. Creating a successor copies the selected current published version into a draft; publishing it requires fresh institutional approval, preserves the predecessor and leaves existing assessments and payments on their recorded sources.
 
@@ -104,7 +104,7 @@ Every `AssessmentVersion` has exactly one `AssessmentBasis`:
 
 | Basis | Allowed use | Required source |
 |---|---|---|
-| `PublishedFeePlan` | Ordinary registration represented exactly by the applicable fixed Program-and-Term plan | Immutable published Fee Plan version |
+| `PublishedFeePlan` | Ordinary registration represented exactly by the applicable published Program-and-Term plan (fixed charges and/or approved per-unit rates materialized from actual enrolled units via `FeePlanCalculator`) | Immutable published Fee Plan version |
 | `AuthorizedIndividualAssessment` | Approved Special Term; reduced enrollment whose approved charges differ from the ordinary plan; an Individually Advised proposal with selection-specific charges; or an authorized adjustment/Course Drop with an institutionally determined financial effect | Exact externally calculated Accounting result and authority evidence |
 
 An `AuthorizedIndividualAssessment` contains the Registration Case and exact current reserved proposal or authorized confirmed change version; Program and Term; the matching course-and-unit snapshot; reason category; external Accounting authority reference and date; ordered nonnegative charge lines; reconciled total and obligations; enrollment-required amount; recorder and time; and predecessor/supersession evidence where applicable. Initial enrollment assessment is prepared before student confirmation under PRD 04; confirmation remains required before official finalization. It records no executable formula. Course and unit facts explain the external result but do not cause TALA to calculate a rate, discount, penalty, refund, credit, or forfeiture. No global rate, inheritance, precedence, percentage, or implicit default is permitted. In the individual-assessment form, TALA derives the enrollment-payment label and numbered later-payment labels from their established purpose and order; charge names, payment amounts, and due dates remain the exact Accounting-approved external result.
@@ -282,12 +282,10 @@ Every consequential action is reauthorized server-side and revalidates current s
 5. TALA freezes the version and records the publisher and time.
 6. A correction uses a successor Draft; existing Assessment versions continue to cite the original source.
 
-No missing value is inferred from a global rule, per-unit rate, or percentage fallback.
-
 #### Resolve the Assessment source
 
 1. Clinic 4 supplies the current Registration Case and exact current reserved proposal or authorized confirmed change version. Initial assessment preparation precedes student confirmation; official finalization still consumes current confirmation under PRD 04.
-2. If the fixed published Fee Plan represents the registration exactly, TALA creates a `PublishedFeePlan` Assessment.
+2. If the published Fee Plan (combining fixed charges and/or approved per-unit rates materialized from the student's actual enrolled units via `FeePlanCalculator`) represents the registration exactly, TALA creates a `PublishedFeePlan` Assessment. No missing value is ever inferred from a global rule, unconfigured rate, or silent fallback.
 3. If the case is one of the four eligible exceptions, Accounting records the exact externally calculated `AuthorizedIndividualAssessment` and its authority evidence.
 4. TALA validates the source, nonnegative lines, totals, obligations, and enrollment-required amount without executing a fee formula.
 5. If neither source is valid, the enrollment or change projection is `Unavailable`; it never becomes zero or uses a fallback.
@@ -328,7 +326,7 @@ Clinic 5 records the TOR request and previews/issues it under academic-source, i
 
 ## 8. Email Authority
 
-Emails are selective action-required or official-event messages. Preserve security, authorization and event/recipient idempotency. There is no exactly-twelve-message requirement or bell-notification system.
+Emails are selective action-required or official-event messages. Preserve security, authorization and event/recipient idempotency. There is no twelve-message requirement. Clinic 6 owns one outbound **email** event (`PaymentPostedMail`); cross-office actionable events also deliver Filament database notifications to TALA's built-in notification bell (`AccountingNotificationService` notifies active Accounting staff on submitted receipts, Registrar-recorded course drops requiring assessment review, applied student lifecycle changes requiring review, newly recorded TOR requests, and Registrar-prepared enrollments entering `Assessment reviews` without auto-assessment; `PaymentPostedNotificationService` notifies the owning Student **or pre-student Applicant** and active Registrars when payment posts; `ReviewPaymentEvidence::reject` notifies the owning Student or Applicant via `Payment receipt needs attention` with a safe rejection note; and `OfficialOutputRestrictionService` notifies active Registrars when Accounting places or lifts a TOR payment hold) alongside immediate action feedback toasts (including Fee Plan create, edit, publish, and successor actions).
 
 Clinic 6 owns exactly one email event.
 
@@ -367,7 +365,7 @@ Account Status and selected-account Verified Payments exports use the fixed cont
 
 Exports are CSV-only native Filament actions with fixed ordered columns. Column selection, alternate formats, a generic exporter, and a Reports navigation page are not provided.
 
-**Account Status CSV** uses the exact normalized Account records filters, actor authorization scope and deterministic visible ordering confirmed at export time. Preparation cases without a Term Account remain in the work list and are explicitly excluded from this report. Its filename is `tala-account-status-YYYYMMDD-HHmmss-PHT.csv`, and its ordered labels are:
+**Account Status CSV** is triggered directly from the `Student accounts` table toolbar across all 5 active queues (`Assessment reviews`, `Review receipts`, `Waiting for payment`, `Student status changes`, and `All student accounts`) via a single context-aware toolbar control: **`Export filtered CSV`** (when no rows are checked) or **`Export selected CSV`** (`BulkAction`, when rows are checked). It uses the exact normalized queue/search/filter scope or checked rows, actor authorization scope and deterministic visible ordering confirmed at export time. Preparation cases without a Term Account remain in the work list and are explicitly excluded from this report. Its filename is `tala-account-status-YYYYMMDD-HHmmss-PHT.csv`, and its ordered labels are:
 
 1. `Account reference`
 2. `Student / applicant number`
@@ -410,7 +408,7 @@ Both files are UTF-8 with a byte-order mark, comma-delimited, RFC 4180 quoted, a
 
 Purpose is fixed by the authorized contextual action: **Accounting account-position review** for Account Status and **Accounting verified-payment reconciliation** for Verified Payments. Show and audit that purpose without requiring repetitive free-text justification. The confirmation names the export, normalized scope, row-count estimate, a small current-row preview, fixed columns and private retrieval. New or changed filter selections refresh that preview. Empty results explain how to change the scope; over-limit results require narrower filters. Preview figures are estimates; generation re-reads the same contextual source and records the actual outcome. Export rechecks role, per-record visibility, current filters, and source/as-of state and is limited to 10,000 rows; a larger result requires narrower filters. Zero matching rows records a `NoRows` attempt and creates no artifact. A completed export is retrievable only by the initiating authorized actor through private storage. Failure records no successful output, retains the normalized scope for retry, and creates no partial file. Audit records actor, role, normalized filters/context, purpose, row count, outcome, and time. Exports send no email.
 
-Private receipt paths, raw provider data, internal bank-account credentials, secrets, eligibility material, and internal notes are excluded. Output access and retry remain contextual to Student Accounts or the selected Account; no notification center, export history destination, or report hub is added.
+Private receipt paths, raw provider data, internal bank-account credentials, secrets, eligibility material, and internal notes are excluded. Output access and retry remain contextual to Student Accounts or the selected Account; no separate export history destination or report hub is added.
 
 #### Required audit evidence
 
@@ -468,9 +466,10 @@ The Clinic 6 UI Surface Blueprint owns capability coverage, hierarchy, states an
 
 Accounting navigation owns:
 
-1. **Fee Plans**
-2. **Student Accounts**, with focused account/payment views, onsite/cashier recording, inline Official Receipt (OR) mapping, and contextual OUTPUT-scoped restrictions; no TOR approval queue
-3. **Payment channels**, a dedicated Accounting settings page (`SystemSetting` key `'payment_channels'` v2, with no generic settings table) for configuring and toggling multi-account `Bank Transfer` (PH bank presets), multi-account `E-Wallets` (PH presets replacing standalone GCash), and `Cash (Campus Cashier)` location/hours/notes
+1. **Overview**, the Accounting workspace landing summary bar + daily queue cards (`Assessment reviews`, `Submitted receipts`, `Waiting for payment`, `Student status changes`) + direct student lookup search + Setup & directories links
+2. **Fee Plans**, full-width native table auto-loading the active term with `<x-record-scope-bar>` and Curriculum unit breakdown per year level (`fixed` and `per_unit` charges, `fixed`/`percentage`/`balance` schedules)
+3. **Student Accounts**, across its 5 full-width native Filament queues (`Assessment reviews`—excluding `"Waiting for Registrar"` cases, which remain searchable under `All student accounts`—`Review receipts`, `Waiting for payment`, `Student status changes`, and `All student accounts`), focused account/payment workspace (`ViewEnrollment`), onsite/cashier recording, inline Official Receipt (OR) mapping, consolidated table-toolbar CSV export (`Export filtered CSV` / `Export selected CSV`), and contextual `TOR restrictions`; no TOR approval queue
+4. **Payment channels**, a dedicated Accounting settings page (`SystemSetting` key `'payment_channels'` v2, with no generic settings table) for configuring and toggling multi-account `Bank Transfer` (PH bank presets), multi-account `E-Wallets` (PH presets replacing standalone GCash), and `Cash (Campus Cashier)` location/hours/notes
 
 System Administrator has **System Health** and **Governance & Audit**. Students have one **Finance** destination. Applicant payment status is embedded in Clinic 4 Enrollment and is not a separate Applicant navigation item.
 
@@ -480,7 +479,7 @@ System Administrator has **System Health** and **Governance & Audit**. Students 
 |---|---|---|---|
 | Fee Plans | Accounting publishes the Program-and-Term authority | Current published plan, action-needed Drafts, upcoming Terms | Term/Program/state/search; reference, version, total, authority, readiness; `New draft`, `Continue`, `View` |
 | Fee Plan detail | Accounting prepares and publishes one version | Identity/authority, charge lines, obligations, readiness, history | Visible labels for authority/date; editable ordered rows only in Draft; `Save draft`, `Publish plan`; successor action on Published |
-| Student Accounts — Accounts | Accounting finds the next account decision, including `Assessment required` | Status, student/applicant, account, Program/Term, assessment basis, required/payment/coverage/due, satisfaction basis, next action | Term/state/Program/search; contextual Account Status CSV preview and export; retained history; no separate assessment or coverage resource |
+| Student Accounts — Queues & Accounts | Accounting finds the next account decision (`Assessment reviews` excludes `"Waiting for Registrar"`; `Waiting for payment`; `Student status changes`; `All student accounts`) | Status, student/applicant (`student-record-label`), account, Program/Term, assessment basis, required/payment/coverage/due, satisfaction basis, next action | Auto-loaded active term in `<x-record-scope-bar>`, Term/Program/search filters; consolidated table-toolbar **`Export filtered CSV`** / **`Export selected CSV`** preview and export across all 5 queues; retained history; no separate assessment or coverage resource |
 | Student Accounts — Review receipts | Accounting resolves manual receipt submissions safely | Risk/reason, student/applicant and account, amount, channel/source (`channel_snapshot`), age, next action | Source/state/reason/date filters (`Receipts` / `Review receipts`); `Review`; no raw payload columns |
 | Submitted receipt detail (`Compare submitted receipt`) | Accounting records the external-check result | Reason and current due, safe receipt evidence, review form, history | Shared `<x-document-viewer>` preview (`<x-payment-proof-viewer>`); actual verified amount; safe reason; optional Official Receipt (OR) number; `Reject`, `Return for review`, or exact `Verify` consequence |
 | Payment channels settings | Accounting configures institutional payment instructions | Empty-by-default multi-account lists (toggling a digital channel on adds one blank entry), 10 PH bank datalist presets (`Bank Transfer`, 10–16 digits allowing spaces/hyphens), 8 PH e-wallet presets (`E-Wallets`, replacing standalone GCash), and `Cash (Campus Cashier)` location/hours/notes | Versioned save with audit metadata (`'payment_channels'` v2); drives student/applicant **"How to pay"** display and gates digital `Submit receipt` availability |

@@ -55,14 +55,17 @@
     $hasCash = is_array($cashChannel);
     $cardHeadingTag = $resolvedVariant === 'page' ? 'h3' : 'h4';
     $accountHeadingTag = $resolvedVariant === 'page' ? 'h4' : 'h5';
-    $rootTag = $resolvedVariant === 'preview' ? 'div' : 'section';
+    $showHeader = ! ($hideHeader ?? false) && in_array($resolvedVariant, ['page', 'compact'], true);
+    $rootTag = ($resolvedVariant === 'preview' || ! $showHeader) ? 'div' : 'section';
     $headingId = $resolvedVariant === 'compact' ? 'how-to-pay-modal-heading' : 'how-to-pay-heading';
     $groupHeadingPrefix = $resolvedVariant.'-'.$surface.'-'.substr(md5(json_encode($electronicChannels) ?: '[]'), 0, 8);
 
     $rootClass = match ($resolvedVariant) {
         'compact' => 'tala-context-inset tala-how-to-pay tala-where-to-pay tala-how-to-pay--compact tala-where-to-pay--compact',
         'preview' => 'tala-how-to-pay tala-where-to-pay tala-how-to-pay--preview tala-where-to-pay--preview',
-        default => 'tala-task-surface tala-how-to-pay tala-where-to-pay tala-how-to-pay--page tala-where-to-pay--page',
+        default => $showHeader
+            ? 'tala-task-surface tala-how-to-pay tala-where-to-pay tala-how-to-pay--page tala-where-to-pay--page'
+            : 'tala-how-to-pay tala-where-to-pay tala-how-to-pay--disclosure',
     };
 
     $todayStatus = is_array($cashChannel['today_status'] ?? null) ? $cashChannel['today_status'] : null;
@@ -75,11 +78,11 @@
 
 <{{ $rootTag }}
     class="{{ $rootClass }}"
-    @if ($resolvedVariant !== 'preview')
+    @if ($showHeader)
         aria-labelledby="{{ $headingId }}"
     @endif
 >
-    @if ($resolvedVariant === 'page')
+    @if ($showHeader && $resolvedVariant === 'page')
         <header class="tala-how-to-pay__header tala-where-to-pay__header">
             <h2 id="{{ $headingId }}" class="student-record-heading">
                 <x-filament::icon icon="heroicon-o-credit-card" aria-hidden="true" />
@@ -93,7 +96,7 @@
                 @endif
             </p>
         </header>
-    @elseif ($resolvedVariant === 'compact')
+    @elseif ($showHeader && $resolvedVariant === 'compact')
         <header class="tala-how-to-pay__header tala-where-to-pay__header">
             <h3 id="{{ $headingId }}" class="tala-how-to-pay__compact-heading tala-where-to-pay__compact-heading">
                 <x-filament::icon icon="heroicon-o-credit-card" aria-hidden="true" />
@@ -110,7 +113,29 @@
     @endif
 
     @if ($hasElectronic)
-        <div class="tala-how-to-pay__groups">
+        @php
+            $useCompactGroupTabs = $resolvedVariant === 'compact' && count($digitalGroups) > 1;
+            $defaultCompactGroup = $digitalGroups[0]['key'] ?? 'bank_transfer';
+        @endphp
+        <div
+            class="tala-how-to-pay__groups"
+            @if ($useCompactGroupTabs)
+                x-data="{ activeGroup: '{{ $defaultCompactGroup }}' }"
+            @endif
+        >
+            @if ($useCompactGroupTabs)
+                <x-tala-navigation label="Payment channel type" stretch class="tala-how-to-pay__compact-tabs">
+                    @foreach ($digitalGroups as $group)
+                        <x-filament::tabs.item
+                            alpine-active="activeGroup === '{{ $group['key'] }}'"
+                            :icon="$group['icon']"
+                            x-on:click="activeGroup = '{{ $group['key'] }}'"
+                        >
+                            {{ $group['label'] }} ({{ count($group['accounts']) }})
+                        </x-filament::tabs.item>
+                    @endforeach
+                </x-tala-navigation>
+            @endif
             @foreach ($digitalGroups as $group)
                 @php
                     $isBankGroup = $group['key'] === 'bank_transfer';
@@ -126,7 +151,13 @@
                         $signatureCounts[$sig] = ($signatureCounts[$sig] ?? 0) + 1;
                     }
                 @endphp
-                <section class="tala-how-to-pay__group" aria-labelledby="{{ $groupHeadingId }}">
+                <section
+                    class="tala-how-to-pay__group"
+                    aria-labelledby="{{ $groupHeadingId }}"
+                    @if ($useCompactGroupTabs)
+                        x-show="activeGroup === '{{ $group['key'] }}'"
+                    @endif
+                >
                     <header class="tala-how-to-pay__group-head">
                         <{{ $cardHeadingTag }} id="{{ $groupHeadingId }}" class="tala-how-to-pay__group-title">
                             <x-filament::icon :icon="$group['icon']" aria-hidden="true" />

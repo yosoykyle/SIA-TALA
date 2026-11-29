@@ -1,4 +1,26 @@
 @include('filament.admin.fee-plans.styles')
+@php
+    $hasPerUnit = (bool) ($reviewed['has_per_unit'] ?? false);
+    $fixedCents = (int) ($reviewed['fixed_total_cents'] ?? 0);
+    $perUnitRateCents = (int) ($reviewed['per_unit_rate_cents'] ?? 0);
+    $payments = collect($reviewed['payments'] ?? []);
+    $paymentCount = (int) ($reviewed['payment_count'] ?? $payments->count());
+
+    $summaryChargesText = $hasPerUnit
+        ? \App\Actions\Finance\AccountingDisplay::cents($perUnitRateCents).' / unit'.($fixedCents > 0 ? ' + '.\App\Actions\Finance\AccountingDisplay::cents($fixedCents).' fixed' : '')
+        : \App\Actions\Finance\AccountingDisplay::money($reviewed['total'] ?? 0);
+
+    $enrollmentObligation = $payments->firstWhere('required_for_enrollment', true);
+    $summaryEnrollmentText = \App\Actions\Finance\AccountingDisplay::money($reviewed['enrollment_payment'] ?? 0);
+    if (is_array($enrollmentObligation)) {
+        $mode = $enrollmentObligation['allocation_mode'] ?? \App\Models\FeePlanObligation::AllocationFixed;
+        $summaryEnrollmentText = match ($mode) {
+            \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($enrollmentObligation['percentage'] ?? 0), 2, '.', ''), '0'), '.').'% of assessed total',
+            \App\Models\FeePlanObligation::AllocationBalance => $paymentCount === 1 ? '100% of assessed total' : 'Remaining balance',
+            default => \App\Actions\Finance\AccountingDisplay::money($reviewed['enrollment_payment'] ?? ($enrollmentObligation['amount'] ?? 0)),
+        };
+    }
+@endphp
 <div class="accounting-fee-plan-confirmation">
     <div class="accounting-fee-plan-confirmation__header">
         <h3>{{ $reviewed['program'] }}</h3>
@@ -12,16 +34,16 @@
             </div>
             <dl>
                 <div>
-                    <dt>Total charges</dt>
-                    <dd>{{ \App\Actions\Finance\AccountingDisplay::money($reviewed['total']) }}</dd>
+                    <dt>{{ $hasPerUnit ? 'Fee structure' : 'Total charges' }}</dt>
+                    <dd>{{ $summaryChargesText }}</dd>
                 </div>
                 <div>
                     <dt>Enrollment payment</dt>
-                    <dd>{{ \App\Actions\Finance\AccountingDisplay::money($reviewed['enrollment_payment']) }}</dd>
+                    <dd>{{ $summaryEnrollmentText }}</dd>
                 </div>
                 <div>
                     <dt>Scheduled payments</dt>
-                    <dd>{{ $reviewed['payment_count'] }}</dd>
+                    <dd>{{ $paymentCount }}</dd>
                 </div>
             </dl>
         </div>

@@ -111,7 +111,6 @@ final class MigratedStudentFirstRunTest extends TestCase
         $this->signInStudent($profile);
 
         Livewire::test(Dashboard::class)
-            ->assertSee('Enrollment readiness')
             ->assertSee('Welcome back, '.$profile->first_name)
             ->assertSee($fixture['program']->name)
             ->assertSee('Year 2 (provisional)')

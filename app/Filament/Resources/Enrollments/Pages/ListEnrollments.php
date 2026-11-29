@@ -4,8 +4,11 @@ namespace App\Filament\Resources\Enrollments\Pages;
 
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
 use App\Actions\Enrollment\EnrollmentContinuationSummary;
+use App\Actions\Enrollment\RegistrationPlacementValidator;
+use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Enrollment\RegistrationWindowApplicability;
 use App\Actions\Enrollment\StartRegistrationCase;
+use App\Actions\Finance\AccountingDisplay;
 use App\Actions\Finance\CreateContextualFinanceExport;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Actions\Finance\IndividualAssessmentSources;
@@ -22,7 +25,6 @@ use App\Models\AdmissionApplication;
 use App\Models\Assessment;
 use App\Models\Enrollment;
 use App\Models\FeePlan;
-use App\Models\FinanceExport;
 use App\Models\OfficialOutputRestriction;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
@@ -48,7 +50,6 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -100,6 +101,89 @@ class ListEnrollments extends ListRecords
     #[Url(as: 'scope')]
     public string $accountingScope = '';
 
+    public function mount(): void
+    {
+        parent::mount();
+
+        if (! $this->isAccounting()) {
+            return;
+        }
+
+        $this->normalizeAccountingTab();
+
+        $accountId = $this->selectedAccountingId ?? (request()->integer('account') ?: null);
+        if ($accountId !== null && $accountId > 0) {
+            $tab = filled($this->activeTab) && $this->activeTab !== 'overview' ? $this->activeTab : 'accounts';
+            $termId = filled(data_get($this->tableFilters, 'term.value'))
+                ? (string) data_get($this->tableFilters, 'term.value')
+                : ($this->accountingScope === 'all' && $tab === 'accounts' ? 'all' : null);
+            $programId = filled(data_get($this->tableFilters, 'program.value'))
+                ? (string) data_get($this->tableFilters, 'program.value')
+                : null;
+            $search = trim((string) $this->tableSearch);
+            $proofId = request()->integer('proof') ?: null;
+            $viewParam = request()->query('view');
+            $view = is_string($viewParam) && $viewParam !== '' && $viewParam !== 'work' ? $viewParam : null;
+
+            $this->redirect(EnrollmentResource::getUrl('view', array_filter([
+                'record' => $accountId,
+                'from_tab' => $tab,
+                'from_term' => $termId,
+                'from_program' => $programId,
+                'from_search' => $search !== '' ? $search : null,
+                'proof' => $proofId,
+                'view' => $view,
+            ], fn (mixed $value): bool => $value !== null && $value !== '')));
+
+            return;
+        }
+
+        if ($this->activeTab === 'accounts') {
+            $this->applyDefaultAccountingTermIfUnscoped();
+        }
+    }
+
+    private function applyDefaultAccountingTermIfUnscoped(bool $fillFilterForm = false): void
+    {
+        if (! $this->isAccounting() || $this->activeTab !== 'accounts') {
+            return;
+        }
+
+        $explicitTerm = request()->query('term');
+        if (filled($explicitTerm) && ! filled(data_get($this->tableFilters, 'term.value'))) {
+            $termId = (int) $explicitTerm;
+            if (StudentAccountsTable::applicableTermsQuery()->whereKey($termId)->exists()) {
+                $this->accountingScope = '';
+                $filters = $this->tableFilters ?? [];
+                data_set($filters, 'term.value', (string) $termId);
+                $this->tableFilters = $filters;
+            }
+        }
+
+        $hasExplicitFilters = collect(Arr::dot($this->tableFilters ?? []))->contains(fn (mixed $value): bool => filled($value));
+        $hasExplicitScope = $this->accountingScope === 'all'
+            || filled($this->tableSearch)
+            || $hasExplicitFilters
+            || filled(request()->query('proof'));
+
+        if (! $hasExplicitScope) {
+            $activeTerm = $this->accountingActiveTerm();
+            if ($activeTerm instanceof Term) {
+                $filters = $this->tableFilters ?? [];
+                data_set($filters, 'term.value', (string) $activeTerm->id);
+                $this->tableFilters = $filters;
+            } else {
+                $this->accountingScope = 'all';
+            }
+        }
+
+        if ($fillFilterForm) {
+            $this->getTableFiltersForm()->fill($this->tableFilters ?? []);
+            $this->handleTableFilterUpdates();
+            $this->flushCachedTableRecords();
+        }
+    }
+
     private function normalizeAccountingTab(): void
     {
         if (! $this->isAccounting() || ! filled($this->activeTab)) {
@@ -130,29 +214,7 @@ class ListEnrollments extends ListRecords
 
     public function accountingTermGateActive(): bool
     {
-        $this->normalizeAccountingTab();
-
-        if (! $this->isAccounting() || $this->activeTab !== 'accounts') {
-            return false;
-        }
-
-        if ($this->totalTermsCount() <= 1) {
-            return false;
-        }
-
-        if ($this->accountingScope === 'all' || $this->selectedAccountingId !== null || $this->hasTableSearch()) {
-            return false;
-        }
-
-        if (collect(Arr::dot($this->tableFilters ?? []))->contains(fn (mixed $value): bool => filled($value))) {
-            return false;
-        }
-
-        if (filled(request()->query('proof'))) {
-            return false;
-        }
-
-        return true;
+        return false;
     }
 
     public function selectAccountingTerm(int $termId): void
@@ -181,7 +243,7 @@ class ListEnrollments extends ListRecords
     public function resetAccountingScope(): void
     {
         abort_unless($this->isAccounting(), 403);
-        $this->accountingScope = '';
+        $this->accountingScope = $this->activeTab === 'accounts' ? 'all' : '';
         $this->resetTableFiltersForm();
         $this->resetTableSearch();
         $this->selectedAccountingId = null;
@@ -265,6 +327,9 @@ class ListEnrollments extends ListRecords
             $this->accountingSection = 'work';
             if ($property === 'activeTab') {
                 $this->accountingScope = '';
+                if ($this->activeTab === 'accounts') {
+                    $this->applyDefaultAccountingTermIfUnscoped(fillFilterForm: true);
+                }
             } elseif ($property === 'tableFilters' || str_starts_with($property, 'tableFilters.term')) {
                 if (filled(data_get($this->tableFilters, 'term.value'))) {
                     $this->accountingScope = '';
@@ -316,12 +381,16 @@ class ListEnrollments extends ListRecords
         $extraSuffix = $matchingQueues->count() > 1
             ? ' (+'.($matchingQueues->count() - 1).' more)'
             : '';
+        $balanceBadge = $this->accountingBalanceBadge($case);
+        $balanceSuffix = $balanceBadge !== null ? ' · '.$balanceBadge : '';
 
         if ($matchingQueues->contains('student_changes')) {
             $pending = $this->memoPendingLifecycleCounts[$case->id] ??= app(LifecycleAccountingReview::class)->safeStatus($case)['pending'];
             $label = $pending.' pending '.Str::plural('change', $pending);
             if ($case->termAccount === null) {
                 $label .= ' · account source unavailable';
+            } elseif ($balanceSuffix !== '') {
+                $label .= $balanceSuffix;
             }
 
             return ['label' => $label.$extraSuffix, 'icon' => 'heroicon-o-clipboard-document-check'];
@@ -332,7 +401,7 @@ class ListEnrollments extends ListRecords
             'assessment' => ['Assessment review', 'heroicon-o-document-currency-dollar'],
         ] as $kind => [$label, $icon]) {
             if ($matchingQueues->contains($kind)) {
-                return ['label' => $label.$extraSuffix, 'icon' => $icon];
+                return ['label' => $label.$balanceSuffix.$extraSuffix, 'icon' => $icon];
             }
         }
         if ($case->termAccount === null) {
@@ -341,7 +410,39 @@ class ListEnrollments extends ListRecords
                 : ['label' => 'Account source unavailable', 'icon' => 'heroicon-o-exclamation-triangle'];
         }
 
-        return ['label' => StudentAccountsTable::rowData($case, $this->activeTab)['status'], 'icon' => 'heroicon-o-banknotes'];
+        $status = StudentAccountsTable::rowData($case, $this->activeTab)['status'];
+        if ($status === 'No payment due now' && $balanceBadge !== null) {
+            $status = $balanceBadge === 'Cleared' ? 'Cleared' : 'No payment due now · '.$balanceBadge;
+        }
+
+        return ['label' => $status, 'icon' => 'heroicon-o-banknotes'];
+    }
+
+    /**
+     * Format a concise balance summary for the left-rail student account list.
+     */
+    private function accountingBalanceBadge(Enrollment $case): ?string
+    {
+        if ($case->termAccount === null) {
+            return null;
+        }
+
+        $position = app(TermAccountProjection::class)->forAccount($case->termAccount, useLoadedRelations: true);
+        if (($position['state'] ?? 'Unavailable') === 'Unavailable') {
+            return null;
+        }
+
+        $due = (float) ($position['current_due'] ?? 0);
+        if ($due > 0) {
+            return AccountingDisplay::money($position['current_due']).' due';
+        }
+
+        $remaining = (float) ($position['remaining_balance'] ?? 0);
+        if ($remaining > 0) {
+            return AccountingDisplay::money($position['remaining_balance']).' later';
+        }
+
+        return 'Cleared';
     }
 
     public function accountingInspectorView(): string
@@ -405,14 +506,19 @@ class ListEnrollments extends ListRecords
     private ?array $memoPaymentQueueSummary = null;
 
     /** @return list<int> */
-    private function accountingCaseIds(string $kind): array
+    public function accountingCaseIds(string $kind): array
     {
         if ($this->accountingWorkIds === null) {
             $this->accountingWorkIds = ['assessment' => [], 'proof' => [], 'payment' => [],
                 'student_changes' => $this->accountingPendingLifecycleIds()];
             $cases = Enrollment::query()->with([
                 'term',
+                'credentialUser',
+                'admissionApplication',
+                'studentProfile',
                 'currentProposalVersion.confirmation',
+                'currentProposalVersion.curriculumVersion',
+                'currentProposalVersion.items.reservation',
                 'currentCorVersion',
                 'termAccount.enrollment',
                 'termAccount.assessments.obligations.paymentAllocations.payment',
@@ -422,7 +528,10 @@ class ListEnrollments extends ListRecords
             foreach ($cases as $case) {
                 $assessment = $case->termAccount?->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
                 $needsInProgressAssessment = $case->canonical_outcome === Enrollment::OutcomeInProgress
-                    && ($assessment === null || (int) $assessment->source_proposal_version_id !== (int) $case->current_proposal_version_id);
+                    && $case->current_proposal_version_id !== null
+                    && $case->currentProposalVersion !== null
+                    && ($assessment === null || (int) $assessment->source_proposal_version_id !== (int) $case->current_proposal_version_id)
+                    && $this->hasCurrentReservedProposal($case);
 
                 if ($needsInProgressAssessment) {
                     $this->accountingWorkIds['assessment'][] = (int) $case->id;
@@ -448,6 +557,24 @@ class ListEnrollments extends ListRecords
         }
 
         return $this->accountingWorkIds[$kind];
+    }
+
+    private function hasCurrentReservedProposal(Enrollment $case): bool
+    {
+        if ($case->canonical_outcome !== Enrollment::OutcomeInProgress
+            || $case->current_proposal_version_id === null
+            || $case->currentProposalVersion === null) {
+            return false;
+        }
+
+        try {
+            app(RegistrationPlacementValidator::class)->assertCurrent($case, $case->currentProposalVersion, requireConfirmation: false);
+            app(RegistrationReadinessQuery::class)->assertSourcesCurrent($case, $case->currentProposalVersion);
+
+            return true;
+        } catch (ValidationException) {
+            return false;
+        }
     }
 
     /**
@@ -811,14 +938,12 @@ class ListEnrollments extends ListRecords
 
             return match ($this->activeTab) {
                 'overview' => 'Review pending work or find a student’s account.',
-                'accounts' => $this->accountingTermGateActive()
-                    ? 'Select a term or search for a student before loading full account records.'
-                    : 'Search and filter student account records by term or program.',
-                'payment_proof' => 'Verify submitted payment receipts and record verification results across all terms.',
-                'awaiting_payment' => 'Assessed enrollments waiting for the enrollment payment. Record an onsite payment or wait for a receipt.',
-                'assessment_required' => 'Review unassessed enrollments, adjusted subjects and earlier payments across all terms.',
-                'student_changes' => 'Review recorded student status changes and confirm account updates across all terms.',
-                default => 'Find a student and review their account work.',
+                'accounts' => 'Search and filter student accounts by term or program.',
+                'payment_proof' => 'Check uploaded receipts against bank or e-wallet records and verify or reject them.',
+                'awaiting_payment' => 'Fees are ready and waiting for payment. Record a Campus Cashier payment or wait for a receipt.',
+                'assessment_required' => 'Prepare fees for new enrollments, subject changes, and prior payments.',
+                'student_changes' => 'Review approved leaves, withdrawals, or program shifts for balance updates.',
+                default => 'Find a student and review their account.',
             };
         }
         if (! $this->isRegistrar()) {
@@ -923,7 +1048,6 @@ class ListEnrollments extends ListRecords
                     ->color('gray')
                     ->authorize(fn (): bool => $this->isAccounting())
                     ->visible(fn (): bool => $this->activeTab === 'accounts'
-                        && ! $this->accountingTermGateActive()
                         && filled(data_get($this->tableFilters, 'term.value')))
                     ->action(fn () => $this->showAllAccountingTerms()),
                 Action::make('accountingChangeTerm')
@@ -932,85 +1056,32 @@ class ListEnrollments extends ListRecords
                     ->color('gray')
                     ->authorize(fn (): bool => $this->isAccounting())
                     ->visible(fn (): bool => $this->activeTab === 'accounts'
-                        && ! $this->accountingTermGateActive()
                         && $this->totalTermsCount() > 1)
-                    ->action(fn () => $this->resetAccountingScope()),
-                Action::make('exportAccountStatus')
-                    ->label('Export account status')->color('gray')
-                    ->icon('heroicon-o-arrow-down-tray')
-                    ->authorize(fn (): bool => $this->isAccounting())
-                    ->disabled(fn (): bool => $this->activeTab !== 'accounts'
-                        || $this->accountingTermGateActive()
-                        || ! (clone $this->getFilteredSortedTableQuery())->whereHas('termAccount')->exists())
-                    ->tooltip(fn (): ?string => ($this->activeTab === 'accounts'
-                        && ! $this->accountingTermGateActive()
-                        && ! (clone $this->getFilteredSortedTableQuery())->whereHas('termAccount')->exists())
-                        ? 'No term accounts match the current view.'
-                        : null)
-                    ->modalHeading('Export account status')
-                    ->modalDescription('Review the current account position before downloading.')
-                    ->modalIcon(null)
-                    ->modalWidth(Width::FiveExtraLarge)
-                    ->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])->stickyModalHeader()->modalFooterActionsAlignment(Alignment::End)->stickyModalFooter()
-                    ->modalSubmitActionLabel(fn (): string => $this->financeExportFailed ? 'Try download again' : 'Download CSV')
-                    ->modalCancelActionLabel('Close')
-                    ->fillForm(function (): array {
-                        $this->financeExportFailed = false;
-
-                        return [];
-                    })
-                    ->modalSubmitAction(fn (Action $action): Action => $action->disabled(function (): bool {
-                        if ($this->activeTab !== 'accounts' || $this->accountingTermGateActive()) {
-                            return true;
-                        }
-
-                        $count = (clone $this->getFilteredSortedTableQuery())->whereHas('termAccount')->count();
-
-                        return $count === 0 || $count > 10000;
-                    }))
-                    ->schema([
-                        SchemaView::make('filament.admin.enrollments.finance-export-failure')
-                            ->visible(fn (): bool => $this->financeExportFailed),
-                        SchemaView::make('filament.admin.enrollments.account-status-export')
-                            ->viewData(fn (): array => $this->accountStatusExportData()),
+                    ->modalHeading('Switch term')
+                    ->modalDescription('Choose a term to filter student accounts, or show all terms.')
+                    ->modalWidth(Width::Medium)
+                    ->modalSubmitActionLabel('Apply term')
+                    ->fillForm(fn (): array => [
+                        'term_id' => filled(data_get($this->tableFilters, 'term.value'))
+                            ? (int) data_get($this->tableFilters, 'term.value')
+                            : null,
                     ])
-                    ->visible(fn (): bool => $this->activeTab === 'accounts' && ! $this->accountingTermGateActive())
-                    ->action(function (Action $action): void {
-                        abort_unless($this->isAccounting(), 403);
-                        try {
-                            $query = clone $this->getFilteredSortedTableQuery();
-                            $excluded = (clone $query)->whereDoesntHave('termAccount')->count();
-                            $enrollments = $query->whereHas('termAccount')->limit(10001)->get();
-                            $export = app(CreateContextualFinanceExport::class)->createAccountStatus(
-                                auth()->user(),
-                                CreateContextualFinanceExport::AccountStatusPurpose,
-                                $enrollments,
-                                [
-                                    'active_tab' => 'accounts',
-                                    'filters' => $this->tableFilters ?? [],
-                                    'search' => $this->getTableSearch(),
-                                    'sort' => [
-                                        'column' => $this->getTableSortColumn(),
-                                        'direction' => $this->getTableSortDirection(),
-                                    ],
-                                    'preparation_cases_excluded' => $excluded,
-                                ],
-                            );
-                            if ($export->outcome === FinanceExport::OutcomeNoRows) {
-                                Notification::make()->title('No accounts to export')
-                                    ->body('No matching cases have an account yet. Adjust the search or filters.')->info()->send();
+                    ->schema([
+                        Select::make('term_id')
+                            ->label('Term')
+                            ->placeholder('All terms')
+                            ->searchable()
+                            ->options(fn (): array => StudentAccountsTable::termFilterOptions()),
+                    ])
+                    ->action(function (array $data): void {
+                        $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
+                        if ($termId === null) {
+                            $this->showAllAccountingTerms();
 
-                                return;
-                            }
-                            $this->redirect(route('finance.exports.download', $export));
-                        } catch (ValidationException $exception) {
-                            $this->financeExportFailed = true;
-                            $action->halt();
-                        } catch (Throwable $exception) {
-                            report($exception);
-                            $this->financeExportFailed = true;
-                            $action->halt();
+                            return;
                         }
+
+                        $this->selectAccountingTerm($termId);
                     }),
             ];
         }
@@ -1019,10 +1090,15 @@ class ListEnrollments extends ListRecords
     }
 
     /** @return array<string, mixed> */
-    public function accountStatusExportData(): array
+    public function accountStatusExportData(?Collection $selectedRecords = null): array
     {
         abort_unless($this->isAccounting(), 403);
         $query = clone $this->getFilteredSortedTableQuery();
+
+        if ($selectedRecords !== null) {
+            $selectedIds = $selectedRecords->pluck('id')->filter()->values()->all();
+            $query->whereKey($selectedIds);
+        }
         $excluded = (clone $query)->whereDoesntHave('termAccount')->count();
         $accounts = (clone $query)->whereHas('termAccount');
         $count = (clone $accounts)->count();
@@ -1456,7 +1532,7 @@ class ListEnrollments extends ListRecords
             });
     }
 
-    private function isAccounting(): bool
+    public function isAccounting(): bool
     {
         return auth()->user()?->hasRole(User::StaffRoleAccounting) ?? false;
     }

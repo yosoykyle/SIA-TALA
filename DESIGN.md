@@ -4,10 +4,10 @@ description: School-first academic operations with pure neutral Zinc surfaces, S
 colors:
   primary: '#2f7d3b'
   primary-deep: '#256331'
-  primary-dark-anchor: '#6acb7c'
+  primary-dark-anchor: '#6bc47c'
   on-primary: '#ffffff'
   link: '#1f5f2c'
-  dark-link: '#8de698'
+  dark-link: '#6bc47c'
   focus: '#a16207'
   canvas: '#f4f4f5'
   chrome: '#ececee'
@@ -17,16 +17,16 @@ colors:
   ink: '#18181b'
   muted: '#52525c'
   boundary: '#71717b'
-  dark-canvas: '#151619'
-  dark-chrome: '#1e2024'
-  dark-surface: '#27282c'
-  dark-surface-raised: '#303237'
-  dark-sunken: '#1b1c20'
-  dark-overlay: '#35373d'
-  dark-ink: '#f5f6f7'
-  dark-muted: '#c6c6ce'
-  dark-boundary: '#a1a1aa'
-  dark-focus: '#facc15'
+  dark-canvas: '#111215'
+  dark-chrome: '#16171b'
+  dark-surface: '#1b1c20'
+  dark-surface-raised: '#222328'
+  dark-sunken: '#15161a'
+  dark-overlay: '#24252b'
+  dark-ink: '#e4e4e7'
+  dark-muted: '#a1a1aa'
+  dark-boundary: '#6b6e78'
+  dark-focus: '#eab308'
 typography:
   body:
     fontFamily: "'Inter Variable', Inter, system-ui, sans-serif"
@@ -74,13 +74,18 @@ North Star: "Clear Institutional Operations"
 Rules:
 - The Control Meaning Rule. Primary commands and affirmative submissions use native green; Cancel or Close that exits without applying work uses neutral gray.
 - Alternating neutral surface tiers and card surface rule. Outer cards—including filter/scope cards such as `x-record-scope-bar` and `x-record-collection-controls`—keep a continuous raised `--tala-surface` body with hairline dividers (`border-block-start: 1px solid var(--tala-edge)`).
-- Canonical Profile Card (`<x-record-identity>`). The shared `<x-record-identity>` profile card style (initials/photo, name, institutional identity pill, subtle Servitech green surface accent, and learner journey art where appropriate) is the canonical profile card style across the system (reused across Student Hub Overview, Class Schedule, Users & Access modals/profiles, and Profile headers).
+- Canonical Profile Card (`<x-record-identity>`). The shared `<x-record-identity>` profile card style (initials/photo, name, institutional identity pill, subtle Servitech green surface accent, and crisp paper-plane geometry) is the canonical Paper-Plane Sheet / Identity Card motif across the system (reused across Student Hub Overview, Class Schedule, Users & Access modals/profiles, Profile ID cards, and Applicant Home greeting cards).
 - Unified Raised-Card Status & Advisory Callout. Status and advisory callouts (`.tala-warning-banner`, `<x-servitech-task-state>`, etc.) use a clean raised Neutral Zinc `--tala-surface` card with a `1px solid var(--tala-edge)` hairline border, subtle top rim, and a compact tinted semantic icon badge/status pill—avoiding muddy full-card amber/green washes, nested cards, or thick colored side-borders (`> 1px`).
 - Full-Width Segmented View Switchers & Native Buttons. Multi-view workspaces use full-width segmented view switchers (`<x-tala-navigation stretch>`) for 1-tap switching on mobile and desktop alongside consistent native Filament buttons (`<x-filament::button>`).
+- Canonical Atmospheric & Illustration Direction (Retire Scenery Previews). Prohibit large illustrative scenery backdrops (`<x-servitech-journey-scenery />` / full-bleed scenic art) across staff workspaces, term gates, and approval screens. Term and record gates (`x-servitech-term-gate`, `.tala-term-gate--compact`) stay clean, compact Neutral Zinc raised cards without scenic or ambient wash backdrops. Use the 3 approved motifs only where they belong: (1) **Aura Glow + Floating Trinket Backdrop** (`<x-tala-ambient-backdrop variant="auth|stage" />`) — subtle Servitech Green + Warm Gold radial aura glow with geometric and paper-plane trinkets on authentication screens, landing hero, and operation status stages, plus branded HTTP error pages (`403`–`5xx`, `resources/views/errors/layout.blade.php`, `public/css/tala-error.css`, `public/js/tala-error.js`) which share the Landing Page's 56px hairline grid + 28px dot-matrix DRY pattern tokens (`--tala-grid-line`, `--tala-dot-color` in `public/css/tala-foundation.css`), 3 organic roaming aurora ribbons tinted per error class, 6 peripheral corner trinkets, adaptive phone/widescreen framing, and synchronous `localStorage.getItem('theme')` Light/Dark/System parity; (2) **Paper-Plane Sheet / Identity Card** (`<x-record-identity>`, Profile ID card, Applicant Home greeting card) — clean neutral Zinc elevated sheet with crisp paper-plane geometry and subtle green accent; and (3) **Empty-State Illustration** (`<x-servitech-empty-state :illustrated="true" />` / `servitech-empty-state.webp`) — placed purposefully on true full-pane empty states (unfiltered empty queues, empty tables, zero-record history), omitted when search/filter produces zero matches (compact icon instead), and never crammed into inline table rows.
+- Zero-Redundancy Metric Rule. Never repeat the same counts in a top KPI strip AND again in workflow/directory cards on the same screen. Every metric appears once, right where the user acts on it (e.g., Accounting Overview uses a single compact summary bar + 4 daily queue cards + search + quiet Setup & directories).
+- Accounting Queues & Student Account Workspace (`Student accounts` & `Fee plans`). `Fee plans` and `Student accounts` queues open directly into full-width native Filament tables with an auto-loaded active term in a single unified `<x-record-scope-bar>` above the table (no split-screen left rail and no dead-end "Choose a term" gate). `Assessment reviews` includes only enrollments ready for Accounting to assess; `"Waiting for Registrar"` cases remain searchable under `All student accounts`. All five `Student accounts` queues share a single consolidated table-toolbar CSV control (`Export filtered CSV` when no rows are checked; `Export selected CSV` `BulkAction` when rows are checked). Opening a student account opens a full-width single-flow Student Account Workspace (`ViewEnrollment`, zero empty right-hand rail): `<x-record-identity>` with inline compact `.accounting-context-strip` (`Status`, `Term`, `Ref`, `Updated`), 4-column `.accounting-balance-bar` with two-tone action footer, full-width active review/OR banner when applicable, balanced 2-column (`1fr 1fr`) `Approved charges` + `Payment schedule` row, unified `Payments, coverage & receipts` ledger with footer CSV/correction actions (zero payment duplication, human-readable `verificationBasisLabel()`), single-header `Audit & review history`, balanced bottom `Subjects` / `TOR restrictions` row, and `Back to queue` / `Next in queue` in the header. Inline `<x-data-table>` wrappers (`.tala-data-table-scroll`) use `overflow-x: auto; overflow-y: clip; overscroll-behavior-y: auto` so wheel scrolling never traps over tables, and native modal containers (`public/css/tala-filament.css`) preserve dropdown popover overflow.
+- Shared Workspace Topbar Identity Pill & Reusable Disclosures. All seven role workspaces (`Student`, `Applicant`, `Registrar`, `Accounting`, `Faculty`, `Academic Head`, `System Admin`) render a shared raised pill in the workspace topbar (`Name` + green-tinted `Student Number` or `Role` badge, no redundant profile icon). Secondary collapsible disclosures (`Fee breakdown`, `How to pay`, `Confirmed schedule`, `Submitted receipts`, Pay Online guide) standardize on the branded `<x-supporting-details>` component (`resources/views/components/supporting-details.blade.php`, `.tala-supporting-details` in `public/css/tala-filament.css`) with a raised surface frame, circular chevron indicator, and hairline content divider.
+- Student Hub Mobile-First & Adaptive Workspace (`360px`/`390px`, `< 64rem`, & widescreen). Flat 5-item sidebar (`Overview`, `Class schedule`, `Enrollment`, `Grades`, `Fees and payments`) paired with `<x-tala-navigation stretch>` segmented switchers inside multi-view workspaces and unified `Student profile | Account & security` Profile tabs (`44px` coarse-pointer touch targets). Below `64rem`, the sticky Student Hub topbar pairs the raised `Name | Student Number` pill with an eagerly-mounted Notifications bell (`lazyLoadedDatabaseNotifications(false)`) and real user-avatar Account menu mirroring the exact 4 sidebar controls (`Theme switcher`, `Profile`, `Quick tour`, `Sign out`). `Overview` surfaces standing/status/year/section hero pills and expands into an adaptive 2-column Bento grid on widescreen; `Enrollment` uses Filament v5's native `.fi-sc-wizard-header` with clickable completed/current step jumps, a Program & Term context banner, raised `.student-enrollment-receipt` sub-cards, chronologically sorted classes with a full-width `Weekly | List` switcher, and a compact Pay Online modal with card-style Payment Method picker; `Class schedule` defaults to a 1-tap day-chip (`All days`, `Mon`–`Sun`) Agenda below `64rem`; `Study Plan` uses a 2×2 mobile / 4-column desktop summary strip; `Fees and payments` consolidates onto a single `.student-finance-hero` card + `<x-supporting-details>` `"How to pay"` disclosure with stacked payment-history cards at `<= 38rem`; `Student details` groups `Your studies`, `School record`, and 3-column `Contact details` tiles.
 Don't:
 - Treat historical prototype layouts or today's production screens as automatically approved compositions.
 - Force scheduling into a table-only view, or use a visual grid without an accessible equivalent.
-- Add decorative density, redundant cards, or arbitrary new theme elements that slow ordinary tasks.
+- Add decorative density, full-bleed illustrative scenery previews (`<x-servitech-journey-scenery />`), redundant KPI/metric cards, or arbitrary new theme elements that slow ordinary tasks.
 Do:
 - Lead visible school services and official documents with Servitech Institute Asia Inc.
 - Apply the shared school-first visual direction while refining terminology, workflow, hierarchy and components where evidence warrants it.

@@ -147,7 +147,7 @@ class CompletionAndTor extends Page implements HasTable
             return $status;
         }
         if ($request->officialOutputRestrictions->whereNull('resolved_at')->isNotEmpty()) {
-            return 'Accounting restriction';
+            return 'Payment hold';
         }
 
         return blank($this->torSignatory['name']) && blank($request->signatory_name)

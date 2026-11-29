@@ -7,6 +7,8 @@ use App\Filament\Applicant\Pages\Application as ApplicantApplication;
 use App\Filament\Applicant\Pages\Auth\ApplicantEmailVerification;
 use App\Filament\Components\AccessibleSidebar;
 use App\Filament\Pages\AssistedAdmissionApplication;
+use App\Filament\Pages\Auth\AccountSecurity;
+use App\Filament\Student\Pages\Profile as StudentProfilePage;
 use App\Models\User;
 use Caresome\FilamentAuthDesigner\Data\AuthPageConfig;
 use Caresome\FilamentAuthDesigner\Enums\MediaPosition;
@@ -171,6 +173,12 @@ class TalaPanelTheme
             ->sidebarCollapsibleOnDesktop()
             ->sidebarWidth('17rem')
             ->sidebarLivewireComponent(AccessibleSidebar::class)
+            ->bootUsing(function (Panel $bootedPanel): void {
+                if (! $bootedPanel->hasTopbar() && $bootedPanel->hasDatabaseNotifications()) {
+                    // Topbar-less panels mount notifications in the off-screen mobile drawer; keep them eager so mobile topbar triggers always find #database-notifications.
+                    $bootedPanel->lazyLoadedDatabaseNotifications(false);
+                }
+            })
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): HtmlString => new HtmlString('<script src="'.e(asset('js/tala-wizard.js')).'"></script>'), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
             ->renderHook(PanelsRenderHook::BODY_START, fn (): View => view('filament.components.skip-link'))
             ->renderHook(PanelsRenderHook::LAYOUT_END, fn (): View => view('filament.components.idle-countdown', ['panelId' => $panel->getId()]))
@@ -180,21 +188,30 @@ class TalaPanelTheme
                 self::isApplicantPanel($panel) => view('filament.components.applicant-topbar', [
                     'brand' => new HtmlString(self::brand($panel)->render()),
                     'person' => self::applicantName($panel),
+                    'roleLabel' => 'Applicant',
                 ])->render(),
                 self::isRegistrarWorkspace($panel) => view('filament.components.registrar-topbar', [
                     'brand' => new HtmlString(self::brand($panel)->render()),
                     'person' => self::staffName($panel),
+                    'roleLabel' => 'Registrar',
                 ])->render(),
                 self::otherStaffWorkspace($panel) !== null => view('filament.components.staff-workspace-topbar', [
                     'workspace' => self::otherStaffWorkspace($panel),
                     'brand' => new HtmlString(self::brand($panel)->render()),
                     'person' => self::staffName($panel),
+                    'roleLabel' => self::otherStaffRoleLabel($panel),
                 ])->render(),
                 self::isStudentPanel($panel) => view('filament.components.staff-workspace-topbar', [
                     'workspace' => 'student',
                     'brand' => new HtmlString(self::brand($panel)->render()),
                     'person' => self::staffName($panel),
+                    'user' => $panel->auth()->user(),
                     'studentNumber' => self::studentNumber($panel),
+                    'roleLabel' => self::studentNumber($panel) === null ? 'Student' : null,
+                    'studentTopbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
+                    'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                    'studentProfileUrl' => StudentProfilePage::getUrl(panel: 'student'),
+                    'accountProfileUrl' => AccountSecurity::getUrl(panel: 'student'),
                 ])->render(),
                 default => '',
             }))
@@ -274,6 +291,17 @@ class TalaPanelTheme
         };
     }
 
+    private static function otherStaffRoleLabel(Panel $panel): ?string
+    {
+        return match (self::selectedStaffContext($panel)) {
+            User::StaffRoleAccounting => 'Accounting',
+            User::StaffRoleFaculty => 'Faculty',
+            User::StaffRoleAcademicHead => 'Academic Head',
+            User::StaffRoleSystemSuperAdmin => 'System Admin',
+            default => null,
+        };
+    }
+
     /** Whether this panel/workspace renders a sticky top bar instead of the plain mobile-only brand identity. */
     private static function hasWorkspaceTopBar(Panel $panel): bool
     {
@@ -299,6 +327,23 @@ class TalaPanelTheme
         $number = $user->studentProfile?->student_number;
 
         return filled($number) ? (string) $number : null;
+    }
+
+    private static function unreadNotificationsCount(Panel $panel): int
+    {
+        if (self::isMandatoryMfaSetupRoute() || ! $panel->hasDatabaseNotifications()) {
+            return 0;
+        }
+
+        $user = $panel->auth()->user();
+
+        if (! $user instanceof User) {
+            return 0;
+        }
+
+        return (int) $user->unreadNotifications()
+            ->where('data->format', 'filament')
+            ->count();
     }
 
     private static function applicantName(Panel $panel): ?string

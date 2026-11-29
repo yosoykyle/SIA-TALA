@@ -25,6 +25,16 @@ class AcademicEnrollmentEffect
      */
     public function forStudent(StudentProfile $student, ?Term $term = null): array
     {
+        if ($student->lifecycle_status === StudentProfile::LifecycleCompleted
+            && $student->archived_at === null
+            && $student->merged_into_id === null) {
+            return [
+                'effect' => AcademicDecision::EffectAllowed,
+                'source' => 'Completed program lifecycle',
+                'reason' => 'Program requirements are already completed.',
+            ];
+        }
+
         if ($student->blocksEnrollmentByLifecycle()) {
             return [
                 'effect' => AcademicDecision::EffectBlocked,

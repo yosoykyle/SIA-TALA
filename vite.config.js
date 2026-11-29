@@ -43,6 +43,7 @@ export default defineConfig({
                 "resources/css/filament/tala/theme.css",
                 "resources/js/payment-proof-preview.js",
                 "resources/js/student-tour.js",
+                "resources/js/tala-quick-tour.js",
             ],
             refresh: true,
         }),

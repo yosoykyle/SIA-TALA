@@ -13,11 +13,41 @@ class FeePlanObligation extends Model
     /** @use HasFactory<FeePlanObligationFactory> */
     use HasFactory;
 
-    protected $fillable = ['fee_plan_id', 'sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'];
+    public const AllocationFixed = 'fixed';
+
+    public const AllocationPercentage = 'percentage';
+
+    public const AllocationBalance = 'balance';
+
+    /**
+     * @var array<string, mixed>
+     */
+    protected $attributes = [
+        'allocation_mode' => self::AllocationFixed,
+    ];
+
+    protected $fillable = [
+        'fee_plan_id',
+        'sequence',
+        'code',
+        'label',
+        'purpose',
+        'amount',
+        'allocation_mode',
+        'percentage',
+        'due_at',
+        'required_for_enrollment',
+    ];
 
     protected function casts(): array
     {
-        return ['sequence' => 'integer', 'amount' => 'decimal:2', 'due_at' => 'datetime', 'required_for_enrollment' => 'boolean'];
+        return [
+            'sequence' => 'integer',
+            'amount' => 'decimal:2',
+            'percentage' => 'decimal:2',
+            'due_at' => 'datetime',
+            'required_for_enrollment' => 'boolean',
+        ];
     }
 
     /** @return BelongsTo<FeePlan, $this> */

@@ -1,6 +1,6 @@
 @php
     $title = match ($kind) {
-        'payment' => $record->state === \App\Models\Payment::StateReversal ? 'Payment reversal' : ($record->evidence_status === 'verified' && $record->verified_at ? 'Verified payment' : 'Unverified payment claim'),
+        'payment' => $record->state === \App\Models\Payment::StateReversal ? 'Payment reversal' : ($record->evidence_status === 'verified' && $record->verified_at ? 'Verified payment' : 'Pending payment record'),
         'assessment' => $record->state === \App\Models\Assessment::StateActive ? 'Current assessment' : 'Earlier assessment',
         'proof' => 'Submitted receipt',
         'coverage' => 'Approved coverage',
@@ -32,7 +32,7 @@
                             'Payment reference' => $record->provider_reference,
                             'Verified by' => $record->verifier?->getFilamentName(),
                             'Verified at' => $record->verified_at ? \App\Actions\Finance\AccountingDisplay::dateTime($record->verified_at, fallback: 'Date not recorded') : null,
-                            'Verification basis' => $record->verification_basis,
+                            'Verification basis' => filled($record->verification_basis) ? \App\Actions\Finance\AccountingDisplay::verificationBasisLabel($record->verification_basis) : null,
                             'External check' => $record->external_check_reference,
                             'Official receipt' => $record->or_number,
                             'Reversal approval' => $record->reversal_authority_reference,
@@ -41,22 +41,16 @@
                         ])->filter(fn ($value): bool => filled($value));
                     @endphp
                     @if ($paymentFacts->isNotEmpty() || $record->allocations->isNotEmpty())
-                        <x-supporting-details summary="Audit details" inset>
-                            @if ($paymentFacts->isNotEmpty())
-                                <dl class="registrar-source-charges">
-                                    @foreach ($paymentFacts as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach
-                                </dl>
-                            @endif
-                            @foreach ($record->allocations as $allocation)<p>{{ $allocation->assessmentObligation?->label }} · {{ \App\Actions\Finance\AccountingDisplay::money($allocation->amount) }}</p>@endforeach
-                        </x-supporting-details>
+                        <dl class="accounting-inline-facts">
+                            @foreach ($paymentFacts as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach
+                        </dl>
+                        @foreach ($record->allocations as $allocation)<p class="accounting-payment-row__meta">{{ $allocation->assessmentObligation?->label }} · {{ \App\Actions\Finance\AccountingDisplay::money($allocation->amount) }}</p>@endforeach
                     @endif
                     @break
                 @case('assessment')
                     <p>{{ collect([\App\Actions\Finance\AccountingDisplay::assessmentBasisLabel($record->assessment_basis), $record->authority_reference, $record->authority_date ? \App\Actions\Finance\AccountingDisplay::date($record->authority_date) : null])->filter()->implode(' · ') }}</p>
                     @if ($record->lines->isNotEmpty())
-                        <x-supporting-details summary="Audit details" inset>
-                            <dl class="registrar-source-charges">@foreach ($record->lines as $line)<div><dt>{{ $line->description_snapshot }}</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::money($line->amount) }}</dd></div>@endforeach</dl>
-                        </x-supporting-details>
+                        <dl class="accounting-inline-facts">@foreach ($record->lines as $line)<div><dt>{{ $line->description_snapshot }}</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::money($line->amount) }}</dd></div>@endforeach</dl>
                     @endif
                     @if (data_get($record->source_snapshot, 'no_payment_required_authority_reference'))<p>No enrollment payment: {{ data_get($record->source_snapshot, 'no_payment_required_authority_reference') }}</p>@endif
                     @break
@@ -65,7 +59,7 @@
                     <p>Paid on {{ \App\Actions\Finance\AccountingDisplay::dateTime($record->paid_at, fallback: 'Date not recorded') }}</p>
                     <p>{{ collect($record->obligation_snapshot ?? [])->pluck('label')->filter()->implode(', ') }}</p>
                     @if ($record->reviewed_at)<p>{{ \App\Actions\Finance\AccountingDisplay::dateTime($record->reviewed_at, fallback: 'Date not recorded') }} · {{ $record->review_note }}</p>@endif
-                    @if ($record->possible_duplicate)<p>Possible duplicate: compare the original external source before verification.</p>@endif
+                    @if ($record->possible_duplicate)<p>Possible duplicate: check recorded payments before verifying.</p>@endif
                     @break
                 @case('coverage')
                     <p>{{ \App\Actions\Finance\AccountingDisplay::coverageCategoryLabel($record->category) }} · {{ $record->safe_source_description }}</p>
@@ -99,7 +93,7 @@
             @elseif ($kind === 'export' && $record->outcome === \App\Models\FinanceExport::OutcomeGenerated)
                 @if ((int) $record->initiated_by === (int) auth()->id())
                     <x-filament::link :href="route('finance.exports.download', $record)">Download recorded export</x-filament::link>
-                @else<p>Private file available to the Accounting user who generated it.</p>@endif
+                @else<p>Private file available only to the Accounting user who generated it.</p>@endif
             @endif
         </div>
     </td>

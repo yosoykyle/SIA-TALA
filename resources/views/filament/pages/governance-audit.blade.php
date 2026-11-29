@@ -86,7 +86,7 @@
 
         <p
             class="rounded-lg border px-3.5 py-2 text-xs"
-            style="border-color: var(--tala-edge); background: var(--tala-surface-subtle); color: var(--tala-muted);"
+            style="border-color: var(--tala-edge); background: var(--tala-surface-sunken); color: var(--tala-muted);"
             role="note"
             x-text="descriptions[selected] ?? ''"
         >

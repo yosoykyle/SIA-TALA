@@ -11,11 +11,16 @@ use App\Filament\Applicant\Pages\Auth\RegisterApplicant;
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\FacultyOverview;
+use App\Filament\Resources\Users\Tables\UsersTable;
+use App\Filament\Student\Pages\Profile as StudentProfilePage;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
+use App\Models\PendingEmailChange;
 use App\Models\StudentProfile;
+use App\Models\StudentProfileEvent;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\DisplayDateTime;
 use Filament\Actions\Testing\TestAction;
 use Filament\Auth\MultiFactor\Pages\SetUpRequiredMultiFactorAuthentication;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
@@ -528,7 +533,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             ->get(route('filament.student.auth.profile'))
             ->assertOk()
             ->assertSee('Profile')
-            ->assertSee('Student details')
+            ->assertSee('Student profile')
             ->assertSee('/student/student-profile')
             ->assertSee('Remember device')
             ->assertSee('Optional at sign-in')
@@ -1364,6 +1369,135 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
 
         Notification::assertSentToTimes($applicant, ResetPasswordNotification::class, 1);
         $this->assertNotNull($applicant->fresh()->getAppAuthenticationSecret());
+    }
+
+    public function test_multi_role_profile_renders_all_role_badges_four_access_security_facts_and_cross_panel_student_details_link(): void
+    {
+        $verifiedAt = now()->subDays(5)->setSeconds(0);
+        $lastSignInAt = now()->subHours(2)->setSeconds(0);
+        $expiresAt = now()->addHours(4)->setSeconds(0);
+
+        $multiRole = User::factory()->create([
+            'status' => User::StatusActive,
+            'email_verified_at' => $verifiedAt,
+            'last_successful_sign_in_at' => $lastSignInAt,
+        ]);
+        $multiRole->assignRole([User::StaffRoleFaculty, User::StaffRoleRegistrar, 'student']);
+        $multiRole->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $multiRole->saveAppAuthenticationRecoveryCodes(['multi-role-code']);
+        $multiRole->acknowledgeRecoveryCodeStorage();
+        StudentProfile::factory()->for($multiRole)->create();
+
+        PendingEmailChange::query()->create([
+            'user_id' => $multiRole->id,
+            'new_email' => 'pending-replacement@example.test',
+            'token_digest' => hash('sha256', 'pending-token'),
+            'expires_at' => $expiresAt,
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $this->actingAs($multiRole);
+        session()->put(WorkspaceContextResolver::SessionKey, User::StaffRoleFaculty);
+
+        $page = Livewire::test(AccountSecurity::class);
+        $identity = $page->instance()->profileIdentity();
+
+        $this->assertSame('Faculty', $identity['roleBadge']);
+        $this->assertSame(
+            ['registrar', 'faculty', 'student'],
+            array_column($identity['roleBadges'], 'role'),
+        );
+        foreach ($identity['roleBadges'] as $badge) {
+            $this->assertSame(UsersTable::roleLabel($badge['role']), $badge['label']);
+            $this->assertSame(UsersTable::roleColor($badge['role']), $badge['color']);
+            $this->assertSame(UsersTable::roleIcon($badge['role']), $badge['icon']);
+        }
+        $this->assertSame(StudentProfilePage::getUrl(panel: 'student'), $identity['studentProfileUrl']);
+
+        $page->assertSee('Registrar')
+            ->assertSee('Faculty')
+            ->assertSee('Student')
+            ->assertSee('Student details')
+            ->assertSee(StudentProfilePage::getUrl(panel: 'student'), false)
+            ->assertSee('Staff account email changes are managed by a System Administrator.')
+            ->assertSee('Account status')
+            ->assertSee('Active')
+            ->assertSee('Email verification')
+            ->assertSee('Verified · '.DisplayDateTime::format($verifiedAt, 'M j, Y'))
+            ->assertSee('Last sign-in')
+            ->assertSee(DisplayDateTime::format($lastSignInAt, 'M j, Y, g:i A'))
+            ->assertSee('Pending email change')
+            ->assertSee('pending-replacement@example.test · expires '.DisplayDateTime::format($expiresAt, 'M j, Y, g:i A'));
+
+        // Without active pending email changes, unverified/no-sign-in defaults render cleanly and omit Pending email change.
+        $freshApplicant = User::factory()->unverified()->create([
+            'status' => User::StatusVerificationRequired,
+            'last_successful_sign_in_at' => null,
+        ]);
+        $freshApplicant->assignRole('applicant');
+        PendingEmailChange::query()->create([
+            'user_id' => $freshApplicant->id,
+            'new_email' => 'expired-change@example.test',
+            'token_digest' => hash('sha256', 'expired-token'),
+            'expires_at' => now()->subMinute(),
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('applicant'));
+        $this->actingAs($freshApplicant);
+        session()->put(WorkspaceContextResolver::SessionKey, 'applicant');
+
+        Livewire::test(AccountSecurity::class)
+            ->assertSee('Account status')
+            ->assertSee('Verification required')
+            ->assertSee('Email verification')
+            ->assertSee('Not verified')
+            ->assertSee('Last sign-in')
+            ->assertSee('No sign-in recorded')
+            ->assertDontSee('Pending email change')
+            ->assertDontSee('expired-change@example.test')
+            ->assertDontSee('Student details');
+    }
+
+    public function test_student_details_page_provides_profile_security_link_remove_photo_parity_and_supporting_details_corrections(): void
+    {
+        Storage::fake('local');
+
+        $student = User::factory()->create(['status' => User::StatusActive]);
+        $student->assignRole('student');
+        $profile = StudentProfile::factory()->for($student)->create();
+        StudentProfileEvent::factory()->for($profile)->create([
+            'reason' => 'Corrected legal middle name from registrar source record.',
+            'effective_at' => '2026-09-01 10:00:00',
+        ]);
+
+        Filament::setCurrentPanel(Filament::getPanel('student'));
+        $this->actingAs($student);
+        session()->put(WorkspaceContextResolver::SessionKey, 'student');
+
+        $page = Livewire::test(StudentProfilePage::class)
+            ->assertSee('Account & security')
+            ->assertSee(AccountSecurity::getUrl(panel: 'student'), false)
+            ->assertSee('Recorded corrections')
+            ->assertSee('Corrected legal middle name from registrar source record.')
+            ->assertSeeHtml('tala-supporting-details')
+            ->assertSee('Upload photo')
+            ->assertDontSee('Remove photo')
+            ->callAction('changePhoto', [
+                'photo' => UploadedFile::fake()->image('student-avatar.png', 200, 200),
+            ])
+            ->assertHasNoActionErrors();
+
+        $savedPath = $student->fresh()->avatar_path;
+        $this->assertNotNull($savedPath);
+        Storage::disk('local')->assertExists($savedPath);
+
+        $page->assertSee('Change photo')
+            ->assertSee('Remove photo')
+            ->callAction('removePhoto')
+            ->assertHasNoActionErrors();
+
+        $this->assertNull($student->fresh()->avatar_path);
+        Storage::disk('local')->assertMissing($savedPath);
     }
 
     /**

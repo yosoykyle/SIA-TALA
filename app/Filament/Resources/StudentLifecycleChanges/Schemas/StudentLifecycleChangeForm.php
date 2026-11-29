@@ -54,7 +54,7 @@ class StudentLifecycleChangeForm
                         $set('enrollment_id', null);
                         $set('impact_confirmed', false);
                     }),
-            ])->extraAttributes(['class' => 'tala-record-picker servitech-journey-scene'])
+            ])->extraAttributes(['class' => 'tala-record-picker tala-term-gate--compact'])
                 ->visible(fn (Get $get): bool => blank($get('student_profile_id')))
                 ->dehydratedWhenHidden()->columnSpanFull(),
             SchemaView::make('filament.admin.student-lifecycle.identity')

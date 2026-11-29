@@ -123,11 +123,12 @@ class WorkspaceNavigationSearchTest extends TestCase
         $accounts = $items->first(fn ($item): bool => $item->getLabel() === 'Student accounts');
 
         $this->assertSame([
-            'All student accounts',
             'Assessment reviews',
             'Review receipts',
             'Waiting for payment',
             'Student status changes',
+            'All student accounts',
+            'TOR restrictions',
         ], collect($accounts->getChildItems())->map->getLabel()->values()->all());
 
         foreach ([
@@ -220,7 +221,7 @@ class WorkspaceNavigationSearchTest extends TestCase
     public static function otherStaffWorkspaces(): array
     {
         return [
-            'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Student accounts', 'Fee plans', 'Payment channels'], []],
+            'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Fee plans', 'Student accounts', 'Payment channels'], []],
             'Faculty' => [User::StaffRoleFaculty, ['Overview', 'My schedule', 'Academic calendar', 'My availability', 'Class list & grades'], []],
             'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight'], []],
             'System Administrator' => [User::StaffRoleSystemSuperAdmin, ['Users & Access', 'Public Content', 'System Health', 'Governance & Audit'], ['manage-faqs', 'manage-public-notices']],

@@ -55,10 +55,22 @@ class TAL96D4ASystemUxFoundationTest extends TestCase
             ->assertDontSee('Return to TALA home')
             ->assertSee('Error '.$status)
             ->assertSee(url('/'), false)
+            ->assertSee('data-tala-system-appearance', false)
+            ->assertSee("localStorage.getItem('theme')", false)
             ->assertSee(asset('css/tala-error.css'), false)
             ->assertDontSee('TAL96D4A internal diagnostic');
 
         $response->assertDontSee('Powered by TALA');
+    }
+
+    public function test_error_stylesheet_honors_explicit_dark_and_light_appearance_preferences(): void
+    {
+        $css = file_get_contents(public_path('css/tala-error.css'));
+
+        $this->assertIsString($css);
+        $this->assertStringContainsString(":root:is(.dark, [data-tala-appearance='dark'])", $css);
+        $this->assertStringContainsString(":root:not([data-tala-appearance='light'])", $css);
+        $this->assertStringNotContainsString('@media (prefers-color-scheme: light)', $css);
     }
 
     public function test_an_unmatched_browser_route_uses_the_branded_not_found_page(): void

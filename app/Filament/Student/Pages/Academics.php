@@ -7,7 +7,6 @@ use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\AcademicYearGwaProjection;
 use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
-use App\Actions\Academics\ExaminationPeriodProjection;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Academics\TermWeightedAverageProjection;
 use App\Actions\Academics\YearLevelStanding;
@@ -79,13 +78,15 @@ class Academics extends Page
     /** @return array<string|int, string> */
     public function getBreadcrumbs(): array
     {
-        return in_array($this->academicView, ['record', 'current'], true)
-            ? [Dashboard::getUrl(panel: 'student') => 'Overview', 'Grades']
-            : [
+        return match ($this->academicView) {
+            'plan' => [Dashboard::getUrl(panel: 'student') => 'Overview', 'Study plan'],
+            'graduation' => [
                 Dashboard::getUrl(panel: 'student') => 'Overview',
                 static::getUrl(panel: 'student') => 'Grades',
                 $this->getTitle(),
-            ];
+            ],
+            default => [Dashboard::getUrl(panel: 'student') => 'Overview', 'Grades'],
+        };
     }
 
     /** @return list<Action> */
@@ -181,7 +182,6 @@ class Academics extends Page
             && $result['course_enrollment']->is_current
             && $result['course_enrollment']->status === CourseEnrollment::StatusActive);
         $historicalResults = $results->except($currentResults->keys()->all());
-        $examinationTerm = $currentEnrollment?->term ?? $terms->first();
         $termAverageProjection = app(TermWeightedAverageProjection::class);
         $academicYearGwaProjection = app(AcademicYearGwaProjection::class);
         $termAverages = $terms->mapWithKeys(fn ($term): array => [
@@ -219,7 +219,7 @@ class Academics extends Page
                 $yearLevelLabel = $this->termYearLevelLabel($yearLevelValue);
                 $ayLabel = trim((string) ($first['academic_year_label'] ?? $first['term']?->academicYear?->label ?? ''));
                 $ayLabel = $ayLabel !== '' ? $ayLabel : null;
-                $subtitle = collect([$yearLevelLabel, $ayLabel])->filter()->implode(' · ');
+                $subtitle = $yearLevelLabel;
                 $average = $termAverageProjection->forPeriodResults($periodResults, $label);
                 $average['label'] = 'Term GPA';
 
@@ -251,10 +251,17 @@ class Academics extends Page
 
         $completion = $this->academicView === 'graduation' ? app(CompletionReadinessProjection::class)->forStudent($student) : null;
         $curriculum = app(CurriculumEvaluation::class)->forStudent($student);
+        $isCompletedStudent = $student->lifecycle_status === StudentProfile::LifecycleCompleted
+            && $student->archived_at === null
+            && $student->merged_into_id === null;
         $guidance = app(AcademicEnrollmentGuidance::class)->forStudent($student);
+        if ($isCompletedStudent) {
+            $guidance['needs_attention'] = false;
+        }
 
         return [
             'student' => $student,
+            'isCompletedStudent' => $isCompletedStudent,
             'studyContext' => app(StudentStudyContext::class)->forStudent($this->actor()),
             'hasPriorCredits' => $results->contains(fn (array $result): bool => ($result['prior_credit'] ?? null) instanceof PriorAcademicCredit),
             'results' => $results,
@@ -267,7 +274,6 @@ class Academics extends Page
             'historicalResults' => $historicalResults,
             'termAverages' => $termAverages,
             'termYearLevels' => $termYearLevels,
-            'examinationPeriod' => app(ExaminationPeriodProjection::class)->forTerm($examinationTerm),
             'cumulative' => app(CumulativeGwaProjection::class)->forStudent($student),
             'curriculum' => $curriculum,
             'curriculumGroups' => collect($curriculum['required'])->groupBy(fn (array $row): string => $this->yearLevelLabel($row['curriculum_entry']->year_level) ?? 'Year not recorded')
@@ -288,8 +294,12 @@ class Academics extends Page
                     ->get(['id', 'external_competency_requirement_id', 'outcome', 'assessment_date', 'recorded_at', 'is_current']) : collect(),
             'enrollmentUrl' => Enrollment::getUrl(array_filter(['term' => $guidance['term_id']]), panel: 'student'),
             'completion' => $completion,
-            'graduationApplications' => $student->graduationApplications()->latest('version')->get(),
-            'degreeConferrals' => $student->degreeConferrals()->latest('version')->get(),
+            'graduationApplications' => $this->academicView === 'graduation'
+                ? $student->graduationApplications()->latest('version')->get()
+                : collect(),
+            'degreeConferrals' => $this->academicView === 'graduation'
+                ? $student->degreeConferrals()->latest('version')->get()
+                : collect(),
         ];
     }
 

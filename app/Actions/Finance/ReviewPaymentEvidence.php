@@ -167,7 +167,7 @@ class ReviewPaymentEvidence
             throw new AuthorizationException('Only Accounting staff may review submitted receipts.');
         }
 
-        return DB::transaction(function () use ($evidence, $actor, $safeReason): PaymentEvidenceVersion {
+        $rejected = DB::transaction(function () use ($evidence, $actor, $safeReason): PaymentEvidenceVersion {
             $locked = PaymentEvidenceVersion::query()->whereKey($evidence->id)->lockForUpdate()->firstOrFail();
             if ($locked->state !== PaymentEvidenceVersion::StateSubmitted) {
                 throw ValidationException::withMessages(['evidence' => 'Only submitted evidence may be rejected.']);
@@ -176,5 +176,9 @@ class ReviewPaymentEvidence
 
             return $locked->refresh();
         }, attempts: 3);
+
+        app(AccountingNotificationService::class)->notifyReceiptRejected($rejected);
+
+        return $rejected;
     }
 }

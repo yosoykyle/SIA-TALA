@@ -616,7 +616,7 @@ class ScheduleView extends Page
     }
 
     /**
-     * @return list<array{course_code:string,course_title:string,section_code:string,units:string,faculty:string,note:string}>
+     * @return list<array{course_code:string,course_title:string,section_code:string,has_section:bool,units:string,faculty:string,note:string}>
      */
     private function externallyArrangedClasses(Enrollment $enrollment): array
     {
@@ -665,6 +665,7 @@ class ScheduleView extends Page
                     'course_code' => (string) ($course?->code ?? 'Subject'),
                     'course_title' => (string) ($specification?->title ?? $course?->code ?? 'Externally arranged subject'),
                     'section_code' => (string) ($registration->section?->code ?: 'Not sectioned'),
+                    'has_section' => filled($registration->section?->code),
                     'units' => $specification?->credit_units !== null
                         ? rtrim(rtrim(number_format((float) $specification->credit_units, 2, '.', ''), '0'), '.').' units'
                         : '—',

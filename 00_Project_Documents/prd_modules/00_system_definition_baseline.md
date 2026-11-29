@@ -149,7 +149,7 @@ Approved workspace map:
 - **Applicant:** Home, Application, and contextual Requirements
 - **Student:** Home (Overview), Enrollment, Academics, and Finance (Fees and payments), with contextual **Student details** (`/student/student-profile`, reached from **Profile** quick actions) and account-menu **Profile** (`/student/account-profile`)
 - **Registrar:** Admissions; Catalog & Curricula; Term Planning; Students & Enrollment; Grades & Completion
-- **Accounting:** Student Accounts with its work overview (`Review receipts`), Accounts, Receipts, Payment Exceptions, and Student status changes, including contextual TOR restrictions; Fee Plans and Payment channels for multi-account digital and campus cashier setup
+- **Accounting:** Overview and Student Accounts (`Assessment reviews`, `Review receipts`, `Waiting for payment`, `Student status changes`, `All student accounts`, and contextual `TOR restrictions`); Fee Plans (fixed and per-unit charges with fixed/percentage/balance schedules) and Payment channels for multi-account digital and campus cashier setup
 - **Faculty:** Schedule & Availability, with My Schedule and My Availability sibling tasks; Grade Rosters
 - **Academic Head:** read-only Academic Oversight for understanding academic readiness, inspecting source-owned exceptions, and tracing calendar, curriculum, timetable, grade/progress, lifecycle and completion evidence to its responsible office. The landing surface prioritizes relevant findings and direct domain drill-ins rather than the Registrar's preparation sequence. Institutional approval remains outside TALA where the owning PRD specifies it; inspection grants no producer action.
 - **System Administrator:** Users & Access; Public Content; System Health; Governance & Audit

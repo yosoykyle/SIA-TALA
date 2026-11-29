@@ -1,4 +1,6 @@
 :root {
+    color-scheme: light;
+    accent-color: var(--tala-brand);
     --tala-brand: #2f7d3b;
     --tala-brand-fill: #2f7d3b;
     --tala-brand-strong: #256331;
@@ -24,6 +26,8 @@
     --tala-edge: rgb(9 9 11 / 12%);
     --tala-edge-strong: rgb(9 9 11 / 20%);
     --tala-rim: rgb(255 255 255 / 55%);
+    --tala-grid-line: rgb(24 24 27 / 4.5%);
+    --tala-dot-color: rgb(24 24 27 / 11%);
     --tala-selected-edge: color-mix(in srgb, var(--primary-600, #2f7d3b) 28%, transparent);
     --tala-card-radius: 0.75rem;
     --tala-control-radius: 0.5rem;
@@ -72,46 +76,50 @@
 }
 
 :root.dark,
-:root[data-bs-theme='dark'] {
-    --tala-canvas: #151619;
-    --tala-chrome: #1e2024;
-    --tala-chrome-divider: rgb(255 255 255 / 8%);
-    --tala-surface: #27282c;
-    --tala-surface-raised: #303237;
-    --tala-surface-sunken: #1b1c20;
-    --tala-overlay: #35373d;
-    --tala-text: #f5f6f7;
-    --tala-muted: #c6c6ce;
-    --tala-border: #52525b;
-    --tala-control-border: #a1a1aa;
-    --tala-edge: rgb(255 255 255 / 12%);
-    --tala-edge-strong: rgb(255 255 255 / 20%);
-    --tala-rim: rgb(255 255 255 / 16%);
-    --tala-selected-edge: color-mix(in srgb, var(--primary-400, #6acb7c) 35%, transparent);
-    --tala-shadow-surface: 0 1px 2px rgb(0 0 0 / 25%), 0 8px 20px -10px rgb(0 0 0 / 30%);
-    --tala-shadow-detail: 0 1px 2px rgb(0 0 0 / 15%);
-    --tala-shadow-overlay: 0 2px 6px rgb(0 0 0 / 40%), 0 20px 48px -12px rgb(0 0 0 / 70%);
+:root[data-bs-theme='dark'],
+:root[data-tala-appearance='dark'] {
+    color-scheme: dark;
+    --tala-canvas: #111215;
+    --tala-chrome: #16171b;
+    --tala-chrome-divider: rgb(255 255 255 / 6%);
+    --tala-surface: #1b1c20;
+    --tala-surface-raised: #222328;
+    --tala-surface-sunken: #15161a;
+    --tala-overlay: #24252b;
+    --tala-text: #e4e4e7;
+    --tala-muted: #a1a1aa;
+    --tala-border: #2e3038;
+    --tala-control-border: #6b6e78;
+    --tala-edge: rgb(255 255 255 / 7%);
+    --tala-edge-strong: rgb(255 255 255 / 12%);
+    --tala-rim: rgb(255 255 255 / 5%);
+    --tala-grid-line: rgb(245 246 247 / 4%);
+    --tala-dot-color: rgb(245 246 247 / 9.5%);
+    --tala-selected-edge: color-mix(in srgb, var(--primary-400, #6bc47c) 35%, transparent);
+    --tala-shadow-surface: 0 1px 2px rgb(0 0 0 / 28%), 0 8px 20px -10px rgb(0 0 0 / 36%);
+    --tala-shadow-detail: 0 1px 2px rgb(0 0 0 / 20%);
+    --tala-shadow-overlay: 0 2px 6px rgb(0 0 0 / 45%), 0 20px 48px -12px rgb(0 0 0 / 72%);
     --tala-shadow-seated: 0 0 #0000;
     --tala-inset-well: inset 0 1px 2px rgb(0 0 0 / 35%);
     --tala-rim-inset: inset 0 1px 0 var(--tala-rim);
 
-    --tala-focus: #facc15;
-    --tala-brand-fill: #6acb7c;
-    --tala-link: #8de698;
-    --tala-brand-tint: #23422d;
-    --tala-on-brand-tint: #dff5e4;
-    --tala-brand-foreground: #8de698;
-    --tala-control-icon: #c6c6ce;
-    --tala-status-success-fg: var(--success-400, #4ade80);
+    --tala-focus: #eab308;
+    --tala-brand-fill: #2f7d3b;
+    --tala-link: #6bc47c;
+    --tala-brand-tint: #1a2d1f;
+    --tala-on-brand-tint: #c8ebd0;
+    --tala-brand-foreground: #6bc47c;
+    --tala-control-icon: #a1a1aa;
+    --tala-status-success-fg: var(--success-400, #6bc47c);
     --tala-status-success-bg: color-mix(in srgb, var(--tala-status-success-fg) 12%, var(--tala-surface));
-    --tala-status-success-border: color-mix(in srgb, var(--tala-status-success-fg) 35%, var(--tala-edge));
-    --tala-status-warning-fg: var(--warning-300, #fcd34d);
-    --tala-status-warning-icon: var(--warning-400, #fbbf24);
+    --tala-status-success-border: color-mix(in srgb, var(--tala-status-success-fg) 32%, var(--tala-edge));
+    --tala-status-warning-fg: var(--warning-300, #f5c352);
+    --tala-status-warning-icon: var(--warning-400, #eab308);
     --tala-status-warning-bg: color-mix(in srgb, var(--warning-500, #f59e0b) 14%, var(--tala-surface));
-    --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #fbbf24) 35%, var(--tala-edge));
-    --tala-status-danger-fg: var(--danger-400, #f87171);
+    --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #eab308) 32%, var(--tala-edge));
+    --tala-status-danger-fg: var(--danger-400, #f27474);
     --tala-status-danger-bg: color-mix(in srgb, var(--tala-status-danger-fg) 12%, var(--tala-surface));
-    --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 35%, var(--tala-edge));
+    --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 32%, var(--tala-edge));
     --tala-status-neutral-fg: var(--tala-muted);
 }
 
@@ -701,92 +709,50 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 .tala-access-help a, .tala-access-text-button { display: inline-flex; align-items: center; min-block-size: 2.5rem; color: var(--tala-link); text-decoration: underline; text-underline-offset: 0.2em; }
 .tala-access-page :focus-visible { outline: 2px solid var(--tala-focus-ring); outline-offset: 2px; }
 
-:root.dark[data-tala-system-appearance],
-:root[data-tala-appearance="dark"] {
-    color-scheme: dark;
-    --tala-canvas: #151619;
-    --tala-chrome: #1e2024;
-    --tala-chrome-divider: rgb(255 255 255 / 8%);
-    --tala-surface: #27282c;
-    --tala-surface-raised: #303237;
-    --tala-surface-sunken: #1b1c20;
-    --tala-overlay: #35373d;
-    --tala-text: #f5f6f7;
-    --tala-muted: #c6c6ce;
-    --tala-border: #52525b;
-    --tala-control-border: #a1a1aa;
-    --tala-edge: rgb(255 255 255 / 12%);
-    --tala-edge-strong: rgb(255 255 255 / 20%);
-    --tala-rim: rgb(255 255 255 / 16%);
-    --tala-selected-edge: color-mix(in srgb, var(--primary-400, #6acb7c) 35%, transparent);
-    --tala-shadow-surface: 0 1px 2px rgb(0 0 0 / 25%), 0 8px 20px -10px rgb(0 0 0 / 30%);
-    --tala-shadow-detail: 0 1px 2px rgb(0 0 0 / 15%);
-    --tala-shadow-overlay: 0 2px 6px rgb(0 0 0 / 40%), 0 20px 48px -12px rgb(0 0 0 / 70%);
-    --tala-shadow-seated: 0 0 #0000;
-    --tala-inset-well: inset 0 1px 2px rgb(0 0 0 / 35%);
-    --tala-rim-inset: inset 0 1px 0 var(--tala-rim);
-
-    --tala-focus: #facc15;
-    --tala-link: #8de698;
-    --tala-brand-tint: #23422d;
-    --tala-on-brand-tint: #dff5e4;
-    --tala-brand-foreground: #8de698;
-    --tala-control-icon: #c6c6ce;
-    --tala-status-success-fg: var(--success-400, #4ade80);
-    --tala-status-success-bg: color-mix(in srgb, var(--tala-status-success-fg) 12%, var(--tala-surface));
-    --tala-status-success-border: color-mix(in srgb, var(--tala-status-success-fg) 35%, var(--tala-edge));
-    --tala-status-warning-fg: var(--warning-300, #fcd34d);
-    --tala-status-warning-icon: var(--warning-400, #fbbf24);
-    --tala-status-warning-bg: color-mix(in srgb, var(--warning-500, #f59e0b) 14%, var(--tala-surface));
-    --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #fbbf24) 35%, var(--tala-edge));
-    --tala-status-danger-fg: var(--danger-400, #f87171);
-    --tala-status-danger-bg: color-mix(in srgb, var(--tala-status-danger-fg) 12%, var(--tala-surface));
-    --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 35%, var(--tala-edge));
-    --tala-status-neutral-fg: var(--tala-muted);
-}
-
 @media (prefers-color-scheme: dark) {
     :root[data-tala-system-appearance]:not([data-tala-appearance="light"]) {
         color-scheme: dark;
-        --tala-canvas: #151619;
-        --tala-chrome: #1e2024;
-        --tala-chrome-divider: rgb(255 255 255 / 8%);
-        --tala-surface: #27282c;
-        --tala-surface-raised: #303237;
-        --tala-surface-sunken: #1b1c20;
-        --tala-overlay: #35373d;
-        --tala-text: #f5f6f7;
-        --tala-muted: #c6c6ce;
-        --tala-border: #52525b;
-        --tala-control-border: #a1a1aa;
-        --tala-edge: rgb(255 255 255 / 12%);
-        --tala-edge-strong: rgb(255 255 255 / 20%);
-        --tala-rim: rgb(255 255 255 / 16%);
-        --tala-selected-edge: color-mix(in srgb, var(--primary-400, #6acb7c) 35%, transparent);
-        --tala-shadow-surface: 0 1px 2px rgb(0 0 0 / 25%), 0 8px 20px -10px rgb(0 0 0 / 30%);
-        --tala-shadow-detail: 0 1px 2px rgb(0 0 0 / 15%);
-        --tala-shadow-overlay: 0 2px 6px rgb(0 0 0 / 40%), 0 20px 48px -12px rgb(0 0 0 / 70%);
+        --tala-canvas: #111215;
+        --tala-chrome: #16171b;
+        --tala-chrome-divider: rgb(255 255 255 / 6%);
+        --tala-surface: #1b1c20;
+        --tala-surface-raised: #222328;
+        --tala-surface-sunken: #15161a;
+        --tala-overlay: #24252b;
+        --tala-text: #e4e4e7;
+        --tala-muted: #a1a1aa;
+        --tala-border: #2e3038;
+        --tala-control-border: #6b6e78;
+        --tala-edge: rgb(255 255 255 / 7%);
+        --tala-edge-strong: rgb(255 255 255 / 12%);
+        --tala-rim: rgb(255 255 255 / 5%);
+        --tala-grid-line: rgb(245 246 247 / 4%);
+        --tala-dot-color: rgb(245 246 247 / 9.5%);
+        --tala-selected-edge: color-mix(in srgb, var(--primary-400, #6bc47c) 35%, transparent);
+        --tala-shadow-surface: 0 1px 2px rgb(0 0 0 / 28%), 0 8px 20px -10px rgb(0 0 0 / 36%);
+        --tala-shadow-detail: 0 1px 2px rgb(0 0 0 / 20%);
+        --tala-shadow-overlay: 0 2px 6px rgb(0 0 0 / 45%), 0 20px 48px -12px rgb(0 0 0 / 72%);
         --tala-shadow-seated: 0 0 #0000;
         --tala-inset-well: inset 0 1px 2px rgb(0 0 0 / 35%);
         --tala-rim-inset: inset 0 1px 0 var(--tala-rim);
 
-        --tala-focus: #facc15;
-        --tala-brand-fill: #6acb7c;
-        --tala-link: #8de698;
-        --tala-brand-tint: #23422d;
-        --tala-on-brand-tint: #dff5e4;
-        --tala-brand-foreground: #8de698;
-        --tala-control-icon: #c6c6ce;
-        --tala-status-success-fg: var(--success-400, #4ade80);
+        --tala-focus: #eab308;
+        --tala-brand-fill: #2f7d3b;
+        --tala-link: #6bc47c;
+        --tala-brand-tint: #1a2d1f;
+        --tala-on-brand-tint: #c8ebd0;
+        --tala-brand-foreground: #6bc47c;
+        --tala-control-icon: #a1a1aa;
+        --tala-status-success-fg: var(--success-400, #6bc47c);
         --tala-status-success-bg: color-mix(in srgb, var(--tala-status-success-fg) 12%, var(--tala-surface));
-        --tala-status-success-border: color-mix(in srgb, var(--tala-status-success-fg) 35%, var(--tala-edge));
-        --tala-status-warning-fg: var(--warning-300, #fcd34d);
-        --tala-status-warning-icon: var(--warning-400, #fbbf24);
+        --tala-status-success-border: color-mix(in srgb, var(--tala-status-success-fg) 32%, var(--tala-edge));
+        --tala-status-warning-fg: var(--warning-300, #f5c352);
+        --tala-status-warning-icon: var(--warning-400, #eab308);
         --tala-status-warning-bg: color-mix(in srgb, var(--warning-500, #f59e0b) 14%, var(--tala-surface));
-        --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #fbbf24) 35%, var(--tala-edge));
-        --tala-status-danger-fg: var(--danger-400, #f87171);
+        --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #eab308) 32%, var(--tala-edge));
+        --tala-status-danger-fg: var(--danger-400, #f27474);
         --tala-status-danger-bg: color-mix(in srgb, var(--tala-status-danger-fg) 12%, var(--tala-surface));
-        --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 35%, var(--tala-edge));
+        --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 32%, var(--tala-edge));
         --tala-status-neutral-fg: var(--tala-muted);
     }
 }
@@ -2145,11 +2111,11 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-irregular-reasons__item--returnee,
 .tala-irregular-reasons__item--shiftee {
-    border-inline-start-color: var(--info-600, #0284c7);
+    border-inline-start-color: var(--info-600, #52525c);
 }
 .dark .tala-irregular-reasons__item--returnee,
 .dark .tala-irregular-reasons__item--shiftee {
-    border-inline-start-color: var(--info-400, #38bdf8);
+    border-inline-start-color: var(--info-400, #a1a1aa);
 }
 .tala-irregular-reasons__item-head {
     display: flex;
@@ -2215,7 +2181,7 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 .tala-checklist__fix{font-weight:600;text-decoration:underline;}
 .tala-home-updates__list{display:grid;gap:.75rem;margin:0;padding:0;list-style:none;}
 .tala-home-updates__item{display:grid;grid-template-columns:.625rem minmax(0,1fr);gap:.625rem;align-items:start;}
-.tala-home-updates__dot{inline-size:.5rem;block-size:.5rem;margin-block-start:.375rem;border-radius:999px;background:var(--gray-400,#9ca3af);}
+.tala-home-updates__dot{inline-size:.5rem;block-size:.5rem;margin-block-start:.375rem;border-radius:999px;background:var(--gray-400,#a1a1aa);}
 .tala-home-updates__dot--success{background:var(--success-600,#16a34a);}
 .tala-home-updates__dot--warning{background:var(--warning-500,#f59e0b);}
 .tala-home-updates__dot--danger{background:var(--danger-600,#dc2626);}

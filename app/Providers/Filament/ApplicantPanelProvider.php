@@ -39,9 +39,11 @@ use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Foundation\Vite;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class ApplicantPanelProvider extends PanelProvider
@@ -131,6 +133,18 @@ class ApplicantPanelProvider extends PanelProvider
                     ]);
                 },
             )
+            ->renderHook(
+                PanelsRenderHook::CONTENT_START,
+                fn (): HtmlString => auth()->check() && ! TalaPanelTheme::isMandatoryMfaSetupRoute()
+                    ? new HtmlString(view('filament.components.tala-quick-tour', ['role' => 'applicant'])->render())
+                    : new HtmlString(''),
+            )
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_AFTER,
+                fn (): HtmlString => auth()->check() && ! TalaPanelTheme::isMandatoryMfaSetupRoute()
+                    ? app(Vite::class)(['resources/js/tala-quick-tour.js'])
+                    : new HtmlString(''),
+            )
             ->discoverResources(in: app_path('Filament/Applicant/Resources'), for: 'App\Filament\Applicant\Resources')
             ->discoverPages(in: app_path('Filament/Applicant/Pages'), for: 'App\Filament\Applicant\Pages')
             ->pages([
@@ -148,6 +162,26 @@ class ApplicantPanelProvider extends PanelProvider
                 ]);
             })
             ->userMenuItems([
+                'quick_tour' => Action::make('quick_tour')
+                    ->label('Quick tour')
+                    ->icon(Heroicon::OutlinedSparkles)
+                    ->sort(-1)
+                    ->url(null)
+                    ->postToUrl(false)
+                    ->visible(fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute())
+                    ->alpineClickHandler(<<<'JS'
+                        close();
+                        const mobile = window.innerWidth < 1024;
+                        if (mobile && $store?.sidebar?.isOpen) {
+                            $store.sidebar.close();
+                        }
+                        $nextTick(() => {
+                            const trigger = mobile
+                                ? document.querySelector('.fi-layout-sidebar-toggle-btn, .fi-topbar-open-sidebar-btn')
+                                : ($el.closest('.fi-user-menu')?.querySelector('.fi-user-menu-trigger') ?? document.querySelector('.fi-user-menu-trigger'));
+                            window.dispatchEvent(new CustomEvent('tala:start-quick-tour', { detail: { returnFocusEl: trigger } }));
+                        });
+                        JS),
                 'history' => Action::make('history')
                     ->label("Applicant's History")
                     ->icon(Heroicon::OutlinedClock)

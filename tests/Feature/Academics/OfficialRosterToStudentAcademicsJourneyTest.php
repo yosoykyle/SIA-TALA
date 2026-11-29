@@ -2385,7 +2385,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $this->assertSame(2, $headings->length);
         $levelsByTerm = [];
         foreach ($headings as $heading) {
-            $term = trim($xpath->query('.//h2', $heading)->item(0)->textContent);
+            $term = trim($xpath->query('.//h3', $heading)->item(0)->textContent);
             $levelsByTerm[$term] = trim($xpath->query('.//p', $heading)->item(0)->textContent);
         }
         $this->assertStringContainsString('Second Year', $levelsByTerm['Second Semester']);

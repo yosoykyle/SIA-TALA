@@ -2,16 +2,14 @@
 
 namespace App\Actions\Finance;
 
+use App\Models\Enrollment;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\File;
@@ -133,35 +131,9 @@ class SubmitPaymentEvidence
 
         $formattedAmount = 'PHP '.number_format((float) $this->money->normalize($claimedAmount), 2);
         $actorName = (string) $actor->name;
-        DB::afterCommit(function () use ($formattedAmount, $actorName): void {
-            $accountingStaff = User::query()
-                ->where('status', User::StatusActive)
-                ->whereHas('roles', fn ($query) => $query->where('name', User::StaffRoleAccounting))
-                ->get();
-
-            if ($accountingStaff->isEmpty()) {
-                return;
-            }
-
-            $receiptsUrl = Route::has('filament.admin.resources.enrollments.index')
-                ? route('filament.admin.resources.enrollments.index', ['activeTab' => 'payment_proof'])
-                : null;
-
-            $notification = Notification::make()
-                ->title('New payment receipt submitted')
-                ->body("{$actorName} submitted a {$formattedAmount} payment receipt for verification.")
-                ->info();
-
-            if ($receiptsUrl !== null) {
-                $notification->actions([
-                    Action::make('reviewReceipts')
-                        ->label('Review receipts')
-                        ->url($receiptsUrl),
-                ]);
-            }
-
-            $notification->sendToDatabase($accountingStaff);
-        });
+        if ($account->enrollment instanceof Enrollment) {
+            app(AccountingNotificationService::class)->notifyReceiptSubmitted($account->enrollment, $actorName, $formattedAmount);
+        }
 
         return $evidence;
     }

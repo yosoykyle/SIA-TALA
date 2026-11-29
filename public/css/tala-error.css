@@ -1,8 +1,12 @@
 :root {
-    color-scheme: light dark;
+    color-scheme: light;
     font-family: var(--tala-font-body, system-ui), sans-serif;
-    background: #f4f4f5;
-    color: #18181b;
+    background: var(--tala-canvas, #f4f4f5);
+    color: var(--tala-text, #18181b);
+    --tala-error-body-glow: rgb(47 125 59 / 14%);
+    --tala-error-stage-copy: #27272a;
+    --tala-error-stage-guidance: #27272a;
+    --tala-error-stage-status: #3f3f46;
 }
 
 * {
@@ -14,11 +18,13 @@ body {
     min-height: 100svh;
     margin: 0;
     background:
-        radial-gradient(circle at top left, rgb(47 125 59 / 14%), transparent 34rem),
-        #f4f4f5;
+        radial-gradient(circle at top left, var(--tala-error-body-glow), transparent 34rem),
+        var(--tala-canvas, #f4f4f5);
 }
 
 .error-shell {
+    position: relative;
+    z-index: 1;
     display: grid;
     min-height: 100svh;
     place-items: center;
@@ -28,9 +34,9 @@ body {
 .error-card {
     width: min(100%, 36rem);
     padding: clamp(1.25rem, 4vw, 2rem);
-    border: 1px solid #d4d4d8;
+    border: 1px solid var(--tala-border, #d4d4d8);
     border-radius: 1.25rem;
-    background: #ffffff;
+    background: var(--tala-surface, #ffffff);
     box-shadow: 0 1.5rem 4rem rgb(9 9 11 / 12%);
 }
 
@@ -39,13 +45,13 @@ body {
     align-items: center;
     min-height: 2.75rem;
     gap: 0.75rem;
-    color: #18181b;
+    color: var(--tala-text, #18181b);
     text-decoration: none;
 }
 
 .status-code {
     margin: 1.5rem 0 0.5rem;
-    color: #1f5f2c;
+    color: var(--tala-link, #1f5f2c);
     font-size: 0.875rem;
     font-weight: 700;
     letter-spacing: 0.08em;
@@ -63,7 +69,7 @@ h1 {
 .summary {
     max-width: 58ch;
     margin: 1rem 0 0;
-    color: #52525c;
+    color: var(--tala-muted, #52525c);
     font-size: 1.0625rem;
     line-height: 1.7;
 }
@@ -71,9 +77,9 @@ h1 {
 .next-step {
     margin: 1.25rem 0;
     padding: 1rem 1.125rem;
-    border-left: 0.25rem solid #2f7d3b;
+    border-left: 0.25rem solid var(--tala-brand-foreground, #2f7d3b);
     border-radius: 0.5rem;
-    background: #eaf3ec;
+    background: var(--tala-brand-tint, #eaf3ec);
 }
 
 .next-step h2 {
@@ -81,10 +87,15 @@ h1 {
     font-size: 1rem;
 }
 
-.next-step p,
+.next-step p {
+    margin: 0;
+    color: var(--tala-on-brand-tint, #3f3f46);
+    line-height: 1.6;
+}
+
 .support-note {
     margin: 0;
-    color: #3f3f46;
+    color: var(--tala-muted, #3f3f46);
     line-height: 1.6;
 }
 
@@ -103,15 +114,15 @@ h1 {
 
 .primary-action {
     border: 0;
-    background: #2f7d3b;
-    color: #ffffff;
+    background: var(--tala-brand-fill, #2f7d3b);
+    color: var(--tala-on-brand, #ffffff);
     cursor: pointer;
 }
 
 .secondary-action {
-    border: 1px solid #71717b;
+    border: 1px solid var(--tala-control-border, #71717b);
     background: transparent;
-    color: #18181b;
+    color: var(--tala-text, #18181b);
     cursor: pointer;
 }
 
@@ -126,7 +137,7 @@ h1 {
 .primary-action:focus-visible,
 .secondary-action:focus-visible,
 .dialog-close:focus-visible {
-    outline: 0.1875rem solid #92400e;
+    outline: 0.1875rem solid var(--tala-focus, #92400e);
     outline-offset: 0.1875rem;
 }
 
@@ -138,10 +149,10 @@ h1 {
 .account-switch-dialog {
     width: min(calc(100% - 2rem), 32rem);
     padding: 1.5rem;
-    border: 1px solid #d4d4d8;
+    border: 1px solid var(--tala-border, #d4d4d8);
     border-radius: 1rem;
-    background: #ffffff;
-    color: #18181b;
+    background: var(--tala-surface, #ffffff);
+    color: var(--tala-text, #18181b);
     box-shadow: 0 1.5rem 4rem rgb(9 9 11 / 20%);
 }
 
@@ -156,7 +167,7 @@ h1 {
 
 .account-switch-dialog p {
     margin: 0 0 1.25rem;
-    color: #52525c;
+    color: var(--tala-muted, #52525c);
     line-height: 1.6;
 }
 
@@ -172,7 +183,7 @@ h1 {
     border: 0;
     border-radius: 999px;
     background: transparent;
-    color: #52525c;
+    color: var(--tala-muted, #52525c);
     cursor: pointer;
     font: inherit;
     font-size: 1.5rem;
@@ -193,71 +204,21 @@ h1 {
     }
 }
 
+:root:is(.dark, [data-tala-appearance='dark']) {
+    color-scheme: dark;
+    --tala-error-body-glow: rgb(107 196 124 / 16%);
+    --tala-error-stage-copy: var(--tala-muted, #a1a1aa);
+    --tala-error-stage-guidance: #d4d4d8;
+    --tala-error-stage-status: var(--tala-muted, #a1a1aa);
+}
+
 @media (prefers-color-scheme: dark) {
-    :root {
-        background: #151619;
-        color: #f5f6f7;
-    }
-
-    body {
-        background:
-            radial-gradient(circle at top left, rgb(106 203 124 / 20%), transparent 34rem),
-            #151619;
-    }
-
-    .error-card {
-        border-color: #52525b;
-        background: #27282c;
-    }
-
-    .brand {
-        color: #f5f6f7;
-    }
-
-    .secondary-action {
-        border-color: #a1a1aa;
-        color: #f5f6f7;
-    }
-
-    .status-code {
-        color: #8de698;
-    }
-
-    .summary,
-    .support-note {
-        color: #c6c6ce;
-    }
-
-    .next-step {
-        border-left-color: #6acb7c;
-        background: #23422d;
-    }
-
-    .next-step p {
-        color: #f4f4f5;
-    }
-
-    .primary-action {
-        background: #2f7d3b;
-        color: #ffffff;
-    }
-
-    .account-switch-dialog {
-        border-color: #52525b;
-        background: #27282c;
-        color: #f5f6f7;
-    }
-
-    .account-switch-dialog p,
-    .dialog-close {
-        color: #c6c6ce;
-    }
-
-    .brand:focus-visible,
-    .primary-action:focus-visible,
-    .secondary-action:focus-visible,
-    .dialog-close:focus-visible {
-        outline-color: #facc15;
+    :root:not([data-tala-appearance='light']) {
+        color-scheme: dark;
+        --tala-error-body-glow: rgb(107 196 124 / 16%);
+        --tala-error-stage-copy: var(--tala-muted, #a1a1aa);
+        --tala-error-stage-guidance: #d4d4d8;
+        --tala-error-stage-status: var(--tala-muted, #a1a1aa);
     }
 }
 
@@ -287,17 +248,136 @@ h1 {
     --error-accent-soft: rgb(47 125 59 / 11%);
     --error-glow-a: #2f7d3b;
     --error-glow-b: #c9972c;
+    --error-glow-c: #2f7d3b;
     --error-trinket-secondary: #805b16;
+    --aurora-hi: .34;
+    --aurora-lo: .22;
+    --glow-blur: 64px;
     background: var(--tala-canvas, #f4f4f5);
     color: var(--tala-text, #18181b);
     isolation: isolate;
 }
-.admission-recovery::before, .admission-recovery::after {
-    content: ''; position: fixed; z-index: -1; pointer-events: none;
-    width: 36rem; height: 36rem; border-radius: 50%; filter: blur(72px); opacity: .2; transform: scale(1.06);
-    background: var(--error-glow-a); top: -12rem; left: -12rem;
+/* Unified Landing-Page Ambient Canvas: 56px hairline grid + 28px dot-matrix + organic roaming aurora ribbons + peripheral corner trinkets. */
+.error-ambient-stage {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: clip;
+    isolation: isolate;
+    contain: strict;
 }
-.admission-recovery::after { background: var(--error-glow-b); top: auto; left: auto; bottom: -14rem; right: -14rem; }
+.error-dot-matrix {
+    position: absolute;
+    inset: -2rem;
+    background-image:
+        radial-gradient(circle, var(--tala-dot-color, rgb(24 24 27 / 11%)) 1.15px, transparent 1.35px),
+        linear-gradient(to right, var(--tala-grid-line, rgb(24 24 27 / 4.5%)) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--tala-grid-line, rgb(24 24 27 / 4.5%)) 1px, transparent 1px);
+    background-size: 28px 28px, 56px 56px, 56px 56px;
+    -webkit-mask-image: radial-gradient(ellipse 92% 84% at 50% 42%, #000 0%, rgb(0 0 0 / 56%) 62%, transparent 100%);
+    mask-image: radial-gradient(ellipse 92% 84% at 50% 42%, #000 0%, rgb(0 0 0 / 56%) 62%, transparent 100%);
+}
+.error-aurora-ribbon {
+    position: absolute;
+    pointer-events: none;
+    filter: blur(var(--glow-blur));
+    will-change: transform, opacity;
+}
+.error-aurora-ribbon--a {
+    width: clamp(32rem, 58vw, 60rem);
+    height: clamp(14rem, 24vh, 22rem);
+    border-radius: 62% 38% 54% 46% / 44% 58% 42% 56%;
+    inset-inline-start: -8vw;
+    inset-block-start: -6vh;
+    background: linear-gradient(
+        118deg,
+        transparent 6%,
+        color-mix(in srgb, var(--error-glow-a) 72%, transparent) 32%,
+        var(--error-glow-a) 52%,
+        color-mix(in srgb, var(--error-glow-a) 60%, transparent) 74%,
+        transparent 94%
+    );
+    opacity: var(--aurora-hi);
+    transform: translate3d(0, 0, 0) scale(1) rotate(-14deg);
+}
+.error-aurora-ribbon--b {
+    width: clamp(30rem, 54vw, 56rem);
+    height: clamp(13rem, 22vh, 20rem);
+    border-radius: 42% 58% 36% 64% / 56% 42% 58% 44%;
+    inset-inline-end: -8vw;
+    inset-block-end: -5vh;
+    background: linear-gradient(
+        242deg,
+        transparent 6%,
+        color-mix(in srgb, var(--error-glow-b) 70%, transparent) 34%,
+        var(--error-glow-b) 54%,
+        color-mix(in srgb, var(--error-glow-b) 56%, transparent) 76%,
+        transparent 94%
+    );
+    opacity: var(--aurora-hi);
+    transform: translate3d(0, 0, 0) scale(1.04) rotate(13deg);
+}
+.error-aurora-ribbon--c {
+    width: clamp(30rem, 52vw, 54rem);
+    height: clamp(11rem, 19vh, 17rem);
+    border-radius: 56% 44% 62% 38% / 40% 60% 40% 60%;
+    inset-inline-start: 18vw;
+    inset-block-end: -7vh;
+    background: linear-gradient(
+        104deg,
+        transparent 8%,
+        color-mix(in srgb, var(--error-glow-c) 64%, transparent) 36%,
+        var(--error-glow-c) 54%,
+        color-mix(in srgb, var(--error-glow-c) 50%, transparent) 76%,
+        transparent 94%
+    );
+    opacity: var(--aurora-lo);
+    transform: translate3d(0, 0, 0) scale(1) rotate(-8deg);
+}
+.error-ambient-trinkets {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+.error-bg-trinket {
+    position: absolute;
+    display: block;
+    color: var(--error-accent);
+    opacity: 0.4;
+}
+.error-bg-trinket[data-tone='secondary'] {
+    color: var(--error-trinket-secondary);
+}
+.error-bg-trinket svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    fill: currentColor;
+    overflow: visible;
+}
+.error-bg-trinket .error-bg-line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.35;
+    stroke-linecap: round;
+}
+.error-bg-trinket .error-bg-dot {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 50%;
+    background: currentColor;
+}
+.error-bg-trinket--tl-spark { inset-inline-start: 4%; inset-block-start: 16%; inline-size: 20px; block-size: 20px; }
+.error-bg-trinket--tr-ring { inset-inline-end: 5%; inset-block-start: 11%; inline-size: 18px; block-size: 18px; opacity: 0.36; }
+.error-bg-trinket--tr-dot { inset-inline-end: 6%; inset-block-start: 26%; inline-size: 9px; block-size: 9px; opacity: 0.44; }
+.error-bg-trinket--bl-arc { inset-inline-start: 5%; inset-block-end: 14%; inline-size: 24px; block-size: 16px; opacity: 0.36; }
+.error-bg-trinket--br-plus { inset-inline-end: 9%; inset-block-end: 20%; inline-size: 15px; block-size: 15px; opacity: 0.36; }
+.error-bg-trinket--br-star { inset-inline-end: 4%; inset-block-end: 10%; inline-size: 16px; block-size: 16px; opacity: 0.42; }
+@media (max-width: 44rem) {
+    .error-ambient-trinkets { display: none; }
+}
 .admission-recovery .error-card { background: transparent; border: 0; box-shadow: none; text-align: center; }
 .admission-recovery .brand, .admission-recovery .error-actions { justify-content: center; }
 .admission-recovery .next-step { background: transparent; border: 0; padding: 0; }
@@ -307,27 +387,36 @@ h1 {
 .support-note a { display: inline-flex; align-items: center; min-height: 2.75rem; color: inherit; text-underline-offset: .2em; }
 .support-note a:focus-visible { outline: 3px solid var(--tala-focus); outline-offset: 3px; }
 [hidden] { display: none !important; }
-@keyframes recovery-bloom {
-    from { opacity: .12; transform: scale(.94); }
-    45% { opacity: .2; transform: scale(1.06); }
-    75% { opacity: .16; transform: scale(1.02); }
-    to { opacity: .2; transform: scale(1.06); }
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery {
+    background: var(--tala-canvas, #111215);
+    color: var(--tala-text, #e4e4e7);
+    --aurora-hi: .24;
+    --aurora-lo: .16;
+    --glow-blur: 68px;
 }
-@media (prefers-reduced-motion: no-preference) {
-    .admission-recovery:is([data-motion='running'], [data-motion='paused'])::before,
-    .admission-recovery:is([data-motion='running'], [data-motion='paused'])::after { animation: recovery-bloom var(--recovery-duration, 0ms) ease-out both; animation-play-state: paused; }
-    .admission-recovery[data-motion='running']::before, .admission-recovery[data-motion='running']::after { animation-play-state: running; }
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery :is(.error-card, .next-step) {
+    background: transparent;
+}
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery .status-code {
+    color: var(--tala-muted, #a1a1aa);
 }
 @media (prefers-color-scheme: dark) {
-    .admission-recovery {
-        background: #151619;
-        color: #f5f6f7;
+    :root:not([data-tala-appearance='light']) .admission-recovery {
+        background: var(--tala-canvas, #111215);
+        color: var(--tala-text, #e4e4e7);
+        --aurora-hi: .24;
+        --aurora-lo: .16;
+        --glow-blur: 68px;
     }
-    .admission-recovery .error-card, .admission-recovery .next-step { background: transparent; }
-    .admission-recovery .status-code { color: #c6c6ce; }
+    :root:not([data-tala-appearance='light']) .admission-recovery :is(.error-card, .next-step) {
+        background: transparent;
+    }
+    :root:not([data-tala-appearance='light']) .admission-recovery .status-code {
+        color: var(--tala-muted, #a1a1aa);
+    }
 }
 @media print, (forced-colors: active) {
-    .admission-recovery::before, .admission-recovery::after { display: none !important; }
+    .error-ambient-stage { display: none !important; }
     .admission-recovery, .admission-recovery .error-card { background: Canvas; color: CanvasText; animation: none; }
     .admission-recovery .primary-action { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; box-shadow: none; }
 }
@@ -347,6 +436,7 @@ h1 {
     --error-accent-soft: rgb(161 98 7 / 12%);
     --error-glow-a: #a16207;
     --error-glow-b: #2f7d3b;
+    --error-glow-c: #c9972c;
     --error-trinket-secondary: #2f7d3b;
 }
 .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
@@ -354,6 +444,7 @@ h1 {
     --error-accent-soft: rgb(180 17 63 / 10%);
     --error-glow-a: #b4113f;
     --error-glow-b: #a16207;
+    --error-glow-c: #b4113f;
     --error-trinket-secondary: #805b16;
 }
 .admission-recovery .error-stage { width: min(100%, 68rem); max-inline-size: 68rem; text-align: start; padding: clamp(1rem, 3vw, 2rem); }
@@ -387,26 +478,53 @@ h1 {
 }
 @keyframes error-plane-float { from { transform: translate(-.06em, .05em) rotate(-3deg); } to { transform: translate(0, 0) rotate(0deg); } }
 @media (prefers-reduced-motion: no-preference) { .error-plane { animation: error-plane-float 1.6s ease-out both; } }
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery {
+    --error-accent: var(--tala-brand-foreground, #6bc47c);
+    --error-accent-soft: rgb(107 196 124 / 14%);
+    --error-glow-a: #5cc66d;
+    --error-glow-b: #ebc86e;
+    --error-glow-c: #5cc66d;
+    --error-trinket-secondary: #ebca90;
+}
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery:is([data-recovery-code='403'], [data-recovery-code='419'], [data-recovery-code='429'], [data-recovery-code='503']) {
+    --error-accent: #f4d598;
+    --error-accent-soft: rgb(244 213 152 / 14%);
+    --error-glow-a: #ebc86e;
+    --error-glow-b: #5cc66d;
+    --error-glow-c: #ebc86e;
+    --error-trinket-secondary: var(--tala-brand-foreground, #6bc47c);
+}
+:root:is(.dark, [data-tala-appearance='dark']) .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
+    --error-accent: #ffc0cc;
+    --error-accent-soft: rgb(255 192 204 / 14%);
+    --error-glow-a: #dc4b6e;
+    --error-glow-b: #ebc86e;
+    --error-glow-c: #dc4b6e;
+    --error-trinket-secondary: #ebca90;
+}
 @media (prefers-color-scheme: dark) {
-    .admission-recovery {
-        --error-accent: #6acb7c;
-        --error-accent-soft: rgb(106 203 124 / 14%);
-        --error-glow-a: #6acb7c;
-        --error-glow-b: #ebca90;
+    :root:not([data-tala-appearance='light']) .admission-recovery {
+        --error-accent: var(--tala-brand-foreground, #6bc47c);
+        --error-accent-soft: rgb(107 196 124 / 14%);
+        --error-glow-a: #5cc66d;
+        --error-glow-b: #ebc86e;
+        --error-glow-c: #5cc66d;
         --error-trinket-secondary: #ebca90;
     }
-    .admission-recovery:is([data-recovery-code='403'], [data-recovery-code='419'], [data-recovery-code='429'], [data-recovery-code='503']) {
+    :root:not([data-tala-appearance='light']) .admission-recovery:is([data-recovery-code='403'], [data-recovery-code='419'], [data-recovery-code='429'], [data-recovery-code='503']) {
         --error-accent: #f4d598;
         --error-accent-soft: rgb(244 213 152 / 14%);
-        --error-glow-a: #f4d598;
-        --error-glow-b: #6acb7c;
-        --error-trinket-secondary: #6acb7c;
+        --error-glow-a: #ebc86e;
+        --error-glow-b: #5cc66d;
+        --error-glow-c: #ebc86e;
+        --error-trinket-secondary: var(--tala-brand-foreground, #6bc47c);
     }
-    .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
+    :root:not([data-tala-appearance='light']) .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
         --error-accent: #ffc0cc;
         --error-accent-soft: rgb(255 192 204 / 14%);
-        --error-glow-a: #fb7185;
-        --error-glow-b: #ebca90;
+        --error-glow-a: #dc4b6e;
+        --error-glow-b: #ebc86e;
+        --error-glow-c: #dc4b6e;
         --error-trinket-secondary: #ebca90;
     }
 }
@@ -438,12 +556,34 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
 @keyframes error-trinket-twinkle { from { scale: .72; opacity: .45; } to { scale: 1.08; opacity: 1; } }
 @keyframes error-trinket-turn { to { rotate: 360deg; } }
 
-/* Background: two slow glows that breathe and drift on different clocks, so the pattern never visibly repeats. */
-@keyframes error-glow-breathe-a { 0% { transform: translate(0, 0) scale(1); opacity: .16; } 50% { transform: translate(7rem, 4rem) scale(1.22); opacity: .26; } 100% { transform: translate(2rem, 9rem) scale(1.08); opacity: .2; } }
-@keyframes error-glow-breathe-b { 0% { transform: translate(0, 0) scale(1.05); opacity: .18; } 50% { transform: translate(-6rem, -5rem) scale(1.26); opacity: .27; } 100% { transform: translate(-10rem, -1rem) scale(.98); opacity: .15; } }
+/* Background ribbons: GPU-composited slow roaming drift matching the Landing Page aurora clocks. */
+@keyframes error-aurora-drift-a {
+    0% { transform: translate3d(0vw, 0vh, 0) scale(1) rotate(-14deg); opacity: var(--aurora-lo); }
+    35% { transform: translate3d(12vw, 5vh, 0) scale(1.12) rotate(-8deg); opacity: var(--aurora-hi); }
+    70% { transform: translate3d(5vw, 11vh, 0) scale(1.06) rotate(-18deg); opacity: var(--aurora-lo); }
+    100% { transform: translate3d(0vw, 0vh, 0) scale(1) rotate(-14deg); opacity: var(--aurora-lo); }
+}
+@keyframes error-aurora-drift-b {
+    0% { transform: translate3d(0vw, 0vh, 0) scale(1.04) rotate(13deg); opacity: var(--aurora-hi); }
+    40% { transform: translate3d(-11vw, -7vh, 0) scale(1.14) rotate(7deg); opacity: var(--aurora-lo); }
+    75% { transform: translate3d(-5vw, -3vh, 0) scale(0.98) rotate(17deg); opacity: var(--aurora-hi); }
+    100% { transform: translate3d(0vw, 0vh, 0) scale(1.04) rotate(13deg); opacity: var(--aurora-hi); }
+}
+@keyframes error-aurora-drift-c {
+    0% { transform: translate3d(0vw, 0vh, 0) scale(1) rotate(-8deg); opacity: var(--aurora-lo); }
+    50% { transform: translate3d(-6vw, -5vh, 0) scale(1.1) rotate(-3deg); opacity: var(--aurora-hi); }
+    100% { transform: translate3d(0vw, 0vh, 0) scale(1) rotate(-8deg); opacity: var(--aurora-lo); }
+}
 @media (prefers-reduced-motion: no-preference) {
-    .admission-recovery[data-recovery-code]::before { animation: error-glow-breathe-a 19s ease-in-out infinite alternate; }
-    .admission-recovery[data-recovery-code]::after { animation: error-glow-breathe-b 27s ease-in-out infinite alternate; }
+    .error-aurora-ribbon--a { animation: error-aurora-drift-a 31s ease-in-out infinite; }
+    .error-aurora-ribbon--b { animation: error-aurora-drift-b 41s ease-in-out infinite; }
+    .error-aurora-ribbon--c { animation: error-aurora-drift-c 37s ease-in-out infinite; }
+    .error-bg-trinket--tl-spark { animation: error-trinket-twinkle 6.2s ease-in-out -1.1s infinite alternate; }
+    .error-bg-trinket--tr-ring { animation: error-trinket-bob 8s ease-in-out -1.9s infinite alternate; }
+    .error-bg-trinket--tr-dot { animation: error-trinket-twinkle 6.8s ease-in-out -0.8s infinite alternate; }
+    .error-bg-trinket--bl-arc { animation: error-trinket-sway 9.8s ease-in-out -4.2s infinite alternate; }
+    .error-bg-trinket--br-plus { animation: error-trinket-turn 24s linear infinite; }
+    .error-bg-trinket--br-star { animation: error-trinket-twinkle 6.6s ease-in-out -2.6s infinite alternate; }
     .error-trinket-spark { animation: error-trinket-twinkle 3.4s ease-in-out infinite alternate; }
     .error-trinket-spark-small { animation: error-trinket-twinkle 2.3s ease-in-out .6s infinite alternate; }
     .error-trinket-ring { animation: error-trinket-bob 5.2s ease-in-out infinite alternate; }
@@ -463,73 +603,140 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
 .admission-recovery .error-stage .secondary-action { background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); text-decoration: none; }
 .admission-recovery .error-stage .secondary-action:hover { background: var(--error-accent-soft); border-color: var(--error-accent); }
 
-/* Two columns from tablet width up; stack only on phones. */
-.error-numeral { font-size: clamp(4.5rem, 19vw, 17rem); }
-.admission-recovery .error-stage .brand { margin-bottom: clamp(1rem, 4vh, 3.5rem); }
-@media (min-width: 44.0625rem) and (max-width: 56rem) {
-    .error-hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(1.25rem, 4vw, 3rem); }
-    .error-numeral { justify-content: flex-end; font-size: clamp(4.5rem, 19vw, 17rem); margin-block-end: 0; }
-    .error-plane { inset-inline-start: auto; inset-inline-end: -.12em; inline-size: .95em; inset-block-start: -.3em; }
-    .error-trinket-squiggle, .error-trinket-plane, .error-trinket-dot-far { display: block; }
-    .admission-recovery .error-stage h1 { font-size: clamp(1.875rem, 1rem + 3vw, 3rem); }
+/* Adaptive responsive layout: balanced widescreen hero, proportional tablet split, and clean mobile stack with zero clipping or collisions. */
+.admission-recovery .error-stage {
+    width: min(100%, 72rem);
+    max-inline-size: 72rem;
+    text-align: start;
+    padding: clamp(1.25rem, 3vw, 2.5rem);
 }
-@media (max-width: 44rem) { .error-numeral { font-size: clamp(6rem, 34vw, 11rem); } }
+.admission-recovery .error-stage .brand {
+    justify-content: flex-start;
+    margin-bottom: clamp(1.5rem, 5vh, 3.5rem);
+}
+.error-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(2rem, 5vw, 5rem);
+}
+.error-numeral {
+    font-size: clamp(8.5rem, 16vw, 15.5rem);
+}
+@media (min-width: 44.0625rem) and (max-width: 63.999rem) {
+    .admission-recovery .error-stage {
+        padding: clamp(1.25rem, 3vw, 2rem);
+    }
+    .error-hero {
+        grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+        gap: clamp(1.5rem, 4vw, 3rem);
+    }
+    .error-numeral {
+        justify-content: flex-end;
+        font-size: clamp(5.25rem, 15vw, 9.5rem);
+        margin-block-end: 0;
+    }
+    .error-plane {
+        inset-inline-start: auto;
+        inset-inline-end: -.12em;
+        inline-size: .92em;
+        inset-block-start: -.3em;
+    }
+    .error-trinket-squiggle,
+    .error-trinket-plane,
+    .error-trinket-dot-far {
+        display: block;
+    }
+    .admission-recovery .error-stage h1 {
+        font-size: clamp(1.875rem, 1.25rem + 2.4vw, 2.875rem);
+    }
+}
+@media (max-width: 44rem) {
+    .error-shell {
+        align-items: start;
+        padding: 1.25rem 1.25rem 2.25rem;
+    }
+    .admission-recovery .error-stage {
+        padding: 0.25rem 0;
+    }
+    .admission-recovery .error-stage .brand {
+        margin-bottom: 2.5rem;
+    }
+    .error-hero {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1.75rem;
+    }
+    .error-numeral {
+        justify-content: flex-start;
+        inline-size: fit-content;
+        max-inline-size: 100%;
+        padding-inline-end: 0.55em;
+        margin-block: 0.25rem 0.25rem;
+        font-size: clamp(4.75rem, 23vw, 6.75rem);
+    }
+    .error-plane {
+        inset-inline-start: auto;
+        inset-inline-end: -0.06em;
+        inline-size: 0.78em;
+        inset-block-start: -0.26em;
+    }
+    .error-trinket-ring {
+        inset-block-start: -0.24em;
+        inset-inline-start: 0.55em;
+    }
+    .error-trinket-spark {
+        inset-inline-start: -0.05em;
+        inset-block-start: -0.18em;
+    }
+    .error-trinket-plus {
+        inset-inline-end: 0.3em;
+    }
+    .error-trinket-squiggle,
+    .error-trinket-plane,
+    .error-trinket-dot-far {
+        display: none;
+    }
+    .error-copy {
+        gap: 0.5rem;
+    }
+    .admission-recovery .error-stage h1 {
+        font-size: clamp(1.875rem, 8.2vw, 2.5rem);
+        line-height: 1.08;
+    }
+    .admission-recovery .error-stage .summary {
+        font-size: 1rem;
+        line-height: 1.55;
+    }
+    .admission-recovery .error-stage .next-step {
+        margin-block-start: 0.5rem;
+    }
+    .admission-recovery .error-stage .next-step p {
+        font-size: 0.9375rem;
+        line-height: 1.55;
+    }
+    .admission-recovery .error-stage .error-actions {
+        inline-size: 100%;
+        margin-block-start: 0.875rem;
+    }
+    .admission-recovery .error-stage :is(.primary-action, .secondary-action) {
+        inline-size: 100%;
+    }
+}
 
-/* Background: each glow travels its own slow loop in opposite directions, on clocks that never line up. */
-@keyframes error-glow-orbit-a {
-    0% { transform: translate(0, 0) scale(1); opacity: .17; }
-    25% { transform: translate(16rem, 2rem) scale(1.18); opacity: .25; }
-    50% { transform: translate(22rem, 15rem) scale(1.28); opacity: .2; }
-    75% { transform: translate(5rem, 19rem) scale(1.1); opacity: .27; }
-    100% { transform: translate(0, 0) scale(1); opacity: .17; }
-}
-@keyframes error-glow-orbit-b {
-    0% { transform: translate(0, 0) scale(1.05); opacity: .19; }
-    25% { transform: translate(-6rem, -16rem) scale(1.24); opacity: .26; }
-    50% { transform: translate(-21rem, -12rem) scale(1.1); opacity: .16; }
-    75% { transform: translate(-15rem, 3rem) scale(1.3); opacity: .24; }
-    100% { transform: translate(0, 0) scale(1.05); opacity: .19; }
-}
-@media (prefers-reduced-motion: no-preference) {
-    .admission-recovery[data-recovery-code]::before { animation: error-glow-orbit-a 37s ease-in-out infinite; }
-    .admission-recovery[data-recovery-code]::after { animation: error-glow-orbit-b 53s ease-in-out infinite; }
-}
 .admission-recovery .error-stage .error-actions { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: .625rem; }
 
 /* Every error action shares one button design, including the account-switch dialog. */
 .admission-recovery :is(.primary-action, .secondary-action) { display: inline-flex; align-items: center; justify-content: center; gap: .5rem; min-block-size: 2.75rem; padding-inline: 1.25rem; border-radius: .625rem; font-weight: 700; text-decoration: none; cursor: pointer; }
 .admission-recovery .secondary-action { background: transparent; color: inherit; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); }
 .admission-recovery .secondary-action:hover { background: var(--error-accent-soft); border-color: var(--error-accent); }
-.admission-recovery .account-switch-dialog { border: 1px solid color-mix(in srgb, currentColor 14%, transparent); border-radius: 1rem; background: #ffffff; color: #18181b; }
+.admission-recovery .account-switch-dialog { border: 1px solid var(--tala-border, #d4d4d8); border-radius: 1rem; background: var(--tala-surface, #ffffff); color: var(--tala-text, #18181b); }
 .admission-recovery .account-switch-dialog h2 { font-size: 1.5rem; font-weight: 800; letter-spacing: -.02em; }
 .admission-recovery .dialog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .625rem; }
-@media (prefers-color-scheme: dark) { .admission-recovery .account-switch-dialog { background: #27282c; border-color: #52525b; color: #f5f6f7; } }
 
-/* Glow strength is a variable so light mode can run stronger than dark. */
-.admission-recovery { --glow-low: .3; --glow-mid: .4; --glow-high: .5; }
-.admission-recovery::before, .admission-recovery::after { opacity: var(--glow-mid); filter: blur(64px); }
-@media (prefers-color-scheme: dark) { .admission-recovery { --glow-low: .16; --glow-mid: .21; --glow-high: .27; } .admission-recovery::before, .admission-recovery::after { filter: blur(72px); } }
-@keyframes error-glow-travel-a {
-    0% { transform: translate(0, 0) scale(1); opacity: var(--glow-low); }
-    25% { transform: translate(16rem, 2rem) scale(1.18); opacity: var(--glow-high); }
-    50% { transform: translate(22rem, 15rem) scale(1.28); opacity: var(--glow-mid); }
-    75% { transform: translate(5rem, 19rem) scale(1.1); opacity: var(--glow-high); }
-    100% { transform: translate(0, 0) scale(1); opacity: var(--glow-low); }
-}
-@keyframes error-glow-travel-b {
-    0% { transform: translate(0, 0) scale(1.05); opacity: var(--glow-mid); }
-    25% { transform: translate(-6rem, -16rem) scale(1.24); opacity: var(--glow-high); }
-    50% { transform: translate(-21rem, -12rem) scale(1.1); opacity: var(--glow-low); }
-    75% { transform: translate(-15rem, 3rem) scale(1.3); opacity: var(--glow-high); }
-    100% { transform: translate(0, 0) scale(1.05); opacity: var(--glow-mid); }
-}
-@media (prefers-reduced-motion: no-preference) {
-    .admission-recovery[data-recovery-code]::before { animation: error-glow-travel-a 37s ease-in-out infinite; }
-    .admission-recovery[data-recovery-code]::after { animation: error-glow-travel-b 53s ease-in-out infinite; }
-}
-@media print, (forced-colors: active) { .admission-recovery::before, .admission-recovery::after { display: none !important; } }
-/* Light mode carries the stronger glow, so its supporting text runs a shade darker to stay readable over the colour. */
-@media (prefers-color-scheme: light) { .admission-recovery .error-stage :is(.summary, .next-step p) { color: #27272a; } .admission-recovery .error-stage .status-code { color: #3f3f46; } }
+/* Supporting text follows explicit/system theme tokens so light mode stays dark over strong glow and dark mode stays crisp on #111215. */
+.admission-recovery .error-stage .summary { color: var(--tala-error-stage-copy); }
+.admission-recovery .error-stage .next-step p { color: var(--tala-error-stage-guidance); }
+.admission-recovery .error-stage .status-code { color: var(--tala-error-stage-status); }
 
 /* Support link: inline recovery link matching TALA's auth recovery link treatment. */
 .admission-recovery .error-stage .error-actions { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
@@ -539,7 +746,7 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
     align-items: center;
     gap: 0.375rem;
     min-block-size: 2.75rem;
-    color: #1f5f2c;
+    color: var(--tala-link, #1f5f2c);
     font-size: 0.9375rem;
     font-weight: 600;
     line-height: 1.4;
@@ -551,7 +758,7 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
     text-underline-offset: 0.2em;
 }
 .admission-recovery .error-stage .error-support-link:focus-visible {
-    outline: 0.1875rem solid #92400e;
+    outline: 0.1875rem solid var(--tala-focus, #92400e);
     outline-offset: 0.1875rem;
 }
 .admission-recovery .error-stage .error-support-link__icon {
@@ -562,8 +769,4 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
 }
 .admission-recovery .error-stage .error-support-link:hover .error-support-link__icon {
     transform: translateX(0.15rem);
-}
-@media (prefers-color-scheme: dark) {
-    .admission-recovery .error-stage .error-support-link { color: #8de698; }
-    .admission-recovery .error-stage .error-support-link:focus-visible { outline-color: #f59e0b; }
 }

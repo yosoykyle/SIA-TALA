@@ -40,6 +40,15 @@ class CorView extends Page
     #[Locked]
     public bool $isPreviousTermFallback = false;
 
+    /** @var Collection<int, CorVersion>|null */
+    private ?Collection $cachedOwnedVersions = null;
+
+    /** @var array<string, mixed>|null */
+    private ?array $cachedCurrentStudentCor = null;
+
+    /** @var list<array{id:int,current:bool,term_label:string,status_label:string,issued_label:?string,label:string,url:string}>|null */
+    private ?array $cachedVersionChoices = null;
+
     public function mount(Request $request): void
     {
         $actor = auth()->user();
@@ -52,7 +61,7 @@ class CorView extends Page
         if ($selected instanceof CorVersion) {
             $this->cor = $builder->forEnrollment($selected->enrollment, $actor, BuildCorOutput::CopyStudent, false, $selected);
         } else {
-            $currentCor = $builder->forStudent($actor);
+            $currentCor = $this->currentStudentCor($actor);
             if (($currentCor['available'] ?? false) === true || ($currentCor['enrollment'] ?? null) instanceof \App\Models\Enrollment) {
                 $this->cor = $currentCor;
             } else {
@@ -102,34 +111,56 @@ class CorView extends Page
     }
 
     /** @return Collection<int, CorVersion> */
-    private function ownedVersions(User $actor)
+    private function ownedVersions(User $actor): Collection
     {
-        return CorVersion::query()
+        return $this->cachedOwnedVersions ??= CorVersion::query()
             ->whereHas('enrollment', fn ($query) => $query->where('credential_user_id', $actor->id))
             ->with('enrollment.term')
             ->orderByDesc('issued_at')->orderByDesc('id')
             ->get();
     }
 
+    /** @return array<string, mixed> */
+    private function currentStudentCor(User $actor): array
+    {
+        return $this->cachedCurrentStudentCor ??= app(BuildCorOutput::class)->forStudent($actor);
+    }
+
     private function selectedVersionId(): ?int
     {
         $enrollmentId = $this->cor['summary']['enrollment_id'] ?? null;
         $number = $this->cor['summary']['cor_version'] ?? null;
-
-        return $enrollmentId === null ? null : CorVersion::query()->where('enrollment_id', $enrollmentId)->where('version', $number)->value('id');
-    }
-
-    /** @return list<array{id:int,label:string,current:bool,url:string}> */
-    private function versionChoices(): array
-    {
-        $actor = auth()->user();
-        if (! $actor instanceof User) {
-            return [];
+        if ($enrollmentId === null) {
+            return null;
         }
 
-        $currentEnrollment = app(BuildCorOutput::class)->forStudent($actor)['enrollment'] ?? null;
+        $actor = auth()->user();
+        if ($actor instanceof User) {
+            $matched = $this->ownedVersions($actor)
+                ->first(fn (CorVersion $version): bool => (int) $version->enrollment_id === (int) $enrollmentId && (int) $version->version === (int) $number);
+            if ($matched instanceof CorVersion) {
+                return $matched->id;
+            }
+        }
 
-        return $this->ownedVersions($actor)->map(function (CorVersion $version) use ($currentEnrollment): array {
+        return CorVersion::query()->where('enrollment_id', $enrollmentId)->where('version', $number)->value('id');
+    }
+
+    /** @return list<array{id:int,current:bool,term_label:string,status_label:string,issued_label:?string,label:string,url:string}> */
+    private function versionChoices(): array
+    {
+        if ($this->cachedVersionChoices !== null) {
+            return $this->cachedVersionChoices;
+        }
+
+        $actor = auth()->user();
+        if (! $actor instanceof User) {
+            return $this->cachedVersionChoices = [];
+        }
+
+        $currentEnrollment = $this->currentStudentCor($actor)['enrollment'] ?? null;
+
+        return $this->cachedVersionChoices = $this->ownedVersions($actor)->map(function (CorVersion $version) use ($currentEnrollment): array {
             $isLatestForCase = (int) $version->enrollment->current_cor_version_id === (int) $version->id;
             $isCurrentTerm = $currentEnrollment instanceof \App\Models\Enrollment && $currentEnrollment->is($version->enrollment);
             $statusLabel = match (true) {
@@ -137,13 +168,16 @@ class CorView extends Page
                 $isLatestForCase => 'Previous term',
                 default => 'Earlier copy',
             };
+            $termLabel = $version->enrollment->term?->label ?? 'Term unavailable';
+            $issuedLabel = $version->issued_at?->timezone(config('app.display_timezone'))->format('M j, Y');
 
             return [
                 'id' => $version->id,
                 'current' => $isCurrentTerm && $isLatestForCase,
-                'label' => ($version->enrollment->term?->label ?? 'Term unavailable')
-                    .' · '.$statusLabel
-                    .' · issued '.$version->issued_at?->timezone(config('app.display_timezone'))->format('M j, Y'),
+                'term_label' => $termLabel,
+                'status_label' => $statusLabel,
+                'issued_label' => $issuedLabel,
+                'label' => collect([$termLabel, $statusLabel, $issuedLabel ? 'issued '.$issuedLabel : null])->filter()->implode(' · '),
                 'url' => static::getUrl(['version' => $version->id], panel: 'student'),
             ];
         })->all();

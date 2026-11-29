@@ -12,6 +12,7 @@ use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
@@ -45,6 +46,39 @@ class ListFeePlans extends ListRecords
     private ?int $draftFeePlanCountCache = null;
 
     private ?int $outsideDraftFeePlanCountCache = null;
+
+    public function mount(): void
+    {
+        parent::mount();
+
+        $explicitTerm = request()->query('term');
+        if (filled($explicitTerm) && ! filled(data_get($this->tableFilters, 'term.value'))) {
+            $termId = (int) $explicitTerm;
+            if (Term::query()->whereKey($termId)->exists()) {
+                $this->scope = null;
+                $filters = $this->tableFilters ?? [];
+                data_set($filters, 'term.value', (string) $termId);
+                $this->tableFilters = $filters;
+            }
+        }
+
+        $hasExplicitScope = $this->scope === 'all'
+            || filled($this->tableSearch)
+            || $this->hasActiveFilterValue('term')
+            || $this->hasActiveFilterValue('program')
+            || $this->hasActiveFilterValue('state');
+
+        if (! $hasExplicitScope) {
+            $activeTerm = $this->activeFeePlanTerm();
+            if ($activeTerm instanceof Term) {
+                $filters = $this->tableFilters ?? [];
+                data_set($filters, 'term.value', (string) $activeTerm->id);
+                $this->tableFilters = $filters;
+            } else {
+                $this->scope = $this->hasMultipleTerms() ? 'all' : null;
+            }
+        }
+    }
 
     private function flushFeePlanScopeCache(): void
     {
@@ -86,7 +120,7 @@ class ListFeePlans extends ListRecords
 
     public function getSubheading(): ?string
     {
-        return 'Create and publish approved charges and payment schedules for each program and term. Published plans supply standard student assessments.';
+        return 'Set tuition, fees, and due dates per program and term. Published plans auto-fill standard student assessments.';
     }
 
     /** @return array<string|int, string> */
@@ -135,7 +169,7 @@ class ListFeePlans extends ListRecords
 
     public function feePlanGateActive(): bool
     {
-        return $this->hasMultipleTerms() && ! $this->hasFeePlanScopeOrSearch();
+        return false;
     }
 
     public function activeFeePlanTerm(): ?Term
@@ -273,12 +307,7 @@ class ListFeePlans extends ListRecords
 
     public function changeFeePlanTerm(): void
     {
-        $this->scope = null;
-        $this->resetTableFiltersForm();
-        $this->resetTableSearch();
-        $this->resetPage();
-        $this->flushFeePlanScopeCache();
-        $this->flushCachedTableRecords();
+        $this->showAllTerms();
     }
 
     public function clearFeePlanFilters(): void
@@ -297,18 +326,10 @@ class ListFeePlans extends ListRecords
             SchemaView::make('filament.admin.fee-plans.styles'),
             $this->getTabsContentComponent(),
             RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
-            SchemaView::make('filament.admin.fee-plans.term-gate')
-                ->key('fee-plans-term-gate')
-                ->visible(fn (): bool => $this->feePlanGateActive()),
-            SchemaView::make('filament.admin.fee-plans.action-modals')
-                ->key('fee-plans-gate-action-modals')
-                ->visible(fn (): bool => $this->feePlanGateActive()),
             SchemaView::make('filament.admin.fee-plans.collection-controls')
-                ->key('fee-plans-scope-bar')
-                ->visible(fn (): bool => ! $this->feePlanGateActive() && $this->outsideDraftFeePlanCount() > 0),
+                ->key('fee-plans-scope-bar'),
             EmbeddedTable::make()
-                ->key('fee-plans-embedded-table')
-                ->visible(fn (): bool => ! $this->feePlanGateActive()),
+                ->key('fee-plans-embedded-table'),
             RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
         ]);
     }
@@ -319,18 +340,53 @@ class ListFeePlans extends ListRecords
             Action::make('showAllTerms')
                 ->label('All terms')
                 ->color('gray')
-                ->visible(fn (): bool => ! $this->feePlanGateActive() && $this->hasActiveFilterValue('term'))
+                ->visible(fn (): bool => $this->hasActiveFilterValue('term'))
                 ->action(fn () => $this->showAllTerms()),
             Action::make('changeTerm')
                 ->label('Change term')
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->color('gray')
-                ->visible(fn (): bool => ! $this->feePlanGateActive() && $this->hasMultipleTerms())
-                ->action(fn () => $this->changeFeePlanTerm()),
+                ->visible(fn (): bool => $this->hasMultipleTerms())
+                ->modalHeading('Switch term')
+                ->modalDescription('Choose a term to filter fee plans, or show all terms.')
+                ->modalWidth(Width::Medium)
+                ->modalSubmitActionLabel('Apply term')
+                ->fillForm(fn (): array => [
+                    'term_id' => filled(data_get($this->tableFilters, 'term.value'))
+                        ? (int) data_get($this->tableFilters, 'term.value')
+                        : null,
+                ])
+                ->schema([
+                    Select::make('term_id')
+                        ->label('Term')
+                        ->placeholder('All terms')
+                        ->searchable()
+                        ->options(fn (): array => Term::query()
+                            ->with('academicYear')
+                            ->where(fn (Builder $query): Builder => $query
+                                ->where('state', '!=', Term::StateDraft)
+                                ->orWhereIn('id', FeePlan::query()->select('term_id')))
+                            ->orderByDesc('starts_on')
+                            ->get()
+                            ->mapWithKeys(fn (Term $term): array => [
+                                $term->getKey() => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · '),
+                            ])
+                            ->all()),
+                ])
+                ->action(function (array $data): void {
+                    $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
+                    if ($termId === null) {
+                        $this->showAllTerms();
+
+                        return;
+                    }
+
+                    $this->selectFeePlanTerm($termId);
+                }),
             Action::make('createDraft')
                 ->label('New draft')
                 ->icon(Heroicon::Plus)
-                ->modalHeading('New fee plan draft')->modalDescription('Set the charges and when they must be paid. Approval is recorded before publication.')
+                ->modalHeading('New fee plan draft')->modalDescription('Set fixed or per-unit charges and when they must be paid. Approval is recorded before publication.')
                 ->modalWidth(Width::FiveExtraLarge)->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)->modalSubmitActionLabel('Save draft')
                 ->schema(FeePlanForm::components(includeScope: true))
                 ->action(function (array $data): void {
@@ -349,6 +405,7 @@ class ListFeePlans extends ListRecords
                         Notification::make()->title('Draft was not saved')->body(collect($exception->errors())->flatten()->first())->danger()->send();
                         throw $exception;
                     }
+                    Notification::make()->title('Fee plan draft created')->body('Review the charges and payment schedule, then publish when approved.')->success()->send();
                     $this->redirect(FeePlanResource::getUrl('view', ['record' => $plan]));
                 }),
         ];

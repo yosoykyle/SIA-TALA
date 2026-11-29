@@ -7,14 +7,18 @@
     'attentionLabel' => 'Queues needing attention',
     'urgentLabel' => 'Items needing attention',
     'split' => false,
+    'illustrated' => false,
 ])
 @php
     $attentionItems = collect($attention)
         ->filter(fn ($item): bool => is_array($item) && filled($item['label'] ?? null))
         ->values();
 @endphp
-<section {{ $attributes->class(['tala-record-picker', 'servitech-journey-scene', 'tala-term-gate']) }} aria-labelledby="{{ $headingId }}">
-    <x-servitech-journey-scenery />
+<section {{ $attributes->class([
+    'tala-record-picker',
+    'tala-term-gate',
+    'tala-term-gate--compact',
+]) }} aria-labelledby="{{ $headingId }}">
     <div class="servitech-picker-content">
         <header class="tala-record-picker-heading">
             <x-filament::icon :icon="$icon" class="tala-record-picker-icon" aria-hidden="true" />

@@ -2,6 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Enrollment\PlaceRegistrationProposal;
+use App\Actions\Enrollment\PrepareRegistrationProposal;
+use App\Actions\Enrollment\StartRegistrationCase;
+use App\Actions\Finance\AccountingDisplay;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Actions\StudentLifecycle\RecordLifecycleAccountingReview;
@@ -17,14 +21,23 @@ use App\Filament\Resources\FeePlans\Pages\ViewFeePlan;
 use App\Filament\Resources\StudentLifecycleChanges\Pages\ListStudentLifecycleChanges;
 use App\Models\Assessment;
 use App\Models\AssessmentObligation;
+use App\Models\CurriculumEntry;
 use App\Models\Enrollment;
 use App\Models\FeePlan;
+use App\Models\Payment;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
+use App\Models\PublishedTimetableMeeting;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalVersion;
+use App\Models\Section;
 use App\Models\StudentLifecycleChange;
+use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermAccount;
+use App\Models\TermCalendarPackage;
+use App\Models\TermCalendarWindow;
+use App\Models\TermOffering;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -45,28 +58,44 @@ class AccountingWorkspaceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
     }
 
-    public function test_selection_and_search_keep_the_inspector_inside_the_visible_collection(): void
+    public function test_table_search_and_legacy_account_link_redirect_to_dedicated_workspace(): void
     {
         $actor = $this->accounting();
         $first = Enrollment::factory()->create(['case_reference' => 'SYN-WORKSPACE-FIRST']);
         $second = Enrollment::factory()->create(['case_reference' => 'SYN-WORKSPACE-SECOND']);
 
-        $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $first->id, 'search' => 'SYN-WORKSPACE-'])
+        Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $first->id, 'search' => 'SYN-WORKSPACE-'])
             ->test(ListEnrollments::class)
-            ->assertSeeLivewire(AccountingAccountInspector::class)
-            ->assertDontSee('Student account section')
-            ->call('selectAccountingRecord', $second->id)
-            ->assertSet('selectedAccountingId', $second->id);
-        $this->assertSame($second->id, $page->instance()->selectedAccountingRecord()->id);
+            ->assertRedirect(EnrollmentResource::getUrl('view', [
+                'record' => $first->id,
+                'from_tab' => 'accounts',
+                'from_search' => 'SYN-WORKSPACE-',
+            ]));
 
-        $page->searchTable('SYN-WORKSPACE-FIRST')->assertSet('selectedAccountingId', null);
-        $this->assertSame($first->id, $page->instance()->selectedAccountingRecord()->id);
+        $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-WORKSPACE-'])
+            ->test(ListEnrollments::class)
+            ->assertDontSeeLivewire(AccountingAccountInspector::class)
+            ->assertDontSee('tala-record-workspace')
+            ->assertDontSee('Student account section')
+            ->assertCanSeeTableRecords([$first, $second]);
+
+        $page->searchTable('SYN-WORKSPACE-FIRST')
+            ->assertCanSeeTableRecords([$first])
+            ->assertCanNotSeeTableRecords([$second]);
         $page->searchTable('SYN-WORKSPACE-NO-MATCH')->assertSee('No matching accounts');
-        $this->assertNull($page->instance()->selectedAccountingRecord());
-        $page->call('clearAccountingFilters')->assertSet('tableSearch', '')->assertSet('selectedAccountingId', null);
+        $page->call('clearAccountingFilters')
+            ->assertSet('tableSearch', '')
+            ->assertCanSeeTableRecords([$first, $second]);
+
+        Livewire::actingAs($actor)->withQueryParams(['from_tab' => 'accounts', 'from_search' => 'SYN-WORKSPACE-'])
+            ->test(ViewEnrollment::class, ['record' => $first->id])
+            ->assertActionVisible('backToAccountingQueue')
+            ->assertSee('Back to Student accounts')
+            ->assertActionVisible('nextInAccountingQueue')
+            ->assertSee('Next in queue');
     }
 
-    public function test_account_sections_change_inside_the_selected_workspace_and_reject_unknown_sections(): void
+    public function test_dedicated_account_workspace_renders_single_page_sections_and_opens_audit_disclosure_from_history_url(): void
     {
         $actor = $this->accounting();
         $case = Enrollment::factory()->create();
@@ -74,14 +103,71 @@ class AccountingWorkspaceTest extends TestCase
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $case->id])
             ->test(ListEnrollments::class)
-            ->assertSee('Current work')->assertSee('History')
-            ->call('showAccountingSection', 'history')->assertSet('accountingSection', 'history')
-            ->assertSet('selectedAccountingId', $case->id)->assertSeeLivewire(AccountingAccountInspector::class)
-            ->call('showAccountingSection', 'work')->assertSet('accountingSection', 'work')
-            ->call('showAccountingSection', 'unsupported')->assertNotFound();
+            ->assertRedirect(EnrollmentResource::getUrl('view', [
+                'record' => $case->id,
+                'from_tab' => 'accounts',
+            ]));
+
+        Livewire::actingAs($actor)
+            ->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertDontSee('Current work')
+            ->assertSee('Charges and payment schedule')
+            ->assertSee('Payments, coverage & receipts')
+            ->assertSee('Audit & review history')
+            ->assertSeeHtml('<section id="account-audit-disclosure" class="tala-task-surface accounting-section-card"')
+            ->assertDontSeeHtml('<details id="account-audit-disclosure"');
+
+        Livewire::actingAs($actor)->withQueryParams(['view' => 'history'])
+            ->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSeeHtml('<section id="account-audit-disclosure" class="tala-task-surface accounting-section-card"');
     }
 
-    public function test_selected_account_on_a_later_page_is_reachable_and_cannot_be_selected_from_another_page(): void
+    public function test_view_enrollment_renders_verified_payment_once_with_human_verification_basis(): void
+    {
+        $actor = $this->accounting();
+        $case = Enrollment::factory()->create();
+        $account = TermAccount::factory()->create(['enrollment_id' => $case->id]);
+        $assessment = Assessment::factory()->create([
+            'enrollment_id' => $case->id,
+            'term_account_id' => $account->id,
+            'activated_by' => $actor->id,
+        ]);
+        AssessmentObligation::factory()->create([
+            'assessment_id' => $assessment->id,
+            'amount' => '2000.00',
+            'required_for_enrollment' => true,
+        ]);
+        Payment::factory()->create([
+            'term_account_id' => $account->id,
+            'student_profile_id' => $case->student_profile_id,
+            'term_id' => $case->term_id,
+            'state' => Payment::StatePosted,
+            'amount' => '2000.00',
+            'channel' => 'cash',
+            'provider_reference' => 'SYN-PAY-VIEW-UNIQUE-001',
+            'or_number' => 'SYN-OR-VIEW-UNIQUE-001',
+            'verified_by' => $actor->id,
+            'verified_at' => now(),
+            'verification_basis' => 'ManualConfirmation',
+        ]);
+
+        $this->assertSame('Manual confirmation', AccountingDisplay::verificationBasisLabel('ManualConfirmation'));
+        $this->assertSame('Campus Cashier', AccountingDisplay::verificationBasisLabel('OnsiteCashier'));
+
+        $page = Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Payments, coverage & receipts')
+            ->assertSee('SYN-OR-VIEW-UNIQUE-001')
+            ->assertSee('SYN-PAY-VIEW-UNIQUE-001')
+            ->assertSee('Manual confirmation')
+            ->assertSee('Open acknowledgment')
+            ->assertSee('Export verified payments (Excel CSV)')
+            ->assertDontSee('ManualConfirmation')
+            ->assertDontSee('Payments and reversals');
+
+        $this->assertSame(1, substr_count($page->html(), 'SYN-OR-VIEW-UNIQUE-001'));
+    }
+
+    public function test_paginated_accounts_table_and_next_in_queue_navigate_across_pages(): void
     {
         $actor = $this->accounting();
         $oldest = Enrollment::factory()->create(['case_reference' => 'SYN-PAGED-WORKSPACE-OLDEST', 'updated_at' => now()->subDay()]);
@@ -89,14 +175,17 @@ class AccountingWorkspaceTest extends TestCase
             Enrollment::factory()->create(['case_reference' => 'SYN-PAGED-WORKSPACE-'.$index]);
         }
 
-        $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $oldest->id, 'search' => 'SYN-PAGED-WORKSPACE-'])
-            ->test(ListEnrollments::class);
-        $this->assertSame(3, $page->instance()->getPage());
-        $this->assertSame($oldest->id, $page->instance()->selectedAccountingRecord()->id);
+        $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-PAGED-WORKSPACE-'])
+            ->test(ListEnrollments::class)
+            ->assertCanNotSeeTableRecords([$oldest]);
 
-        $page->call('gotoPage', 1)->assertSet('selectedAccountingId', null);
-        $this->assertNotSame($oldest->id, $page->instance()->selectedAccountingRecord()->id);
-        $page->call('selectAccountingRecord', $oldest->id)->assertNotFound();
+        $page->call('gotoPage', 3, $page->instance()->getTablePaginationPageName())
+            ->assertCanSeeTableRecords([$oldest]);
+
+        Livewire::actingAs($actor)->withQueryParams(['from_tab' => 'accounts', 'from_search' => 'SYN-PAGED-WORKSPACE-'])
+            ->test(ViewEnrollment::class, ['record' => $oldest->id])
+            ->assertActionVisible('backToAccountingQueue')
+            ->assertActionVisible('nextInAccountingQueue');
     }
 
     public function test_nested_review_reuses_the_guarded_dialog_and_cancels_without_recording_a_result(): void
@@ -111,8 +200,8 @@ class AccountingWorkspaceTest extends TestCase
         app(LifecycleFinanceAction::class)->execute($change, $actor);
         $review = app(LifecycleAccountingReview::class)->forEnrollment($case)->firstOrFail();
 
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])
-            ->assertSee('Review student status changes')->assertSee('Charges and payment dates')
+        Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Review student status changes')->assertSee('Charges and payment schedule')
             ->mountAction('recordLifecycleReview', ['review' => $review->id])
             ->assertSchemaStateSet(['outcome' => null], 'mountedActionSchema0')
             ->unmountAction()->assertHasNoActionErrors();
@@ -184,7 +273,7 @@ class AccountingWorkspaceTest extends TestCase
         $this->assertSame([], $page->instance()->accountingHistoryGroups());
     }
 
-    public function test_unscoped_accounts_tab_gates_multi_term_rows_until_scoped_and_preserves_deep_link_bypasses(): void
+    public function test_accounts_tab_auto_selects_active_term_without_gate_and_preserves_explicit_scopes(): void
     {
         $actor = $this->accounting();
         $olderTerm = Term::factory()->create(['state' => Term::StateClosed, 'label' => 'SYN Gate Older Term', 'starts_on' => now()->subYear()]);
@@ -201,47 +290,47 @@ class AccountingWorkspaceTest extends TestCase
         ]);
         app(LifecycleFinanceAction::class)->execute($change, $actor);
 
-        $gated = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts'])
+        $accountsPage = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts'])
             ->test(ListEnrollments::class)
             ->assertSet('activeTab', 'accounts')
-            ->assertSee('Choose a term or student')
-            ->assertSee('tala-gate-attention', false)
-            ->assertSeeInOrder(['Review receipts', '1', 'Student status changes', '1'])
-            ->assertActionHidden('accountingAllTerms')
-            ->assertActionHidden('accountingChangeTerm')
-            ->assertActionDoesNotExist('accountingClearFilters')
-            ->assertActionHidden('exportAccountStatus')
-            ->assertCanNotSeeTableRecords([$olderCase, $activeCase]);
-        $this->assertTrue($gated->instance()->accountingTermGateActive());
-
-        $gated->filterTable('term', $activeTerm->id)
             ->assertDontSee('Choose a term or student')
+            ->assertDontSee('tala-gate-attention', false)
+            ->assertSeeHtml('aria-label="Student account scope"')
             ->assertSee('Filters')
             ->assertSee('fi-ta-filters-dropdown', false)
             ->assertSee('SYN Gate Active Term')
-            ->assertSee('pending outside this view.')
+            ->assertSee('1 pending outside this view.')
+            ->assertSee('Show all terms')
             ->assertActionVisible('accountingAllTerms')
             ->assertActionVisible('accountingChangeTerm')
+            ->assertActionDoesNotExist('accountingClearFilters')
+            ->assertTableActionVisible('exportAccountStatus')
             ->assertCanSeeTableRecords([$activeCase])
             ->assertCanNotSeeTableRecords([$olderCase]);
+        $this->assertFalse($accountsPage->instance()->accountingTermGateActive());
 
-        $gated->callAction('accountingAllTerms')
+        $accountsPage->callAction('accountingAllTerms')
             ->assertSet('accountingScope', 'all')
-            ->assertDontSeeHtml('aria-label="Account term and program scope"')
+            ->assertDontSeeHtml('aria-label="Student account scope"')
             ->assertActionHidden('accountingAllTerms')
             ->assertDontSee('Choose a term or student')
             ->assertCanSeeTableRecords([$olderCase, $activeCase]);
 
-        $gated->callAction('accountingChangeTerm')
-            ->assertSee('Choose a term or student')
-            ->assertCanNotSeeTableRecords([$olderCase, $activeCase]);
-        $this->assertTrue($gated->instance()->accountingTermGateActive());
+        $accountsPage->callAction('accountingChangeTerm', ['term_id' => $olderTerm->id])
+            ->assertHasNoActionErrors()
+            ->assertSee('SYN Gate Older Term')
+            ->assertCanSeeTableRecords([$olderCase])
+            ->assertCanNotSeeTableRecords([$activeCase]);
+        $this->assertFalse($accountsPage->instance()->accountingTermGateActive());
+
+        $accountsPage->callAction('accountingChangeTerm', ['term_id' => null])
+            ->assertHasNoActionErrors()
+            ->assertSet('accountingScope', 'all')
+            ->assertCanSeeTableRecords([$olderCase, $activeCase]);
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $olderCase->id])
             ->test(ListEnrollments::class)
-            ->assertDontSee('Choose a term or student')
-            ->assertSet('selectedAccountingId', $olderCase->id)
-            ->assertSeeLivewire(AccountingAccountInspector::class);
+            ->assertRedirect(EnrollmentResource::getUrl('view', ['record' => $olderCase->id, 'from_tab' => 'accounts']));
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-GATE-OLDER'])
             ->test(ListEnrollments::class)
@@ -251,9 +340,7 @@ class AccountingWorkspaceTest extends TestCase
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'student_changes', 'account' => $olderCase->id])
             ->test(ListEnrollments::class)
-            ->assertDontSee('Choose a term or student')
-            ->assertSet('selectedAccountingId', $olderCase->id)
-            ->assertSeeLivewire(AccountingAccountInspector::class);
+            ->assertRedirect(EnrollmentResource::getUrl('view', ['record' => $olderCase->id, 'from_tab' => 'student_changes']));
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'filters' => ['term' => ['value' => (string) $olderTerm->id]]])
             ->test(ListEnrollments::class)
@@ -291,9 +378,11 @@ class AccountingWorkspaceTest extends TestCase
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'account' => $case->id])
             ->test(ListEnrollments::class)
-            ->assertSee('History')
-            ->call('showAccountingSection', 'history')
-            ->assertSet('accountingSection', 'history')
+            ->assertRedirect(EnrollmentResource::getUrl('view', ['record' => $case->id, 'from_tab' => 'accounts']));
+
+        Livewire::actingAs($actor)
+            ->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Audit & review history')
             ->assertSee('No charges or payments recorded yet; reviewed student changes appear below.')
             ->assertSee('Reviewed prior to missing-account recovery.')
             ->assertDontSee('Correct review result');
@@ -460,13 +549,37 @@ class AccountingWorkspaceTest extends TestCase
         return $enrollment->fresh(['termAccount.assessments']);
     }
 
-    public function test_accounting_tab_normalization_and_bounded_query_count_protect_overview_and_gated_accounts(): void
+    public function test_assessment_reviews_excludes_waiting_for_registrar_while_accounts_keeps_it_searchable(): void
+    {
+        $actor = $this->accounting();
+        $activeTerm = Term::factory()->create(['state' => Term::StateActive, 'starts_on' => now()]);
+        $waitingRegistrarCase = Enrollment::factory()->create([
+            'term_id' => $activeTerm->id,
+            'case_reference' => 'SYN-WAITING-REGISTRAR',
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+        ]);
+        $readyUnassessedCase = $this->readyUnassessedEnrollment($activeTerm);
+
+        Livewire::actingAs($actor)->withQueryParams(['tab' => 'assessment_reviews'])
+            ->test(ListEnrollments::class)
+            ->assertSet('activeTab', 'assessment_required')
+            ->assertCanSeeTableRecords([$readyUnassessedCase])
+            ->assertCanNotSeeTableRecords([$waitingRegistrarCase]);
+
+        Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-WAITING-REGISTRAR'])
+            ->test(ListEnrollments::class)
+            ->assertCanSeeTableRecords([$waitingRegistrarCase])
+            ->assertSee('Waiting for Registrar');
+    }
+
+    public function test_accounting_tab_normalization_and_bounded_query_count_protect_overview_and_accounts(): void
     {
         $actor = $this->accounting();
         $closedTerm = Term::factory()->create(['state' => Term::StateClosed, 'starts_on' => now()->subYear()]);
         $activeTerm = Term::factory()->create(['state' => Term::StateActive, 'starts_on' => now()]);
-        $unassessedCase = Enrollment::factory()->create([
+        $waitingRegistrarCase = Enrollment::factory()->create([
             'term_id' => $activeTerm->id,
+            'case_reference' => 'SYN-QUERY-WAITING',
             'canonical_outcome' => Enrollment::OutcomeInProgress,
         ]);
         $assessedCase = Enrollment::factory()->create([
@@ -487,14 +600,13 @@ class AccountingWorkspaceTest extends TestCase
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'assessment_reviews'])
             ->test(ListEnrollments::class)
             ->assertSet('activeTab', 'assessment_required')
-            ->assertCanSeeTableRecords([$unassessedCase])
-            ->assertCanNotSeeTableRecords([$assessedCase]);
+            ->assertCanNotSeeTableRecords([$waitingRegistrarCase, $assessedCase]);
 
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'unsupported_tab_value'])
             ->test(ListEnrollments::class)
             ->assertSet('activeTab', 'overview')
             ->assertSee('Across all active and prior terms')
-            ->assertCanNotSeeTableRecords([$unassessedCase, $assessedCase]);
+            ->assertCanNotSeeTableRecords([$waitingRegistrarCase, $assessedCase]);
 
         DB::flushQueryLog();
         DB::enableQueryLog();
@@ -505,12 +617,46 @@ class AccountingWorkspaceTest extends TestCase
         Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts'])
             ->test(ListEnrollments::class)
             ->assertSet('activeTab', 'accounts')
-            ->assertSee('Choose a term or student');
-        $gatedAccountsQueries = count(DB::getQueryLog());
+            ->assertDontSee('Choose a term or student')
+            ->assertDontSeeHtml('aria-label="Student account scope"');
+        $accountsQueries = count(DB::getQueryLog());
         DB::disableQueryLog();
 
         $this->assertLessThanOrEqual(30, $overviewQueries);
-        $this->assertLessThanOrEqual(30, $gatedAccountsQueries);
+        $this->assertLessThanOrEqual(45, $accountsQueries);
+    }
+
+    private function readyUnassessedEnrollment(Term $term): Enrollment
+    {
+        Role::findOrCreate(User::StaffRoleRegistrar, 'web');
+        Role::findOrCreate('student', 'web');
+        $registrar = User::factory()->create(['status' => User::StatusActive]);
+        $registrar->assignRole(User::StaffRoleRegistrar);
+        $profile = StudentProfile::factory()->create();
+        $profile->user->update(['status' => User::StatusActive]);
+        $profile->user->assignRole('student');
+        $package = TermCalendarPackage::factory()->for($term)->create([
+            'state' => TermCalendarPackage::StateActive,
+            'activated_at' => now(),
+        ]);
+        TermCalendarWindow::factory()->for($package, 'package')->create([
+            'window_type' => TermCalendarWindow::TypeEnrollment,
+            'opens_on' => now()->subDay()->toDateString(),
+            'closes_on' => now()->addWeek()->toDateString(),
+            'cutoff_at' => '23:59:59',
+        ]);
+        $entry = CurriculumEntry::factory()->for($profile->curriculumVersion)->create();
+        $offering = TermOffering::factory()->for($term)->for($entry)->create(['state' => TermOffering::StateScheduled]);
+        $section = Section::factory()->for($offering, 'termOffering')->create(['state' => Section::StateOpen]);
+        $timetable = PublishedTimetableVersion::factory()->for($term)->create();
+        PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
+
+        $case = app(StartRegistrationCase::class)->forContinuingStudent($profile, $term, $profile->user);
+        $case->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
+        app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
+
+        return $case->fresh();
     }
 
     public function test_accounting_refactors_keep_static_scope_quiet_clarify_tor_and_align_surfaces(): void
@@ -546,17 +692,16 @@ class AccountingWorkspaceTest extends TestCase
 
         Livewire::actingAs($actor)->withQueryParams([
             'tab' => 'accounts',
-            'account' => $case->id,
             'filters' => ['term' => ['value' => (string) $term->id]],
         ])->test(ListEnrollments::class)
-            ->assertSeeHtml('aria-label="Account term and program scope"')
+            ->assertDontSeeHtml('aria-label="Student account scope"')
             ->assertDontSeeHtml('<div class="tala-record-scope-bar__summary" role="status">');
 
         Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])
             ->assertSee('Standard fee plan');
 
         Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $awaitingCase->id])
-            ->assertSeeHtml('<section class="accounting-awaiting-summary" aria-labelledby="accounting-awaiting-heading">');
+            ->assertSeeHtml('<section class="accounting-awaiting-summary tala-task-surface" aria-labelledby="accounting-awaiting-heading">');
 
         Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $awaitingCase->id])
             ->assertSeeHtml('<section class="accounting-awaiting-summary tala-task-surface" aria-labelledby="accounting-awaiting-heading">');
@@ -627,7 +772,7 @@ class AccountingWorkspaceTest extends TestCase
             'tab' => 'accounts',
             'filters' => ['term' => ['value' => (string) $emptyTerm->id]],
         ])->test(ListEnrollments::class)
-            ->assertActionDisabled('exportAccountStatus');
+            ->assertTableActionDisabled('exportAccountStatus');
         Livewire::withQueryParams([]);
     }
 

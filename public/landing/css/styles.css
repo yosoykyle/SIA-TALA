@@ -43,8 +43,8 @@
     --landing-gold-soft: #f5ebd4;
     --landing-ambient-green: #2f7d3b;
     --landing-ambient-gold: #c9972c;
-    --landing-grid-line: rgb(24 24 27 / 4.5%);
-    --landing-dot-color: rgb(24 24 27 / 11%);
+    --landing-grid-line: var(--tala-grid-line, rgb(24 24 27 / 4.5%));
+    --landing-dot-color: var(--tala-dot-color, rgb(24 24 27 / 11%));
     --landing-spot-primary: rgb(47 125 59 / 8%);
     --landing-spot-secondary: rgb(201 151 44 / 4.5%);
     --landing-card-shadow: 0 1px 2px rgb(9 9 11 / 4%), 0 6px 18px -10px rgb(9 9 11 / 9%);
@@ -74,8 +74,8 @@
     --landing-ambient-gold: #f4d598;
     --aurora-lo: 0.34;
     --aurora-hi: 0.54;
-    --landing-grid-line: rgb(245 246 247 / 4%);
-    --landing-dot-color: rgb(245 246 247 / 9.5%);
+    --landing-grid-line: var(--tala-grid-line, rgb(245 246 247 / 4%));
+    --landing-dot-color: var(--tala-dot-color, rgb(245 246 247 / 9.5%));
     --landing-spot-primary: rgb(106 203 124 / 12%);
     --landing-spot-secondary: rgb(244 213 152 / 5.5%);
     --landing-card-shadow: 0 1px 2px rgb(0 0 0 / 28%), 0 12px 28px -14px rgb(0 0 0 / 42%);

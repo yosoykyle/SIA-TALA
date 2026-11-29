@@ -33,6 +33,7 @@ use App\Actions\Finance\AccountingDisplay;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Actions\Finance\CreateContextualFinanceExport;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
+use App\Actions\Finance\FeePlanCalculator;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\MapOfficialReceiptToPayment;
 use App\Actions\Finance\PaymentConfirmationService;
@@ -144,6 +145,18 @@ class ViewEnrollment extends ViewRecord
     #[Url(as: 'queue')]
     public ?string $returnQueue = null;
 
+    #[Locked]
+    public ?string $fromTab = null;
+
+    #[Locked]
+    public ?string $fromTerm = null;
+
+    #[Locked]
+    public ?string $fromProgram = null;
+
+    #[Locked]
+    public ?string $fromSearch = null;
+
     /** @var array{event_id:int,source_fingerprint:string,current_result_id:?int,account_id:int}|array{} */
     #[Locked]
     public array $reviewedLifecycleChange = [];
@@ -218,11 +231,23 @@ class ViewEnrollment extends ViewRecord
     public function mount(int|string $record): void
     {
         parent::mount($record);
-        if ($this->isAccountingActor() && ! $this->isAccountingWorkspace()
-            && request()->routeIs('filament.admin.resources.enrollments.view')) {
-            $this->redirect($this->enrollmentUrl());
-
-            return;
+        if ($this->isAccountingActor() && ! $this->isAccountingWorkspace()) {
+            $tab = request()->query('from_tab') ?? request()->query('tab');
+            if ($this->fromTab === null && is_string($tab) && $tab !== 'overview' && in_array($tab, ListEnrollments::ACCOUNTING_TAB_KEYS, true)) {
+                $this->fromTab = $tab;
+            }
+            $term = request()->query('from_term') ?? request()->query('term');
+            if ($this->fromTerm === null && is_string($term) && $term !== '') {
+                $this->fromTerm = $term;
+            }
+            $program = request()->query('from_program');
+            if ($this->fromProgram === null && is_string($program) && $program !== '') {
+                $this->fromProgram = $program;
+            }
+            $search = request()->query('from_search');
+            if ($this->fromSearch === null && is_string($search) && $search !== '') {
+                $this->fromSearch = $search;
+            }
         }
         $this->reviewedProposalVersionId = $this->getRecord()->current_proposal_version_id;
     }
@@ -252,7 +277,11 @@ class ViewEnrollment extends ViewRecord
     /** @var array<string, mixed> */
     private array $accountingMemo = [];
 
-    private function hasCurrentReservedProposal(): bool
+    private bool $nextQueueRecordResolved = false;
+
+    private ?int $nextQueueRecordCache = null;
+
+    public function hasCurrentReservedProposal(): bool
     {
         if ($this->reservedInitialContext !== null) {
             return $this->reservedInitialContext;
@@ -347,7 +376,9 @@ class ViewEnrollment extends ViewRecord
             'termAccount.assessments.obligations.paymentAllocations.payment',
             'termAccount.assessments.obligations.coverages',
             'termAccount.payments.verifier',
+            'termAccount.payments.paymentEvidenceVersion',
             'termAccount.payments.reversals',
+            'termAccount.payments.ledgerEntry',
             'termAccount.payments.allocations.assessmentObligation',
             'termAccount.coverages.obligation',
             'termAccount.paymentEvidenceVersions',
@@ -467,12 +498,7 @@ class ViewEnrollment extends ViewRecord
                 abort_unless($this->isAccountingActor(), 403);
                 try {
                     app(RecordLifecycleAccountingReview::class)->execute($this->getRecord(), $this->actor(), $this->reviewedLifecycleChange, $data, $this->reviewedLifecycleFinancialSources);
-                    $this->accountingContext = null;
-                    $this->accountingMemo = [];
-                    if ($this->isAccountingWorkspace()) {
-                        $this->dispatch('accounting-record-updated');
-                    }
-                    $this->resetPage('changesPage');
+                    $this->refreshAccountingState('changesPage');
                     $this->resetPage('reviewHistoryPage');
                     Notification::make()->title($data['outcome'] === LifecycleAccountingReview::Pending ? 'Review returned to pending' : 'Review result recorded')->success()->send();
                 } catch (ValidationException $exception) {
@@ -614,12 +640,15 @@ class ViewEnrollment extends ViewRecord
         if ($this->focusedAccountingView() === 'accounting-history') {
             return 'Account history';
         }
+        if ($this->focusedAccountingView() !== null) {
+            return AccountingDisplay::learnerName($this->getRecord(), 'Student account');
+        }
 
         if ($this->usesEnrollmentRecordLayout()) {
             return $this->enrollmentView === 'history' ? 'Enrollment history' : 'Enrollment record';
         }
 
-        return $this->focusedRegistrarView() !== null || $this->focusedAccountingView() !== null
+        return $this->focusedRegistrarView() !== null
             ? ($this->enrollmentView === 'history' ? 'Enrollment history' : ($this->getRecord()->credentialUser?->getFilamentName() ?? 'Enrollment'))
             : parent::getTitle();
     }
@@ -631,23 +660,29 @@ class ViewEnrollment extends ViewRecord
         }
 
         if ($this->focusedAccountingView() !== null) {
-            $queue = array_key_exists($this->returnQueue ?? '', app(ListEnrollments::class)->getTabs()) && $this->returnQueue !== 'overview'
-                ? $this->returnQueue : 'accounts';
-            $section = match ($this->focusedAccountingView()) {
-                'accounting-lifecycle' => 'Student status changes',
-                'accounting-history' => 'Account history',
-                'accounting-proof' => 'Review receipts',
-                default => null,
-            };
+            $queue = $this->accountingOriginQueue();
+            $returnParams = $this->accountingReturnParameters();
+            $tabs = app(ListEnrollments::class)->getTabs();
+            $queueLabel = isset($tabs[$queue]) ? (string) $tabs[$queue]->getLabel() : 'All student accounts';
+            $studentName = AccountingDisplay::learnerName($this->getRecord(), 'Student account');
 
             return [
                 EnrollmentResource::getUrl('index') => 'Overview',
-                EnrollmentResource::getUrl('index', ['tab' => 'accounts', ...($queue === 'accounts' ? $this->accountingReturnParameters() : [])]) => 'Student accounts',
+                EnrollmentResource::getUrl('index', ['tab' => 'accounts', ...($queue === 'accounts' ? $returnParams : [])]) => 'Student accounts',
                 ...($queue === 'accounts' ? [] : [
-                    EnrollmentResource::getUrl('index', ['tab' => $queue, ...$this->accountingReturnParameters()]) => app(ListEnrollments::class)->getTabs()[$queue]->getLabel(),
+                    EnrollmentResource::getUrl('index', ['tab' => $queue, ...$returnParams]) => $queueLabel,
                 ]),
-                $this->enrollmentUrl(['view' => 'account', 'queue' => $queue]) => $this->getRecord()->credentialUser?->getFilamentName() ?? 'Student account',
-                ...($section === null ? [] : [$section]),
+                ...($this->isAccountingWorkspace()
+                    ? [
+                        $this->enrollmentUrl(['view' => 'account', 'queue' => $queue]) => $studentName,
+                        ...(match ($this->focusedAccountingView()) {
+                            'accounting-lifecycle' => ['Student status changes'],
+                            'accounting-history' => ['Account history'],
+                            'accounting-proof' => ['Review receipts'],
+                            default => [],
+                        }),
+                    ]
+                    : [$studentName]),
             ];
         }
 
@@ -708,30 +743,190 @@ class ViewEnrollment extends ViewRecord
         return in_array($this->returnQueue, ListEnrollments::REGISTRAR_TAB_KEYS, true) ? $this->returnQueue : null;
     }
 
+    private function accountingOriginQueue(): string
+    {
+        foreach ([$this->fromTab, $this->returnQueue] as $candidate) {
+            if (filled($candidate) && $candidate !== 'overview' && in_array($candidate, ListEnrollments::ACCOUNTING_TAB_KEYS, true)) {
+                return $candidate;
+            }
+        }
+
+        return 'accounts';
+    }
+
+    private function accountingOriginTermId(): ?int
+    {
+        if (filled($this->fromTerm) && ctype_digit($this->fromTerm)) {
+            return (int) $this->fromTerm;
+        }
+
+        $filterTerm = data_get($this->returnFilters, 'term.value');
+        if (filled($filterTerm) && ctype_digit((string) $filterTerm)) {
+            return (int) $filterTerm;
+        }
+
+        return null;
+    }
+
+    private function accountingOriginProgramId(): ?int
+    {
+        if (filled($this->fromProgram) && ctype_digit($this->fromProgram)) {
+            return (int) $this->fromProgram;
+        }
+
+        $filterProgram = data_get($this->returnFilters, 'program.value');
+        if (filled($filterProgram) && ctype_digit((string) $filterProgram)) {
+            return (int) $filterProgram;
+        }
+
+        return null;
+    }
+
     /** @return array<string, mixed> */
     private function accountingReturnParameters(): array
     {
+        $queue = $this->accountingOriginQueue();
+        $filters = $this->returnFilters;
+        if (($termId = $this->accountingOriginTermId()) !== null) {
+            $filters['term'] = ['value' => (string) $termId];
+        }
+        if (($programId = $this->accountingOriginProgramId()) !== null) {
+            $filters['program'] = ['value' => (string) $programId];
+        }
+
+        $search = $this->fromSearch ?? $this->returnSearch;
+
         return [
-            ...(filled($this->returnSearch) ? ['search' => $this->returnSearch] : []),
-            ...($this->returnFilters !== [] ? ['filters' => $this->returnFilters] : []),
+            ...($queue === 'accounts' && $this->fromTerm === 'all' ? ['scope' => 'all'] : []),
+            ...(filled($search) ? ['search' => $search] : []),
+            ...($filters !== [] ? ['filters' => $filters] : []),
         ];
+    }
+
+    /** @return array<string, mixed> */
+    private function accountingViewQueryParams(): array
+    {
+        $queue = $this->accountingOriginQueue();
+
+        return array_filter([
+            'from_tab' => $queue,
+            'from_term' => $this->fromTerm ?? ($this->accountingOriginTermId() !== null ? (string) $this->accountingOriginTermId() : null),
+            'from_program' => $this->fromProgram ?? ($this->accountingOriginProgramId() !== null ? (string) $this->accountingOriginProgramId() : null),
+            'from_search' => $this->fromSearch ?? $this->returnSearch,
+        ], fn (mixed $value): bool => filled($value));
+    }
+
+    private function accountingQueueBackLabel(string $queue): string
+    {
+        return match ($queue) {
+            'assessment_required' => 'Back to Assessment reviews',
+            'payment_proof' => 'Back to Review receipts',
+            'awaiting_payment' => 'Back to Waiting for payment',
+            'student_changes' => 'Back to Student status changes',
+            default => 'Back to Student accounts',
+        };
+    }
+
+    /** @return list<int> */
+    private function accountingQueueIdsFor(string $kind): array
+    {
+        return app(ListEnrollments::class)->accountingCaseIds($kind);
+    }
+
+    private function nextAccountingQueueRecordId(): ?int
+    {
+        if ($this->nextQueueRecordResolved) {
+            return $this->nextQueueRecordCache;
+        }
+        $this->nextQueueRecordResolved = true;
+
+        $queue = $this->accountingOriginQueue();
+        $kind = match ($queue) {
+            'assessment_required' => 'assessment',
+            'payment_proof' => 'proof',
+            'awaiting_payment' => 'payment',
+            'student_changes' => 'student_changes',
+            default => null,
+        };
+
+        $query = Enrollment::query();
+        if ($kind !== null) {
+            $ids = $this->accountingQueueIdsFor($kind);
+            if ($ids === []) {
+                return $this->nextQueueRecordCache = null;
+            }
+            $query->whereIn('id', $ids);
+        } else {
+            $pendingLifecycleIds = app(LifecycleAccountingReview::class)->pendingEnrollmentIds();
+            $query->where(fn (Builder $scope): Builder => $scope
+                ->whereHas('termAccount')
+                ->orWhere('canonical_outcome', Enrollment::OutcomeInProgress)
+                ->orWhereIn('id', $pendingLifecycleIds));
+        }
+
+        if (($termId = $this->accountingOriginTermId()) !== null) {
+            $query->where('term_id', $termId);
+        }
+
+        if (($programId = $this->accountingOriginProgramId()) !== null) {
+            $query->where(fn (Builder $scope): Builder => $scope
+                ->whereHas('admissionApplication', fn (Builder $application): Builder => $application->where('program_id', $programId))
+                ->orWhereHas('studentProfile', fn (Builder $profile): Builder => $profile->where('program_id', $programId)));
+        }
+
+        $search = trim((string) ($this->fromSearch ?? $this->returnSearch ?? ''));
+        if ($search !== '') {
+            $query->where(function (Builder $scope) use ($search): void {
+                $scope->where('case_reference', 'like', "%{$search}%")
+                    ->orWhereHas('credentialUser', fn (Builder $person): Builder => $person->where('name', 'like', "%{$search}%"))
+                    ->orWhereHas('studentProfile', fn (Builder $profile): Builder => $profile
+                        ->where('student_number', 'like', "%{$search}%")
+                        ->orWhere('first_name', 'like', "%{$search}%")
+                        ->orWhere('last_name', 'like', "%{$search}%"))
+                    ->orWhereHas('admissionApplication', fn (Builder $application): Builder => $application->where('application_reference', 'like', "%{$search}%"));
+            });
+        }
+
+        $orderedIds = $query->orderByDesc('updated_at')->orderByDesc('id')->pluck('id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values();
+        if ($orderedIds->isEmpty()) {
+            return $this->nextQueueRecordCache = null;
+        }
+
+        $currentId = (int) $this->getRecord()->id;
+        $position = $orderedIds->search($currentId, true);
+        if ($position === false) {
+            return $this->nextQueueRecordCache = $orderedIds->first();
+        }
+
+        $nextId = $orderedIds->get($position + 1) ?? ($orderedIds->count() > 1 ? $orderedIds->first() : null);
+
+        return $this->nextQueueRecordCache = ($nextId !== null && $nextId !== $currentId ? $nextId : null);
     }
 
     /** @param array<string, mixed> $parameters */
     public function enrollmentUrl(array $parameters = []): string
     {
-        if ($this->isAccountingActor()) {
-            $queue = in_array($this->returnQueue ?? '', ListEnrollments::ACCOUNTING_TAB_KEYS, true) && $this->returnQueue !== 'overview'
-                ? $this->returnQueue : 'accounts';
+        if ($this->isAccountingActor() && $this->isAccountingWorkspace()) {
+            $queue = $this->accountingOriginQueue();
 
             return EnrollmentResource::getUrl('index', [
                 'tab' => $queue,
                 'account' => $this->getRecord()->id,
-                ...(filled($this->returnSearch) ? ['search' => $this->returnSearch] : []),
-                ...($this->returnFilters !== [] ? ['filters' => $this->returnFilters] : []),
+                ...$this->accountingReturnParameters(),
                 ...array_filter(['proof' => $this->paymentProofId], fn (?int $value): bool => $value !== null),
                 'view' => $parameters['view'] ?? ($this->enrollmentView === 'overview' ? 'work' : $this->enrollmentView),
                 ...Arr::except($parameters, ['record', 'queue', 'view']),
+            ]);
+        }
+
+        if ($this->isAccountingActor()) {
+            return EnrollmentResource::getUrl('view', [
+                'record' => $this->getRecord(),
+                ...$this->accountingViewQueryParams(),
+                ...array_filter(['proof' => $this->paymentProofId], fn (?int $value): bool => $value !== null),
+                ...Arr::except($parameters, ['record', 'queue']),
             ]);
         }
 
@@ -755,7 +950,31 @@ class ViewEnrollment extends ViewRecord
                 ]))];
         }
         if ($this->focusedAccountingView() !== null) {
-            return [];
+            if ($this->isAccountingWorkspace()) {
+                return [];
+            }
+
+            $queue = $this->accountingOriginQueue();
+
+            return [
+                Action::make('backToAccountingQueue')
+                    ->label($this->accountingQueueBackLabel($queue))
+                    ->icon('heroicon-o-arrow-left')
+                    ->color('gray')
+                    ->url(fn (): string => EnrollmentResource::getUrl('index', [
+                        'tab' => $queue,
+                        ...$this->accountingReturnParameters(),
+                    ])),
+                Action::make('nextInAccountingQueue')
+                    ->label('Next in queue')
+                    ->icon('heroicon-o-arrow-right')
+                    ->iconPosition('after')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->nextAccountingQueueRecordId() !== null)
+                    ->url(fn (): ?string => ($nextId = $this->nextAccountingQueueRecordId()) !== null
+                        ? EnrollmentResource::getUrl('view', ['record' => $nextId, ...$this->accountingViewQueryParams()])
+                        : null),
+            ];
         }
         $focusedView = $this->focusedRegistrarView();
         if ($focusedView !== null && $this->enrollmentView === 'history') {
@@ -921,6 +1140,7 @@ class ViewEnrollment extends ViewRecord
                     [$assessment, $mapping] = $this->reviewedReconciliationMapping($data['mapping'] ?? []);
                     app(RevalidateAssessmentEffects::class)->execute($assessment, $this->actor(), $mapping, null);
                     $this->record = $this->getRecord()->refresh();
+                    $this->refreshAccountingState();
                     Notification::make()->title('Earlier payments matched')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Retained effects were not reconciled', $exception);
@@ -935,12 +1155,37 @@ class ViewEnrollment extends ViewRecord
         return $actor instanceof User && $actor->canAuthenticate() && $actor->hasRole(User::StaffRoleAccounting);
     }
 
+    private function refreshAccountingState(?string $resetHistoryPage = null): void
+    {
+        $this->record = $this->getRecord()->refresh()->load('currentCorVersion');
+        $this->accountingContext = null;
+        $this->accountingMemo = [];
+        $this->nextQueueRecordResolved = false;
+        $this->nextQueueRecordCache = null;
+
+        if ($resetHistoryPage !== null) {
+            $this->resetPage($resetHistoryPage);
+        }
+
+        if ($this->isAccountingWorkspace()) {
+            $this->dispatch('accounting-record-updated');
+        }
+    }
+
     private function correctionIdentity(): string
     {
-        $case = $this->getRecord();
+        $case = $this->getRecord()->loadMissing([
+            'credentialUser',
+            'studentProfile',
+            'admissionApplication',
+            'term',
+        ]);
 
-        return collect([$case->credentialUser?->getFilamentName(), $case->studentProfile?->student_number ?? $case->admissionApplication?->application_reference, $case->term?->label])
-            ->filter()->implode(' · ');
+        return collect([
+            AccountingDisplay::learnerName($case),
+            AccountingDisplay::learnerIdentifier($case, ''),
+            $case->term?->label,
+        ])->filter()->implode(' · ');
     }
 
     /**
@@ -1744,12 +1989,45 @@ class ViewEnrollment extends ViewRecord
             ->schema([
                 Hidden::make('reviewed_proposal_id')->required(),
                 Hidden::make('reviewed_fee_plan_id')->required(),
-                SchemaView::make('filament.admin.enrollments.fee-plan-confirmation')->viewData(fn (Get $get): array => [
-                    'case' => $this->getRecord(),
-                    'plan' => FeePlan::query()->with(['charges', 'obligations'])
-                        ->where('program_id', $this->getRecord()->studentProfile?->program_id ?? $this->getRecord()->admissionApplication?->program_id)
-                        ->where('term_id', $this->getRecord()->term_id)->find($get('reviewed_fee_plan_id')),
-                ]),
+                SchemaView::make('filament.admin.enrollments.fee-plan-confirmation')->viewData(function (Get $get): array {
+                    $case = $this->getRecord();
+                    $plan = FeePlan::query()->with(['charges', 'obligations'])
+                        ->where('program_id', $case->studentProfile?->program_id ?? $case->admissionApplication?->program_id)
+                        ->where('term_id', $case->term_id)
+                        ->find($get('reviewed_fee_plan_id'));
+
+                    if (! $plan instanceof FeePlan) {
+                        return [
+                            'case' => $case,
+                            'plan' => null,
+                            'units' => 0.0,
+                            'materializedCharges' => [],
+                            'materializedObligations' => [],
+                            'totalCents' => 0,
+                        ];
+                    }
+
+                    $units = (float) ($case->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+                    $calculator = app(FeePlanCalculator::class);
+                    $money = app(DecimalMoney::class);
+                    $materializedCharges = $calculator->materializeChargesForUnits($plan->charges, $units);
+                    $totalCents = collect($materializedCharges)->sum(
+                        fn (array $row): int => $money->toCents($row['amount']),
+                    );
+                    $materializedObligations = $calculator->materializeObligationsForTotal(
+                        $plan->obligations->sortBy('sequence'),
+                        $totalCents,
+                    );
+
+                    return [
+                        'case' => $case,
+                        'plan' => $plan,
+                        'units' => $units,
+                        'materializedCharges' => $materializedCharges,
+                        'materializedObligations' => $materializedObligations,
+                        'totalCents' => $totalCents,
+                    ];
+                }),
             ])
             ->action(function (array $data): void {
                 try {
@@ -1758,8 +2036,8 @@ class ViewEnrollment extends ViewRecord
                         expectedProposalVersionId: (int) $data['reviewed_proposal_id'],
                         expectedFeePlanId: (int) $data['reviewed_fee_plan_id'],
                     );
-                    $this->record = $this->getRecord()->refresh();
                     $this->reservedInitialContext = null;
+                    $this->refreshAccountingState();
                     Notification::make()->title('Assessment recorded')->success()->send();
                     $this->redirect($this->enrollmentUrl());
                 } catch (Throwable $exception) {
@@ -1771,7 +2049,7 @@ class ViewEnrollment extends ViewRecord
     public function recordIndividualAssessmentAction(): Action
     {
         $sources = $this->individualAssessmentSources();
-        $categories = collect($sources['categories'])->mapWithKeys(fn (string $category): array => [$category => Str::headline($category)])->all();
+        $categories = collect($sources['categories'])->mapWithKeys(fn (string $category): array => [$category => $this->individualAssessmentCategoryLabel($category)])->all();
         $categoryFields = count($categories) === 1 ? [
             Hidden::make('category')->required(),
             Text::make('Assessment type: '.(reset($categories) ?: 'Unavailable'))->columnSpanFull(),
@@ -1820,16 +2098,33 @@ class ViewEnrollment extends ViewRecord
                             ->icon('heroicon-o-arrow-down-on-square')
                             ->color('gray')
                             ->visible(fn (): bool => $this->applicablePublishedFeePlan() !== null)
-                            ->action(function (Set $set): void {
+                            ->action(function (Get $get, Set $set): void {
                                 $plan = $this->applicablePublishedFeePlan();
                                 if ($plan === null) {
                                     return;
                                 }
 
-                                $charges = $plan->charges
-                                    ->map(fn ($charge): array => [
-                                        'label' => $charge->label,
-                                        'amount' => (string) $charge->amount,
+                                $calculator = app(FeePlanCalculator::class);
+                                $money = app(DecimalMoney::class);
+                                $proposalUnits = (float) ($this->getRecord()->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+                                $rawUnits = $get('tuition_units');
+                                $units = filled($rawUnits) && is_numeric(str_replace(',', '', trim((string) $rawUnits)))
+                                    ? max(0.0, (float) str_replace(',', '', trim((string) $rawUnits)))
+                                    : $proposalUnits;
+
+                                $perUnitCharge = $plan->charges->first(fn ($charge): bool => $calculator->isPerUnitCharge($charge));
+                                if ($perUnitCharge !== null) {
+                                    $set('tuition_rate_per_unit', (string) $perUnitCharge->amount);
+                                    if (blank($rawUnits) && $units > 0) {
+                                        $set('tuition_units', FeePlanForm::formatUnitCount($units));
+                                    }
+                                }
+
+                                $materializedCharges = $calculator->materializeChargesForUnits($plan->charges, $units);
+                                $charges = collect($materializedCharges)
+                                    ->map(fn (array $charge): array => [
+                                        'label' => $charge['label'],
+                                        'amount' => $charge['amount'],
                                     ])
                                     ->values()
                                     ->all();
@@ -1838,17 +2133,33 @@ class ViewEnrollment extends ViewRecord
                                     $set('charges', $charges);
                                 }
 
-                                $obligations = $plan->obligations->sortBy('sequence')->values();
+                                $totalCents = collect($materializedCharges)->sum(
+                                    fn (array $charge): int => $money->toCents($charge['amount']),
+                                );
+                                $obligations = collect($calculator->materializeObligationsForTotal(
+                                    $plan->obligations->sortBy('sequence'),
+                                    $totalCents,
+                                ))->values();
+
                                 if ($obligations->isNotEmpty()) {
                                     $first = $obligations->first();
+                                    $firstDueAt = $first['due_at'] ?? null;
                                     $set('enrollment_payment', [
-                                        'amount' => (string) $first->amount,
-                                        'due_at' => $first->due_at?->timezone(config('app.display_timezone'))->format('Y-m-d H:i:s'),
+                                        'amount' => (string) $first['amount'],
+                                        'due_at' => $firstDueAt instanceof \DateTimeInterface
+                                            ? CarbonImmutable::instance($firstDueAt)->timezone(config('app.display_timezone'))->format('Y-m-d H:i:s')
+                                            : $firstDueAt,
                                     ]);
-                                    $set('later_payments', $obligations->slice(1)->values()->map(fn ($obligation): array => [
-                                        'amount' => (string) $obligation->amount,
-                                        'due_at' => $obligation->due_at?->timezone(config('app.display_timezone'))->format('Y-m-d H:i:s'),
-                                    ])->all());
+                                    $set('later_payments', $obligations->slice(1)->values()->map(function (array $obligation): array {
+                                        $dueAt = $obligation['due_at'] ?? null;
+
+                                        return [
+                                            'amount' => (string) $obligation['amount'],
+                                            'due_at' => $dueAt instanceof \DateTimeInterface
+                                                ? CarbonImmutable::instance($dueAt)->timezone(config('app.display_timezone'))->format('Y-m-d H:i:s')
+                                                : $dueAt,
+                                        ];
+                                    })->all());
                                 }
                             }),
                     ])
@@ -1935,8 +2246,8 @@ class ViewEnrollment extends ViewRecord
                         $charges, $payments, $data['no_payment_required_authority_reference'] ?? null,
                         courseDrop: $drop, expectedProposalVersionId: (int) $data['reviewed_proposal_id'],
                     );
-                    $this->record = $this->getRecord()->refresh();
                     $this->individualAssessmentContext = null;
+                    $this->refreshAccountingState();
                     Notification::make()->title('Assessment recorded')->success()->send();
                     $this->redirect($this->enrollmentUrl());
                 } catch (Throwable $exception) {
@@ -2037,15 +2348,7 @@ class ViewEnrollment extends ViewRecord
                         $this->actor(),
                     );
                     Notification::make()->title('Approved coverage recorded')->success()->send();
-                    if ($this->isAccountingWorkspace()) {
-                        $this->record = $this->getRecord()->refresh()->load('currentCorVersion');
-                        $this->accountingContext = null;
-                        $this->accountingMemo = [];
-                        $this->dispatch('accounting-record-updated');
-                        $this->resetPage('accountHistoryCoveragePage');
-                    } else {
-                        $this->redirect($this->enrollmentUrl());
-                    }
+                    $this->refreshAccountingState('accountHistoryCoveragePage');
                 } catch (Throwable $exception) {
                     $this->failure('Coverage was not recorded', $exception);
                 }
@@ -2077,8 +2380,8 @@ class ViewEnrollment extends ViewRecord
                     TextInput::make('or_number')->label('Official Receipt (OR) number (optional)')->maxLength(100)
                         ->helperText('Optional. Enter the Official Receipt number now, or map it later from payment history.'),
                 ]),
-                TextInput::make('external_check_reference')->label('Bank or collecting-office verification reference')->required()->maxLength(255)
-                    ->helperText('Enter the bank transaction number, deposit reference, or collecting-office confirmation note used to verify this payment.'),
+                TextInput::make('external_check_reference')->label('Bank, e-wallet, or cashier reference')->required()->maxLength(255)
+                    ->helperText('Enter the bank transaction number, e-wallet reference, or cashier confirmation note used to verify this payment.'),
                 SchemaView::make('filament.admin.enrollments.payment-proof-allocation')
                     ->viewData(fn (Get $get): array => $this->paymentProofViewData($get('actual_verified_amount'))),
             ])
@@ -2100,9 +2403,15 @@ class ViewEnrollment extends ViewRecord
                             );
                         }
                     });
-                    $this->record = $this->getRecord()->refresh()->load('currentCorVersion');
+                    $this->paymentProofId = null;
+                    $this->refreshAccountingState();
                     $this->sendPostPaymentAutoEnrollmentNotification('Payment verified', 'Payment receipt verified');
-                    $this->redirect($this->enrollmentUrl(['view' => 'history']));
+                    if ($this->isAccountingWorkspace()) {
+                        $this->resetPage('accountHistoryPaymentPage');
+                        $this->resetPage('accountHistoryProofPage');
+                    } else {
+                        $this->redirect($this->enrollmentUrl());
+                    }
                 } catch (Throwable $exception) {
                     $this->failure('Receipt was not verified', $exception);
                 }
@@ -2227,13 +2536,7 @@ class ViewEnrollment extends ViewRecord
                         channelSnapshot: $channelSnapshot,
                     );
 
-                    $this->record = $this->getRecord()->refresh()->load('currentCorVersion');
-                    $this->accountingContext = null;
-                    $this->accountingMemo = [];
-                    if ($this->isAccountingWorkspace()) {
-                        $this->dispatch('accounting-record-updated');
-                    }
-                    $this->resetPage('accountHistoryPaymentPage');
+                    $this->refreshAccountingState('accountHistoryPaymentPage');
 
                     $this->sendPostPaymentAutoEnrollmentNotification(
                         'Onsite payment recorded',
@@ -2286,6 +2589,8 @@ class ViewEnrollment extends ViewRecord
             })
             ->schema([
                 Hidden::make('payment_id')->required(),
+                SchemaView::make('filament.admin.enrollments.accounting-correction-context')
+                    ->viewData(fn (Get $get): array => $this->officialReceiptPaymentContext($get('payment_id'))),
                 TextInput::make('or_number')
                     ->label('Official Receipt (OR) number')
                     ->required()
@@ -2304,12 +2609,7 @@ class ViewEnrollment extends ViewRecord
                         $this->actor(),
                     );
 
-                    $this->record = $this->getRecord()->refresh();
-                    $this->accountingContext = null;
-                    $this->accountingMemo = [];
-                    if ($this->isAccountingWorkspace()) {
-                        $this->dispatch('accounting-record-updated');
-                    }
+                    $this->refreshAccountingState();
 
                     Notification::make()
                         ->title('Official Receipt mapped')
@@ -2352,6 +2652,32 @@ class ViewEnrollment extends ViewRecord
         return $this->accountingViewData()['account']?->payments->firstWhere('id', $paymentId);
     }
 
+    /** @return array<string, mixed> */
+    private function officialReceiptPaymentContext(mixed $paymentId): array
+    {
+        $payment = $this->accountingViewData()['account']?->payments->firstWhere('id', (int) $paymentId);
+        if (! $payment instanceof Payment) {
+            return $this->correctionContext(unavailable: 'This payment could not be loaded. Close this form and try again.');
+        }
+
+        return $this->correctionContext(array_filter([
+            'Payment amount' => $this->money($payment->amount).' · '.$payment->channelDetailLabel(),
+            'Paid on' => AccountingDisplay::dateTime($payment->paid_at, fallback: 'Date not recorded'),
+            'Reference' => $this->maskedProviderReference($payment->provider_reference) ?? $payment->external_check_reference,
+        ]));
+    }
+
+    private function individualAssessmentCategoryLabel(string $category): string
+    {
+        return match ($category) {
+            Assessment::CategorySpecialTerm => 'Special term assessment',
+            Assessment::CategoryIndividuallyAdvised => 'Individually Advised',
+            Assessment::CategoryReducedEnrollment => 'Reduced load assessment',
+            Assessment::CategoryAuthorizedAdjustment => 'Subject change or drop assessment',
+            default => Str::headline($category),
+        };
+    }
+
     public function reverseApprovedCoverageAction(): Action
     {
         return Action::make('reverseApprovedCoverage')
@@ -2388,6 +2714,7 @@ class ViewEnrollment extends ViewRecord
                         $this->reviewedCoverageSource($data['coverage_id'] ?? null),
                         $this->actor(), $data['authority_reference'], $data['safe_reason'],
                     );
+                    $this->refreshAccountingState('accountHistoryCoveragePage');
                     Notification::make()->title('Approved coverage reversed')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Coverage was not reversed', $exception);
@@ -2440,6 +2767,7 @@ class ViewEnrollment extends ViewRecord
                         (string) $data['refund_amount'],
                         $data['refunded_at'],
                     );
+                    $this->refreshAccountingState('accountHistoryPaymentPage');
                     Notification::make()->title('Refund reversal recorded')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Payment was not reversed', $exception);
@@ -2737,8 +3065,12 @@ class ViewEnrollment extends ViewRecord
                         $this->actor(),
                         $data['safe_reason'],
                     );
+                    $this->paymentProofId = null;
+                    $this->refreshAccountingState('accountHistoryProofPage');
                     Notification::make()->title('Payment receipt rejected')->success()->send();
-                    $this->redirect($this->enrollmentUrl(['view' => 'history']));
+                    if (! $this->isAccountingWorkspace()) {
+                        $this->redirect($this->enrollmentUrl());
+                    }
                 } catch (Throwable $exception) {
                     $this->failure('Receipt was not rejected', $exception);
                 }
@@ -3424,6 +3756,8 @@ class ViewEnrollment extends ViewRecord
                             proposalVersionId: (int) $current['proposal_id'],
                         );
                     });
+                    $this->individualAssessmentContext = null;
+                    $this->refreshAccountingState();
                     Notification::make()->title('No-additional-cost classification confirmed')->body('Registrar may now apply this exact registration change.')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Accounting confirmation was not recorded', $exception);
@@ -3469,7 +3803,7 @@ class ViewEnrollment extends ViewRecord
             'case_id' => $case->id, 'term_id' => $case->term_id, 'lock_version' => $case->lock_version,
             'proposal_id' => $proposal->id, 'cor_id' => $cor->id, 'before_id' => $before?->id, 'after_id' => $section->id,
             'fingerprint' => hash('sha256', json_encode([$proposal->getAttributes(), $confirmation->getAttributes(), $cor->getAttributes(), $timetable->getAttributes(), $courses->map->getAttributes()->all(), $items->map->getAttributes()->all(), $section->getAttributes(), $offering->getAttributes()], JSON_THROW_ON_ERROR)),
-            'learner' => $case->credentialUser?->getFilamentName(), 'term' => $case->term?->label,
+            'learner' => AccountingDisplay::learnerName($case, '') ?: null, 'term' => $case->term?->label,
             'current_subject' => $before?->section?->termOffering?->curriculumEntry?->courseSpecification?->title ?? 'New subject',
             'current_class' => $before?->section?->code, 'proposed_subject' => $after->course_title_snapshot,
             'proposed_class' => $section->code,

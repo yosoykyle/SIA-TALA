@@ -1,0 +1,586 @@
+/* Dedicated Student Hub styles for Overview (/student) and Student details (/student/student-profile).
+   Follows DESIGN.md: Zero-Blue Neutral Zinc light/dark tokens, raised two-tone cards, and adaptive mobile-to-widescreen grids. */
+
+/* ==========================================================================
+   1. Overview Hero Identity & Status Pills
+   ========================================================================== */
+
+.student-overview-hero {
+    min-inline-size: 0;
+}
+
+.student-overview-hero .tala-record-identity {
+    border-radius: var(--tala-card-radius, 0.75rem);
+    padding: clamp(1rem, 2.5cqi, 1.5rem);
+}
+
+.student-overview-hero__pills {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4375rem 0.5rem;
+    margin-block-start: 0.625rem;
+}
+
+.student-overview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    padding: 0.25rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    color: var(--tala-text);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+}
+
+.student-overview-pill > .fi-icon {
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    flex: none;
+    color: var(--tala-muted);
+}
+
+.student-overview-pill--brand {
+    background: var(--tala-brand-tint);
+    border-color: var(--tala-selected-edge);
+    color: var(--tala-brand-foreground);
+}
+
+.student-overview-pill--brand > .fi-icon {
+    color: var(--tala-brand-foreground);
+}
+
+/* ==========================================================================
+   2. Overview Adaptive Bento Grid & Alert Banner
+   ========================================================================== */
+
+.student-overview-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tala-section-gap, 1rem);
+    min-inline-size: 0;
+    align-items: stretch;
+}
+
+.student-overview-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    border-radius: var(--tala-card-radius, 0.75rem);
+}
+
+.student-overview-card--full {
+    grid-column: 1 / -1;
+}
+
+.student-overview-card .student-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    flex: 1 1 auto;
+}
+
+.student-overview-card h2 {
+    margin: 0;
+    font-size: 1.1875rem;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.015em;
+    color: var(--tala-text);
+    text-wrap: balance;
+    font-variant-numeric: tabular-nums;
+}
+
+.student-overview-card p {
+    margin: 0;
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    max-inline-size: 65ch;
+    text-wrap: pretty;
+}
+
+.student-overview-card .student-tile-meta {
+    font-size: 0.875rem;
+    color: var(--tala-muted);
+    line-height: 1.5;
+}
+
+.student-overview-card .student-tile-figure {
+    font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--tala-text);
+}
+
+.student-overview-card__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+}
+
+.student-overview-card__title-group {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-inline-size: 0;
+}
+
+.student-overview-card__icon {
+    inline-size: 2.125rem;
+    block-size: 2.125rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--tala-control-radius, 0.5rem);
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    color: var(--tala-brand-foreground);
+}
+
+.student-overview-card__icon > .fi-icon {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+}
+
+.student-overview-card__icon--warning {
+    background: var(--tala-status-warning-bg);
+    border-color: var(--tala-status-warning-border);
+    color: var(--tala-status-warning-icon);
+}
+
+.student-overview-card__icon--danger {
+    background: var(--tala-status-danger-bg);
+    border-color: var(--tala-status-danger-border);
+    color: var(--tala-status-danger-fg);
+}
+
+.student-overview-card__icon--success {
+    background: var(--tala-status-success-bg);
+    border-color: var(--tala-status-success-border);
+    color: var(--tala-status-success-fg);
+}
+
+.student-overview-alert {
+    border-color: var(--tala-status-warning-border);
+}
+
+.student-overview-alert--danger {
+    border-color: var(--tala-status-danger-border);
+}
+
+.student-overview-alert__note {
+    padding: 0.625rem 0.875rem;
+    border-radius: var(--tala-control-radius, 0.5rem);
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--tala-text);
+}
+
+.student-overview-bento-row {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tala-section-gap, 1rem);
+    align-items: stretch;
+    min-inline-size: 0;
+}
+
+@media (min-width: 48rem) {
+    .student-overview-bento-row {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .student-overview-bento-row:has(> :only-child) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+.student-overview-facts-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    gap: 0.625rem 1rem;
+    margin: 0.25rem 0 0;
+    padding: 0.75rem 0.875rem;
+    border-radius: var(--tala-control-radius, 0.5rem);
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+}
+
+.student-overview-facts-strip > div {
+    min-inline-size: 0;
+}
+
+.student-overview-facts-strip dt {
+    font-size: 0.75rem;
+    line-height: 1.35;
+    color: var(--tala-muted);
+}
+
+.student-overview-facts-strip dd {
+    margin: 0.125rem 0 0;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--tala-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+}
+
+/* ==========================================================================
+   3. Student Details (/student/student-profile) Overhaul
+   ========================================================================== */
+
+.student-profile-page {
+    display: grid;
+    gap: var(--tala-section-gap, 1rem);
+    min-inline-size: 0;
+}
+
+.student-information.student-profile-page .student-profile-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--tala-section-gap, 1rem);
+    align-items: stretch;
+}
+
+@media (min-width: 56rem) {
+    .student-information.student-profile-page .student-profile-columns {
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+    }
+}
+
+.student-profile-card {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+    padding: 0;
+    border-radius: var(--tala-card-radius, 0.75rem);
+}
+
+.student-profile-card .student-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.875rem;
+    flex: 1 1 auto;
+}
+
+.student-profile-card__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+}
+
+.student-profile-card__title {
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    margin: 0;
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.3;
+    color: var(--tala-text);
+}
+
+.student-profile-card__icon {
+    inline-size: 2.25rem;
+    block-size: 2.25rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--tala-control-radius, 0.5rem);
+    border: 1px solid var(--tala-selected-edge);
+    background: var(--tala-brand-tint);
+    color: var(--tala-brand-foreground);
+}
+
+.student-profile-card__icon > .fi-icon {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+}
+
+.student-profile-studies-hero {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.375rem 0.75rem;
+}
+
+.student-profile-studies-level {
+    margin: 0;
+    font-size: clamp(1.375rem, 1.15rem + 0.8vw, 1.75rem);
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: var(--tala-text);
+}
+
+.student-profile-studies-section-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.1875rem 0.5625rem;
+    border-radius: 9999px;
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--tala-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.student-information.student-profile-page .student-profile-inset-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    gap: 0.75rem 1rem;
+    margin: 0;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-control-radius, 0.5rem);
+    background: var(--tala-surface-sunken);
+    box-shadow: var(--tala-inset-well);
+}
+
+.student-information.student-profile-page .student-profile-inset-grid > div {
+    display: block;
+    grid-template-columns: none;
+    gap: 0;
+    min-inline-size: 0;
+}
+
+.student-information.student-profile-page .student-profile-inset-grid dt {
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1.35;
+    color: var(--tala-muted);
+}
+
+.student-information.student-profile-page .student-profile-inset-grid dd {
+    margin: 0.1875rem 0 0;
+    font-size: 0.9375rem;
+    font-weight: 700;
+    line-height: 1.4;
+    color: var(--tala-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+.student-profile-progress {
+    display: grid;
+    gap: 0.375rem;
+}
+
+.student-profile-progress__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+    font-size: 0.8125rem;
+    color: var(--tala-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.student-profile-progress__meta strong {
+    color: var(--tala-text);
+    font-weight: 600;
+}
+
+.student-profile-progress__track {
+    position: relative;
+    block-size: 0.4375rem;
+    inline-size: 100%;
+    border-radius: 9999px;
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    overflow: hidden;
+}
+
+.student-profile-progress__fill {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: var(--tala-brand);
+}
+
+.dark .student-profile-progress__fill {
+    background: var(--tala-brand-foreground);
+}
+
+.student-profile-studies-note {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.55;
+    color: var(--tala-muted);
+    max-inline-size: 62ch;
+}
+
+/* School Record compact structured inset list */
+.student-information.student-profile-page .student-profile-record-list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    margin: 0;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-control-radius, 0.5rem);
+    background: var(--tala-surface-sunken);
+    overflow: hidden;
+}
+
+.student-information.student-profile-page .student-profile-record-list > div {
+    display: grid;
+    grid-template-columns: minmax(7.5rem, 0.9fr) minmax(0, 1.3fr);
+    gap: 0.375rem 1rem;
+    align-items: baseline;
+    padding: 0.75rem 1rem;
+    border-block-start: 1px solid var(--tala-edge);
+}
+
+.student-information.student-profile-page .student-profile-record-list > div:first-child {
+    border-block-start: 0;
+}
+
+.student-information.student-profile-page .student-profile-record-list dt {
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--tala-muted);
+}
+
+.student-information.student-profile-page .student-profile-record-list dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--tala-text);
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+@media (max-width: 34rem) {
+    .student-information.student-profile-page .student-profile-record-list > div {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.1875rem;
+    }
+
+    .student-information.student-profile-page .student-profile-record-list dd {
+        text-align: start;
+    }
+}
+
+/* Contact Details Card — overrides legacy .student-profile-contact & .student-information dl>div */
+.student-information.student-profile-page .student-profile-contact-card {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    border-radius: var(--tala-card-radius, 0.75rem);
+    min-inline-size: 0;
+}
+
+.student-information.student-profile-page .student-profile-contact-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+    margin: 0;
+}
+
+@media (min-width: 56rem) {
+    .student-information.student-profile-page .student-profile-contact-grid {
+        grid-template-columns: minmax(0, 1.45fr) minmax(0, 0.85fr) minmax(0, 1.2fr);
+    }
+}
+
+.student-information.student-profile-page .student-profile-contact-tile {
+    display: flex;
+    grid-template-columns: none;
+    align-items: flex-start;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-control-radius, 0.5rem);
+    background: var(--tala-surface-sunken);
+    box-shadow: var(--tala-inset-well);
+    min-inline-size: 0;
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__icon {
+    inline-size: 2rem;
+    block-size: 2rem;
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--tala-compact-radius, 0.375rem);
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface);
+    color: var(--tala-brand-foreground);
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__icon > .fi-icon {
+    inline-size: 1rem;
+    block-size: 1rem;
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__content {
+    display: grid;
+    gap: 0.1875rem;
+    min-inline-size: 0;
+    flex: 1 1 auto;
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__content dt {
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: var(--tala-muted);
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__content dd {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.45;
+    color: var(--tala-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+@media (max-width: 26rem) {
+    .student-information.student-profile-page .student-profile-contact-tile__content dd.is-email {
+        overflow-wrap: anywhere;
+    }
+}
+
+.student-information.student-profile-page .student-profile-contact-tile__content dd.is-muted {
+    color: var(--tala-muted);
+    font-weight: 500;
+}
+
+.student-profile-card__footer-note {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--tala-muted);
+}
+
+@media (pointer: coarse) {
+    .student-overview-card .fi-btn,
+    .student-profile-card .fi-btn {
+        min-block-size: 2.75rem;
+    }
+}

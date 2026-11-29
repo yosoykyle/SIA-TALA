@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" data-tala-system-appearance>
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,11 +7,48 @@
     <title>{{ $statusCode }} — {{ $pageTitle }} | Servitech Institute Asia Inc.</title>
     <link rel="icon" href="{{ asset('favicon.ico') }}" sizes="any">
     <link rel="icon" type="image/png" href="{{ asset('images/brand/servitech-crest-favicon.png') }}">
+    <script>
+        (() => {
+            try {
+                const stored = localStorage.getItem('theme');
+                const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const mode = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
+                document.documentElement.dataset.talaAppearance = mode;
+                document.documentElement.classList.toggle('dark', mode === 'dark');
+            } catch (_) {}
+        })();
+    </script>
     <link rel="stylesheet" href="{{ asset('fonts/filament/filament/inter/index.css') }}">
     <link rel="stylesheet" href="{{ asset('css/tala-foundation.css') }}">
     <link rel="stylesheet" href="{{ asset('css/tala-error.css') }}">
 </head>
 <body class="admission-recovery" data-recovery-code="{{ $statusCode }}">
+    <div class="error-ambient-stage" aria-hidden="true">
+        <div class="error-dot-matrix"></div>
+        <span class="error-aurora-ribbon error-aurora-ribbon--a"></span>
+        <span class="error-aurora-ribbon error-aurora-ribbon--b"></span>
+        <span class="error-aurora-ribbon error-aurora-ribbon--c"></span>
+        <div class="error-ambient-trinkets">
+            <span class="error-bg-trinket error-bg-trinket--tl-spark" data-tone="primary">
+                <svg viewBox="0 0 24 24" focusable="false"><path d="M12 1 C 13 8, 16 11, 23 12 C 16 13, 13 16, 12 23 C 11 16, 8 13, 1 12 C 8 11, 11 8, 12 1 Z" /></svg>
+            </span>
+            <span class="error-bg-trinket error-bg-trinket--tr-ring" data-tone="secondary">
+                <svg viewBox="0 0 24 24" focusable="false"><circle class="error-bg-line" cx="12" cy="12" r="8.75" /></svg>
+            </span>
+            <span class="error-bg-trinket error-bg-trinket--tr-dot" data-tone="primary">
+                <span class="error-bg-dot"></span>
+            </span>
+            <span class="error-bg-trinket error-bg-trinket--bl-arc" data-tone="secondary">
+                <svg viewBox="0 0 32 20" focusable="false"><path class="error-bg-line" d="M3 16 C 9 4, 23 4, 29 16" /></svg>
+            </span>
+            <span class="error-bg-trinket error-bg-trinket--br-plus" data-tone="primary">
+                <svg viewBox="0 0 24 24" focusable="false"><path class="error-bg-line" d="M12 3.5 V 20.5 M3.5 12 H 20.5" /></svg>
+            </span>
+            <span class="error-bg-trinket error-bg-trinket--br-star" data-tone="secondary">
+                <svg viewBox="0 0 24 24" focusable="false"><path d="M12 2.5 L 14.1 9.9 L 21.5 12 L 14.1 14.1 L 12 21.5 L 9.9 14.1 L 2.5 12 L 9.9 9.9 Z" /></svg>
+            </span>
+        </div>
+    </div>
     <a class="tala-skip-link" href="#error-content">Skip to main content</a>
     @php
         $authenticatedUser = $statusCode === 403 && auth()->user() instanceof \App\Models\User ? auth()->user() : null;

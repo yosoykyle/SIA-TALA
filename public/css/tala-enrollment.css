@@ -32,9 +32,7 @@
 .student-information summary:focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;}
 .student-information-guidance{padding-block-start:1.5rem;font-size:.875rem;line-height:1.6;}
 @media(max-width:40rem){.student-information dl>div{grid-template-columns:1fr;gap:.25rem;}.student-information-section{padding-block:1.25rem;}}
-.student-finance-summary{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1.5rem;padding:1.5rem;margin-block:1.5rem;background:color-mix(in srgb,var(--tala-brand) 5%,var(--tala-surface));border:1px solid var(--tala-border);border-radius:.75rem;}
-.student-finance h2{font-size:1.25rem;font-weight:600;line-height:1.4;}
-.student-finance-summary .student-home-label{margin-block-start:.75rem;}
+.student-finance h2{font-size:1.25rem;font-weight:600;line-height:1.4;text-wrap:balance;}
 .student-finance-section{margin-block-start:1.75rem;}
 .student-finance-section h2{margin-block-end:.75rem;}
 .student-finance-table-wrap{overflow-x:auto;border:1px solid var(--tala-border);border-radius:.5rem;}
@@ -43,7 +41,7 @@
 .student-finance-secondary{display:block;color:var(--tala-muted);font-size:.875rem;line-height:1.6;}
 .student-finance-refresh{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;margin-block-start:1rem;font-size:.875rem;color:var(--tala-muted);}
 .student-finance :is(summary,[tabindex]):focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;}
-@media(max-width:40rem){.student-finance-summary{padding:1rem;}.student-finance-table :is(th,td){padding:.75rem;}.student-finance-table{min-inline-size:35rem;}}
+@media(max-width:40rem){.student-finance-table :is(th,td){padding:.75rem;}.student-finance-table{min-inline-size:35rem;}}
 .student-home-notice{padding-block:1rem;border-block:1px solid var(--tala-edge);}
 .student-home-notice h2{font-size:1rem;}.student-home-notice p,.student-home-empty{font-size:.9375rem;line-height:1.6;max-inline-size:65ch;}
 .student-study-context{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(9rem,1fr) minmax(10rem,1fr);gap:1.5rem;padding:1.5rem;background:var(--tala-surface);border:1px solid var(--tala-edge);border-radius:.75rem;align-items:start;}
@@ -78,13 +76,40 @@
 .student-academic-notice{padding-block:1rem;border-block:1px solid var(--tala-edge);}.student-academic-notice p{margin-block:.5rem;line-height:1.6;font-size:.875rem;max-inline-size:65ch;}
 .student-registration{display:grid;gap:var(--tala-card-gap,12px);min-inline-size:0;}.student-registration-heading{display:flex;align-items:start;justify-content:space-between;gap:1.5rem;padding-block-end:1.5rem;border-block-end:1px solid var(--tala-edge);}.student-registration h2{font-size:1.25rem;font-weight:600;line-height:1.4;}.student-registration-heading p,.student-registration-subjects-heading p{font-size:.9375rem;color:var(--tala-muted);margin-block-start:.5rem;}.student-registration-heading>.fi-btn{flex:none;}.student-registration section{min-inline-size:0;}.student-registration-subjects-heading{margin-block-end:1rem;}.student-registration-links{display:flex;flex-wrap:wrap;gap:1rem 2rem;margin-block-start:1.5rem;}.student-registration-history-row{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding-block:.75rem;}.student-registration-help{font-size:.875rem;line-height:1.6;color:var(--tala-muted);padding-block-start:1.25rem;border-block-start:1px solid var(--tala-edge);max-inline-size:75ch;}
 .student-registration-heading+.student-academic-notice{border-block-start:0;padding-block-start:0;}.student-registration-shortages{padding-inline-start:1.25rem;list-style:disc;}.student-registration-details{display:grid;gap:.75rem;font-size:.875rem;line-height:1.6;}
-.student-review-deadline{font-size:.875rem;line-height:1.6;color:var(--tala-muted);}.student-review-layout,.student-review-subjects{display:grid;gap:2rem;min-inline-size:0;}.student-review-layout.tala-task-surface,.student-review-schedule.tala-task-surface{padding:1.5rem;}
-.student-review-subjects>section{min-inline-size:0;}.student-review-subjects>section>h2{margin-block-end:1rem;}.student-review-payment{display:grid;gap:1rem;align-content:start;padding-block-start:1.5rem;border-block-start:1px solid var(--tala-edge);min-inline-size:0;}.student-review-payment>p:not(.student-review-amount){font-size:.875rem;line-height:1.6;color:var(--tala-muted);}.student-review-amount{font-size:1.75rem;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums;}.student-review-payment>.fi-btn{inline-size:100%;}.student-review-payment .learner-money>div{flex-wrap:wrap;gap:.25rem .75rem;}
+.student-review-deadline{font-size:.875rem;line-height:1.6;color:var(--tala-muted);}.student-review-layout,.student-review-subjects{display:grid;gap:var(--tala-card-gap,12px);min-inline-size:0;align-items:start;}.student-review-layout.tala-task-surface,.student-review-schedule.tala-task-surface{padding:1.5rem;}
+.student-review-subjects>section{min-inline-size:0;}.student-review-subjects>section>h2{margin-block-end:1rem;}.student-review-payment{display:grid;gap:1rem;align-content:start;padding-block-start:1.5rem;border-block-start:1px solid var(--tala-edge);min-inline-size:0;}.student-review-payment.student-card--two-tone{display:flex;padding-block-start:0;border:1px solid var(--tala-edge);}.student-review-payment>p:not(.student-review-amount){font-size:.875rem;line-height:1.6;color:var(--tala-muted);}.student-review-amount{font-size:1.75rem;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums;}.student-review-payment>.fi-btn{inline-size:100%;}.student-review-payment .learner-money>div{flex-wrap:wrap;gap:.25rem .75rem;}
 .student-review-schedule>h2{margin-block-end:1rem;}
-.enrollment-schedule{display:grid;gap:1rem;min-inline-size:0;}.enrollment-schedule-tools{display:flex;align-items:center;justify-content:space-between;gap:1rem;}.enrollment-schedule-tools>p{font-size:.8125rem;color:var(--tala-muted);}.enrollment-schedule-tools>.fi-btn{flex:none;}.enrollment-schedule .tala-timetable-list{display:none;}.enrollment-schedule .tala-timetable-weekly{display:grid;}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting{background:color-mix(in srgb,var(--tala-brand) 16%,var(--tala-surface));background-image:none;color:var(--tala-text);box-shadow:none;border-color:color-mix(in srgb,var(--tala-brand) 75%,var(--tala-text));}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting:hover{background:color-mix(in srgb,var(--tala-brand) 22%,var(--tala-surface));}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting[aria-pressed="true"]{background:color-mix(in srgb,var(--tala-brand) 28%,var(--tala-surface));box-shadow:none;}.enrollment-schedule .tala-timetable-meeting :is(.tala-timetable-meeting-room,.tala-timetable-detail-cue){color:var(--tala-muted);}
-.enrollment-agenda{display:grid;gap:2rem;}.enrollment-agenda h3{font-size:1.125rem;font-weight:600;line-height:1.5;margin-block-end:1rem;color:var(--tala-ink);}.enrollment-agenda ul{display:grid;gap:1rem;list-style:none;margin:0;padding:0;}.enrollment-agenda li{display:grid;grid-template-columns:minmax(8rem,.5fr) minmax(0,2fr);gap:1.5rem;padding:1.5rem;background:color-mix(in srgb,var(--tala-brand) 5%,var(--tala-surface));border-radius:.75rem;min-inline-size:0;overflow-wrap:anywhere;}.enrollment-agenda-time{font-size:1.0625rem;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.5;}.enrollment-agenda h4{font-size:1rem;font-weight:600;line-height:1.5;}.enrollment-agenda li>div>p{font-size:.9375rem;color:var(--tala-muted);line-height:1.6;margin-block-start:.35rem;}.enrollment-schedule .tala-timetable-meeting:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
-@media(max-width:40rem){.enrollment-agenda li{grid-template-columns:minmax(0,1fr);gap:.5rem;}.enrollment-schedule-tools>.fi-btn{font-size:.8125rem;}.enrollment-schedule .tala-timetable-weekly{min-inline-size:32rem;}.enrollment-schedule-week{overflow:auto;}}
-@media(min-width:64rem){.student-review-layout{grid-template-columns:minmax(0,2fr) minmax(14rem,1fr);}.student-review-payment{padding-block-start:0;padding-inline-start:1.5rem;border-block-start:0;border-inline-start:1px solid var(--tala-edge);}}
+.enrollment-schedule{display:grid;gap:1rem;min-inline-size:0;}.enrollment-schedule-tools{display:flex;align-items:center;justify-content:stretch;gap:1rem;margin-block-start:.25rem;}.enrollment-schedule-tools>.tala-navigation{flex:1 1 auto;inline-size:100%;}.enrollment-schedule-tools>p{font-size:.8125rem;color:var(--tala-muted);}.enrollment-schedule-tools>.fi-btn{flex:none;}.enrollment-schedule .tala-timetable-list{display:none;}.enrollment-schedule .tala-timetable-weekly{display:grid;}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting{background:color-mix(in srgb,var(--tala-brand) 16%,var(--tala-surface));background-image:none;color:var(--tala-text);box-shadow:none;border-color:color-mix(in srgb,var(--tala-brand) 75%,var(--tala-text));}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting:hover{background:color-mix(in srgb,var(--tala-brand) 22%,var(--tala-surface));}.enrollment-schedule .tala-timetable-focused .tala-timetable-meeting[aria-pressed="true"]{background:color-mix(in srgb,var(--tala-brand) 28%,var(--tala-surface));box-shadow:none;}.enrollment-schedule .tala-timetable-meeting :is(.tala-timetable-meeting-room,.tala-timetable-detail-cue){color:var(--tala-muted);}
+.enrollment-agenda{display:grid;gap:1rem;min-inline-size:0;}
+.enrollment-agenda-day{border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius,.75rem);background:var(--tala-surface);box-shadow:var(--tala-material-detail);overflow:hidden;min-inline-size:0;}
+.enrollment-agenda-day__header{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.625rem 1rem;background:var(--tala-surface-sunken);border-block-end:1px solid var(--tala-edge);}
+.enrollment-agenda-day__header h3{margin:0;font-size:.875rem;font-weight:700;letter-spacing:.01em;color:var(--tala-text);}
+.enrollment-agenda-day__count{display:inline-flex;align-items:center;padding:.125rem .5rem;border:1px solid var(--tala-edge);border-radius:9999px;background:var(--tala-surface);color:var(--tala-muted);font-size:.75rem;font-weight:600;font-variant-numeric:tabular-nums;white-space:nowrap;}
+.enrollment-agenda-list{list-style:none;margin:0;padding:0;display:grid;}
+.enrollment-agenda-row{display:grid;grid-template-columns:minmax(9.5rem,auto) minmax(0,1fr) minmax(9rem,auto);align-items:start;gap:.5rem 1.25rem;padding:.875rem 1rem;border-block-start:1px solid var(--tala-edge);min-inline-size:0;overflow-wrap:anywhere;transition:background-color 140ms ease;}
+.enrollment-agenda-row:first-child{border-block-start:0;}
+@media(hover:hover){.enrollment-agenda-row:hover{background:color-mix(in srgb,var(--tala-brand) 4%,transparent);}}
+.enrollment-agenda-row__time{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding-inline-start:.625rem;border-inline-start:3px solid var(--tala-brand-foreground);min-inline-size:0;}
+.enrollment-agenda-time{font-size:.875rem;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.4;color:var(--tala-text);white-space:nowrap;}
+.enrollment-agenda-row__subject{display:grid;gap:.1875rem;min-inline-size:0;}
+.enrollment-agenda-row__subject h4{margin:0;font-size:.9375rem;font-weight:600;line-height:1.35;color:var(--tala-text);text-wrap:balance;}
+.enrollment-agenda-row__code,.enrollment-agenda-row__meta{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .375rem;font-size:.8125rem;line-height:1.45;color:var(--tala-muted);}
+.enrollment-agenda-row__warning{margin:.25rem 0 0;font-size:.8125rem;font-weight:500;color:var(--tala-status-warning-fg);}
+.enrollment-agenda-row__end{display:grid;justify-items:end;align-content:start;gap:.25rem;text-align:end;min-inline-size:0;}
+.enrollment-agenda-modality{display:inline-flex;align-items:center;padding:.125rem .5rem;border-radius:9999px;border:1px solid var(--tala-selected-edge);background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);font-size:.75rem;font-weight:600;line-height:1.35;white-space:nowrap;}
+.enrollment-agenda-modality.is-online{border-color:var(--tala-edge-strong);background:var(--tala-surface-sunken);color:var(--tala-text);}
+.enrollment-agenda-modality--mobile{display:none;}
+.enrollment-agenda-row__room{font-size:.8125rem;line-height:1.4;color:var(--tala-muted);}
+.enrollment-schedule .tala-timetable-meeting:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
+@media(max-width:44rem){
+    .enrollment-agenda-row{grid-template-columns:minmax(0,1fr);gap:.375rem;padding:.75rem .875rem;}
+    .enrollment-agenda-row__end{display:none;}
+    .enrollment-agenda-modality--mobile{display:inline-flex;}
+    .enrollment-schedule-tools>.fi-btn{font-size:.8125rem;}
+    .enrollment-schedule .tala-timetable-weekly{min-inline-size:32rem;}
+    .enrollment-schedule-week{overflow:auto;}
+}
+@media(min-width:64rem){.student-review-layout{grid-template-columns:minmax(0,2fr) minmax(15rem,1fr);}.student-review-payment:not(.student-card--two-tone){padding-block-start:0;padding-inline-start:1.5rem;border-block-start:0;border-inline-start:1px solid var(--tala-edge);}}
 @media(max-width:40rem){.student-registration-heading{flex-direction:column;}.student-registration-heading>.fi-btn{inline-size:100%;}.student-registration-history-row{flex-direction:column;align-items:start;}.student-registration .student-academic-table{font-size:.8125rem;}.student-registration .student-academic-table :is(th,td){padding:1rem .25rem;overflow-wrap:anywhere;}.student-registration .student-academic-table :is(th,td):last-child{white-space:nowrap;overflow-wrap:normal;}}
 .student-academic-empty{padding-block:1.5rem;color:var(--tala-muted);font-size:.9375rem;line-height:1.6;max-inline-size:65ch;}
 .student-academics :is(summary,[tabindex]):focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;}
@@ -146,7 +171,8 @@
 .registrar-progress-panel .registrar-work-arrow{justify-self:end;transition:transform 150ms ease,color 150ms ease;}
 .registrar-progress-panel .registrar-work-list>.registrar-work-row:is(:hover,:focus-visible) .registrar-work-arrow{color:var(--tala-text);transform:translateX(2px);}
 /* Accounting composes the shared record workspace; its selection and hover styles remain shared. */
-.accounting-collection{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
+.accounting-collection{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);min-inline-size:0;max-inline-size:100%;}
+.accounting-collection>*{min-inline-size:0;max-inline-size:100%;}
 .accounting-selected-workspace{gap:var(--tala-card-gap);}
 .accounting-collection .servitech-empty-collection{background:var(--tala-surface);border-radius:var(--tala-card-radius);box-shadow:var(--tala-material-raised);}
 .accounting-option-chevron{inline-size:1rem;block-size:1rem;color:var(--tala-muted);}
@@ -159,17 +185,22 @@
 .accounting-history-group .accounting-obligations h4{font-weight:var(--tala-weight-emphasis);}
 .accounting-source-details{display:grid;gap:calc(var(--tala-card-gap)/2);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 .accounting-source-details h3{font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);}
-.accounting-current-task+.accounting-current-task{padding-block-start:calc(var(--tala-card-gap)*2);border-block-start:1px solid var(--tala-edge);}
-.accounting-selected-record{display:grid;gap:calc(var(--tala-card-gap)*2);container-type:inline-size;}
+.accounting-current-task+.accounting-current-task{padding-block-start:var(--tala-card-pad);border-block-start:1px solid var(--tala-edge);}
+.accounting-selected-record{display:grid;gap:var(--tala-card-gap);container-type:inline-size;}
 .accounting-selected-record>.tala-navigation{justify-self:stretch;margin-inline:0;max-inline-size:100%;}
-.accounting-workspace-position{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:0;border-radius:var(--tala-card-radius);background:transparent;}
+.accounting-workspace-position{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-pad-compact,0.75rem) var(--tala-card-pad);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 .accounting-workspace-position>dl{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);flex:1;min-inline-size:0;}
 .accounting-workspace-position>dl>div{min-inline-size:0;}
 .accounting-workspace-position dt{font-size:var(--tala-type-caption);color:var(--tala-muted);}
 .accounting-workspace-status{font-size:var(--tala-type-caption);color:var(--tala-muted);}
+.accounting-workspace-position>.accounting-workspace-status{flex-basis:100%;margin:0;}
+.accounting-cashier-actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tala-card-gap);}
+.accounting-or-cue{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--tala-card-gap);}
+.accounting-or-cue__copy{display:grid;gap:calc(var(--tala-card-gap)/2);flex:1 1 16rem;min-inline-size:0;}
+.accounting-or-cue__actions{display:flex;flex-wrap:wrap;align-items:center;gap:var(--tala-card-gap);flex:none;}
+.accounting-proof-allocation__status{margin-block-start:var(--tala-card-gap);padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);}
 .accounting-workspace-position dd{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);font-variant-numeric:tabular-nums;color:var(--tala-brand-foreground);line-height:1.2;overflow-wrap:anywhere;}
-.accounting-account-context{display:grid;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
-.accounting-account-context .accounting-workspace-position{padding:0;}
+.accounting-account-context{display:grid;gap:var(--tala-card-gap);padding:var(--tala-card-pad) 0 0;border:0;border-block-start:1px solid var(--tala-edge);border-radius:0;background:transparent;box-shadow:none;}
 .accounting-account-context .accounting-financial-summary{padding-block-start:0;border-block-start:0;}
 .accounting-review-note{font-size:var(--tala-type-caption);color:var(--tala-muted);}
 .accounting-selected-record .accounting-lifecycle-reviews .accounting-obligations>div{padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
@@ -180,16 +211,17 @@
 @container(max-width:32rem){
     .accounting-selected-record .accounting-obligations>div{flex-direction:column;}
     .accounting-workspace-position>.fi-btn{flex-basis:100%;}
+    .accounting-cashier-actions>.fi-btn{inline-size:100%;min-block-size:2.75rem;}
 }
 .accounting-proof-comparison{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
 .accounting-proof-comparison>header{display:grid;gap:calc(var(--tala-card-gap)/2);}
 .accounting-proof-comparison>header h2,.accounting-financial-summary>h2{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.3;}
 .accounting-proof-comparison>header p,.accounting-comparison-note{color:var(--tala-muted);font-size:var(--tala-type-body);line-height:1.5;}
-.accounting-source-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--tala-card-gap)*2);padding:calc(var(--tala-card-gap)*2);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
+.accounting-source-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--tala-card-pad);padding:var(--tala-card-pad);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
 .accounting-selected-record .accounting-source-comparison{background:var(--tala-surface-sunken);}
 .accounting-selected-record .accounting-comparison-facts>div{background:var(--tala-surface);}
 .accounting-source-comparison>section{display:grid;align-content:start;gap:var(--tala-card-gap);min-inline-size:0;container-type:inline-size;}
-.accounting-source-comparison>section+section{border-inline-start:1px solid var(--tala-edge);padding-inline-start:calc(var(--tala-card-gap)*2);}
+.accounting-source-comparison>section+section{border-inline-start:1px solid var(--tala-edge);padding-inline-start:var(--tala-card-pad);}
 .accounting-source-comparison h3{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.3;}
 .accounting-comparison-amount{display:flex;flex-wrap:wrap;align-items:baseline;gap:calc(var(--tala-card-gap)/2);font-size:var(--tala-type-value);font-weight:var(--tala-weight-heading);color:var(--tala-brand-foreground);line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
 .accounting-comparison-amount>span{font-size:var(--tala-type-body);font-weight:400;color:var(--tala-text);white-space:nowrap;}
@@ -198,25 +230,31 @@
 .accounting-comparison-facts dt{flex:0 1 auto;color:var(--tala-muted);}
 .accounting-comparison-facts dd{flex:0 1 auto;min-inline-size:0;overflow-wrap:anywhere;text-align:end;font-variant-numeric:tabular-nums;}
 .accounting-source-comparison>section>.fi-modal{justify-self:start;}
-.accounting-comparison-actions{gap:var(--tala-card-gap);}
+.accounting-comparison-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:var(--tala-card-gap);margin:0 calc(var(--tala-card-pad) * -1) calc(var(--tala-card-pad) * -1);padding:var(--tala-card-pad-compact,0.75rem) var(--tala-card-pad);border-block-start:1px solid var(--tala-edge);border-end-start-radius:inherit;border-end-end-radius:inherit;background:var(--tala-surface-sunken);}
 .accounting-proof-comparison .accounting-proof-choices{margin:0;}
 .accounting-source-warning,.accounting-proof-warning,.tala-notice--warning{display:grid;gap:calc(var(--tala-card-gap)/2);padding:var(--tala-card-gap);border:1px solid var(--tala-status-warning-border);border-radius:var(--tala-card-radius);background:var(--tala-status-warning-bg);color:var(--tala-text);font-size:var(--tala-type-body);line-height:1.5;}
 .accounting-source-warning :is(h3,h4),.accounting-proof-warning :is(h3,h4),.tala-notice--warning :is(h3,h4){font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);}
 .accounting-collection .servitech-empty-collection>.tala-record-collection-controls{padding:var(--tala-card-gap);}
-.accounting-financial-summary{display:grid;gap:var(--tala-card-gap);padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);}
-.accounting-financial-summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--tala-card-gap);min-inline-size:0;}
+.accounting-financial-summary{display:grid;gap:0;min-inline-size:0;}
+.accounting-financial-summary-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-pad);min-inline-size:0;}
 .accounting-financial-summary-grid>section{display:grid;align-content:start;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;}
-.accounting-financial-summary h3{font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);}
-.accounting-financial-summary .tala-data-table-scroll{min-inline-size:0;max-inline-size:100%;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
-.accounting-financial-summary table{table-layout:fixed;}
+.accounting-financial-summary h3{font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);margin:0;}
+.accounting-financial-summary .tala-data-table-scroll{min-inline-size:0;max-inline-size:100%;max-block-size:none;overflow-x:auto;overflow-y:clip;overscroll-behavior-x:contain;overscroll-behavior-y:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
+.accounting-financial-summary .tala-data-table-scroll:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
+.accounting-financial-summary table{table-layout:auto;inline-size:100%;}
 .accounting-financial-summary table :is(th,td){overflow-wrap:anywhere;font-size:var(--tala-type-caption);}
-.accounting-financial-summary table :is(th,td):last-child{inline-size:42%;}
-.accounting-financial-summary-source{display:flex;flex-wrap:wrap;align-items:start;justify-content:space-between;gap:var(--tala-card-gap);}
+.accounting-financial-summary table :is(th,td):last-child{inline-size:auto;white-space:nowrap;font-variant-numeric:tabular-nums;}
+.accounting-financial-summary-source{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem var(--tala-card-gap);}
 .accounting-financial-summary-source > .fi-btn{margin-inline-start:auto;}
-.accounting-financial-summary-source p{flex:1 1 16rem;min-inline-size:0;color:var(--tala-muted);font-size:var(--tala-type-caption);overflow-wrap:anywhere;}
+.accounting-financial-summary-source p{flex:1 1 16rem;min-inline-size:0;margin:0;color:var(--tala-muted);font-size:var(--tala-type-caption);overflow-wrap:anywhere;}
+@media(min-width:64rem){
+    .accounting-financial-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@container(min-width:52rem){
+    .accounting-financial-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
 @container(max-width:44rem){
-    .accounting-source-comparison,.accounting-financial-summary-grid{grid-template-columns:minmax(0,1fr);}
-    .accounting-source-comparison{padding:var(--tala-card-gap);gap:var(--tala-card-gap);}
+    .accounting-source-comparison{grid-template-columns:minmax(0,1fr);padding:var(--tala-card-gap);gap:var(--tala-card-gap);}
     .accounting-source-comparison>section+section{border-inline-start:0;padding-inline-start:0;border-block-start:1px solid var(--tala-edge);padding-block-start:var(--tala-card-gap);}
 }
 @container(max-width:24rem){
@@ -229,8 +267,17 @@
 /* Accounting reuses workspace cards, figures and the Registrar student picker. */
 .accounting-workbench{display:grid;gap:var(--tala-card-gap);color:var(--tala-text);container-type:inline-size;}
 .accounting-workbench>section{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
+.accounting-workbench>.accounting-summary-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem 1.25rem;padding:0.875rem 1.25rem;box-shadow:var(--tala-material-raised);}
+.accounting-summary-bar__lead{display:flex;align-items:center;gap:0.75rem;min-inline-size:0;}
+.accounting-summary-bar__icon{display:grid;place-items:center;inline-size:2.25rem;block-size:2.25rem;flex:none;border-radius:calc(var(--tala-card-radius) * 0.7);border:1px solid var(--tala-selected-edge);background:var(--tala-brand-tint);color:var(--tala-brand-foreground);}
+.accounting-summary-bar--pending .accounting-summary-bar__icon{background:var(--tala-status-warning-bg);border-color:var(--tala-status-warning-border);color:var(--tala-status-warning-icon);}
+.accounting-summary-bar__icon>.fi-icon{inline-size:1.25rem;block-size:1.25rem;}
+.accounting-summary-bar__copy{display:flex;flex-wrap:wrap;align-items:baseline;gap:0.1875rem 0.625rem;min-inline-size:0;}
+.accounting-summary-bar__title{font-family:var(--tala-font-heading);font-size:0.9375rem;font-weight:var(--tala-weight-heading);line-height:1.35;color:var(--tala-text);}
+.accounting-summary-bar__meta{font-size:0.875rem;line-height:1.4;color:var(--tala-muted);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.accounting-summary-bar__term{display:inline-flex;align-items:center;padding:0.25rem 0.75rem;border:1px solid var(--tala-edge);border-radius:9999px;background:var(--tala-surface-sunken);color:var(--tala-muted);font-size:0.8125rem;font-weight:500;line-height:1.4;max-inline-size:100%;overflow-wrap:anywhere;}
 .accounting-workbench .accounting-workflow-caption{margin:0;}
-.accounting-overview-strip{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-gap) calc(var(--tala-card-gap)*2);}
+.accounting-overview-strip{display:grid;grid-template-columns:minmax(0,1fr);align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-pad);}
 .accounting-overview-strip--active{border-color:var(--tala-selected-edge);}
 .accounting-overview-strip__lead{display:flex;align-items:center;gap:var(--tala-card-gap);min-inline-size:0;}
 .accounting-overview-strip__lead>div{display:grid;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;}
@@ -259,19 +306,19 @@
 .accounting-record-workspace .accounting-identity-term{display:inline;}
 .accounting-record-workspace .accounting-account-details .registrar-source-charges>div{padding-block:calc(var(--tala-card-gap)/2);}
 .accounting-account-highlights,.accounting-record-workspace .accounting-account-details{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);}
-.accounting-charge-summary{padding:calc(var(--tala-card-gap)*2);min-inline-size:0;}
+.accounting-charge-summary{padding:var(--tala-card-pad);min-inline-size:0;}
 .accounting-charge-summary .registrar-source-charges>div{padding-block:var(--tala-card-gap);}
 .accounting-record-workspace .accounting-charge-summary h2{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);}
-.accounting-current-payment{display:flex;flex-direction:column;align-items:flex-start;gap:var(--tala-card-gap);padding:calc(var(--tala-card-gap)*2);background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);}
+.accounting-current-payment{display:flex;flex-direction:column;align-items:flex-start;gap:var(--tala-card-gap);padding:var(--tala-card-pad);background:var(--tala-surface-raised);border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);box-shadow:var(--tala-material-detail);color:var(--tala-text);}
 .accounting-current-payment .accounting-payment-kicker{display:flex;align-items:center;gap:var(--tala-card-gap);font-weight:var(--tala-weight-emphasis);}
-.accounting-current-payment .tala-workspace-card__icon{background:var(--tala-surface);color:var(--tala-brand-foreground);}
+.accounting-current-payment .tala-workspace-card__icon{background:var(--tala-brand-tint);color:var(--tala-brand-foreground);border:1px solid var(--tala-selected-edge);}
 .accounting-record-workspace .accounting-current-payment h2{font-size:var(--tala-type-value);font-weight:var(--tala-weight-heading);line-height:1.1;letter-spacing:-.03em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
-.accounting-current-payment>p{color:inherit;}
-.accounting-current-payment>dl{inline-size:100%;border-block-start:1px solid var(--tala-selected-edge);padding-block-start:var(--tala-card-gap);margin-block:0;}
+.accounting-current-payment>p{color:var(--tala-muted);}
+.accounting-current-payment>dl{inline-size:100%;border-block-start:1px solid var(--tala-edge);padding-block-start:var(--tala-card-gap);margin-block:0;}
 .accounting-current-payment>dl>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}
 .accounting-current-payment dd{margin:0;font-weight:var(--tala-weight-emphasis);font-variant-numeric:tabular-nums;}
 .accounting-current-payment>.fi-btn{min-block-size:2.75rem;margin-block-start:auto;}
-.accounting-record-workspace .accounting-recent-records{padding:calc(var(--tala-card-gap)*2);gap:var(--tala-card-gap);}
+.accounting-record-workspace .accounting-recent-records{padding:var(--tala-card-pad);gap:var(--tala-card-gap);}
 .accounting-record-workspace .accounting-context-actions{gap:var(--tala-card-gap);}
 .accounting-record-workspace .accounting-proof-task{gap:var(--tala-card-gap);padding-block:var(--tala-card-gap);}
 .accounting-record-workspace .accounting-proof-history{margin-block-start:0;padding-block-start:var(--tala-card-gap);}
@@ -280,7 +327,7 @@
 .accounting-history-heading p{color:var(--tala-muted);margin-block-start:calc(var(--tala-card-gap)/2);}
 .accounting-history-ledger{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
 .accounting-history-group{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
-.accounting-history-group>.tala-data-table-scroll{border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
+.accounting-history-group>.tala-data-table-scroll{max-block-size:none;overflow-x:auto;overflow-y:clip;overscroll-behavior-x:contain;overscroll-behavior-y:auto;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);}
 .accounting-history-ledger h2{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);}
 .accounting-history-ledger h3{display:flex;align-items:center;gap:var(--tala-card-gap);font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);}
 .accounting-history-ledger h3>.fi-icon{inline-size:1.5rem;block-size:1.5rem;color:var(--tala-brand-foreground);flex:none;}
@@ -314,9 +361,9 @@
 .accounting-workbench .tala-workflow-step__head{justify-content:space-between;align-items:center;gap:var(--tala-card-gap);}
 .accounting-workbench .tala-workflow-step__head .tala-workspace-card__icon{inline-size:2rem;block-size:2rem;}
 .accounting-workbench .tala-workflow-step__head .tala-workspace-card__icon>.fi-icon{inline-size:1.125rem;block-size:1.125rem;}
-.accounting-workbench .tala-workflow-step--priority{background:var(--tala-brand-tint);border-color:var(--tala-selected-edge);color:var(--tala-on-brand-tint);}
-.accounting-workbench .tala-workflow-step--priority .tala-workspace-card__icon{background:var(--tala-surface);color:var(--tala-brand-foreground);}
-.accounting-workbench .tala-workflow-step--priority .tala-workspace-figure>strong{color:var(--tala-on-brand-tint);}
+.accounting-workbench .tala-workflow-step--priority{background:var(--tala-surface);border-color:var(--tala-selected-edge);color:var(--tala-text);}
+.accounting-workbench .tala-workflow-step--priority .tala-workspace-card__icon{background:var(--tala-brand-tint);color:var(--tala-brand-foreground);border:1px solid var(--tala-selected-edge);}
+.accounting-workbench .tala-workflow-step--priority .tala-workspace-figure>strong{color:var(--tala-brand-foreground);}
 .accounting-workbench .tala-workflow-step--active .tala-workspace-figure>strong{color:var(--tala-brand-foreground);}
 .accounting-workbench .tala-workflow-step--caught-up{background:var(--tala-surface);box-shadow:var(--tala-material-raised);border-color:var(--tala-edge);}
 .accounting-workbench .tala-workflow-step--caught-up .tala-workspace-card__icon{background:var(--tala-surface-sunken);color:var(--tala-muted);border:1px solid var(--tala-edge);}
@@ -329,12 +376,10 @@
 .accounting-workbench .tala-workspace-figure>strong{font-size:var(--tala-type-value);line-height:1.05;font-variant-numeric:tabular-nums;}
 .accounting-workbench .tala-workspace-figure>span{padding-inline-start:calc(var(--tala-card-gap)/2);font-size:var(--tala-type-caption);line-height:1.3;max-inline-size:14ch;}
 .accounting-workbench .tala-workflow-step__action{display:flex;flex-direction:column;align-items:stretch;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;margin-block-start:0;padding:0.5rem var(--tala-card-gap);background:var(--tala-surface-sunken);border-block-start:1px solid var(--tala-edge);}
-.accounting-workbench .tala-workflow-step--priority .tala-workflow-step__action{background:transparent;border-block-start-color:var(--tala-selected-edge);}
 .accounting-workbench .tala-workflow-step__action>.fi-btn{inline-size:100%;min-inline-size:0;max-inline-size:100%;min-block-size:2.25rem;padding-inline:calc(var(--tala-card-gap)/2);font-size:.875rem;line-height:1.25;justify-content:center;white-space:normal;text-align:center;}
 .accounting-workbench .tala-workflow-step .tala-workspace-text-link{display:inline-flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:.375rem;max-inline-size:100%;min-block-size:0;margin-block-start:0;padding-block:0.25rem;font-size:var(--tala-type-caption);line-height:1.35;white-space:normal;overflow-wrap:anywhere;}
-.accounting-workbench .tala-workflow-step--priority .tala-workspace-text-link{color:inherit;}
 .accounting-overview-tools{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
-.accounting-student-lookup{display:grid;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-gap) calc(var(--tala-card-gap)*2);min-inline-size:0;}
+.accounting-student-lookup{display:grid;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-pad);min-inline-size:0;}
 .accounting-student-lookup__label{display:inline-flex;align-items:center;gap:var(--tala-card-gap);margin:0;font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);color:var(--tala-text);min-inline-size:0;}
 .accounting-student-lookup__label .tala-workspace-card__icon{inline-size:2.25rem;block-size:2.25rem;}
 .accounting-student-lookup__label .tala-workspace-card__icon>.fi-icon{inline-size:1.25rem;block-size:1.25rem;}
@@ -343,7 +388,23 @@
 .accounting-student-lookup__field .fi-input{font-size:var(--tala-type-body);}
 .accounting-student-lookup__submit{inline-size:100%;min-block-size:2.75rem;white-space:nowrap;}
 .accounting-records-launcher{display:grid;overflow:hidden;}
-.accounting-records-launcher .accounting-record-link{grid-template-columns:2.25rem minmax(0,1fr) auto 1rem;padding:var(--tala-card-gap) calc(var(--tala-card-gap)*2);}
+.accounting-records-launcher .accounting-record-link{grid-template-columns:2.25rem minmax(0,1fr) auto 1rem;padding:var(--tala-card-pad);}
+.accounting-student-search{display:block;min-inline-size:0;}
+.tala-accounting-directory-section{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
+.tala-accounting-directory__heading{margin:0;font-family:var(--tala-font-heading);font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.3;color:var(--tala-text);}
+.tala-accounting-directory{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);min-inline-size:0;}
+.tala-task-surface.tala-accounting-directory__card{display:flex;flex-direction:column;justify-content:space-between;gap:0;padding:0;overflow:hidden;box-shadow:var(--tala-material-raised);min-inline-size:0;}
+.tala-accounting-directory__body{display:flex;flex:1;flex-direction:column;gap:0.375rem;padding:var(--tala-card-pad);min-inline-size:0;}
+.tala-accounting-directory__head{display:flex;align-items:center;gap:var(--tala-card-gap);min-inline-size:0;}
+.tala-accounting-directory__titles{display:grid;gap:0.125rem;min-inline-size:0;}
+.tala-accounting-directory__titles h3{margin:0;font-size:1rem;font-weight:var(--tala-weight-heading);line-height:1.25;color:var(--tala-text);overflow-wrap:anywhere;}
+.tala-accounting-directory__stat{margin:0;font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);font-variant-numeric:tabular-nums;color:var(--tala-brand-foreground);}
+.tala-accounting-directory__desc{margin:0;font-size:var(--tala-type-caption);line-height:1.4;color:var(--tala-muted);text-wrap:pretty;}
+.tala-accounting-directory__meta{margin:0;font-size:var(--tala-type-caption);line-height:1.4;font-variant-numeric:tabular-nums;color:var(--tala-muted);}
+.tala-accounting-directory__action{display:flex;flex-direction:column;align-items:stretch;gap:calc(var(--tala-card-gap)/2);padding:0.5rem var(--tala-card-pad);background:var(--tala-surface-sunken);border-block-start:1px solid var(--tala-edge);}
+.tala-accounting-directory__action>.fi-btn{inline-size:100%;min-block-size:2.25rem;justify-content:center;white-space:normal;text-align:center;}
+@container(min-width:34rem){.tala-accounting-directory{grid-template-columns:repeat(2,minmax(0,1fr));}}
+@container(min-width:60rem){.tala-accounting-directory{grid-template-columns:repeat(4,minmax(0,1fr));}}
 .accounting-record-count{display:inline-flex;align-items:center;justify-content:center;min-inline-size:2rem;padding:.125rem calc(var(--tala-card-gap)/2);border-radius:999px;background:var(--tala-surface-sunken);border:1px solid var(--tala-edge);font-size:var(--tala-type-caption);font-weight:var(--tala-weight-heading);font-variant-numeric:tabular-nums;color:var(--tala-text);}
 .accounting-record-count.is-warning{background:var(--tala-status-warning-bg);border-color:var(--tala-status-warning-border);color:var(--tala-status-warning-fg);}
 @container(max-width:39.999rem){
@@ -379,18 +440,15 @@
     .accounting-records-launcher{grid-template-columns:repeat(2,minmax(0,1fr));}
     .accounting-records-launcher .accounting-record-link+.accounting-record-link{border-block-start:0;border-inline-start:1px solid var(--tala-edge);}
 }
-@container(min-width:51.5rem){
-    .accounting-workbench .tala-workflow-steps{grid-template-columns:repeat(3,minmax(0,1fr));}
+@container(min-width:60rem){
+    .accounting-workbench .tala-workflow-steps{grid-template-columns:repeat(4,minmax(0,1fr));}
     .accounting-workbench .tala-workflow-step__title{min-block-size:0;}
-}
-@container(min-width:68rem){
-    .accounting-workbench .tala-workflow-steps{grid-template-columns:repeat(5,minmax(0,1fr));}
 }
 @media(pointer:coarse){
     .accounting-workbench .tala-workflow-step .tala-workspace-text-link,.accounting-workbench .tala-workflow-step__action>.fi-btn{min-block-size:2.75rem;}
 }
 @media(forced-colors:active){
-    .accounting-overview-strip,.accounting-workbench .accounting-overview-strip__metrics,.accounting-workspace-position,.accounting-current-payment,.accounting-source-warning,.accounting-proof-warning,.tala-notice--warning,.accounting-review-task,.accounting-proof-choices,.accounting-fee-plan-versions>li>:is(a,span),.accounting-workbench .tala-workflow-step--caught-up,.accounting-workbench .tala-workflow-step__action{border:1px solid CanvasText;box-shadow:none;background:Canvas;color:CanvasText;}
+    .accounting-summary-bar,.accounting-summary-bar__term,.accounting-overview-strip,.accounting-workbench .accounting-overview-strip__metrics,.accounting-workspace-position,.accounting-current-payment,.accounting-source-warning,.accounting-proof-warning,.tala-notice--warning,.accounting-review-task,.accounting-proof-choices,.accounting-fee-plan-versions>li>:is(a,span),.accounting-workbench .tala-workflow-step--caught-up,.accounting-workbench .tala-workflow-step__action{border:1px solid CanvasText;box-shadow:none;background:Canvas;color:CanvasText;}
     .accounting-workbench .accounting-overview-strip__metrics>div{border-color:CanvasText;}
     .accounting-proof-choices [aria-current="page"],.accounting-fee-plan-versions [aria-current="page"]{border:2px solid Highlight;outline:2px solid Highlight;}
     .accounting-workbench .tala-workflow-step--priority .tala-workspace-text-link{color:LinkText;}
@@ -837,7 +895,7 @@
 .accounting-fee-plan-summary__metrics dd{margin:0;font-size:1rem;line-height:1.35;font-weight:var(--tala-weight-heading);color:var(--tala-text);font-variant-numeric:tabular-nums;overflow-wrap:break-word;}
 .accounting-fee-plan-workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(19rem,1fr);align-items:start;gap:var(--tala-card-gap);}
 .accounting-fee-plan-main,.accounting-fee-plan-rail{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
-.accounting-fee-plan-panel{display:grid;gap:var(--tala-card-gap);min-inline-size:0;padding:calc(var(--tala-card-gap)*2);}
+.accounting-fee-plan-panel{display:grid;gap:var(--tala-card-gap);min-inline-size:0;padding:var(--tala-card-pad);}
 .accounting-fee-plan-detail h2{margin:0;font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.35;overflow-wrap:anywhere;}
 .accounting-fee-plan-panel__header{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}
 .accounting-fee-plan-meta{margin:0;font-size:var(--tala-type-caption);color:var(--tala-muted);line-height:1.5;}
@@ -887,6 +945,18 @@
 :is(.accounting-fee-plan-form-totals__status,.tala-live-totals__status,.tala-draft-totals__status) .fi-icon{inline-size:1.125rem;block-size:1.125rem;flex:none;margin-block-start:.125rem;}
 :is(.accounting-fee-plan-form-totals__status,.tala-live-totals__status,.tala-draft-totals__status).is-balanced{color:var(--tala-status-success-fg);font-weight:var(--tala-weight-emphasis);}
 :is(.accounting-fee-plan-form-totals__status,.tala-live-totals__status,.tala-draft-totals__status).is-unbalanced{color:var(--tala-status-warning-fg);font-weight:var(--tala-weight-emphasis);}
+.tala-breakdown-panel{margin-block-start:var(--tala-card-gap);display:grid;gap:var(--tala-card-gap);}
+.tala-breakdown-panel__head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}
+.tala-breakdown-panel__title{font-size:0.875rem;font-weight:var(--tala-weight-emphasis);color:var(--tala-text);}
+.tala-breakdown-grid{display:grid;gap:0.5rem;min-inline-size:0;}
+.tala-breakdown-card{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem 1rem;padding:0.5rem 0.75rem;border:1px solid var(--tala-edge);border-radius:calc(var(--tala-card-radius)*0.75);background:var(--tala-surface);min-inline-size:0;}
+.tala-breakdown-card__info{display:grid;gap:0.125rem;flex:1 1 12rem;min-inline-size:0;}
+.tala-breakdown-card__title{font-size:0.875rem;font-weight:600;color:var(--tala-text);overflow-wrap:anywhere;}
+.tala-breakdown-card__scope{font-weight:400;color:var(--tala-muted);}
+.tala-breakdown-card__formula{font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+.tala-breakdown-card__total{font-size:0.875rem;font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--tala-text);}
+.tala-form-totals__estimates{margin-block-start:0.625rem;font-variant-numeric:tabular-nums;}
+.payment-channels-preview-card__badges{display:inline-flex;flex-wrap:wrap;align-items:center;gap:0.375rem;}
 .accounting-fee-plan-confirmation{display:grid;gap:var(--tala-card-gap);color:var(--tala-text);}
 .accounting-fee-plan-confirmation__header{display:grid;gap:calc(var(--tala-card-gap)/2);}
 .accounting-fee-plan-confirmation__header h3{margin:0;font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.4;}
@@ -909,7 +979,7 @@
 @container(max-width:51.999rem){.accounting-fee-plan-summary{grid-template-columns:minmax(0,1fr);}.accounting-fee-plan-workspace{grid-template-columns:minmax(0,1fr);}}
 @container(max-width:36rem){.accounting-fee-plan-summary,.accounting-fee-plan-panel{padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics{grid-template-columns:minmax(0,1fr);padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics :is(dt,dd){white-space:normal;}.accounting-fee-plan-detail :is(th,td){padding:var(--tala-card-gap) calc(var(--tala-card-gap)/2);}.accounting-fee-plan-payments>li{grid-template-columns:3rem minmax(0,1fr);gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);padding:var(--tala-card-gap);}.accounting-fee-plan-date{inline-size:3rem;min-block-size:3.25rem;}.accounting-fee-plan-payment-amount{grid-column:2;justify-self:start;}}
 @media(max-width:40rem){:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl{grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div{padding-inline:0;border-inline-start:0;}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div+div{padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);}.accounting-fee-plan-confirmation dl>div,.accounting-fee-plan-publish dl>div{flex-wrap:wrap;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}.accounting-fee-plan-publish dt{flex:1 1 11rem;}}
-.accounting-export-notice,.accounting-export-empty{padding:var(--tala-card-gap) calc(var(--tala-card-gap)*2);border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
+.accounting-export-notice,.accounting-export-empty{padding:var(--tala-card-pad);border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 .accounting-export-empty h3{font-weight:600;}
 .accounting-export-empty p{color:var(--tala-muted);margin-block-start:calc(var(--tala-card-gap)/2);}
 .accounting-export :is(summary,.accounting-export-table-wrap):focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;}
@@ -955,24 +1025,14 @@
 
 /* Student Finance task and account composition. */
 .student-finance-workspace{display:grid;gap:var(--tala-card-gap,12px);min-inline-size:0;color:var(--tala-text);container-type:inline-size;}
-.student-finance-pair{display:grid;grid-template-columns:minmax(0,1fr);}
-.student-finance-pair>section{min-inline-size:0;}
-.student-finance-pair>section+section{border-block-start:1px solid var(--tala-border);}
-@container(min-width:50rem){
-    .student-finance-pair:has(>section+section){grid-template-columns:repeat(2,minmax(0,1fr));}
-    .student-finance-pair>section+section{border-block-start:0;border-inline-start:1px solid var(--tala-border);}
-}
-.student-finance-task,.student-finance-position{min-inline-size:0;}
-.student-finance-pair:has(>.student-finance-task-review){border-color:var(--tala-status-warning-fg);}
-.student-finance-workspace h2{font-size:1.25rem;line-height:1.35;font-weight:600;letter-spacing:-.015em;}
-.student-finance-task>p{font-size:.9375rem;line-height:1.65;max-inline-size:65ch;margin-block:.75rem;overflow-wrap:anywhere;}
-.student-finance-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1.25rem;margin-block-start:1.25rem;}
-.student-finance-position dl{margin-block-start:.5rem;}.student-finance-position dl>div{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;padding-block:.625rem;border-block-end:1px solid var(--tala-edge-strong);}
-.student-finance-position dt{font-size:.8125rem;line-height:1.5;color:var(--tala-muted);}.student-finance-position dd{font-size:1.125rem;font-weight:600;font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap;}
-.student-finance-workspace .student-finance-section{min-inline-size:0;}.student-finance-workspace .student-finance-table-wrap{max-inline-size:100%;}
+.student-enrollment-task.student-finance-task-review{border-color:var(--tala-status-warning-border);}
+.student-finance-workspace h2{font-size:1.25rem;line-height:1.35;font-weight:600;letter-spacing:-.015em;text-wrap:balance;}
+.student-finance-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.625rem 1rem;}
+.student-finance-workspace .student-finance-section{min-inline-size:0;}
+.student-finance-workspace .student-finance-table-wrap{max-inline-size:100%;}
 .student-finance-workspace article{font-size:.875rem;line-height:1.65;overflow-wrap:anywhere;}.student-finance-workspace h3{font-weight:600;font-size:.9375rem;}.student-finance-workspace article p{margin-block:.5rem;}
 .student-finance-workspace :is(summary,a,[role="region"]):focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;}
-@media(max-width:34rem){.student-finance-actions{align-items:stretch;}.student-finance-position dd{font-size:1rem;}}
+@media(max-width:34rem){.student-finance-actions{align-items:stretch;}}
 .student-finance-workspace .student-finance-section{margin-block-start:0;}
 
 
@@ -982,9 +1042,9 @@
 .accounting-proof-task h2{font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.3}.accounting-proof-task p{margin-block-start:calc(var(--tala-card-gap)/2);color:var(--tala-muted)}
 .accounting-proof-review .registrar-case-grid{margin-block-start:0}.accounting-proof-amount{font-size:var(--tala-type-value);font-weight:var(--tala-weight-heading);font-variant-numeric:tabular-nums;margin-block:calc(var(--tala-card-gap)*2)}.accounting-proof-amount span{font-size:.875rem;font-weight:400;color:var(--tala-muted)}
 .accounting-proof-choices{display:flex;flex-wrap:wrap;gap:calc(var(--tala-card-gap)/2);padding:calc(var(--tala-card-gap)/2);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
-.accounting-proof-choices :is(a,.fi-link){display:inline-flex;align-items:center;min-block-size:2.75rem;padding:calc(var(--tala-card-gap)/2) var(--tala-card-gap);border:1px solid transparent;border-radius:calc(var(--tala-card-radius)/2);color:var(--tala-muted);font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);line-height:1.35;text-decoration:none;}
-.accounting-proof-choices :is(a,.fi-link):hover{color:var(--tala-text);background:color-mix(in srgb,var(--tala-surface) 60%,transparent);}
-.accounting-proof-choices [aria-current=page]{background:var(--tala-surface);color:var(--tala-brand-foreground);border-color:var(--tala-edge-strong);box-shadow:var(--tala-material-detail);text-decoration:none;}
+.accounting-proof-choices :is(a,.fi-link){display:inline-flex;align-items:center;min-block-size:44px;padding:0.375rem 0.875rem;border:1px solid var(--tala-edge);border-radius:999px;background:var(--tala-surface);color:var(--tala-muted);font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);line-height:1.35;text-decoration:none;}
+.accounting-proof-choices :is(a,.fi-link):hover{color:var(--tala-text);border-color:var(--tala-edge-strong);background:var(--tala-surface-raised);}
+.accounting-proof-choices [aria-current=page]{background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);border-color:var(--tala-selected-edge);box-shadow:var(--tala-material-detail);text-decoration:none;}
 .accounting-proof-choices :is(a,.fi-link):focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
 .accounting-proof-history{display:flex;justify-content:flex-end;margin-block-start:0;padding-block:calc(var(--tala-card-gap)*2);border-block-start:1px solid var(--tala-edge)}
 .accounting-proof-context,.accounting-proof-allocation{font-size:.875rem;line-height:1.6;min-inline-size:0;overflow-wrap:anywhere}.accounting-proof-context p+p{margin-block-start:calc(var(--tala-card-gap)/2)}.accounting-proof-allocation{display:grid;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken)}.accounting-proof-allocation h3{font-weight:var(--tala-weight-heading);margin-block-end:0}.accounting-proof-allocation>div+div{margin-block-start:0}
@@ -1026,7 +1086,7 @@
 
 /* Contextual Accounting review states. */
 .accounting-review-task{display:grid;gap:var(--tala-card-gap);margin:0;}
-.accounting-review-task.tala-task-surface{padding:calc(var(--tala-card-gap)*2);box-shadow:var(--tala-material-raised);}
+.accounting-review-task.tala-task-surface{padding:var(--tala-card-pad);box-shadow:var(--tala-material-raised);}
 .accounting-review-task h2{margin:0;font-size:var(--tala-type-section);font-weight:var(--tala-weight-heading);line-height:1.35;text-wrap:balance}
 .accounting-review-task p{max-inline-size:70ch;margin:0;overflow-wrap:anywhere}
 .accounting-review-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:calc(var(--tala-card-gap)*2);margin:0}
@@ -1082,11 +1142,22 @@
 .student-profile-contact dl{grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:.75rem 1rem;}
 .student-profile-contact dl>div,.student-profile-contact>.student-profile-note{border-inline-start:1px solid var(--tala-edge);padding-inline-start:1rem;}
 .student-profile-corrections summary{min-block-size:2.75rem;cursor:pointer;}
-.student-profile-corrections li{padding-block:.75rem;}
+.student-profile-corrections-list{list-style:none;margin:0;padding:0;}
+.student-profile-corrections-list>li{padding-block:.75rem;border-block-start:1px solid var(--tala-edge);overflow-wrap:anywhere;}
+.student-profile-corrections-list>li:first-child{padding-block-start:0;border-block-start:0;}
+.student-profile-corrections-list>li:last-child{padding-block-end:0;}
+.student-profile-corrections-list>li>strong{display:block;font-size:.9375rem;font-weight:600;color:var(--tala-text);}
+.student-profile-corrections-list>li>p{margin:.25rem 0 0;font-size:.875rem;line-height:1.5;color:var(--tala-muted);}
 @container (max-width:46rem){
     .student-profile-columns{grid-template-columns:minmax(0,1fr);}
     .student-profile-contact{grid-template-columns:minmax(0,1fr);gap:.75rem;}
     .student-profile-contact dl>div,.student-profile-contact>.student-profile-note{border:0;padding:0;}
+}
+@media (max-width:40rem){
+    .student-profile-page .student-profile-record>div{grid-template-columns:minmax(0,1fr);gap:.25rem;}
+}
+@container (max-width:28rem){
+    .student-profile-page .student-profile-record>div{grid-template-columns:minmax(0,1fr);gap:.25rem;}
 }
 @container (max-width:26rem){
     .student-profile-page .tala-record-actions{flex-basis:100%;}
@@ -1114,7 +1185,7 @@
 @media (forced-colors:active){
     .tala-account-profile :is(.tala-profile-mfa-box,.tala-profile-password-box,.tala-profile-access-item,.tala-profile-credentials-section .fi-sc-form .fi-sc-actions){background:Canvas;color:CanvasText;border-color:CanvasText;}
 }
-.student-profile-study-note{padding:1.25rem;border-radius:.75rem;background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));font-size:.9375rem;line-height:1.6;}
+.student-profile-study-note{padding:1.25rem;border:1px solid var(--tala-edge);border-radius:.75rem;background:var(--tala-surface);font-size:.9375rem;line-height:1.6;}
 .student-plan-intro{font-size:1rem;line-height:1.6;max-inline-size:65ch;margin-block:1rem 1.5rem;}
 .student-plan-status-future,.student-plan-status-future .fi-icon{color:var(--tala-muted);}
 .student-finance-records{padding-block:1.5rem;border-block-start:1px solid var(--tala-edge);}
@@ -1125,7 +1196,7 @@
 .student-receipt-row h3{font-size:1rem;font-weight:600;overflow-wrap:anywhere;}
 .student-receipt-row p{font-size:.875rem;line-height:1.6;color:var(--tala-muted);}
 .payment-proof-preview img,.tala-document-preview img{display:block;max-inline-size:100%;max-block-size:none;block-size:auto;margin-inline:auto;object-fit:contain;}
-.student-registration-help-panel{padding:1.5rem;border-radius:.75rem;background:color-mix(in srgb,var(--tala-brand) 4%,var(--tala-surface));margin-block-start:1.5rem;}
+.student-registration-help-panel{padding:1.5rem;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius,.75rem);background:var(--tala-surface);margin-block-start:1.5rem;}
 .student-registration-help-panel h2{font-size:1.25rem;font-weight:600;margin-block-end:.5rem;}
 .student-registration-help-panel p{font-size:.9375rem;line-height:1.6;max-inline-size:65ch;color:var(--tala-muted);}
 .student-registration-help-panel .student-finance-actions{margin-block-start:1rem;}
@@ -1163,7 +1234,7 @@
 .student-finance-history .student-finance-past-list>li{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding:1.5rem;}
 .student-finance-history .student-finance-past-list>li+li{border-block-start:1px solid var(--tala-edge);}
 .student-finance-history .student-finance-past-list h3{font-size:1.125rem;font-weight:600;}
-.student-finance-history-heading{display:flex;justify-content:space-between;align-items:start;gap:1.5rem;}
+.student-finance-history-heading{display:flex;justify-content:space-between;align-items:start;gap:1.5rem;padding-block-end:.75rem;border-block-end:1px solid var(--tala-edge);}
 .student-finance-history-heading p{margin-block-start:.5rem;}
 .student-finance-history-heading>.fi-btn{flex:none;}
 .student-finance-history-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:2rem;align-items:start;}
@@ -1176,41 +1247,41 @@
 .student-finance-history .student-finance-past-record p{margin-block:.35rem;font-size:.9375rem;line-height:1.6;color:var(--tala-muted);}
 .student-finance-history-receipt{display:flex;justify-content:space-between;align-items:center;gap:1.5rem;}
 .student-finance-history-receipt>div{min-inline-size:0;}
-.student-finance-history-assistance{background:var(--tala-surface);padding:1.5rem;border-radius:.75rem;}
+.student-finance-history-assistance{background:var(--tala-surface-sunken);border:1px solid var(--tala-edge);padding:1.25rem;border-radius:var(--tala-card-radius,.75rem);}
 .student-finance-history-assistance .student-finance-past-record:last-child{border:0;padding-block-end:0;}
 @media(min-width:64rem){.student-finance-history-layout:has(.student-finance-history-assistance){grid-template-columns:minmax(0,1fr) minmax(14rem,.35fr);}}
 @media(max-width:40rem){.student-finance-history-heading,.student-finance-history-receipt,.student-finance-history .student-finance-past-list>li{flex-direction:column;align-items:start;}.student-finance-history-record-heading{flex-wrap:wrap;gap:.35rem 1rem;}.student-finance-history .student-finance-past-list>li{padding:1.25rem;}}
 
 .student-enrollment-context{font-size:1rem;color:var(--tala-muted);line-height:1.6;}
 .student-enrollment-task-layout{display:grid;gap:1.5rem;align-items:start;min-inline-size:0;}
-.student-enrollment-task,.student-enrollment-fees{padding:1.75rem;border-radius:.75rem;min-inline-size:0;}
-.student-enrollment-task{background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));}
+.student-enrollment-task,.student-enrollment-fees{padding:1.75rem;border-radius:var(--tala-card-radius,.75rem);min-inline-size:0;}
+.student-enrollment-task{background:var(--tala-surface);}
 .student-enrollment-fees{background:var(--tala-surface);display:grid;gap:1.25rem;}
+.student-enrollment-fees.student-card--two-tone{display:flex;}
 .student-enrollment-fees>.fi-link{justify-self:start;}
-.student-enrollment-task h2{font-size:1.5rem;line-height:1.3;font-weight:600;margin-block-end:1rem;}
-.student-enrollment-fees h2{font-size:1.25rem;line-height:1.3;font-weight:600;}
-.student-enrollment-task p,.student-enrollment-fees p{font-size:1rem;line-height:1.6;max-inline-size:65ch;overflow-wrap:anywhere;}
-.student-enrollment-task p+p{margin-block-start:1rem;}
+.student-enrollment-task h2{font-size:1.5rem;line-height:1.3;font-weight:600;margin-block-end:1rem;text-wrap:balance;}
+.student-enrollment-task.student-card--two-tone h2{margin-block-end:0;}
+.student-enrollment-fees h2{font-size:1.25rem;line-height:1.3;font-weight:600;margin:0;text-wrap:balance;}
+.student-enrollment-task p,.student-enrollment-fees p{font-size:.9375rem;line-height:1.6;max-inline-size:65ch;overflow-wrap:anywhere;text-wrap:pretty;}
+.student-enrollment-task p+p{margin-block-start:.5rem;}
+.student-enrollment-task.student-card--two-tone p{margin:0;}
 .student-enrollment-task .student-finance-actions{margin-block-start:1.5rem;}
 .student-enrollment-fees .student-enrollment-amount{font-size:1.75rem;font-weight:700;line-height:1.3;font-variant-numeric:tabular-nums;}
 .student-enrollment-fees .learner-money>div{flex-wrap:wrap;gap:.35rem 1rem;}
-.student-enrollment-receipt{margin-block-start:1.5rem;padding-block-start:1.5rem;border-block-start:1px solid var(--tala-edge);}
-.student-enrollment-receipt>.fi-modal-trigger{margin-block-start:1rem;}
 .student-enrollment-task .student-enrollment-payment-help{font-size:.875rem;color:var(--tala-muted);margin-block-start:1rem;}
-.student-academic-next{padding:1.5rem;background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));border-radius:.75rem;}
-.student-academic-next p{font-size:1rem;line-height:1.6;max-inline-size:65ch;margin-block-end:1.25rem;}
 .student-study-summary+.student-academic-notice{border-block-start:0;padding-block-start:0;}
-.student-graduation-records{display:grid;gap:2rem;}
+.student-graduation-records{display:grid;gap:var(--tala-card-gap,12px);}
 .student-graduation-records>.student-record-section{border:0;padding:0;}
-.student-degree-summary{padding:1.75rem;background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));border-radius:.75rem;}
-.student-degree-summary h2{font-size:1.5rem;font-weight:600;line-height:1.35;max-inline-size:45ch;margin-block-end:.75rem;overflow-wrap:anywhere;}
-.student-degree-summary p{line-height:1.6;margin-block-start:.5rem;}
+.student-graduation-summary h2{margin:0;font-size:1.375rem;font-weight:700;line-height:1.3;max-inline-size:48ch;text-wrap:balance;overflow-wrap:anywhere;}
+.student-graduation-summary__date{margin:0;font-size:.9375rem;line-height:1.5;color:var(--tala-muted);font-variant-numeric:tabular-nums;}
+.student-graduation-disclosure,.student-graduation-applications{min-inline-size:0;}
+.student-graduation-timeline{margin-block-start:.25rem;}
 .student-record-timeline{list-style:none;padding:0;margin:1rem 0 0;}
 .student-record-timeline li{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;padding-block:1.25rem;border-block-end:1px solid var(--tala-edge);line-height:1.6;overflow-wrap:anywhere;}
 .student-record-timeline strong{font-weight:600;}
-@media(max-width:40rem){.student-degree-summary{padding:1.5rem;}.student-record-timeline li{flex-wrap:wrap;}}
+@media(max-width:40rem){.student-record-timeline li{flex-wrap:wrap;}}
 @media(min-width:64rem){.student-enrollment-task-layout:has(.student-enrollment-fees){grid-template-columns:minmax(0,1.7fr) minmax(17.5rem,1fr);}}
-@media(max-width:40rem){.student-enrollment-task,.student-enrollment-fees{padding:1.5rem;}.student-enrollment-task h2{font-size:1.375rem;}}
+@media(max-width:40rem){.student-enrollment-task,.student-enrollment-fees{padding:1.25rem;}.student-enrollment-task h2{font-size:1.25rem;}}
 
 .registrar-overload-load{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-block-start:1rem;}
 .registrar-overload-load dt{font-size:.875rem;color:var(--tala-muted);line-height:1.5;}
@@ -1252,7 +1323,7 @@
 @container(max-width:36rem){.faculty-class-grid{grid-template-columns:minmax(0,1fr);}.faculty-class-empty{padding:1.5rem;}}
 @media(forced-colors:active){.faculty-class-card,.faculty-class-table-wrap{border:1px solid CanvasText;box-shadow:none;}}
 @media(prefers-reduced-motion:reduce){.faculty-class-card,.faculty-class-row-actions>:is(a,button,.fi-btn,.fi-ac-btn-action){transition:none;}}
-.faculty-class-table-wrap,.faculty-class-worklist .tala-data-table-scroll{container-type:inline-size;inline-size:100%;max-inline-size:100%;min-inline-size:0;max-block-size:none;overflow-x:auto;overflow-y:visible;overscroll-behavior-inline:contain;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);box-shadow:var(--tala-material-raised);}
+.faculty-class-table-wrap,.faculty-class-worklist .tala-data-table-scroll{container-type:inline-size;inline-size:100%;max-inline-size:100%;min-inline-size:0;max-block-size:none;overflow-x:auto;overflow-y:clip;overscroll-behavior-x:contain;overscroll-behavior-y:auto;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);box-shadow:var(--tala-material-raised);}
 .faculty-class-table-wrap:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
 .faculty-class-table-wrap table{inline-size:100%;border-collapse:collapse;font-size:.875rem;text-align:start;color:var(--tala-text);}
 .faculty-class-table-wrap thead th{background:var(--tala-surface-sunken);color:var(--tala-muted);font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);padding:.75rem 1rem;border-block-end:1px solid var(--tala-edge);text-align:start;white-space:nowrap;}
@@ -1316,20 +1387,19 @@
 .faculty-result-workspace :is(input,select,textarea){font-variant-numeric:tabular-nums;}
 @media(max-width:60rem){.faculty-result-footer{grid-template-columns:minmax(0,1fr);gap:1rem;}.faculty-result-footer-actions{justify-content:space-between;}}
 @media(max-width:47.99rem){.faculty-result-workspace .fi-icon-btn{min-inline-size:2.75rem;min-block-size:2.75rem;}.faculty-result-footer-actions{display:grid;grid-template-columns:minmax(0,1fr);inline-size:100%;}.faculty-result-footer-actions .fi-btn{inline-size:100%;}.faculty-result-save-state{max-inline-size:none;}}
-.accounting-awaiting-summary{display:grid;gap:var(--tala-card-gap);padding:calc(var(--tala-card-gap)*2);color:var(--tala-text)}
+.accounting-awaiting-summary{display:grid;gap:var(--tala-card-gap);padding:0;color:var(--tala-text)}
 .accounting-awaiting-summary h2{margin:0;font-size:var(--tala-type-section);line-height:1.25;font-weight:var(--tala-weight-heading)}
-.accounting-awaiting-message{display:flex;align-items:flex-start;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border-radius:var(--tala-card-radius);background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface))}
+.accounting-awaiting-message{display:flex;align-items:flex-start;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface)}
 .accounting-awaiting-message p{margin-block-start:calc(var(--tala-card-gap)/2);max-inline-size:65ch;line-height:1.6}
 .accounting-awaiting-icon{inline-size:3rem;block-size:3rem;padding:calc(var(--tala-card-gap)/2);border-radius:50%;background:color-mix(in srgb,var(--tala-brand) 12%,var(--tala-surface));flex:none;color:var(--tala-brand-foreground)}
 .accounting-awaiting-reference{grid-column:1/-1;padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge)}
 .accounting-awaiting-reference dd{font-weight:400;font-size:var(--tala-type-body);user-select:all}
 .registrar-case-waiting>.tala-workflow-handoff{margin-block-start:1.5rem}
 .registrar-case-waiting .tala-handoff-current{border:1px solid var(--tala-selected-edge)}
-.student-finance-task .tala-workflow-handoff{grid-template-columns:minmax(0,1fr);gap:2rem}
-.student-finance-task .tala-handoff-arrow{inset-inline-start:50%;inset-block-start:-1.75rem;transform:translateX(-50%) rotate(90deg)}
-.dark .accounting-awaiting-icon{color:var(--primary-200)}
-@container(max-width:32rem){.accounting-awaiting-summary{padding:var(--tala-card-gap)}.accounting-awaiting-message{padding:0;background:transparent;gap:var(--tala-card-gap)}.accounting-awaiting-icon{inline-size:2.5rem;block-size:2.5rem;padding:calc(var(--tala-card-gap)/2)}}
-@media(max-width:40rem){.accounting-awaiting-summary{padding:var(--tala-card-gap)}.accounting-awaiting-message{padding:0;background:transparent;gap:var(--tala-card-gap)}.accounting-awaiting-icon{inline-size:2.5rem;block-size:2.5rem;padding:calc(var(--tala-card-gap)/2)}}
+.student-finance-hero .tala-workflow-handoff{grid-template-columns:minmax(0,1fr);gap:2rem;margin-block:.5rem 0}
+.student-finance-hero .tala-handoff-arrow{inset-inline-start:50%;inset-block-start:-1.75rem;transform:translateX(-50%) rotate(90deg)}
+@container(max-width:32rem){.accounting-awaiting-summary{padding:0}.accounting-awaiting-message{padding:var(--tala-card-gap);gap:var(--tala-card-gap)}.accounting-awaiting-icon{inline-size:2.5rem;block-size:2.5rem;padding:calc(var(--tala-card-gap)/2)}}
+@media(max-width:40rem){.accounting-awaiting-summary{padding:0}.accounting-awaiting-message{padding:var(--tala-card-gap);gap:var(--tala-card-gap)}.accounting-awaiting-icon{inline-size:2.5rem;block-size:2.5rem;padding:calc(var(--tala-card-gap)/2)}}
 @media(forced-colors:active){.accounting-awaiting-summary{box-shadow:none;border:1px solid CanvasText}.accounting-awaiting-message{background:Canvas}.accounting-awaiting-icon{color:CanvasText}}
 
 .student-home,.student-information{color:var(--tala-text);}
@@ -1378,9 +1448,6 @@
 .student-cor-record .cor-facts>div:last-child dd{font-size:1.125rem;}
 .cor-subject-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:1.5rem;padding-block:1rem;font-size:.9375rem;line-height:1.6;}
 .student-finance-workspace .student-finance-section,.student-finance-workspace .student-finance-records{padding:1.5rem;}
-.student-finance-workspace .student-finance-task .student-finance-next-label{margin-block:1.5rem .25rem;font-size:.875rem;color:var(--tala-muted);}
-.student-finance-workspace .student-finance-task .student-finance-next-amount{font-size:2rem;line-height:1.15;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin-block:.25rem .5rem;}
-.student-finance-workspace .student-finance-task>.fi-btn{margin-block-start:1rem;}
 .student-finance-workspace .student-finance-records>.student-receipt-row:last-child,.student-payment-schedule>li:last-child{border-block-end:0;}
 @media(max-width:40rem){.student-study-summary{padding:1.25rem;gap:1rem;}.student-context-body{flex-basis:calc(100% - 4rem);}.student-study-summary .student-context-body h2{font-size:1.25rem;}.student-study-summary>.fi-btn{inline-size:100%;}.student-record-panel,.student-academic-current .student-academic-rail>section,.student-finance-workspace .student-finance-section,.student-finance-workspace .student-finance-records{padding:1.25rem;}.student-academic-current .student-academic-rail{grid-template-columns:minmax(0,1fr);}.student-cor-record .cor-identity{grid-template-columns:3rem minmax(0,1fr);gap:1rem;}.student-cor-record .cor-identity>.fi-badge{grid-column:2;white-space:normal;}.cor-subject-row{grid-template-columns:minmax(0,1fr);gap:.5rem;}.student-cor-record .cor-facts dd{font-size:1.25rem;}}
 
@@ -1634,7 +1701,7 @@
 .student-plan-check-credited,.student-plan-check-credited>.fi-icon{color:var(--warning-700,#b45309);}
 .student-plan-check-failed,.student-plan-check-failed>.fi-icon{color:var(--danger-700,#b91c1c);}
 .dark .student-plan-check-passed,.dark .student-plan-check-passed>.fi-icon{color:var(--success-300,#86efac);}
-.dark .student-plan-check-pre_tala,.dark .student-plan-check-pre_tala>.fi-icon{color:var(--tala-brand-foreground,#8de698);}
+.dark .student-plan-check-pre_tala,.dark .student-plan-check-pre_tala>.fi-icon{color:var(--tala-brand-foreground,#6bc47c);}
 .dark .student-plan-check-credited,.dark .student-plan-check-credited>.fi-icon{color:var(--warning-300,#fcd34d);}
 .dark .student-plan-check-failed,.dark .student-plan-check-failed>.fi-icon{color:var(--danger-300,#fca5a5);}
 .student-plan-checklist-totals{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:.5rem;margin:0 0 var(--tala-card-gap,12px);}
@@ -1687,12 +1754,11 @@
 .student-bento .student-home-schedule-heading{margin-block-end:.25rem;}
 .student-review-home>.student-overview-links{padding-block:.25rem 0;border:0;margin:0;}
 @media(max-width:64rem){.student-tile,.student-tile-wide{grid-column:span 3;}}
+@media(min-width:40.001rem) and (max-width:64rem){.student-bento>.student-tile:not(.student-tile-full):not(.student-tile-wide):last-child{grid-column:1/-1;}}
 @media(max-width:40rem){.student-tile,.student-tile-wide{grid-column:1/-1;}.student-tile .student-tile-figure{font-size:1.875rem;}}
 .student-review-home .student-bento .student-home-schedule-heading h2.student-tile-kicker{font-size:.75rem;gap:.4rem;align-items:center;}
 
 /* Student Hub tiles carried to Fees, Enrollment and Academics. Same tile language as the Overview. */
-.student-finance-task-due .student-finance-next-amount{color:var(--tala-brand-foreground);}
-.student-finance-position .student-tile-bar{margin-block:.875rem .375rem;}
 .student-registration-official>.student-bento .student-tile-figure{font-size:1.875rem;}
 .student-academic-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:var(--tala-card-gap,12px);}
 .student-academic-tiles>.student-tile{grid-column:auto;padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));box-shadow:var(--tala-material-raised);background:var(--tala-surface);}
@@ -1709,7 +1775,7 @@
 .student-schedule-reading>.student-read-empty.tala-task-surface,
 .student-cor-record .tala-task-surface{border-radius:var(--tala-card-radius);}
 .student-registration-official>.tala-task-surface{padding:1.25rem;}
-.student-finance-workspace :is(.student-finance-task,.student-finance-position,.student-finance-section,.student-finance-records){padding:1.25rem;}
+.student-finance-workspace :is(.student-finance-section,.student-finance-records){padding:1.25rem;}
 .student-academic-workspace :is(.student-plan-term,.student-academic-section,.student-academic-advising,.student-record-overview,.student-academic-empty-state),
 .student-academic-workspace .student-academic-tiles>.student-tile{border-radius:var(--tala-card-radius);padding:1rem;}
 .student-academic-workspace .student-academic-heading h2,
@@ -1718,7 +1784,7 @@
 .student-academic-workspace .student-plan-year>h2{font-size:1.0625rem;font-weight:700;border:0;padding-inline-start:.25rem;}
 .student-academic-workspace .student-plan-term h3{font-size:1rem;font-weight:600;}
 .student-academics .student-academic-workspace .student-academic-advising h2{font-size:.875rem;font-weight:700;}
-.student-finance-workspace h2.student-record-heading,.student-finance-workspace .student-finance-position>h2,.student-finance-workspace .student-finance-records>h2,.student-finance-workspace .student-finance-section>h2{font-size:1.25rem;font-weight:700;}
+.student-finance-workspace h2.student-record-heading,.student-finance-workspace .student-finance-records>h2,.student-finance-workspace .student-finance-section>h2{font-size:1.25rem;font-weight:700;}
 
 /* Student Hub refinement, pass 2: fuller tiles, one status card, shared tables, clearer disclosure, illustrated empty states. */
 .student-tile-schedule{list-style:none;margin:.625rem 0 0;padding:0;font-size:.875rem;}
@@ -1878,18 +1944,19 @@
 .student-tile-schedule li{position:relative;padding-inline-start:1.25rem;}
 .student-tile-schedule li::before{content:"";position:absolute;inset-inline-start:0;inset-block-start:50%;translate:0 -50%;inline-size:.625rem;block-size:.625rem;border-radius:50%;border:2px solid currentColor;opacity:.7;}
 .student-tile-schedule .student-tile-schedule-done::before{background:currentColor;opacity:1;}
-.student-tile-schedule .student-tile-schedule-due::before{background:var(--warning-400,#fbbf24);border-color:var(--warning-400,#fbbf24);opacity:1;}
-.student-tile-schedule .student-tile-schedule-done .student-tile-chip{background:var(--tala-surface);color:var(--tala-brand-strong,#256331);border-color:transparent;}
+.student-tile-schedule .student-tile-schedule-due::before{background:var(--danger-500,#ef4444);border-color:var(--danger-500,#ef4444);opacity:1;}
+.student-tile-schedule .student-tile-schedule-done .student-tile-chip{background:var(--tala-surface);color:var(--tala-brand-foreground);border-color:transparent;}
 .student-tile-schedule .student-tile-schedule-due .student-tile-chip{background:var(--warning-300,#fcd34d);color:#451a03;border-color:transparent;}
 
 /* Accepted Study plan: program and progress summary, then the year timeline. */
 .student-plan-workspace .student-academic-body{display:grid;gap:var(--tala-card-gap);}
 .student-plan-workspace .student-academic-body>.student-academic-section{padding:1rem 1.25rem;border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);box-shadow:var(--tala-material-raised);}
 .student-plan-overview{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center;padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface);color:var(--tala-text);box-shadow:var(--tala-material-raised);}
+.student-plan-overview-grid{align-items:center;}
 .student-plan-overview-program{min-inline-size:0;padding-inline-end:1.5rem;}
 .student-plan-overview-program h2{font-size:1.375rem;font-weight:700;line-height:1.25;letter-spacing:-.015em;text-wrap:balance;}
 .student-plan-overview-program ul{display:flex;flex-wrap:wrap;gap:.125rem .5rem;list-style:none;margin:.375rem 0 0;padding:0;font-size:.9375rem;line-height:1.5;color:var(--tala-muted);}
-.student-plan-overview-program li{white-space:nowrap;}
+.student-plan-overview-program li{white-space:normal;}
 .student-plan-overview-program li:not(:last-child)::after{content:"·";margin-inline-start:.5rem;font-weight:700;}
 .student-plan-overview-progress{min-inline-size:0;padding-inline-start:1.5rem;border-inline-start:1px solid var(--tala-edge);}
 .student-plan-overview-progress p{font-size:1rem;line-height:1.4;color:var(--tala-muted);}
@@ -1920,7 +1987,7 @@
 .student-plan-workspace .student-plan-term h3{font-size:.9375rem;font-weight:700;padding-block:0 .5rem;color:var(--tala-text);}
 .student-plan-workspace .student-plan-subjects h4{font-weight:600;}
 .student-plan-workspace .student-plan-subjects li>p:nth-child(2){color:var(--tala-muted);font-variant-numeric:tabular-nums;}
-@media(max-width:48rem){
+@media(max-width:50rem){
 .student-plan-overview{grid-template-columns:minmax(0,1fr);gap:1rem;padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));}
 .student-plan-overview-program{padding-inline-end:0;}
 .student-plan-overview-program h2{font-size:1.25rem;}
@@ -1975,7 +2042,7 @@
 .student-record-inc-details .student-inc-guidance{display:grid;gap:.625rem;}
 .student-record-inc-details .student-inc-guidance>p{margin:0;}
 .student-record-term-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--tala-card-gap);padding:.875rem var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));background:transparent;}
-.student-record-term-heading h2{font-size:1.125rem;line-height:1.3;font-weight:700;}
+.student-record-term-heading :is(h2,h3){font-size:1.125rem;line-height:1.3;font-weight:700;text-wrap:balance;}
 .student-record-term-heading p,.student-record-term-average>span{font-size:.875rem;color:var(--tala-muted);}
 .student-record-term-average{display:grid;gap:.25rem;text-align:end;}
 .student-record-term-average>strong{font-size:1.125rem;line-height:1.3;font-weight:700;font-variant-numeric:tabular-nums;}
@@ -2013,9 +2080,10 @@
 .student-record-year-gwa{gap:.375rem;}
 .student-record-year-gwa dt{font-size:.75rem;}
 .student-record-year-gwa dd strong{font-size:1rem;}
-.student-record-inc{grid-template-columns:1.5rem minmax(0,1fr);padding:.875rem;}
+.student-record-inc{grid-template-columns:2rem minmax(0,1fr);padding:.875rem;}
+.student-record-inc>.fi-icon{inline-size:2rem;block-size:2rem;padding:.375rem;}
 .student-record-term-heading{align-items:start;flex-direction:column;gap:.5rem;padding:.75rem .875rem;}
-.student-record-term-heading h2{font-size:1rem;}
+.student-record-term-heading :is(h2,h3){font-size:1rem;}
 .student-record-term-heading p{font-size:.8125rem;}
 .student-record-term-average{text-align:start;}
 .student-record-term-average .tala-profile-average-compact{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap;}
@@ -2250,8 +2318,8 @@
 :is(.tala-how-to-pay--page,.tala-where-to-pay--page) .tala-channel-copy-tile .tala-reference-value{font-size:1.0625rem;}
 :is(.tala-how-to-pay,.tala-where-to-pay) .tala-channel-copy-tile .tala-reference-value--empty{font-weight:500;font-size:0.875rem;color:var(--tala-muted);user-select:none;}
 .tala-channel-facts__empty{color:var(--tala-muted);font-weight:400;}
-:is(.tala-how-to-pay,.tala-where-to-pay) .tala-copy-reference{display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;min-block-size:2.125rem;padding:0.3125rem 0.75rem;font-size:0.8125rem;font-weight:var(--tala-weight-emphasis);white-space:nowrap;flex-shrink:0;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out;}
-:is(.tala-how-to-pay--page,.tala-where-to-pay--page) .tala-copy-reference{min-block-size:2.375rem;}
+:is(.tala-how-to-pay,.tala-where-to-pay) .tala-copy-reference{display:inline-flex;align-items:center;justify-content:center;gap:0.375rem;min-block-size:2.75rem;padding:0.375rem 0.75rem;font-size:0.8125rem;font-weight:var(--tala-weight-emphasis);white-space:nowrap;flex-shrink:0;transition:background-color 140ms ease-out,border-color 140ms ease-out,color 140ms ease-out;}
+:is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure) .tala-copy-reference{min-block-size:2.75rem;}
 :is(.tala-how-to-pay,.tala-where-to-pay) .tala-copy-reference>.fi-icon{inline-size:1rem;block-size:1rem;flex:none;}
 .tala-copy-reference[data-copied="true"]{background:var(--tala-brand-tint);border-color:var(--tala-selected-edge);color:var(--tala-on-brand-tint);}
 .tala-copy-reference[data-failed="true"]{background:var(--tala-status-warning-bg);border-color:var(--tala-status-warning-edge);color:var(--tala-status-warning-fg);}
@@ -2363,23 +2431,23 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 }
 @container(min-width:34rem){
     :is(.tala-how-to-pay--compact,.tala-where-to-pay--compact) :is(.tala-how-to-pay__accounts-grid--multi,.tala-where-to-pay__electronic-grid--two){grid-template-columns:repeat(2,minmax(0,1fr));}
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--electronic.tala-channel-card--single-meta:has(.tala-channel-copy-tile):has(.tala-channel-meta-pair){grid-template-columns:minmax(15rem,1.35fr) minmax(10rem,1fr);align-items:center;gap:0.5rem 1rem;}
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair{display:grid;justify-content:start;}
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair>div{display:block;}
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair dd{margin:0.125rem 0 0;text-align:start;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--electronic.tala-channel-card--single-meta:has(.tala-channel-copy-tile):has(.tala-channel-meta-pair){grid-template-columns:minmax(15rem,1.35fr) minmax(10rem,1fr);align-items:center;gap:0.5rem 1rem;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair{display:grid;justify-content:start;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair>div{display:block;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview,.tala-how-to-pay--compact,.tala-where-to-pay--compact) .tala-how-to-pay__accounts-grid--single .tala-channel-card--single-meta .tala-channel-meta-pair dd{margin:0.125rem 0 0;text-align:start;}
 }
 @container(min-width:38rem){
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page) :is(.tala-how-to-pay__accounts-grid--multi,.tala-where-to-pay__electronic-grid--two){grid-template-columns:repeat(auto-fit,minmax(17.5rem,1fr));}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure) :is(.tala-how-to-pay__accounts-grid--multi,.tala-where-to-pay__electronic-grid--two){grid-template-columns:repeat(auto-fit,minmax(17.5rem,1fr));}
 }
 @container(min-width:40rem){
     .accounting-overview-strip.payment-channels-summary{grid-template-columns:minmax(0,1fr) auto;padding:0.75rem 1.25rem;}
     .tala-how-to-pay--page,.tala-where-to-pay--page{padding:1.5rem;}
 }
 @container(min-width:42rem){
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview) :is(.tala-how-to-pay__accounts-grid:not(.tala-how-to-pay__accounts-grid--multi),.tala-where-to-pay__electronic-grid:not(.tala-where-to-pay__electronic-grid--two)) .tala-channel-card--electronic:has(.tala-channel-copy-tile):has(.tala-channel-meta-pair){grid-template-columns:minmax(16rem,1fr) minmax(0,1.1fr);align-items:center;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview) :is(.tala-how-to-pay__accounts-grid:not(.tala-how-to-pay__accounts-grid--multi),.tala-where-to-pay__electronic-grid:not(.tala-where-to-pay__electronic-grid--two)) .tala-channel-card--electronic:has(.tala-channel-copy-tile):has(.tala-channel-meta-pair){grid-template-columns:minmax(16rem,1fr) minmax(0,1.1fr);align-items:center;}
 }
 @container(min-width:42rem){
-    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--preview) .tala-cashier-body--split{grid-template-columns:minmax(0,1fr) minmax(17.5rem,21.5rem);gap:1.25rem;}
+    :is(.tala-how-to-pay--page,.tala-where-to-pay--page,.tala-how-to-pay--disclosure,.tala-how-to-pay--preview) .tala-cashier-body--split{grid-template-columns:minmax(0,1fr) minmax(17.5rem,21.5rem);gap:1.25rem;}
 }
 @container(min-width:34rem){
     .payment-channels-weekly-row__times .fi-fo-field-label-col{position:absolute;inline-size:1px;block-size:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;}
@@ -2434,20 +2502,20 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 .tala-irregular-request-subjects span{font-size:.8125rem;color:var(--tala-muted);}
 .tala-irregular-progress{display:flex;flex-wrap:wrap;gap:.5rem;margin:0;padding:0;list-style:none;}
 .tala-irregular-progress>li{padding:.25rem .625rem;border:1px solid var(--tala-edge);border-radius:999px;font-size:.8125rem;color:var(--tala-muted);}
-.tala-irregular-progress>li.is-done{color:var(--success-700,#15803d);border-color:currentColor;}
-.tala-irregular-progress>li[aria-current="step"]{color:var(--primary-700,#166534);border-color:currentColor;font-weight:600;}
+.tala-irregular-progress>li.is-done{color:var(--tala-status-success-fg);border-color:currentColor;}
+.tala-irregular-progress>li[aria-current="step"]{color:var(--tala-brand-foreground);border-color:currentColor;font-weight:600;}
 /* #99 + Phase 3B: Zero-Blue credited & pre-TALA subjects stand apart cleanly from subjects passed at SIA (TALA). */
 .student-plan-credit-source{font-size:.75rem;color:var(--warning-700,#b45309);}
 .dark .student-plan-credit-source{color:var(--warning-300,#fcd34d);}
 .student-plan-pre-tala-source{font-size:.75rem;color:var(--tala-muted);}
 .student-plan-checklist-totals>.student-plan-check-pre_tala dd{color:var(--tala-brand-strong,#256331);}
-.dark .student-plan-checklist-totals>.student-plan-check-pre_tala dd{color:var(--tala-brand-foreground,#8de698);}
+.dark .student-plan-checklist-totals>.student-plan-check-pre_tala dd{color:var(--tala-brand-foreground,#6bc47c);}
 .student-plan-checklist-totals>.student-plan-check-credited dd{color:var(--warning-700,#b45309);}
 .dark .student-plan-checklist-totals>.student-plan-check-credited dd{color:var(--warning-300,#fcd34d);}
 .student-welcome-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,10.5rem),1fr));gap:.75rem 1.5rem;margin:.5rem 0 0;padding-block-start:.75rem;border-block-start:1px solid var(--tala-edge);}
 .student-welcome-facts dt{font-size:.75rem;line-height:1.4;color:var(--tala-muted);}
 .student-welcome-facts dd{margin:.125rem 0 0;font-size:.9375rem;font-weight:700;line-height:1.4;font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
-.student-finance-hold-banner{display:grid;gap:.5rem;padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));margin-block-end:var(--tala-card-gap,12px);background:var(--tala-surface);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius,.75rem);box-shadow:var(--tala-material-raised);color:var(--tala-text);}
+.student-finance-hold-banner{display:grid;gap:.5rem;padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));margin-block-end:var(--tala-card-gap,12px);background:var(--tala-surface);border:1px solid var(--tala-status-warning-border);border-radius:var(--tala-card-radius,.75rem);box-shadow:var(--tala-material-raised);color:var(--tala-text);}
 .student-finance-hold-banner__head{display:flex;align-items:center;gap:.625rem;}
 .student-finance-hold-banner__head>.fi-icon{inline-size:2rem;block-size:2rem;padding:.375rem;border-radius:var(--tala-control-radius,.5rem);background:var(--tala-status-warning-bg);box-sizing:border-box;flex:none;color:var(--tala-status-warning-icon,var(--warning-600,#d97706));}
 .student-finance-hold-banner h2{margin:0;font-size:1.0625rem;font-weight:700;line-height:1.35;}
@@ -2520,6 +2588,7 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 .tala-pay-steps__heading{margin:0;font-size:.875rem;font-weight:700;line-height:1.35;color:var(--tala-text);}
 .tala-pay-steps__list{list-style:none;margin:0;padding:0;display:grid;gap:.5rem;}
 .tala-pay-steps__list>li{display:grid;grid-template-columns:1.5rem minmax(0,1fr);align-items:start;gap:.625rem;font-size:.8125rem;line-height:1.45;color:var(--tala-muted);}
+.tala-pay-steps__list.tala-pay-steps__list--clean>li{grid-template-columns:minmax(0,1fr);gap:0;}
 .tala-pay-steps__list>li strong{color:var(--tala-text);font-weight:600;}
 .tala-pay-steps__num{display:inline-grid;place-items:center;inline-size:1.5rem;block-size:1.5rem;border-radius:999px;background:var(--tala-brand-tint);border:1px solid var(--tala-selected-edge);color:var(--tala-on-brand-tint);font-size:.75rem;font-weight:700;font-variant-numeric:tabular-nums;}
 
@@ -2549,7 +2618,7 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 .student-workspace-nav .fi-tabs-item{min-block-size:2.5rem;}
 .student-record-card,
 .student-registration-official>.tala-task-surface,
-.student-finance-workspace :is(.student-finance-task,.student-finance-position,.student-finance-section,.student-finance-records),
+.student-finance-workspace :is(.student-finance-section,.student-finance-records),
 .student-review-layout.tala-task-surface,
 .student-review-schedule.tala-task-surface{
     padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));
@@ -2569,8 +2638,8 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     border-block-start:1px solid var(--tala-edge);
 }
 
-/* Container-aware GNOME Adwaita Boxed-List tables across Grades, COR Subjects, Enrollment Subjects & Externally Arranged Classes. */
-:is(.learner-enrollment,.student-academics,.student-cor-container,.student-schedule-reading) .student-academic-table-wrap{
+/* Container-aware GNOME Adwaita Boxed-List tables across Grades, Study Plan, COR Subjects, Enrollment Subjects, Externally Arranged Classes & Finance History. */
+:is(.learner-enrollment,.student-academics,.student-cor-container,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap{
     container-type:inline-size;
     container-name:student-table;
     overflow:clip !important;
@@ -2580,22 +2649,22 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     max-inline-size:100%;
 }
 @container student-table (max-width: 38rem) {
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table){
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table){
         display:block;
         inline-size:100%;
         min-inline-size:0;
         table-layout:auto;
         border-collapse:collapse;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) thead{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) thead{
         display:none;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody{
         display:grid;
         inline-size:100%;
         min-inline-size:0;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody tr{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody tr{
         display:grid;
         grid-template-columns:minmax(0,1fr) auto;
         gap:.25rem .75rem;
@@ -2604,10 +2673,10 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
         border-block-end:1px solid var(--tala-edge);
         background:transparent;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody tr:last-child{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody tr:last-child{
         border-block-end:0;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody :is(th,td){
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody :is(th,td){
         display:block;
         inline-size:auto;
         min-inline-size:0;
@@ -2616,12 +2685,12 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
         overflow-wrap:anywhere;
         text-align:start;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected) > :is(th, td),
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected):nth-child(even) > :is(th, td),
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected):hover > :is(th, td){
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected) > :is(th, td),
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected):nth-child(even) > :is(th, td),
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap table.tala-data-table:is(.student-academic-table,.student-plan-table) tbody tr:not(.tala-profile-row-selected):hover > :is(th, td){
         background-color:transparent !important;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody th[scope="row"]{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody th[scope="row"]{
         grid-column:1;
         grid-row:1;
         font-size:.9375rem;
@@ -2629,11 +2698,11 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
         line-height:1.4;
         color:var(--tala-text);
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody th[scope="row"] .student-academic-secondary{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody th[scope="row"] .student-academic-secondary{
         margin-block-start:.125rem;
         font-size:.8125rem;
     }
-    /* Row 1 right-aligned figure: Grade (Grades table) or Units (Enrollment, Study Plan, Externally Arranged). */
+    /* Row 1 right-aligned figure: Grade (Grades table) or Units (Enrollment, Externally Arranged). */
     :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody td:nth-child(3){
         grid-column:2;
         grid-row:1;
@@ -2662,33 +2731,67 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
         color:var(--tala-muted);
         font-variant-numeric:tabular-nums;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody td:nth-child(2) .student-academic-secondary{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody td:nth-child(2) .student-academic-secondary{
         display:inline;
         margin:0;
         font-size:.8125rem;
     }
-    :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody td:nth-child(2) span + .student-academic-secondary::before{
+    :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table-wrap :is(.student-academic-table,.student-plan-table) tbody td:nth-child(2) span + .student-academic-secondary::before{
         content:"· ";
     }
-    /* Grades table: column 2 is Units, column 3 is Grade (may include source label). */
+    /* Study Plan & External Qualifications (.student-plan-table): Units on Row 1 col 2, Status badge on Row 2 without crushing col 1. */
+    .student-academics .student-academic-table-wrap .student-plan-table tbody td:nth-child(2){
+        grid-column:2;
+        grid-row:1;
+        display:block;
+        justify-self:end;
+        text-align:end;
+        white-space:nowrap;
+        font-size:.875rem;
+        font-weight:600;
+        color:var(--tala-text);
+    }
+    .student-academics .student-academic-table-wrap .student-plan-table tbody td:nth-child(3),
+    .student-academics .student-academic-table-wrap .student-plan-table tbody td.student-plan-status-cell{
+        grid-column:1 / -1;
+        grid-row:2;
+        justify-self:start;
+        text-align:start;
+        white-space:normal;
+        padding-block-start:.25rem;
+    }
+    .student-academics .student-academic-table-wrap .student-plan-table tbody td.student-plan-status-cell .student-plan-status-badge{
+        max-inline-size:100%;
+        white-space:normal;
+        text-align:start;
+    }
+    /* Grades table: column 2 is Units, column 3 is Grade (wrap long transfer credit labels without crushing col 1). */
+    .student-record-workspace .student-academic-table-wrap .student-academic-table tbody tr{
+        grid-template-columns:minmax(0,1fr) minmax(0,auto);
+    }
     .student-record-workspace .student-academic-table-wrap .student-academic-table tbody td:nth-child(2)::after{
         content:" units";
     }
     .student-record-workspace .student-academic-table-wrap .student-academic-table tbody td:nth-child(3){
         white-space:normal;
         justify-self:end;
+        max-inline-size:min(46cqi, 12.5rem);
     }
     .student-record-workspace .student-academic-table-wrap .student-academic-table tbody td:nth-child(3) .student-record-source-label{
         text-align:end;
         font-size:.75rem;
+        overflow-wrap:anywhere;
     }
     /* Externally Arranged Classes (5 columns): Class (col 2), Units (col 3), Faculty (col 4), Arrangement (col 5). */
     .student-schedule-reading .student-academic-table-wrap .student-academic-table tbody td:nth-child(2){
         grid-column:1;
         grid-row:2;
     }
-    .student-schedule-reading .student-academic-table-wrap .student-academic-table tbody td:nth-child(2)::before{
+    .student-schedule-reading .student-academic-table-wrap .student-academic-table tbody td:nth-child(2):not([data-has-section="false"])::before{
         content:"Sec. ";
+    }
+    .student-schedule-reading .student-academic-table-wrap .student-academic-table tbody td:nth-child(2)[data-has-section="false"]::before{
+        content:none;
     }
     .student-schedule-reading .student-academic-table-wrap .student-academic-table tbody td:nth-child(4){
         grid-column:2;
@@ -2704,6 +2807,36 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
         font-size:.8125rem;
         line-height:1.45;
         color:var(--tala-muted);
+    }
+    /* Past statements & payments (.student-finance-history): single-column mobile card stack with full-width action button. */
+    .student-finance-history .student-finance-history-table-wrap .student-finance-history-table tbody tr{
+        grid-template-columns:minmax(0,1fr);
+        gap:.5rem;
+        padding:.875rem var(--tala-student-card-pad,.875rem);
+    }
+    .student-finance-history .student-finance-history-table-wrap .student-finance-history-table tbody td:nth-child(2){
+        grid-column:1;
+        grid-row:2;
+        display:flex;
+        flex-wrap:wrap;
+        align-items:baseline;
+        gap:.125rem .375rem;
+        font-size:.8125rem;
+        line-height:1.45;
+        color:var(--tala-muted);
+        font-variant-numeric:tabular-nums;
+    }
+    .student-finance-history .student-finance-history-table-wrap .student-finance-history-table tbody td:nth-child(3){
+        grid-column:1;
+        grid-row:3;
+        justify-self:stretch;
+        text-align:start;
+        padding-block-start:.25rem;
+    }
+    .student-finance-history .student-finance-history-table-wrap .student-finance-history-table tbody td:nth-child(3) .fi-btn{
+        inline-size:100%;
+        min-block-size:2.75rem;
+        justify-content:center;
     }
     /* Remove outer horizontal padding tax inside card bodies that already pad their wrapper, except flush tables which pad rows cleanly. */
     :is(.student-registration,.student-schedule-reading) .student-academic-table-wrap:not(.student-card__table-flush) .student-academic-table tbody tr{
@@ -2812,11 +2945,11 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 }
 @supports not (container-type: inline-size) {
     @media (max-width: 38rem) {
-        :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table thead{display:none;}
-        :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table,
-        :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table tbody{display:block;inline-size:100%;min-inline-size:0;}
-        :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem .75rem;padding:.75rem 0;border-block-end:1px solid var(--tala-edge);}
-        :is(.learner-enrollment,.student-academics,.student-schedule-reading) .student-academic-table tbody :is(th,td){display:block;padding:0;border:0;}
+        :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table thead{display:none;}
+        :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table,
+        :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table tbody{display:block;inline-size:100%;min-inline-size:0;}
+        :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table tbody tr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.25rem .75rem;padding:.75rem 0;border-block-end:1px solid var(--tala-edge);}
+        :is(.learner-enrollment,.student-academics,.student-schedule-reading,.student-finance-history) .student-academic-table tbody :is(th,td){display:block;padding:0;border:0;}
     }
     @media (max-width: 30rem) {
         .student-cor-container .student-academic-table thead{display:none;}
@@ -2889,6 +3022,14 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     align-items:stretch;
 }
 
+.student-enrollment-stepper-shell{
+    display:grid;
+    gap:.5rem;
+    min-inline-size:0;
+}
+.student-enrollment-stepper__mobile-summary{
+    display:none;
+}
 .student-enrollment-stepper{
     display:grid;
     grid-template-columns:repeat(var(--enrollment-step-count,4),minmax(0,1fr));
@@ -2945,15 +3086,586 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     border-color:var(--tala-selected-edge);
     color:var(--tala-brand-foreground);
 }
-@media (max-width: 44rem){
+@media (max-width: 58rem){
     .student-enrollment-stepper{
-        grid-template-columns:repeat(2,minmax(0,1fr));
+        grid-template-columns:repeat(3,minmax(0,1fr));
     }
 }
-@media (max-width: 26rem){
+@media (max-width: 43.999rem){
     .student-enrollment-stepper{
-        grid-template-columns:minmax(0,1fr);
+        display:none;
     }
+    .student-enrollment-stepper__mobile-summary{
+        display:grid;
+        gap:.5rem;
+        padding:.75rem 1rem;
+        border:1px solid var(--tala-edge);
+        border-radius:var(--tala-card-radius,.75rem);
+        background:var(--tala-surface);
+        box-shadow:var(--tala-material-detail);
+    }
+    .student-enrollment-stepper__mobile-meta{
+        display:flex;
+        flex-wrap:wrap;
+        align-items:baseline;
+        justify-content:space-between;
+        gap:.25rem .75rem;
+        min-inline-size:0;
+    }
+    .student-enrollment-stepper__mobile-count{
+        font-size:.75rem;
+        font-weight:600;
+        color:var(--tala-muted);
+        font-variant-numeric:tabular-nums;
+        white-space:nowrap;
+    }
+    .student-enrollment-stepper__mobile-label{
+        font-size:.9375rem;
+        font-weight:700;
+        color:var(--tala-brand-foreground);
+        text-wrap:balance;
+    }
+    .student-enrollment-stepper__track{
+        position:relative;
+        block-size:.5rem;
+        inline-size:100%;
+        border-radius:9999px;
+        border:1px solid var(--tala-edge-strong);
+        background:var(--tala-surface-sunken);
+        overflow:hidden;
+        box-shadow:var(--tala-inset-well);
+    }
+    .student-enrollment-stepper__fill{
+        display:block;
+        block-size:100%;
+        inline-size:var(--stepper-progress,0%);
+        border-radius:inherit;
+        background:var(--tala-brand-foreground);
+        transition:inline-size 180ms ease;
+    }
+}
+
+.student-enrollment-live-status{min-block-size:0;}
+.student-enrollment-live-status__inner{
+    display:inline-flex;
+    align-items:center;
+    gap:.5rem;
+    padding-block:.25rem;
+    font-size:.875rem;
+    color:var(--tala-muted);
+}
+.student-card__header{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:.5rem .75rem;
+}
+.student-card__header :is(h2,h3){
+    margin:0;
+    text-wrap:balance;
+}
+.student-card__subheading{
+    margin:.25rem 0 0;
+    font-size:1rem;
+    font-weight:600;
+    line-height:1.35;
+    color:var(--tala-text);
+}
+.student-card__meta{
+    margin:0;
+    font-size:.875rem;
+    line-height:1.5;
+    color:var(--tala-muted);
+    text-wrap:pretty;
+    overflow-wrap:anywhere;
+}
+.student-card__actions{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.5rem .75rem;
+}
+.student-card__empty-state{
+    padding:var(--tala-card-pad,1rem);
+    border-block-start:1px solid var(--tala-edge);
+}
+.student-card__body .student-registration-subjects-heading{
+    margin-block-end:0;
+}
+.student-subjects-header-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:.25rem 1rem;
+}
+.student-subjects-header-row h2{
+    margin:0;
+    text-wrap:balance;
+}
+.student-subjects-summary{
+    margin:0;
+    font-size:.875rem;
+    color:var(--tala-muted);
+}
+.student-enrollment-status-card,
+.student-enrollment-cancel-card,
+.student-enrollment-subjects{
+    min-inline-size:0;
+}
+.student-cor-fallback-note{
+    margin:0 0 .75rem;
+}
+.student-cor-version-row__main{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.375rem;
+    min-inline-size:0;
+}
+.student-cor-version-row__term{
+    overflow-wrap:anywhere;
+}
+.student-cor-version-row__date{
+    flex:none;
+    font-size:.75rem;
+    color:var(--tala-muted);
+    white-space:nowrap;
+}
+
+/* Overview cards & semantic differentiation */
+.student-overview-card-head{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:.5rem .75rem;
+}
+.student-overview-card-head h2{
+    margin:0;
+    text-wrap:balance;
+}
+.student-overview-attention{
+    border-color:var(--tala-status-warning-border);
+}
+.student-overview-attention:has(.fi-badge.fi-color-danger){
+    border-color:var(--tala-status-danger-border);
+}
+.student-overview-info-notice{
+    border-color:var(--tala-edge-strong);
+}
+
+/* Class Schedule: Revisions banner list & 1-tap Agenda day filter chips */
+.student-schedule-revisions{
+    display:grid;
+    gap:.5rem;
+    list-style:none;
+    margin:0;
+    padding:0;
+}
+.student-schedule-revision{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:.25rem 1rem;
+    padding:.5rem .75rem;
+    border:1px solid var(--tala-edge);
+    border-radius:.5rem;
+    background:var(--tala-surface);
+    font-size:.875rem;
+    line-height:1.45;
+}
+.student-schedule-revision__main{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.5rem;
+    min-inline-size:0;
+}
+.student-schedule-revision__detail{
+    color:var(--tala-muted);
+    font-size:.8125rem;
+}
+.student-schedule-day-chips{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.375rem;
+    margin:0;
+}
+.student-schedule-day-chip{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    min-block-size:2.25rem;
+    padding:.375rem .75rem;
+    border:1px solid var(--tala-edge-strong);
+    border-radius:9999px;
+    background:var(--tala-surface);
+    color:var(--tala-muted);
+    font-size:.8125rem;
+    font-weight:600;
+    line-height:1.25;
+    cursor:pointer;
+    transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease;
+}
+@media (hover: hover){
+    .student-schedule-day-chip:hover{
+        background:var(--tala-surface-sunken);
+        border-color:var(--tala-control-border);
+        color:var(--tala-text);
+    }
+}
+.student-schedule-day-chip:focus-visible{
+    outline:3px solid var(--tala-focus);
+    outline-offset:2px;
+}
+.student-schedule-day-chip.is-active{
+    background:var(--tala-brand-tint);
+    border-color:var(--tala-selected-edge);
+    color:var(--tala-on-brand-tint);
+    box-shadow:var(--tala-material-detail);
+}
+
+/* Study Plan: return bar, 2x2->4-col summary strip, year tabs & term cards */
+.student-plan-return-bar{
+    display:flex;
+    align-items:center;
+    justify-content:flex-start;
+}
+.student-plan-summary-strip{
+    padding:var(--tala-student-card-pad,clamp(.875rem,2.5cqi,1.25rem));
+}
+.student-plan-summary-strip__grid{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:.625rem;
+    margin:0;
+}
+@media (min-width: 50rem){
+    .student-plan-summary-strip__grid{
+        grid-template-columns:repeat(4,minmax(0,1fr));
+        gap:.75rem;
+    }
+}
+.student-plan-summary-item{
+    display:grid;
+    align-content:start;
+    gap:.25rem;
+    padding:.75rem .875rem;
+    border:1px solid var(--tala-edge);
+    border-radius:calc(var(--tala-card-radius,.75rem) * .75);
+    background:var(--tala-surface-sunken);
+    min-inline-size:0;
+}
+.student-plan-summary-item--success{border-color:var(--tala-selected-edge);}
+.student-plan-summary-item--warning{border-color:var(--tala-status-warning-border);}
+.student-plan-summary-item--danger{border-color:var(--tala-status-danger-border);}
+.student-plan-summary-item__label{
+    font-size:.75rem;
+    font-weight:500;
+    line-height:1.35;
+    color:var(--tala-muted);
+}
+.student-plan-summary-item__value{
+    margin:0;
+    font-size:1.5rem;
+    font-weight:700;
+    line-height:1.15;
+    font-variant-numeric:tabular-nums;
+    color:var(--tala-text);
+}
+.student-plan-summary-item--success .student-plan-summary-item__value{color:var(--tala-brand-foreground);}
+.student-plan-summary-item--warning .student-plan-summary-item__value{color:var(--tala-status-warning-fg);}
+.student-plan-summary-item--danger .student-plan-summary-item__value{color:var(--tala-status-danger-fg);}
+.student-plan-summary-item__meta{
+    margin:0;
+    font-size:.75rem;
+    line-height:1.4;
+    color:var(--tala-muted);
+    overflow-wrap:anywhere;
+}
+.student-plan-years{
+    display:grid;
+    gap:var(--tala-card-gap,12px);
+    min-inline-size:0;
+}
+.student-plan-year-tab__top{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:.25rem .5rem;
+    inline-size:100%;
+}
+.student-plan-year-tab__label{
+    font-size:.9375rem;
+    font-weight:700;
+    line-height:1.3;
+    color:var(--tala-text);
+}
+.student-plan-year-tab.is-active .student-plan-year-tab__label{
+    color:var(--tala-brand-foreground);
+}
+.student-plan-year-tab__meta{
+    font-size:.75rem;
+    line-height:1.4;
+    color:var(--tala-muted);
+    font-variant-numeric:tabular-nums;
+}
+.student-record-year-meta{
+    margin:0;
+    font-size:.875rem;
+    line-height:1.4;
+    color:var(--tala-muted);
+    font-variant-numeric:tabular-nums;
+}
+.student-plan-terms-list{
+    display:grid;
+    gap:var(--tala-card-gap,12px);
+    min-inline-size:0;
+}
+.student-plan-term-card,
+.student-plan-external-card{
+    min-inline-size:0;
+}
+.student-plan-term-card__head,
+.student-plan-external-head{
+    gap:.25rem;
+}
+.student-plan-term-card__title-row,
+.student-plan-external-head__row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:.375rem .75rem;
+}
+.student-plan-external-head__row{
+    align-items:center;
+}
+.student-plan-term-card__title,
+.student-plan-external-head__row h2{
+    margin:0;
+    font-size:1.0625rem;
+    font-weight:700;
+    line-height:1.35;
+    color:var(--tala-text);
+    text-wrap:balance;
+}
+.student-plan-term-card__meta{
+    font-size:.8125rem;
+    line-height:1.4;
+    color:var(--tala-muted);
+    font-variant-numeric:tabular-nums;
+}
+.student-plan-col-units{
+    inline-size:6.5rem;
+}
+.student-plan-col-status{
+    inline-size:16rem;
+}
+.student-plan-status-cell{
+    vertical-align:middle;
+}
+.student-plan-status-badge{
+    max-inline-size:100%;
+    white-space:normal;
+    text-align:start;
+}
+.student-plan-status-badge .fi-badge-label{
+    white-space:normal;
+    text-align:start;
+}
+.student-plan-note--compact{
+    padding-block-start:.75rem;
+}
+.student-plan-external-head__subtitle{
+    margin-block-start:.25rem;
+}
+.student-academic-note--flush{
+    padding-block-start:0;
+    max-inline-size:none;
+}
+
+/* Student Finance: single two-tone Hero, ended/unavailable states, collapsible How to pay & history */
+.student-finance-hero{
+    min-inline-size:0;
+}
+.student-finance-hero--review{
+    border-color:var(--tala-status-warning-border);
+}
+.student-finance-hero--due{
+    border-color:var(--tala-selected-edge);
+}
+.student-finance-hero--ended{
+    border-color:var(--tala-edge-strong);
+}
+.student-finance-hero__grid{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    gap:1.125rem;
+    align-items:start;
+}
+.student-finance-hero__status{
+    display:grid;
+    gap:.5rem;
+    min-inline-size:0;
+}
+.student-finance-hero__state{
+    display:grid;
+    gap:.375rem;
+    min-inline-size:0;
+}
+.student-finance-hero__state h3{
+    margin:0;
+    font-size:1.125rem;
+    font-weight:700;
+    line-height:1.35;
+    color:var(--tala-text);
+    text-wrap:balance;
+}
+.student-finance-hero__state>p{
+    margin:0;
+    font-size:.9375rem;
+    line-height:1.55;
+    max-inline-size:62ch;
+    text-wrap:pretty;
+    overflow-wrap:anywhere;
+}
+.student-finance-hero__kicker{
+    margin:0;
+    font-size:.75rem;
+    font-weight:600;
+    letter-spacing:.04em;
+    text-transform:uppercase;
+    color:var(--tala-muted);
+}
+.student-finance-hero .student-finance-next-amount{
+    margin:0;
+    font-size:clamp(1.75rem,2.5vw,2.25rem);
+    font-weight:700;
+    line-height:1.15;
+    letter-spacing:-.025em;
+    font-variant-numeric:tabular-nums;
+    color:var(--tala-text);
+}
+.student-finance-hero--due .student-finance-next-amount{
+    color:var(--tala-brand-foreground);
+}
+.student-finance-hero__badge-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.375rem;
+}
+.student-finance-hero__file{
+    margin:.25rem 0 0;
+    padding:.625rem .75rem;
+    border:1px solid var(--tala-edge);
+    border-radius:calc(var(--tala-card-radius,.75rem) * .65);
+    background:var(--tala-surface-sunken);
+    font-size:.875rem;
+    font-weight:600;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.student-finance-hero__settled-title{
+    display:inline-flex;
+    align-items:center;
+    gap:.5rem;
+    color:var(--tala-brand-foreground);
+}
+.student-finance-hero__settled-title>.fi-icon{
+    inline-size:1.375rem;
+    block-size:1.375rem;
+    flex:none;
+}
+.student-finance-hero__summary{
+    display:grid;
+    gap:.875rem;
+    min-inline-size:0;
+    padding-block-start:1rem;
+    border-block-start:1px solid var(--tala-edge);
+}
+.student-finance-hero__progress{
+    display:grid;
+    gap:.375rem;
+}
+.student-finance-hero__progress .student-finance-secondary{
+    margin:0;
+    font-variant-numeric:tabular-nums;
+}
+.student-finance-hero__facts{
+    display:grid;
+    gap:.5rem;
+    margin:0;
+}
+.student-finance-hero__facts>div{
+    display:flex;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:.75rem;
+    padding-block-end:.5rem;
+    border-block-end:1px solid var(--tala-edge);
+    font-size:.875rem;
+}
+.student-finance-hero__facts dt{
+    color:var(--tala-muted);
+}
+.student-finance-hero__facts dd{
+    margin:0;
+    font-weight:600;
+    color:var(--tala-text);
+}
+.student-finance-hero__facts-total{
+    padding-block-end:0;
+    border-block-end:0;
+    font-weight:700;
+}
+.student-finance-hero__facts-total dt{
+    color:var(--tala-text);
+    font-weight:600;
+}
+.student-finance-hero__facts-total dd{
+    font-size:1.0625rem;
+    font-weight:700;
+}
+.student-finance-hero__footer .student-finance-actions{
+    margin-block-start:0;
+    inline-size:100%;
+}
+@container (min-width: 48rem){
+    .student-finance-hero__grid{
+        grid-template-columns:minmax(0,1.35fr) minmax(15rem,1fr);
+        gap:1.5rem;
+        align-items:center;
+    }
+    .student-finance-hero__summary{
+        padding-block-start:0;
+        padding-inline-start:1.5rem;
+        border-block-start:0;
+        border-inline-start:1px solid var(--tala-edge);
+    }
+}
+.student-finance-ended .student-card__body>p,
+.student-finance-unavailable .student-card__body>p{
+    margin:0;
+    max-inline-size:65ch;
+    line-height:1.55;
+    text-wrap:pretty;
+}
+.student-finance-change-notice,
+.student-finance-how-to-pay-disclosure{
+    min-inline-size:0;
+}
+.tala-how-to-pay--disclosure{
+    gap:var(--tala-card-gap);
+}
+.student-finance-statements-disclosure{
+    margin-block-start:.5rem;
 }
 
 .student-cor-versions-list{
@@ -3046,43 +3758,836 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     }
 }
 @media (max-width: 36rem) {
-    :is(.student-tile-actions,.student-finance-actions){
+    :is(.student-tile-actions,.student-finance-actions,.student-card__actions){
         flex-direction:column;
         align-items:stretch;
+        inline-size:100%;
     }
-    :is(.student-tile-actions,.student-finance-actions) :is(.fi-btn,.fi-ac-btn-action,button,a.fi-btn){
+    :is(.student-tile-actions,.student-finance-actions,.student-card__actions) :is(.fi-btn,.fi-ac-btn-action,button,a.fi-btn){
         inline-size:100%;
         min-block-size:2.75rem;
         justify-content:center;
     }
     .student-record-empty .fi-btn,
-    .student-plan-overview-program .fi-btn{
+    .student-plan-overview-program .fi-btn,
+    .student-plan-return-bar .fi-btn{
         min-block-size:2.75rem;
     }
 }
 @media (pointer: coarse) {
     .student-workspace-nav .fi-tabs-item,
-    :is(.student-tile-actions,.student-finance-actions) :is(.fi-btn,.fi-ac-btn-action){
+    .student-schedule-day-chip,
+    .student-plan-return-bar .fi-btn,
+    :is(.student-tile-actions,.student-finance-actions,.student-card__actions) :is(.fi-btn,.fi-ac-btn-action,a.fi-btn,a.fi-link){
         min-block-size:2.75rem;
+    }
+    .student-schedule-day-chip{
+        min-inline-size:2.75rem;
+        padding-inline:.875rem;
     }
 }
 @media (prefers-reduced-motion: reduce) {
     .student-plan-timeline button,
     .student-cor-version-row,
-    .student-plan-year-tab{transition:none;}
+    .student-plan-year-tab,
+    .student-schedule-day-chip,
+    .student-enrollment-stepper__fill{transition:none;}
 }
 @media (forced-colors: active) {
     .student-tile-tint,.student-tile-attention,.student-plan-overview,.student-record-inc,.student-record-context,.student-finance-hold-banner,
     .student-card--two-tone,.student-card__footer,.student-enrollment-stepper,.student-enrollment-stepper__step.is-current,.student-enrollment-stepper__num,
-    .student-cor-version-row,.student-plan-year-tabs,.student-plan-year-tab.is-active{
+    .student-enrollment-stepper__mobile-summary,.student-enrollment-stepper__track,
+    .student-cor-version-row,.student-plan-year-tabs,.student-plan-year-tab.is-active,
+    .student-plan-summary-item,.student-schedule-revision,.student-tile-ring,.student-tile-bar{
         border:1px solid CanvasText;
         background:Canvas;
         color:CanvasText;
         box-shadow:none;
     }
+    .student-tile-ring{
+        border:2px solid CanvasText;
+    }
+    .student-tile-bar>span,
+    .student-enrollment-stepper__fill{
+        forced-color-adjust:none;
+        background:Highlight;
+    }
+    .student-schedule-day-chip{
+        border:1px solid ButtonText;
+        background:ButtonFace;
+        color:ButtonText;
+    }
+    .student-schedule-day-chip.is-active{
+        forced-color-adjust:none;
+        border:2px solid Highlight;
+        background:Highlight;
+        color:HighlightText;
+    }
     .student-cor-version-row.is-current{
         border:2px solid Highlight;
         background:Canvas;
         color:CanvasText;
+    }
+}
+
+/* Wave 1C: Full-Width Student Account Workspace & Queue Table Helpers */
+.accounting-scope-bar{margin:0;}
+.accounting-records-table .accounting-col-money{font-variant-numeric:tabular-nums;white-space:nowrap;}
+.accounting-identity-card .accounting-context-strip{
+    position:relative;
+    z-index:2;
+    flex:1 0 100%;
+    padding-block-start:0.75rem;
+    border-block-start:1px solid var(--tala-edge);
+    min-inline-size:0;
+}
+.accounting-context-strip__items{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:0.375rem 1.5rem;
+    margin:0;
+}
+.accounting-context-strip__items>div{
+    display:inline-flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    gap:0.375rem;
+    min-inline-size:0;
+}
+.accounting-context-strip__items dt{
+    font-size:var(--tala-type-caption);
+    line-height:1.4;
+    color:var(--tala-muted);
+}
+.accounting-context-strip__items dt::after{content:":";}
+.accounting-context-strip__items dd{
+    margin:0;
+    font-size:var(--tala-type-caption);
+    font-weight:var(--tala-weight-emphasis);
+    line-height:1.4;
+    color:var(--tala-text);
+    font-variant-numeric:tabular-nums;
+    overflow-wrap:anywhere;
+}
+.accounting-balance-bar{
+    display:grid;
+    gap:0;
+    padding:0;
+    overflow:hidden;
+    background:var(--tala-surface);
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-card-radius);
+    box-shadow:var(--tala-material-raised);
+    min-inline-size:0;
+}
+.accounting-balance-bar__metrics{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(8.5rem,1fr));
+    gap:var(--tala-card-gap);
+    padding:var(--tala-card-pad);
+    min-inline-size:0;
+    margin:0;
+}
+@media(min-width:64rem){
+    .accounting-balance-bar__metrics{
+        grid-template-columns:repeat(4,minmax(0,1fr));
+    }
+}
+@container(min-width:44rem){
+    .accounting-balance-bar__metrics{
+        grid-template-columns:repeat(4,minmax(0,1fr));
+    }
+}
+.accounting-balance-bar__metric{
+    display:grid;
+    align-content:start;
+    gap:0.1875rem;
+    min-inline-size:0;
+}
+.accounting-balance-bar__metric dt{
+    font-size:var(--tala-type-caption);
+    line-height:1.35;
+    color:var(--tala-muted);
+}
+.accounting-balance-bar__metric dd{
+    margin:0;
+    font-size:var(--tala-type-section);
+    font-weight:var(--tala-weight-heading);
+    line-height:1.25;
+    font-variant-numeric:tabular-nums;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.accounting-balance-bar__metric.is-due dd{color:var(--tala-status-warning-fg);}
+.accounting-balance-bar__metric.is-cleared dd{color:var(--tala-status-success-fg);}
+.accounting-balance-bar__actions{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:calc(var(--tala-card-gap)*0.75);
+    padding:0.75rem var(--tala-card-pad);
+    background:var(--tala-surface-sunken);
+    border-block-start:1px solid var(--tala-edge);
+}
+.accounting-balance-bar__actions .fi-btn{
+    inline-size:auto;
+    min-block-size:2.5rem;
+}
+.accounting-bottom-grid{
+    display:grid;
+    grid-template-columns:minmax(0,1fr);
+    align-items:start;
+    gap:var(--tala-card-gap);
+    min-inline-size:0;
+}
+@media(min-width:64rem){
+    .accounting-bottom-grid{
+        grid-template-columns:minmax(0,1.4fr) minmax(18rem,1fr);
+    }
+    .accounting-bottom-grid:has(> :only-child){
+        grid-template-columns:minmax(0,1fr);
+    }
+}
+@container(min-width:52rem){
+    .accounting-bottom-grid{
+        grid-template-columns:minmax(0,1.4fr) minmax(18rem,1fr);
+    }
+    .accounting-bottom-grid:has(> :only-child){
+        grid-template-columns:minmax(0,1fr);
+    }
+}
+:is(.accounting-pending-card,.accounting-section-card,.accounting-enrollment-card,.accounting-tor-card){
+    display:grid;
+    gap:var(--tala-card-gap);
+    padding:var(--tala-card-pad);
+    min-inline-size:0;
+}
+.fi-body .accounting-selected-record .accounting-section-card:has(> .accounting-section-card__body),
+.fi-body .accounting-selected-record .accounting-section-card--two-tone{
+    display:grid;
+    gap:0;
+    padding:0;
+    overflow:hidden;
+    min-inline-size:0;
+}
+.accounting-section-card:has(> .accounting-section-card__body)>.accounting-section-card__header,
+.accounting-section-card--two-tone>.accounting-section-card__header{
+    padding:var(--tala-card-pad);
+    border-block-end:1px solid var(--tala-edge);
+}
+.accounting-section-card:has(> .accounting-section-card__body)>.accounting-section-card__body,
+.accounting-section-card--two-tone>.accounting-section-card__body{
+    display:grid;
+    gap:var(--tala-card-gap);
+    padding:var(--tala-card-pad);
+    min-inline-size:0;
+}
+.accounting-section-card:has(> .accounting-section-card__body)>.accounting-section-card__footer,
+.accounting-section-card--two-tone>.accounting-section-card__footer{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:0.625rem 1rem;
+    padding:0.75rem var(--tala-card-pad);
+    background:var(--tala-surface-sunken);
+    border-block-start:1px solid var(--tala-edge);
+}
+.accounting-activity-footer__exports,
+.accounting-activity-footer__corrections{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:0.625rem;
+}
+.accounting-activity-footer__corrections{
+    margin-inline-start:auto;
+}
+:is(.accounting-pending-card__header,.accounting-section-card__header,.accounting-enrollment-card__header){
+    display:flex;
+    flex-wrap:wrap;
+    align-items:baseline;
+    justify-content:space-between;
+    gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);
+}
+:is(.accounting-pending-card__header,.accounting-section-card__header,.accounting-enrollment-card__header) :is(h2,h3){
+    margin:0;
+    font-size:var(--tala-type-section);
+    font-weight:var(--tala-weight-heading);
+    line-height:1.35;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.accounting-section-card__header>div>p{
+    margin:0.25rem 0 0;
+}
+.accounting-pending-card__body,
+.accounting-unassessed-sources{
+    display:grid;
+    gap:var(--tala-card-gap);
+    min-inline-size:0;
+}
+.accounting-selected-record .accounting-awaiting-summary{
+    padding:var(--tala-card-pad);
+}
+.accounting-selected-record .accounting-awaiting-message{
+    padding:0;
+    border:0;
+    border-radius:0;
+    background:transparent;
+}
+.fi-body .accounting-selected-record .accounting-source-details{
+    background-color:var(--tala-surface-sunken);
+    border:1px solid var(--tala-edge);
+    box-shadow:none;
+}
+.accounting-review-inset{
+    padding:var(--tala-card-gap);
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-card-radius);
+    background:var(--tala-surface-sunken);
+}
+.accounting-lifecycle-list{
+    display:grid;
+    gap:calc(var(--tala-card-gap)*0.75);
+}
+.accounting-obligations.accounting-lifecycle-list>div.accounting-lifecycle-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:var(--tala-card-gap);
+    padding:var(--tala-card-pad-compact,0.75rem) var(--tala-card-gap);
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-card-radius);
+    background:var(--tala-surface-sunken);
+}
+.accounting-lifecycle-row__main{
+    display:grid;
+    gap:0.25rem;
+    min-inline-size:0;
+    flex:1 1 16rem;
+}
+.accounting-lifecycle-row__main h3{
+    margin:0;
+    font-size:var(--tala-type-body);
+    font-weight:var(--tala-weight-emphasis);
+    color:var(--tala-text);
+}
+.accounting-lifecycle-row__main p{
+    margin:0;
+}
+.accounting-inline-facts{
+    display:flex;
+    flex-wrap:wrap;
+    gap:0.25rem 1rem;
+    margin:0.25rem 0 0;
+    font-size:var(--tala-type-caption);
+    line-height:1.4;
+}
+.accounting-inline-facts>div{display:inline-flex;flex-wrap:wrap;gap:0.35rem;min-inline-size:0;}
+.accounting-inline-facts dt{color:var(--tala-muted);font-weight:var(--tala-weight-body);}
+.accounting-inline-facts dt::after{content:":";}
+.accounting-inline-facts dd{margin:0;color:var(--tala-text);font-weight:var(--tala-weight-emphasis);font-variant-numeric:tabular-nums;overflow-wrap:anywhere;}
+:is(.accounting-details-grid,.accounting-source-details dl){
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(11rem,1fr));
+    gap:var(--tala-card-gap);
+    margin:0;
+}
+:is(.accounting-details-grid,.accounting-source-details dl)>div{
+    display:grid;
+    align-content:start;
+    gap:0.1875rem;
+    min-inline-size:0;
+}
+:is(.accounting-details-grid,.accounting-source-details dl) dt{
+    font-size:var(--tala-type-caption);
+    line-height:1.4;
+    color:var(--tala-muted);
+}
+:is(.accounting-details-grid,.accounting-source-details dl) dd{
+    margin:0;
+    font-size:var(--tala-type-body);
+    font-weight:var(--tala-weight-emphasis);
+    line-height:1.45;
+    color:var(--tala-text);
+    font-variant-numeric:tabular-nums;
+    overflow-wrap:anywhere;
+}
+.accounting-payments-list{
+    display:grid;
+    gap:calc(var(--tala-card-gap)*0.75);
+    margin:0;
+    padding:0;
+    list-style:none;
+}
+.accounting-payment-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:0.75rem 1.25rem;
+    padding:var(--tala-card-pad-compact,0.75rem) var(--tala-card-gap);
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-card-radius);
+    background:var(--tala-surface-sunken);
+    min-inline-size:0;
+}
+.accounting-payment-row__main{
+    display:grid;
+    gap:0.25rem;
+    flex:1 1 20rem;
+    min-inline-size:0;
+}
+.accounting-payment-row__meta{
+    font-size:var(--tala-type-caption);
+    line-height:1.45;
+    color:var(--tala-muted);
+    overflow-wrap:anywhere;
+}
+.accounting-payment-row__aside{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:flex-end;
+    gap:0.5rem 1rem;
+    flex:0 1 auto;
+}
+.accounting-payment-row__amount{
+    font-size:1rem;
+    font-weight:var(--tala-weight-heading);
+    font-variant-numeric:tabular-nums;
+    white-space:nowrap;
+    color:var(--tala-text);
+}
+.accounting-payment-row__actions{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:calc(var(--tala-card-gap)/2);
+    flex:0 0 auto;
+}
+.accounting-action-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:flex-end;
+    gap:var(--tala-card-gap);
+}
+:is(.accounting-action-row,.accounting-comparison-actions)>.fi-btn{
+    flex:0 0 auto;
+    inline-size:auto;
+    min-block-size:2.5rem;
+}
+@container(max-width:32rem){
+    .accounting-balance-bar{padding:0;}
+    .accounting-balance-bar__metrics{padding:var(--tala-card-gap);}
+    .accounting-balance-bar__actions{inline-size:100%;padding:0.75rem var(--tala-card-gap);}
+    .accounting-balance-bar__actions>.fi-btn,
+    .accounting-action-row>.fi-btn,
+    .accounting-comparison-actions>.fi-btn,
+    .accounting-activity-footer__exports>.fi-btn,
+    .accounting-activity-footer__corrections>.fi-btn{
+        flex:1 1 auto;
+        inline-size:100%;
+        min-block-size:2.75rem;
+        justify-content:center;
+    }
+    .accounting-activity-footer__exports,
+    .accounting-activity-footer__corrections{
+        inline-size:100%;
+        margin-inline-start:0;
+    }
+    .accounting-payment-row__aside{
+        inline-size:100%;
+        justify-content:space-between;
+    }
+    .accounting-payment-row__actions{inline-size:100%;}
+}
+@media(forced-colors:active){
+    .accounting-balance-bar,
+    .accounting-payment-row{
+        background:Canvas;
+        color:CanvasText;
+        border-color:CanvasText;
+        box-shadow:none;
+    }
+}
+
+/* Native Filament Wizard read-only enrollment stepper + prominent Program & Term context banner. */
+.student-enrollment-wizard{
+    min-inline-size:0;
+}
+.student-enrollment-wizard .fi-sc-wizard-header{
+    margin:0;
+    padding:0;
+    list-style:none;
+    background:var(--tala-surface);
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-card-radius,.75rem);
+    box-shadow:var(--tala-material-detail);
+}
+.student-enrollment-wizard .fi-sc-wizard-header-step{
+    min-inline-size:0;
+}
+.fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header .fi-sc-wizard-header-step .fi-sc-wizard-header-step-btn{
+    flex:1 1 0%;
+    min-inline-size:0;
+    inline-size:100%;
+    padding:.875rem 1.25rem;
+    text-align:start;
+    text-decoration:none;
+    background:transparent;
+    border:0;
+    transition:background-color 140ms ease,color 140ms ease;
+}
+@media (min-width: 48rem){
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header{
+        overflow-x:clip;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header:has(> :nth-child(5)){
+        grid-auto-columns:minmax(0,1fr);
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header:has(> :nth-child(5)) .fi-sc-wizard-header-step .fi-sc-wizard-header-step-btn{
+        padding:.75rem .5rem;
+        column-gap:.5rem;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header:has(> :nth-child(5)) .fi-sc-wizard-header-step .fi-sc-wizard-header-step-icon-ctn{
+        inline-size:1.875rem;
+        block-size:1.875rem;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header:has(> :nth-child(5)) .fi-sc-wizard-header-step .fi-sc-wizard-header-step-separator{
+        inline-size:.875rem;
+        flex:none;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header .fi-sc-wizard-header-step .fi-sc-wizard-header-step-btn .fi-sc-wizard-header-step-text{
+        width:auto;
+        min-inline-size:0;
+        max-inline-size:100%;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header .fi-sc-wizard-header-step .fi-sc-wizard-header-step-btn .fi-sc-wizard-header-step-text .fi-sc-wizard-header-step-label{
+        white-space:normal;
+        overflow-wrap:break-word;
+        line-height:1.25;
+    }
+    .fi-sc-wizard.student-enrollment-wizard .fi-sc-wizard-header:has(> :nth-child(5)) .fi-sc-wizard-header-step .fi-sc-wizard-header-step-btn .fi-sc-wizard-header-step-text .fi-sc-wizard-header-step-label{
+        font-size:.8125rem;
+    }
+}
+.student-enrollment-wizard .fi-sc-wizard-header-step-btn.is-clickable{
+    cursor:pointer;
+}
+@media (hover: hover){
+    .student-enrollment-wizard .fi-sc-wizard-header-step-btn.is-clickable:hover{
+        background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));
+    }
+}
+.student-enrollment-wizard .fi-sc-wizard-header-step-btn.is-clickable:focus-visible{
+    outline:3px solid var(--tala-focus);
+    outline-offset:-3px;
+    border-radius:.375rem;
+}
+.student-enrollment-wizard .fi-sc-wizard-header-step-btn.is-locked{
+    cursor:not-allowed;
+    opacity:.65;
+}
+.student-enrollment-wizard__mobile-bar{
+    position:relative;
+    margin-block-start:.375rem;
+    block-size:.375rem;
+    inline-size:100%;
+    border-radius:9999px;
+    border:1px solid var(--tala-edge);
+    background:var(--tala-surface-sunken);
+    overflow:hidden;
+}
+.student-enrollment-wizard__mobile-fill{
+    display:block;
+    block-size:100%;
+    inline-size:var(--stepper-progress,0%);
+    border-radius:inherit;
+    background:var(--tala-brand-foreground);
+    transition:inline-size 180ms ease;
+}
+
+.student-enrollment-context-banner{
+    display:flex;
+    align-items:center;
+    gap:.875rem;
+    padding:.875rem 1.125rem;
+    border:1px solid var(--tala-selected-edge);
+    border-radius:var(--tala-card-radius,.75rem);
+    background:color-mix(in srgb,var(--tala-brand) 6%,var(--tala-surface));
+    box-shadow:var(--tala-material-detail);
+    min-inline-size:0;
+}
+.student-enrollment-context-banner__icon{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    inline-size:2.375rem;
+    block-size:2.375rem;
+    flex:none;
+    border-radius:var(--tala-control-radius,.5rem);
+    border:1px solid var(--tala-selected-edge);
+    background:var(--tala-brand-tint);
+    color:var(--tala-brand-foreground);
+}
+.student-enrollment-context-banner__icon>.fi-icon{
+    inline-size:1.25rem;
+    block-size:1.25rem;
+}
+.student-enrollment-context-banner__copy{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:.375rem 1rem;
+    flex:1 1 auto;
+    min-inline-size:0;
+}
+.student-enrollment-context-banner__program{
+    margin:0;
+    font-family:var(--tala-font-heading);
+    font-size:clamp(1rem,.95rem + .3vw,1.125rem);
+    font-weight:var(--tala-weight-heading,700);
+    line-height:1.3;
+    letter-spacing:-.01em;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.student-enrollment-context-banner__meta{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.375rem;
+}
+.student-enrollment-context-banner__pill{
+    display:inline-flex;
+    align-items:center;
+    padding:.1875rem .625rem;
+    border:1px solid var(--tala-selected-edge);
+    border-radius:9999px;
+    background:var(--tala-brand-tint);
+    color:var(--tala-on-brand-tint);
+    font-size:.75rem;
+    font-weight:600;
+    line-height:1.35;
+    white-space:nowrap;
+}
+.student-enrollment-context-banner__pill--year{
+    border-color:var(--tala-edge-strong);
+    background:var(--tala-surface);
+    color:var(--tala-text);
+    font-variant-numeric:tabular-nums;
+}
+.tala-pay-modal-guide .tala-how-to-pay--compact{
+    padding:0;
+    border:0;
+    background:transparent;
+    box-shadow:none;
+}
+.tala-pay-modal-guide .tala-pay-steps{
+    margin-block-end:.75rem;
+}
+.tala-how-to-pay__compact-tabs{
+    margin-block-end:.5rem;
+}
+@media(max-width:40rem){
+    .student-enrollment-context-banner{
+        align-items:flex-start;
+        padding:.75rem .875rem;
+        gap:.75rem;
+    }
+    .student-enrollment-context-banner__copy{
+        flex-direction:column;
+        align-items:flex-start;
+        gap:.375rem;
+    }
+}
+
+/* Raised nested receipt sub-card across Enrollment & Finance (light + zinc dark mode). */
+.student-enrollment-receipt{
+    display:grid;
+    gap:.75rem;
+    margin-block-start:.375rem;
+    padding:1rem 1.125rem;
+    border:1px solid var(--tala-edge-strong);
+    border-inline-start-width:4px;
+    border-radius:var(--tala-card-radius,.75rem);
+    background:var(--tala-surface-sunken);
+    box-shadow:var(--tala-material-raised);
+    min-inline-size:0;
+}
+:is(:root.dark,.dark,:root[data-bs-theme='dark'],:root[data-tala-appearance='dark']) .student-enrollment-receipt{
+    background:var(--tala-surface-raised);
+}
+.student-enrollment-receipt--rejected{
+    border-inline-start-color:var(--tala-status-danger-fg);
+}
+.student-enrollment-receipt--submitted{
+    border-inline-start-color:var(--tala-status-warning-icon);
+}
+.student-enrollment-receipt--verified{
+    border-inline-start-color:var(--tala-status-success-fg);
+}
+.student-enrollment-receipt__top{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:flex-start;
+    justify-content:space-between;
+    gap:.625rem 1rem;
+    min-inline-size:0;
+}
+.student-enrollment-receipt__identity{
+    display:flex;
+    align-items:flex-start;
+    gap:.75rem;
+    flex:1 1 14rem;
+    min-inline-size:0;
+}
+.student-enrollment-receipt__icon{
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    inline-size:2.125rem;
+    block-size:2.125rem;
+    flex:none;
+    border-radius:var(--tala-control-radius,.5rem);
+    border:1px solid var(--tala-edge-strong);
+    background:var(--tala-surface);
+    color:var(--tala-muted);
+}
+.student-enrollment-receipt--rejected .student-enrollment-receipt__icon{
+    color:var(--tala-status-danger-fg);
+    background:var(--tala-status-danger-bg);
+    border-color:var(--tala-status-danger-border);
+}
+.student-enrollment-receipt--submitted .student-enrollment-receipt__icon{
+    color:var(--tala-status-warning-icon);
+    background:var(--tala-status-warning-bg);
+    border-color:var(--tala-status-warning-border);
+}
+.student-enrollment-receipt--verified .student-enrollment-receipt__icon{
+    color:var(--tala-status-success-fg);
+    background:var(--tala-status-success-bg);
+    border-color:var(--tala-status-success-border);
+}
+.student-enrollment-receipt__icon>.fi-icon{
+    inline-size:1.125rem;
+    block-size:1.125rem;
+}
+.student-enrollment-receipt__title-group{
+    display:grid;
+    gap:.25rem;
+    min-inline-size:0;
+    flex:1 1 auto;
+}
+.student-enrollment-receipt__title-row{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.375rem .5rem;
+    min-inline-size:0;
+}
+.student-enrollment-receipt .student-enrollment-receipt__filename{
+    margin:0;
+    font-size:.9375rem;
+    font-weight:600;
+    line-height:1.35;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.student-enrollment-receipt .student-enrollment-receipt__meta{
+    margin:0;
+    font-size:.8125rem;
+    line-height:1.45;
+    color:var(--tala-muted);
+    overflow-wrap:anywhere;
+}
+.student-enrollment-receipt .student-enrollment-receipt__amount{
+    margin:0;
+    font-size:1.0625rem;
+    font-weight:700;
+    line-height:1.3;
+    color:var(--tala-text);
+    white-space:nowrap;
+    flex:none;
+}
+.student-enrollment-receipt__note{
+    display:grid;
+    gap:.25rem;
+    padding:.625rem .875rem;
+    border:1px solid var(--tala-edge);
+    border-radius:var(--tala-control-radius,.5rem);
+    background:var(--tala-surface);
+}
+.student-enrollment-receipt--rejected .student-enrollment-receipt__note{
+    border-color:var(--tala-status-danger-border);
+    background:var(--tala-status-danger-bg);
+}
+.student-enrollment-receipt__note-label{
+    font-size:.75rem;
+    font-weight:700;
+    letter-spacing:.02em;
+    text-transform:uppercase;
+    color:var(--tala-muted);
+}
+.student-enrollment-receipt--rejected .student-enrollment-receipt__note-label{
+    color:var(--tala-status-danger-fg);
+}
+.student-enrollment-receipt .student-enrollment-receipt__note-text{
+    margin:0;
+    font-size:.875rem;
+    line-height:1.5;
+    color:var(--tala-text);
+    overflow-wrap:anywhere;
+}
+.student-enrollment-receipt__actions{
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    gap:.5rem;
+}
+.student-enrollment-receipt__actions>.fi-modal-trigger{
+    margin-block-start:0;
+}
+#enrollment-task-heading,
+#enrollment-subjects,
+#enrollment-payment,
+#enrollment-how-to-pay,
+#enrollment-status-card,
+#official-status-heading,
+#preparing-heading{
+    scroll-margin-top:5.5rem;
+}
+@media(max-width:36rem){
+    .student-enrollment-receipt{
+        padding:.875rem;
+    }
+    .student-enrollment-receipt__actions{
+        inline-size:100%;
+    }
+    .student-enrollment-receipt__actions :is(.fi-btn,button){
+        inline-size:100%;
+        min-block-size:2.75rem;
+        justify-content:center;
+    }
+}
+@media(prefers-reduced-motion:reduce){
+    .student-enrollment-wizard .fi-sc-wizard-header-step-btn{
+        transition:none;
+    }
+}
+@media(forced-colors:active){
+    .student-enrollment-receipt,
+    .student-enrollment-receipt__note,
+    .student-enrollment-receipt__icon{
+        border:1px solid CanvasText;
+        background:Canvas;
+        color:CanvasText;
+        box-shadow:none;
     }
 }

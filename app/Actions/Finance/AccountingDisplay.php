@@ -67,6 +67,18 @@ class AccountingDisplay
         };
     }
 
+    public static function verificationBasisLabel(?string $basis): string
+    {
+        return match ($basis) {
+            'ManualConfirmation', 'manual_cashier_verification' => 'Manual confirmation',
+            'IndependentSourceCheck' => 'Independent source check',
+            'VerifiedExternalRefund' => 'Verified external refund',
+            'OnsiteCashier' => 'Campus Cashier',
+            null, '' => 'Not recorded',
+            default => Str::headline($basis),
+        };
+    }
+
     public static function channelLabel(?string $channel): string
     {
         return match ($channel) {
@@ -191,12 +203,41 @@ class AccountingDisplay
         };
     }
 
+    public static function feePlanChargeCategoryLabel(?string $category): string
+    {
+        return match (strtolower(trim((string) $category))) {
+            '' => 'General fee',
+            'tuition' => 'Tuition',
+            'misc', 'miscellaneous' => 'Miscellaneous fee',
+            'lab', 'laboratory' => 'Laboratory fee',
+            'other' => 'Other fee',
+            'ledger_entry_reversal' => 'Ledger reversal',
+            default => Str::of((string) $category)->replace('_', ' ')->headline()->lower()->ucfirst()->toString(),
+        };
+    }
+
+    public static function calendarExceptionTypeLabel(?string $type): string
+    {
+        return match ($type) {
+            'Holiday', 'holiday' => 'Holiday',
+            'School Event', 'school_event' => 'School event',
+            'Class Suspension', 'class_suspension' => 'Class suspension / No-class day',
+            'Make-up Class Day', 'make_up_class_day' => 'Make-up class day',
+            'NoClasses', 'no_classes' => 'No classes',
+            'MakeUpAllowed', 'make_up_allowed' => 'Make-up class allowed',
+            'InformationOnly', 'information_only' => 'Information only',
+            'Other', 'other' => 'Other',
+            null, '' => 'Term exception',
+            default => Str::of($type)->replace('_', ' ')->headline()->toString(),
+        };
+    }
+
     public static function feePlanStatusLabel(string $state): string
     {
         return match ($state) {
             FeePlan::StatePublished => 'Current plan',
             FeePlan::StateDraft => 'Draft',
-            FeePlan::StateSuperseded => 'Superseded plan',
+            FeePlan::StateSuperseded => 'Past version',
             default => Str::headline($state),
         };
     }
@@ -206,7 +247,7 @@ class AccountingDisplay
         return match ($state) {
             FeePlan::StatePublished => 'Current plans',
             FeePlan::StateDraft => 'Drafts',
-            FeePlan::StateSuperseded => 'Superseded plans',
+            FeePlan::StateSuperseded => 'Past versions',
             default => Str::headline($state),
         };
     }
@@ -256,7 +297,33 @@ class AccountingDisplay
 
     public static function learnerName(?Enrollment $case, string $fallback = 'Student identity unavailable'): string
     {
-        return $case?->credentialUser?->getFilamentName() ?? $fallback;
+        if (! $case instanceof Enrollment) {
+            return $fallback;
+        }
+
+        $student = $case->studentProfile;
+        if ($student !== null) {
+            $studentName = trim(implode(' ', array_filter([$student->first_name, $student->middle_name, $student->last_name], filled(...))));
+            if ($studentName !== '') {
+                return $studentName;
+            }
+        }
+
+        $application = $case->admissionApplication;
+        $applicantName = $application !== null
+            ? trim(implode(' ', array_filter([$application->first_name, $application->middle_name, $application->last_name], filled(...))))
+            : '';
+
+        $userName = trim((string) ($case->credentialUser?->getFilamentName() ?? ''));
+        if ($userName !== '' && ! ($userName === 'Applicant account' && $applicantName !== '')) {
+            return $userName;
+        }
+
+        if ($applicantName !== '') {
+            return $applicantName;
+        }
+
+        return $fallback;
     }
 
     public static function learnerIdentifier(?Enrollment $case, string $fallback = 'Number not assigned'): string

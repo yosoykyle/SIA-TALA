@@ -51,11 +51,15 @@
                                 <span class="tala-workspace-card__icon payment-channels-preview-card__icon" aria-hidden="true">
                                     <x-filament::icon icon="heroicon-o-eye" />
                                 </span>
-                                <h2 id="payment-channels-preview-heading">Live &ldquo;How to pay&rdquo; preview</h2>
+                                <h2 id="payment-channels-preview-heading">Student &ldquo;How to pay&rdquo; preview</h2>
                             </div>
-                            @if ($preview['isDirty'])
-                                <x-filament::badge color="warning" size="sm">Unsaved</x-filament::badge>
-                            @endif
+                            <div class="payment-channels-preview-card__badges">
+                                @if ($preview['isDirty'])
+                                    <x-filament::badge color="warning" size="sm">Unsaved changes</x-filament::badge>
+                                @else
+                                    <x-filament::badge color="success" size="sm">Published</x-filament::badge>
+                                @endif
+                            </div>
                         </header>
 
                         <div class="payment-channels-preview-card__body tala-companion-body" tabindex="0" role="region" aria-label="Payment instructions preview">
@@ -85,9 +89,12 @@
                         <span class="tala-workspace-card__icon payment-channels-preview-card__icon" aria-hidden="true">
                             <x-filament::icon icon="heroicon-o-eye" />
                         </span>
-                        <h2 id="payment-channels-preview-heading">&ldquo;How to pay&rdquo; preview</h2>
+                        <h2 id="payment-channels-preview-heading">Student &ldquo;How to pay&rdquo; preview</h2>
                     </div>
-                    <x-filament::badge color="gray" size="sm">View only</x-filament::badge>
+                    <div class="payment-channels-preview-card__badges">
+                        <x-filament::badge color="gray" size="sm">View only</x-filament::badge>
+                        <x-filament::badge color="success" size="sm">Published</x-filament::badge>
+                    </div>
                 </header>
 
                 <div class="payment-channels-preview-card__body" role="region" aria-label="Payment instructions preview">

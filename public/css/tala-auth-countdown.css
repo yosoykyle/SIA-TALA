@@ -49,8 +49,8 @@
 }
 .dark .tala-auth-countdown[data-phase='calm'],
 [data-theme='dark'] .tala-auth-countdown[data-phase='calm'] {
-    --idle-accent: #6acb7c;
-    --idle-accent-soft: rgb(106 203 124 / 15%);
+    --idle-accent: var(--tala-brand-foreground, #6bc47c);
+    --idle-accent-soft: rgb(107 196 124 / 15%);
 }
 .tala-auth-countdown .tala-idle-dial {
     position: relative;
@@ -316,7 +316,7 @@
 }
 .dark .tala-ambient--auth[data-auth-state='rate-limited'][data-rate-limit-phase='calm'],
 [data-theme='dark'] .tala-ambient--auth[data-auth-state='rate-limited'][data-rate-limit-phase='calm'] {
-    --ambient-green: #6acb7c;
+    --ambient-green: var(--tala-brand-foreground, #6bc47c);
     --ambient-gold: #ebca90;
     --ambient-glow-low: 0.28;
     --ambient-glow-mid: 0.37;
