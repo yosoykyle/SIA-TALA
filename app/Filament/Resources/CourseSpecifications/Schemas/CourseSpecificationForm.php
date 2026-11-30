@@ -444,6 +444,9 @@ class CourseSpecificationForm
                             default => null,
                         });
                     })
+                    ->distinct()
+                    ->disableOptionsWhenSelectedInSiblingRepeaterItems()
+                    ->validationMessages(['distinct' => 'Each class format can be used only once per subject.'])
                     ->required(),
                 Select::make('room_type_default')
                     ->label('Room type')
@@ -507,6 +510,7 @@ class CourseSpecificationForm
             ])
             ->columns($columns === 2 ? ['default' => 1, 'md' => 2] : $columns)
             ->defaultItems(1)
+            ->maxItems(count(CourseComponent::typeOptions()))
             ->addActionLabel('Add class meeting')
             ->visible(fn (Get $get): bool => $get('scheduling_treatment') !== CourseSpecification::SchedulingExternallyArranged);
 

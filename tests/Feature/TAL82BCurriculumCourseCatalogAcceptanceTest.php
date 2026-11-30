@@ -225,6 +225,25 @@ final class TAL82BCurriculumCourseCatalogAcceptanceTest extends TestCase
     }
 
     #[Test]
+    public function repeated_class_format_is_rejected_as_a_validation_error_and_saves_nothing(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $curriculum = CurriculumVersion::factory()->create(['state' => CurriculumVersion::StateDraft]);
+        $input = $this->subjectInput();
+        $input['components'][] = [...$input['components'][0], 'meeting_pattern' => '2x90'];
+
+        try {
+            app(CurriculumWorkbenchService::class)->createSubjectEntry($registrar, $curriculum, $input);
+            $this->fail('A repeated class format must be rejected.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['Each class format can be used only once per subject.'], $exception->errors()['components.1.component_type']);
+        }
+
+        $this->assertDatabaseMissing('courses', ['code' => 'NEW101']);
+        $this->assertSame(0, $curriculum->entries()->count());
+    }
+
+    #[Test]
     public function read_only_users_and_active_curricula_cannot_create_subjects_through_the_inspector(): void
     {
         $service = app(CurriculumWorkbenchService::class);

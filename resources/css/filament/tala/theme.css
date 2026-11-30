@@ -1457,10 +1457,9 @@
 .tala-checklist__badge-sep { font-size: 0.75rem; color: var(--tala-muted); }
 .tala-checklist__label { font-size: 0.875rem; font-weight: 500; line-height: 1.45; overflow-wrap: anywhere; }
 .tala-checklist__summary { margin: 0.875rem 0 0; font-size: 0.875rem; line-height: 1.6; color: var(--tala-muted); }
-/* On-site papers follow the online copies on their own row, with a dashed edge for a physical hand-over. */
-.tala-checklist__item--onsite { border-style: dashed; }
+/* On-site papers follow the online copies on their own row; their badge marks the physical hand-over. */
 .tala-checklist__item--onsite-start { grid-column-start: 1; }
-.tala-checklist__item--onsite .tala-checklist__mark--gray { border-style: dashed; color: var(--tala-muted); }
+.tala-checklist__item--onsite .tala-checklist__mark--gray { color: var(--tala-muted); }
 /* Requirements page: read-only list of official papers handed over in person. */
 .tala-onsite-list { display: grid; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .tala-onsite-item { display: grid; gap: 0.25rem; padding: 0.875rem 1rem; border: 1px dashed var(--tala-edge); border-radius: 0.75rem; background: var(--tala-surface-sunken); }
