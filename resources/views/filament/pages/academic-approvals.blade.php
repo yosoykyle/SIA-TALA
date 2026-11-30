@@ -111,8 +111,15 @@
                     @else
                         <p class="oversight-muted">Calendar dates unavailable. The Registrar records the approved calendar for this term.</p>
                     @endif
-                    @if (filled($examination['authority_reference']))
-                        <p class="oversight-calendar-authority">Exam period approval: {{ $examination['authority_reference'] }}</p>
+                    @if (filled($examination['authority_reference']) || $examination['status'] === 'Available')
+                        <p class="oversight-calendar-authority">
+                            @if (filled($examination['authority_reference']))
+                                Exam period approval: {{ $examination['authority_reference'] }}.
+                            @endif
+                            @if ($examination['status'] === 'Available')
+                                {{ $examination['message'] }}
+                            @endif
+                        </p>
                     @endif
                 </div>
                 <nav class="tala-stage-bar oversight-panel-actions" aria-label="Term Planning">

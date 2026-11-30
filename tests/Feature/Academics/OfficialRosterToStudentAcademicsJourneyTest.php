@@ -1212,8 +1212,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->assertDontSee('Examination');
         Livewire::withQueryParams(['termId' => $fixture['term']->id])->actingAs($academicHead)->test(AcademicApprovals::class)
             ->assertSee('Exam period')
-            ->assertSee('May 10, 2027')
-            ->assertSee('May 15, 2027')
+            ->assertSee('10 May 2027')
+            ->assertSee('15 May 2027')
             ->assertSee('BOARD-CALENDAR-2026-03')
             ->assertSee('Class-level examination arrangements are not inferred.');
 

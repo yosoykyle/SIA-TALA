@@ -177,7 +177,9 @@ class Term extends Model
 
     public function switcherLabel(): string
     {
-        $parts = array_filter([filled($this->label) ? $this->label : $this->typeLabel(), $this->academicYear?->label]);
+        $type = $this->typeLabel();
+        $customLabel = $this->label !== $type ? $this->label : null;
+        $parts = array_filter([$type, $this->academicYear?->label, $customLabel]);
         $state = self::stateOptions()[$this->state] ?? $this->state;
 
         return implode(' · ', $parts).' ['.$state.']';
