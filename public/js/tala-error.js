@@ -1,3 +1,23 @@
+(() => {
+    const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const syncAppearance = () => {
+        try {
+            const stored = localStorage.getItem('theme');
+            const prefersDark = Boolean(mediaQuery && mediaQuery.matches);
+            const mode = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
+            document.documentElement.dataset.talaAppearance = mode;
+            document.documentElement.classList.toggle('dark', mode === 'dark');
+        } catch (_) {}
+    };
+
+    mediaQuery?.addEventListener?.('change', syncAppearance);
+    window.addEventListener('storage', (event) => {
+        if (event.key === null || event.key === 'theme') {
+            syncAppearance();
+        }
+    });
+})();
+
 document.addEventListener('DOMContentLoaded', () => {
     const dialog = document.querySelector('[data-account-switch-dialog]');
     const openButton = document.querySelector('[data-open-account-switch]');

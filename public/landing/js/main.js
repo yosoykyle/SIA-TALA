@@ -905,13 +905,15 @@ const initPublicLanding = () => {
     const campusDeck = document.querySelector('[data-campus-deck]');
     const deckCards = campusDeck ? [...campusDeck.querySelectorAll('[data-deck-card]')] : [];
 
-    if (campusDeck && deckCards.length > 1) {
+    if (campusDeck && deckCards.length > 0) {
         let activeIndex = 0;
         let isPaused = false;
+        let isStopped = deckCards.length < 2;
         let isInViewport = true;
         let cycleTimer = null;
         let exitTimer = null;
 
+        const deckThumbs = [...campusDeck.querySelectorAll('[data-deck-thumb]')];
         const syncDeckCards = (previousIndex = -1) => {
             const total = deckCards.length;
             const nextIndex = (activeIndex + 1) % total;
@@ -934,6 +936,14 @@ const initPublicLanding = () => {
                 counter.textContent = `${activeIndex + 1} / ${total}`;
             }
 
+            deckThumbs.forEach((thumb, index) => {
+                if (index === activeIndex) {
+                    thumb.setAttribute('aria-current', 'true');
+                } else {
+                    thumb.removeAttribute('aria-current');
+                }
+            });
+
             if (previousIndex !== -1 && previousIndex !== activeIndex) {
                 if (exitTimer) {
                     window.clearTimeout?.(exitTimer);
@@ -949,6 +959,7 @@ const initPublicLanding = () => {
         const canAutoCycle = () => !reducedMotion.matches
             && !forcedColors.matches
             && !isPaused
+            && !isStopped
             && !document.hidden
             && isInViewport;
 
@@ -984,8 +995,85 @@ const initPublicLanding = () => {
         campusDeck.querySelector?.('[data-deck-next]')?.addEventListener?.('click', () => {
             goToSlide(activeIndex + 1);
         });
+        deckThumbs.forEach((thumb, index) => thumb.addEventListener('click', () => goToSlide(index)));
+
+        const toggle = campusDeck.querySelector('[data-deck-toggle]');
+        toggle?.addEventListener('click', () => {
+            isStopped = !isStopped;
+            toggle.classList.toggle('is-stopped', isStopped);
+            toggle.setAttribute('aria-label', isStopped ? 'Play campus photos' : 'Pause campus photos');
+            restartAutoCycle();
+        });
+
+        // Horizontal swipe on touch and pen; vertical movement stays with page scrolling.
+        let swipeStart = null;
+        let suppressDeckClick = false;
+        const stage = campusDeck.querySelector('.campus-deck__stage');
+        stage?.addEventListener('pointerdown', (event) => {
+            suppressDeckClick = false;
+            swipeStart = event.pointerType === 'mouse' ? null : { x: event.clientX, y: event.clientY };
+        });
+        stage?.addEventListener('pointerup', (event) => {
+            const moveX = swipeStart ? event.clientX - swipeStart.x : 0;
+            const moveY = swipeStart ? event.clientY - swipeStart.y : 0;
+            swipeStart = null;
+
+            if (Math.abs(moveX) > 40 && Math.abs(moveX) > Math.abs(moveY)) {
+                suppressDeckClick = true;
+                goToSlide(activeIndex + (moveX < 0 ? 1 : -1));
+            }
+        });
+        stage?.addEventListener('pointercancel', () => { swipeStart = null; });
+
+        const viewer = campusDeck.querySelector('[data-deck-viewer]');
+        const syncViewer = () => {
+            const photo = deckCards[activeIndex].querySelector('img');
+            const image = viewer.querySelector('[data-viewer-image]');
+            image.src = photo.src;
+            image.alt = photo.alt;
+            viewer.querySelector('[data-viewer-caption]').textContent = photo.alt;
+        };
+        const stepTo = (index) => {
+            goToSlide(index);
+
+            if (viewer?.open) {
+                syncViewer();
+            }
+        };
+
+        campusDeck.querySelector('[data-deck-expand]')?.addEventListener('click', () => {
+            syncViewer();
+            viewer.showModal();
+            isPaused = true;
+            restartAutoCycle();
+        });
+        viewer?.querySelector('[data-viewer-prev]')?.addEventListener('click', () => stepTo(activeIndex - 1));
+        viewer?.querySelector('[data-viewer-next]')?.addEventListener('click', () => stepTo(activeIndex + 1));
+        viewer?.querySelector('[data-viewer-close]')?.addEventListener('click', () => viewer.close());
+
+        // Safari has no closedby: close when the click lands outside the dialog box.
+        if (viewer && !('closedBy' in window.HTMLDialogElement.prototype)) {
+            viewer.addEventListener('click', (event) => {
+                const box = viewer.getBoundingClientRect();
+                const isInside = box.top <= event.clientY && event.clientY <= box.bottom
+                    && box.left <= event.clientX && event.clientX <= box.right;
+
+                if (event.target === viewer && !isInside) {
+                    viewer.close();
+                }
+            });
+        }
+
+        campusDeck.addEventListener?.('keydown', (event) => {
+            if (deckCards.length > 1 && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+                event.preventDefault();
+                stepTo(activeIndex + (event.key === 'ArrowRight' ? 1 : -1));
+            }
+        });
+
         campusDeck.addEventListener?.('click', (event) => {
-            if (event.target?.closest?.('[data-deck-prev], [data-deck-next]')) {
+            if (suppressDeckClick || event.target?.closest?.('[data-deck-prev], [data-deck-next], [data-deck-viewer]')) {
+                suppressDeckClick = false;
                 return;
             }
 
@@ -1000,7 +1088,7 @@ const initPublicLanding = () => {
             restartAutoCycle();
         });
         campusDeck.addEventListener?.('pointerleave', () => {
-            isPaused = false;
+            isPaused = Boolean(viewer?.open);
             restartAutoCycle();
         });
         campusDeck.addEventListener?.('focusin', () => {
@@ -1008,7 +1096,7 @@ const initPublicLanding = () => {
             restartAutoCycle();
         });
         campusDeck.addEventListener?.('focusout', (event) => {
-            isPaused = Boolean(campusDeck.contains?.(event.relatedTarget));
+            isPaused = Boolean(viewer?.open || campusDeck.contains?.(event.relatedTarget));
             restartAutoCycle();
         });
 
@@ -2331,3 +2419,42 @@ if (document.readyState && document.readyState !== 'loading') {
 } else {
     document.addEventListener('DOMContentLoaded', initPublicLanding);
 }
+
+/* Academic calendar: show one month at a time (every month stays visible without JavaScript). */
+document.querySelectorAll('[data-calendar]').forEach((calendar) => {
+    const months = [...calendar.querySelectorAll('[data-calendar-month]')];
+    const nav = calendar.querySelector('[data-calendar-nav]');
+    const label = calendar.querySelector('[data-calendar-label]');
+    let current = Math.max(0, months.findIndex((month) => month.hasAttribute('data-open')));
+
+    if (!nav || !label || months.length === 0) {
+        return;
+    }
+
+    const steps = [...nav.querySelectorAll('[data-calendar-step]')];
+    const show = (index) => {
+        current = Math.min(months.length - 1, Math.max(0, index));
+        months.forEach((month, position) => month.toggleAttribute('data-open', position === current));
+        label.textContent = months[current].dataset.label;
+        steps.forEach((step) => {
+            const target = current + Number(step.dataset.calendarStep);
+            step.disabled = target < 0 || target >= months.length;
+        });
+    };
+
+    steps.forEach((step) => step.addEventListener('click', () => {
+        show(current + Number(step.dataset.calendarStep));
+
+        // Keep keyboard focus in the control when the pressed edge button disables itself.
+        if (step.disabled) {
+            steps.find((other) => !other.disabled)?.focus();
+        }
+
+        // Section offsets are cached for the navigation cue; the month height may have changed.
+        window.dispatchEvent(new Event('resize'));
+    }));
+
+    nav.hidden = false;
+    calendar.setAttribute('data-calendar-ready', '');
+    show(current);
+});

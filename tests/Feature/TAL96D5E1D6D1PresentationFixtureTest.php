@@ -186,9 +186,9 @@ final class TAL96D5E1D6D1PresentationFixtureTest extends TestCase
         $studyPlanUrl = route('filament.student.pages.academics', ['view' => 'plan']);
         $document = new \DOMDocument;
         @$document->loadHTML($response->getContent());
-        $links = (new \DOMXPath($document))->query('//*[@id="fi-main-sidebar"]//a[@href="'.$studyPlanUrl.'"]');
-        $this->assertCount(1, $links);
-        $this->assertSame('Study plan', trim($links->item(0)->textContent));
+        $sidebarLinks = (new \DOMXPath($document))->query('//*[@id="fi-main-sidebar"]//a[@href="'.$studyPlanUrl.'"]');
+        $this->assertCount(0, $sidebarLinks);
+        $response->assertSee('Study plan');
 
         $this->app->forgetInstance('originalRequest');
         $this->get($studyPlanUrl)->assertOk()->assertSeeHtml('aria-label="Curriculum years"');

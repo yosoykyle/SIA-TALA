@@ -14,6 +14,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
 
 final class StudentPaymentActions
@@ -24,43 +25,37 @@ final class StudentPaymentActions
             ->visible(fn (): bool => app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())
             ->authorize(fn (): bool => app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())
             ->modalHeading('Pay Online (Manual Transfer & Receipt Upload)')
-            ->modalDescription('TALA is not an automated payment gateway. Transfer via an approved school channel below, then upload your receipt for manual Accounting review.')
+            ->modalDescription('Choose your transfer method, enter your receipt details, and upload proof for Accounting review.')
             ->modalSubmitActionLabel('Submit receipt')
             ->modalCancelActionLabel('Cancel')
-            ->modalWidth(Width::FourExtraLarge)
+            ->modalWidth(Width::ThreeExtraLarge)
             ->modalAlignment(Alignment::Start)
             ->modalFooterActionsAlignment(Alignment::End)
             ->stickyModalHeader()->stickyModalFooter()
             ->schema([
-                SchemaView::make('filament.student.pages.pay-online-steps'),
-                SchemaView::make('filament.student.pages.how-to-pay')
+                SchemaView::make('filament.student.pages.pay-online-steps')
                     ->viewData(fn (): array => [
                         'display' => app(SchoolPaymentChannels::class)->forDisplay(),
                         'channels' => app(SchoolPaymentChannels::class)->enabledChannels(),
-                        'variant' => 'compact',
-                        'compact' => true,
                     ]),
-                FileUpload::make('evidence')->label('Transfer receipt or screenshot')->storeFiles(false)
-                    ->helperText('PDF, JPG or PNG · up to 10 MB. Private to you and authorized school staff.')
-                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png'])->maxSize(10240)->required()
-                    ->validationMessages(['required' => 'Choose a PDF, JPG or PNG receipt.']),
-                Grid::make(2)->schema([
-                    TextInput::make('claimed_amount')->label('Amount paid')->numeric()->minValue(0.01)->prefix('PHP')->required()
-                        ->helperText('Use the amount on your receipt.')
-                        ->validationMessages(['min' => 'Enter an amount greater than zero.']),
-                    Radio::make('channel')
-                        ->label('Payment method')
-                        ->options(fn (): array => app(SchoolPaymentChannels::class)->digitalMethodOptions())
-                        ->default(function (): ?string {
-                            $options = app(SchoolPaymentChannels::class)->digitalMethodOptions();
+                Radio::make('channel')
+                    ->label('Payment method')
+                    ->options(fn (): array => app(SchoolPaymentChannels::class)->digitalMethodOptions())
+                    ->descriptions(fn (): array => self::digitalMethodDescriptions())
+                    ->default(function (): ?string {
+                        $options = app(SchoolPaymentChannels::class)->digitalMethodOptions();
 
-                            return count($options) === 1 ? array_key_first($options) : null;
-                        })
-                        ->inline()
-                        ->live()
-                        ->afterStateUpdated(fn (Set $set): mixed => $set('channel_account_id', null))
-                        ->required(),
-                ]),
+                        return count($options) === 1 ? array_key_first($options) : null;
+                    })
+                    ->columns(['default' => 1, 'sm' => 2])
+                    ->gridDirection(GridDirection::Row)
+                    ->extraAttributes([
+                        'class' => 'tala-choice-options tala-choice-options--cards',
+                    ])
+                    ->live()
+                    ->afterStateUpdated(fn (Set $set): mixed => $set('channel_account_id', null))
+                    ->required()
+                    ->columnSpanFull(),
                 Select::make('channel_account_id')
                     ->label('School account used')
                     ->placeholder('Select the specific school account you paid to')
@@ -72,16 +67,23 @@ final class StudentPaymentActions
                     ->required(fn (Get $get): bool => filled($get('channel'))
                         && count(app(SchoolPaymentChannels::class)->accountOptionsForGroup((string) $get('channel'))) > 1)
                     ->live(),
-                Grid::make(2)->schema([
+                FileUpload::make('evidence')->label('Transfer receipt or screenshot')->storeFiles(false)
+                    ->helperText('PDF, JPG or PNG · up to 10 MB. Private to you and authorized school staff.')
+                    ->acceptedFileTypes(['application/pdf', 'image/jpeg', 'image/png'])->maxSize(10240)->required()
+                    ->validationMessages(['required' => 'Choose a PDF, JPG or PNG receipt.']),
+                Grid::make(['default' => 1, 'sm' => 2])->schema([
+                    TextInput::make('claimed_amount')->label('Amount paid')->numeric()->minValue(0.01)->prefix('PHP')->required()
+                        ->helperText('Use the amount on your receipt.')
+                        ->validationMessages(['min' => 'Enter an amount greater than zero.']),
                     DateTimePicker::make('paid_at')->label('Date and time paid')->timezone(config('app.display_timezone'))
                         ->helperText(config('app.display_timezone'))->required()->seconds(false)
                         ->maxDate(fn () => now(config('app.display_timezone'))->addMinutes(5)),
-                    TextInput::make('payment_reference')
-                        ->label(fn (Get $get): string => self::referenceGuidanceForForm($get)['label'])
-                        ->maxLength(255)
-                        ->placeholder(fn (Get $get): string => self::referenceGuidanceForForm($get)['placeholder'])
-                        ->helperText(fn (Get $get): string => self::referenceGuidanceForForm($get)['hint']),
                 ]),
+                TextInput::make('payment_reference')
+                    ->label(fn (Get $get): string => self::referenceGuidanceForForm($get)['label'])
+                    ->maxLength(255)
+                    ->placeholder(fn (Get $get): string => self::referenceGuidanceForForm($get)['placeholder'])
+                    ->helperText(fn (Get $get): string => self::referenceGuidanceForForm($get)['hint']),
             ]);
     }
 
@@ -108,6 +110,28 @@ final class StudentPaymentActions
             'channel' => $channels->resolveEvidenceChannel($selectedGroup, $selectedAccountId),
             'snapshot' => $channels->resolveAccountSnapshot($selectedGroup, $selectedAccountId),
         ];
+    }
+
+    /** @return array<string, string> */
+    private static function digitalMethodDescriptions(): array
+    {
+        $channels = app(SchoolPaymentChannels::class);
+        $descriptions = [];
+
+        foreach ($channels->digitalMethodOptions() as $key => $label) {
+            $accounts = $channels->accountOptionsForGroup($key);
+            $count = count($accounts);
+            $descriptions[$key] = match ($key) {
+                'bank_transfer' => $count > 0
+                    ? 'InstaPay, PESONet, or deposit slip · '.$count.' '.str('account')->plural($count)
+                    : 'InstaPay, PESONet, or bank deposit slip',
+                default => $count > 0
+                    ? 'GCash, Maya, or e-wallet screenshot · '.$count.' '.str('account')->plural($count)
+                    : 'E-wallet transfer confirmation screenshot',
+            };
+        }
+
+        return $descriptions;
     }
 
     /** @return array{label: string, placeholder: string, hint: string} */

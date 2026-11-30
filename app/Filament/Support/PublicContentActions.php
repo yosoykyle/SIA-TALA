@@ -15,6 +15,7 @@ use Filament\Support\Enums\Size;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 
 class PublicContentActions
@@ -78,6 +79,14 @@ class PublicContentActions
                 ->size(Size::Small)
                 ->tooltip('More actions'),
         ];
+    }
+
+    /**
+     * Form state holds the picker's Asia/Manila wall time; records store UTC.
+     */
+    public static function previewDate(mixed $state): ?Carbon
+    {
+        return filled($state) ? Carbon::parse((string) $state, 'Asia/Manila')->utc() : null;
     }
 
     private static function publicationAction(string $operation): Action

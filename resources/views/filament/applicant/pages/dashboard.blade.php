@@ -229,7 +229,7 @@
                         <article class="tala-announcement">
                             <h4 class="tala-announcement__title">{{ $notice->title }}</h4>
                             @if ($notice->published_at)
-                                <p class="tala-announcement__date">Published {{ $notice->published_at->timezone(config('app.display_timezone'))->format('M j, Y') }}</p>
+                                <p class="tala-announcement__date">Posted {{ $notice->postedAt()->timezone(config('app.display_timezone'))->format('M j, Y') }}</p>
                             @endif
                             <p class="tala-announcement__message">{{ str($notice->message)->limit(180) }}</p>
                             @if ($notice->link_url && $notice->link_label)

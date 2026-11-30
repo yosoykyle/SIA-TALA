@@ -706,7 +706,7 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                                             $set('blocks_teaching', $blocksTeaching);
                                         }
                                     }),
-                                TextInput::make('label')->label('Event name')->required()->maxLength(255),
+                                TextInput::make('label')->label('Event name')->helperText('Shown on the public academic calendar once this term calendar is active.')->required()->maxLength(255),
                                 Toggle::make('blocks_teaching')->label('Suspend classes on these dates')->default(true),
                             ])
                             ->columns(2),

@@ -3,15 +3,18 @@
 namespace App\Http\Middleware;
 
 use App\Actions\Authentication\UserSessionService;
+use App\Http\Responses\InactivityLogoutResponse;
 use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
 
 class EnforceCanonicalSessionPolicy
 {
-    public function __construct(private readonly UserSessionService $sessions) {}
+    public function __construct(
+        private readonly UserSessionService $sessions,
+        private readonly InactivityLogoutResponse $inactivityLogout,
+    ) {}
 
     /**
      * Handle an incoming request.
@@ -30,11 +33,7 @@ class EnforceCanonicalSessionPolicy
         $idleSeconds = $this->sessions->idleTimeoutMinutes($user) * 60;
 
         if (is_int($lastActivity) && now()->timestamp - $lastActivity > $idleSeconds) {
-            Auth::logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            return redirect()->route('home')->with('status', 'Your session ended due to inactivity. Sign in again.');
+            return $this->inactivityLogout->send($request);
         }
 
         $request->session()->put('tala.last_activity_at', now()->timestamp);

@@ -183,15 +183,16 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertSame(0, FeePlan::query()->where('program_id', $program->id)->where('term_id', $term->id)->count());
     }
 
-    public function test_new_draft_modal_has_somewhere_to_open_while_the_term_gate_hides_the_table(): void
+    public function test_new_draft_modal_opens_with_active_term_auto_selected_and_no_term_gate(): void
     {
         $accounting = $this->staff(User::StaffRoleAccounting);
         Term::factory()->count(2)->create(['state' => Term::StateActive]);
 
         $page = Livewire::actingAs($accounting)->test(ListFeePlans::class);
 
-        $this->assertTrue($page->instance()->feePlanGateActive());
-        $page->assertSeeHtml('wire:partial="action-modals"')
+        $this->assertFalse($page->instance()->feePlanGateActive());
+        $page->assertDontSee('Choose a term or program')
+            ->assertSeeHtml('wire:partial="action-modals"')
             ->mountAction('createDraft')
             ->assertActionMounted('createDraft');
     }
@@ -602,7 +603,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         }
     }
 
-    public function test_list_fee_plans_gates_multi_term_browse_until_scoped_and_preserves_clean_filter_reset(): void
+    public function test_list_fee_plans_auto_selects_active_term_without_term_gate_and_preserves_clean_filter_reset(): void
     {
         $accounting = $this->staff(User::StaffRoleAccounting);
         $activeTerm = Term::factory()->create(['state' => Term::StateActive, 'label' => 'Gate Active Term']);
@@ -616,35 +617,13 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         );
         $draftPlan = $this->draftPlan($accounting, $program, $closedTerm);
 
-        $gatedPage = Livewire::actingAs($accounting)->test(ListFeePlans::class)
-            ->assertSee('Choose a term or program')
-            ->assertSee('tala-gate-attention', false)
-            ->assertSeeInOrder(['Draft fee plans', '1'])
-            ->assertSee('Open Gate Active Term')
-            ->assertSee('Show all terms')
-            ->assertActionHidden('showAllTerms')
-            ->assertActionHidden('changeTerm')
-            ->assertActionDoesNotExist('clearFilters')
-            ->assertActionVisible('createDraft')
-            ->assertCanNotSeeTableRecords([$publishedPlan, $draftPlan]);
-        $this->assertTrue($gatedPage->instance()->feePlanGateActive());
-
-        $gatedPage->call('showDraftFeePlans')
-            ->assertDontSee('Choose a term or program')
-            ->assertCanSeeTableRecords([$draftPlan])
-            ->assertCanNotSeeTableRecords([$publishedPlan]);
-
-        $gatedPage->callAction('changeTerm')
-            ->assertSee('Choose a term or program')
-            ->assertCanNotSeeTableRecords([$publishedPlan, $draftPlan]);
-        $this->assertTrue($gatedPage->instance()->feePlanGateActive());
-
-        $gatedPage->call('selectFeePlanTerm', $activeTerm->id)
+        $page = Livewire::actingAs($accounting)->test(ListFeePlans::class)
             ->assertDontSee('Choose a term or program')
             ->assertSee('Draft fee plans outside this view')
             ->assertSee('Gate Active Term')
             ->assertActionVisible('showAllTerms')
             ->assertActionVisible('changeTerm')
+            ->assertActionDoesNotExist('clearFilters')
             ->assertActionVisible('createDraft')
             ->assertDontSee('<h2>Fee plans</h2>', false)
             ->assertSee('fee-plans-col-program', false)
@@ -654,24 +633,48 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
             ->assertSee('Review drafts')
             ->assertCanSeeTableRecords([$publishedPlan])
             ->assertCanNotSeeTableRecords([$draftPlan]);
+        $this->assertFalse($page->instance()->feePlanGateActive());
 
-        $gatedPage->filterTable('program', $program->id)
+        $page->call('showDraftFeePlans')
+            ->assertDontSee('Choose a term or program')
+            ->assertCanSeeTableRecords([$draftPlan])
+            ->assertCanNotSeeTableRecords([$publishedPlan]);
+
+        $page->filterTable('state', null)
+            ->callAction('changeTerm', ['term_id' => $closedTerm->id])
+            ->assertHasNoActionErrors()
+            ->assertSee('Gate Closed Term')
+            ->assertCanSeeTableRecords([$draftPlan])
+            ->assertCanNotSeeTableRecords([$publishedPlan]);
+
+        $page->callAction('changeTerm', ['term_id' => null])
+            ->assertHasNoActionErrors()
+            ->assertSet('scope', 'all')
+            ->assertActionHidden('showAllTerms')
+            ->assertCanSeeTableRecords([$publishedPlan, $draftPlan]);
+
+        $page->call('selectFeePlanTerm', $activeTerm->id)
+            ->assertSee('Gate Active Term')
+            ->assertCanSeeTableRecords([$publishedPlan])
+            ->assertCanNotSeeTableRecords([$draftPlan]);
+
+        $page->filterTable('program', $program->id)
             ->assertActionDoesNotExist('clearFilters')
             ->call('clearFeePlanFilters')
             ->assertSet('scope', 'all')
             ->assertActionHidden('showAllTerms')
             ->assertCanSeeTableRecords([$publishedPlan, $draftPlan]);
 
-        $gatedPage->call('selectFeePlanTerm', $activeTerm->id)
+        $page->call('selectFeePlanTerm', $activeTerm->id)
             ->callAction('showAllTerms')
             ->assertSet('scope', 'all')
             ->assertActionHidden('showAllTerms')
             ->assertCanSeeTableRecords([$publishedPlan, $draftPlan]);
 
-        $gatedPage->filterTable('state', FeePlan::StateDraft)
+        $page->filterTable('state', FeePlan::StateDraft)
             ->assertCanNotSeeTableRecords([$publishedPlan]);
 
-        $gatedPage->filterTable('state', null)
+        $page->filterTable('state', null)
             ->filterTable('term', null)
             ->assertSet('scope', 'all')
             ->assertDontSee('Choose a term or program')
@@ -852,14 +855,19 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertFalse($page->instance()->feePlanGateActive());
     }
 
-    public function test_fee_plan_tuition_calculator_rejects_fractional_units_and_auto_applies_whole_units(): void
+    public function test_fee_plan_tuition_calculator_rejects_invalid_units_and_syncs_per_unit_rate(): void
     {
         $accounting = $this->staff(User::StaffRoleAccounting);
         $program = Program::factory()->create(['is_active' => true]);
         $term = Term::factory()->create(['state' => Term::StateActive]);
 
-        $this->assertNull(FeePlanForm::applyTuitionToCharges([['label' => '', 'amount' => null]], '1500', '20.5'));
-        $this->assertSame('Units must be a whole number (e.g., 18 or 21).', FeePlanForm::tuitionCalculatorSummary('1500', '20.5'));
+        $this->assertNull(FeePlanForm::applyTuitionToCharges([['label' => '', 'amount' => null]], '1500', '-2'));
+        $this->assertSame('Units must be a non-negative number (e.g., 18 or 1.5).', FeePlanForm::tuitionCalculatorSummary('1500', '-2'));
+
+        $fractional = FeePlanForm::applyTuitionToCharges([['label' => '', 'amount' => null]], '1500', '20.5');
+        $this->assertNotNull($fractional);
+        $this->assertSame('Tuition Fee (20.5 units @ PHP 1,500.00/unit)', $fractional[0]['label']);
+        $this->assertSame('30750.00', $fractional[0]['amount']);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($accounting)
@@ -869,21 +877,13 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
                 'program_id' => $program->id,
                 'term_id' => $term->id,
                 'tuition_rate_per_unit' => '1,500',
-                'tuition_units' => '21',
             ]);
 
         $charges = array_values($component->get('mountedActions.0.data.charges') ?? []);
         $this->assertCount(1, $charges);
-        $this->assertSame('Tuition Fee (21 units @ PHP 1,500.00/unit)', $charges[0]['label']);
-        $this->assertSame('31500.00', $charges[0]['amount']);
-
-        $component
-            ->setActionData([
-                'tuition_rate_per_unit' => '1500',
-                'tuition_units' => '20.5',
-            ])
-            ->callMountedAction()
-            ->assertHasActionErrors(['tuition_units' => 'integer']);
+        $this->assertSame('Tuition Fee', $charges[0]['label']);
+        $this->assertSame('per_unit', $charges[0]['calculation_type']);
+        $this->assertSame('1500.00', $charges[0]['amount']);
     }
 
     public function test_fee_plan_draft_reconciliation_returns_plain_language_error(): void

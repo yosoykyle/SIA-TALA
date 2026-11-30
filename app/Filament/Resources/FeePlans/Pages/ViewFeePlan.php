@@ -4,6 +4,7 @@ namespace App\Filament\Resources\FeePlans\Pages;
 
 use App\Actions\Finance\AccountingDisplay;
 use App\Actions\Finance\CreateSuccessorFeePlan;
+use App\Actions\Finance\FeePlanCalculator;
 use App\Actions\Finance\PublishFeePlan;
 use App\Actions\Finance\UpdateFeePlanDraft;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
@@ -11,6 +12,8 @@ use App\Filament\Resources\FeePlans\FeePlanResource;
 use App\Filament\Resources\FeePlans\Schemas\FeePlanForm;
 use App\Models\Assessment;
 use App\Models\FeePlan;
+use App\Models\FeePlanCharge;
+use App\Models\FeePlanObligation;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -94,22 +97,68 @@ class ViewFeePlan extends ViewRecord
     private function reviewedPlanData(): array
     {
         return DB::transaction(function (): array {
-            $plan = FeePlan::query()->with(['program', 'term', 'charges', 'obligations'])->whereKey($this->getRecord()->id)->lockForUpdate()->firstOrFail();
+            $plan = FeePlan::query()->with(['program', 'term.academicYear', 'charges', 'obligations'])->whereKey($this->getRecord()->id)->lockForUpdate()->firstOrFail();
+            $calculator = app(FeePlanCalculator::class);
+            $hasPerUnit = $plan->hasPerUnitCharges();
+            $usesVariableSchedule = $plan->usesVariableSchedule();
+            $fixedTotalCents = $calculator->fixedChargesTotalCents($plan->charges);
+            $perUnitRateCents = $calculator->perUnitRateTotalCents($plan->charges);
+            $breakdowns = $calculator->yearLevelBreakdowns($plan->program_id, $plan->term_id, $plan->charges, $plan->obligations);
+
+            $tuitionPerUnitCharge = $plan->charges->first(
+                fn (FeePlanCharge $charge): bool => $charge->isPerUnit()
+                    && (strtoupper(trim((string) $charge->code)) === 'TUITION' || str_starts_with(strtolower(trim((string) $charge->label)), 'tuition'))
+            );
+
+            $firstObligation = $plan->obligations->sortBy('sequence')->first();
+            $requiresZeroAuthority = false;
+            if ($firstObligation instanceof FeePlanObligation) {
+                $requiresZeroAuthority = match ($firstObligation->allocation_mode) {
+                    FeePlanObligation::AllocationPercentage => (float) ($firstObligation->percentage ?? 0) === 0.0,
+                    FeePlanObligation::AllocationBalance => $fixedTotalCents === 0 && $perUnitRateCents === 0,
+                    default => (float) $firstObligation->amount === 0.0,
+                };
+            }
 
             return [
                 'reviewed_content_fingerprint' => $plan->contentFingerprint(),
-                'charges' => $plan->charges->map->only(['code', 'label', 'category', 'amount'])->all(),
-                'obligations' => $plan->obligations->map->only(['code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
+                'tuition_rate_per_unit' => $tuitionPerUnitCharge !== null ? (string) $tuitionPerUnitCharge->amount : null,
+                'charges' => $plan->charges->map(fn (FeePlanCharge $charge): array => [
+                    ...$charge->only(['code', 'label', 'category', 'amount']),
+                    'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                ])->all(),
+                'obligations' => $plan->obligations->map(fn (FeePlanObligation $obligation): array => [
+                    ...$obligation->only(['code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment']),
+                    'allocation_mode' => $obligation->allocation_mode ?? FeePlanObligation::AllocationFixed,
+                    'percentage' => $obligation->percentage,
+                ])->all(),
                 'reviewed_plan' => [
                     'program' => $plan->program?->name,
-                    'term' => $plan->term?->label,
+                    'term' => collect([$plan->term?->academicYear?->label, $plan->term?->label])->filter()->implode(' · '),
                     'version' => $plan->version,
                     'authority_reference' => $plan->authority_reference,
                     'total' => $plan->charges->sum('amount'),
+                    'has_per_unit' => $hasPerUnit,
+                    'uses_variable_schedule' => $usesVariableSchedule,
+                    'fixed_total_cents' => $fixedTotalCents,
+                    'per_unit_rate_cents' => $perUnitRateCents,
+                    'year_level_breakdowns' => $breakdowns,
                     'enrollment_payment' => $plan->obligations->where('required_for_enrollment', true)->sum('amount'),
+                    'requires_zero_enrollment_authority' => $requiresZeroAuthority,
                     'payment_count' => $plan->obligations->count(),
-                    'charges' => $plan->charges->map->only(['label', 'amount'])->all(),
-                    'payments' => $plan->obligations->map(fn ($payment): array => ['label' => $payment->label, 'amount' => $payment->amount, 'due_at' => $payment->due_at?->toIso8601String(), 'required_for_enrollment' => $payment->required_for_enrollment])->all(),
+                    'charges' => $plan->charges->map(fn (FeePlanCharge $charge): array => [
+                        'label' => $charge->label,
+                        'amount' => $charge->amount,
+                        'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                    ])->all(),
+                    'payments' => $plan->obligations->map(fn (FeePlanObligation $payment): array => [
+                        'label' => $payment->label,
+                        'amount' => $payment->amount,
+                        'allocation_mode' => $payment->allocation_mode ?? FeePlanObligation::AllocationFixed,
+                        'percentage' => $payment->percentage,
+                        'due_at' => $payment->due_at?->toIso8601String(),
+                        'required_for_enrollment' => $payment->required_for_enrollment,
+                    ])->all(),
                     'predecessor_version' => $plan->supersedes?->version,
                     'published_at' => $plan->published_at?->toIso8601String(),
                     'retained_accounts' => $plan->supersedes_fee_plan_id === null ? 0 : Assessment::query()->where('fee_plan_id', $plan->supersedes_fee_plan_id)->distinct()->count('term_account_id'),
@@ -139,7 +188,7 @@ class ViewFeePlan extends ViewRecord
                 ->schema([
                     Hidden::make('reviewed_plan'),
                     SchemaView::make('filament.admin.fee-plans.edit-context')->viewData(fn (Get $get): array => ['reviewed' => $get('reviewed_plan')]),
-                    ...FeePlanForm::components(),
+                    ...FeePlanForm::components(includeTermId: $this->getRecord()->term_id, includeProgramId: $this->getRecord()->program_id),
                 ])
                 ->action(function (array $data): void {
                     $actor = auth()->user();
@@ -153,6 +202,8 @@ class ViewFeePlan extends ViewRecord
                     }
                     $this->draftReadinessResolved = false;
                     $this->draftReadinessCache = null;
+                    Notification::make()->title('Fee plan draft saved')->success()->send();
+                    Notification::make()->title('Fee plan published')->body('This plan now auto-fills standard student assessments for the term.')->success()->send();
                     $this->redirect(FeePlanResource::getUrl('view', ['record' => $this->getRecord()]));
                 }),
             Action::make('publish')
@@ -182,8 +233,8 @@ class ViewFeePlan extends ViewRecord
                                 ->label('Approval memo or reference for zero enrollment payment')
                                 ->placeholder('e.g., Memo 2026-014 or approving office')
                                 ->helperText('Required when the enrollment payment is PHP 0.00.')
-                                ->visible(fn (Get $get): bool => (float) ($get('reviewed_plan.enrollment_payment') ?? -1) === 0.0)
-                                ->required(fn (Get $get): bool => (float) ($get('reviewed_plan.enrollment_payment') ?? -1) === 0.0)
+                                ->visible(fn (Get $get): bool => (bool) ($get('reviewed_plan.requires_zero_enrollment_authority') ?? false))
+                                ->required(fn (Get $get): bool => (bool) ($get('reviewed_plan.requires_zero_enrollment_authority') ?? false))
                                 ->maxLength(255)
                                 ->columnSpanFull(),
                         ])
@@ -200,6 +251,7 @@ class ViewFeePlan extends ViewRecord
                         Notification::make()->title('Plan was not published')->body(collect($exception->errors())->flatten()->first())->danger()->send();
                         throw $exception;
                     }
+                    Notification::make()->title('Fee plan published')->body('This plan now auto-fills standard student assessments for the term.')->success()->send();
                     $this->redirect(FeePlanResource::getUrl('view', ['record' => $this->getRecord()]));
                 }),
             Action::make('createSuccessor')
@@ -222,6 +274,7 @@ class ViewFeePlan extends ViewRecord
                         Notification::make()->title('Draft was not created')->body(collect($exception->errors())->flatten()->first())->danger()->send();
                         throw $exception;
                     }
+                    Notification::make()->title('Updated fee plan draft created')->body('Edit charges or schedule, then publish to replace the current version.')->success()->send();
                     $this->redirect(FeePlanResource::getUrl('view', ['record' => $successor]));
                 }),
         ];

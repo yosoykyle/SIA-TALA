@@ -7,7 +7,7 @@
     @else
         @include('filament.admin.enrollments.accounting-payment-effect', ['rows' => $allocation])
         @if (($autoEnrollPreview ?? null) !== null)
-            <div class="mt-3 pt-3 border-t border-gray-200 dark:border-gray-700" role="status">
+            <div class="accounting-proof-allocation__status" role="status">
                 @if ($autoEnrollPreview['state'] === 'ready')
                     <x-filament::badge color="success" icon="heroicon-o-check-circle">Auto-enroll ready</x-filament::badge>
                     <p class="mt-1 text-sm">All enrollment checks are ready — verifying this payment will automatically enroll the student and issue their COR.</p>

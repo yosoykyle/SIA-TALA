@@ -68,7 +68,7 @@
     box-shadow: none !important;
 }
 
-.fi-body .fi-input-wrp:not(.fi-disabled):focus-within {
+.fi-body .fi-input-wrp:not(.fi-disabled):has(:is(input, select, textarea):focus-visible) {
     outline: 2px solid var(--tala-focus);
     outline-offset: 2px;
 }
@@ -311,8 +311,12 @@
     --ambient-glow-high: .36;
     display: none;
 }
+.tala-ambient-dot-matrix {
+    position: absolute;
+    inset: 0;
+}
 .dark .tala-ambient {
-    --ambient-green: #6acb7c;
+    --ambient-green: var(--tala-brand-foreground, #6bc47c);
     --ambient-gold: #ebca90;
     --ambient-glow-low: .16;
     --ambient-glow-mid: .21;
@@ -344,15 +348,25 @@
     --ambient-glow-mid: .42;
     --ambient-glow-high: .52;
 }
-.tala-ambient--auth[data-auth-error-pulse="settle"] {
+.tala-ambient--auth[data-auth-error-pulse="settle"],
+.tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
     --ambient-glow-low: .23;
     --ambient-glow-mid: .31;
     --ambient-glow-high: .39;
 }
-.dark .tala-ambient--auth[data-auth-error-pulse="settle"] {
+.dark .tala-ambient--auth[data-auth-error-pulse="settle"],
+.dark .tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
     --ambient-glow-low: .25;
     --ambient-glow-mid: .33;
     --ambient-glow-high: .41;
+}
+.tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
+    --ambient-green: var(--danger-700, #b91c1c);
+    --ambient-gold: var(--danger-300, #fca5a5);
+}
+.dark .tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
+    --ambient-green: var(--danger-400, #f87171);
+    --ambient-gold: var(--danger-700, #b91c1c);
 }
 /* 2. Active full-card processing / loading sweep (`[data-auth-state='loading']`). */
 .tala-ambient--auth[data-auth-state="loading"] {
@@ -1052,6 +1066,10 @@
     inset-inline-end: var(--ad-theme-switcher-right) !important;
 }
 
+.fi-body:has(.tala-auth-main):has(.fi-modal-open) .fi-auth-theme-switcher-wrapper {
+    visibility: hidden;
+}
+
 @media (forced-colors: none) {
     .tala-auth-main:has(.media-top.has-media) > .tala-auth-school {
         display: flex;
@@ -1202,6 +1220,48 @@
 @media (max-width: 28rem) {
     .tala-auth-mfa-card .fi-sc-actions .fi-ac { grid-template-columns: minmax(0, 1fr); }
 }
+
+.fi-section.fi-compact.fi-secondary:has(.tala-auth-mfa-setup-card) {
+    background: var(--tala-surface);
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius);
+    box-shadow: none;
+}
+.fi-section.fi-compact.fi-divided > .fi-section-content-ctn > .fi-section-content > .fi-grid-col:has(.tala-auth-mfa-setup-card) {
+    padding: 0;
+}
+.tala-auth-mfa-setup-card.fi-sc-actions {
+    gap: 0;
+    border-radius: calc(var(--tala-card-radius) - 1px);
+    background: var(--tala-surface);
+}
+.tala-auth-mfa-setup-card > .fi-sc-actions-label-ctn {
+    padding: var(--tala-card-pad, 1.25rem) var(--tala-card-pad, 1.25rem) 0;
+}
+.tala-auth-mfa-setup-card > .fi-sc {
+    padding: 0.375rem var(--tala-card-pad, 1.25rem) var(--tala-card-pad, 1.25rem);
+}
+.tala-auth-main .fi-auth-form-container:has(.tala-auth-mfa-setup-card) {
+    max-inline-size: 30rem;
+}
+:is(.tala-auth-mfa-setup-card > .fi-ac, .tala-workspace-account > .tala-record-actions) {
+    padding: var(--tala-card-pad-compact, 1rem) var(--tala-card-pad, 1.25rem);
+    border-block-start: 1px solid var(--tala-edge);
+    border-end-start-radius: calc(var(--tala-card-radius) - 1px);
+    border-end-end-radius: calc(var(--tala-card-radius) - 1px);
+    background: var(--tala-surface-sunken);
+}
+.tala-auth-mfa-setup-card > .fi-ac {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    align-items: stretch;
+}
+.tala-auth-mfa-setup-card > .fi-ac .fi-btn {
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+}
+
 .fi-auth-layout.no-media { background: var(--tala-brand-strong); }
 .fi-auth-layout.no-media .fi-auth-form-container {
     background: var(--tala-surface);
@@ -1371,14 +1431,14 @@
 .tala-journey__stage--completed:not(:last-child)::after { background: var(--primary-600); }
 .dark .tala-journey__stage--completed:not(:last-child)::after { background: var(--primary-500); }
 .tala-journey__marker { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 2rem; height: 2rem; border: 2px solid var(--gray-300); border-radius: 9999px; background: #fff; color: var(--tala-muted); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
-.dark .tala-journey__marker { border-color: var(--gray-600); background: var(--gray-900); }
+.dark .tala-journey__marker { border-color: var(--gray-600); background: var(--tala-surface); }
 .tala-journey__stage--completed .tala-journey__marker { border-color: var(--primary-600); background: var(--primary-600); color: #fff; }
 .dark .tala-journey__stage--completed .tala-journey__marker { border-color: var(--primary-500); background: var(--primary-500); }
 .tala-journey__stage--current .tala-journey__marker { border-color: var(--primary-600); color: var(--primary-700); outline: 2px solid var(--primary-600); outline-offset: 3px; }
 .dark .tala-journey__stage--current .tala-journey__marker { border-color: var(--primary-400); color: var(--primary-300); outline-color: var(--primary-400); }
 .tala-journey__text { display: grid; gap: 0.125rem; min-width: 0; }
 .tala-journey__label { font-size: 0.9375rem; font-weight: 600; line-height: 1.35; color: var(--gray-950); overflow-wrap: anywhere; }
-.dark .tala-journey__label { color: #fff; }
+.dark .tala-journey__label { color: var(--tala-text); }
 .tala-journey__status { font-size: 0.875rem; color: var(--tala-muted); }
 .tala-journey__stage--current .tala-journey__status { font-weight: 600; color: var(--primary-700); }
 .dark .tala-journey__stage--current .tala-journey__status { color: var(--primary-300); }
@@ -1435,7 +1495,7 @@
 .tala-home-deadline p { margin: 0; }
 .tala-home-deadline__label { font-size: 0.875rem; color: var(--tala-muted); }
 .tala-home-deadline__value { font-size: 1.375rem; font-weight: 700; line-height: 1.3; letter-spacing: -0.01em; color: var(--gray-950); font-variant-numeric: tabular-nums; text-wrap: balance; }
-.dark .tala-home-deadline__value { color: #fff; }
+.dark .tala-home-deadline__value { color: var(--tala-text); }
 .tala-home-deadline__note { font-size: 0.875rem; line-height: 1.5; color: var(--tala-muted); }
 .tala-home-muted { margin: 0; font-size: 0.875rem; line-height: 1.6; color: var(--tala-muted); }
 .tala-home-link { color: var(--tala-link); font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; }
@@ -1477,19 +1537,19 @@
 .tala-announcement + .tala-announcement { padding-block-start: 0.75rem; border-top: 1px solid var(--tala-edge, var(--gray-200)); }
 .tala-announcement p { margin: 0; }
 .tala-announcement__title { margin: 0; font-size: 1rem; font-weight: 600; line-height: 1.35; color: var(--gray-950); text-wrap: balance; }
-.dark .tala-announcement__title { color: #fff; }
+.dark .tala-announcement__title { color: var(--tala-text); }
 .tala-announcement__date { font-size: 0.75rem; line-height: 1.4; color: var(--tala-muted); font-variant-numeric: tabular-nums; }
 .tala-announcement__message { max-inline-size: 65ch; font-size: 0.875rem; line-height: 1.6; overflow-wrap: break-word; text-align: start; text-wrap: pretty; hyphens: manual; }
 .tala-announcement .tala-home-link { justify-self: start; margin-block-start: 0.125rem; font-size: 0.875rem; }
 .tala-home-help { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.25rem; padding: 1.25rem 1.5rem; border: 1px solid var(--primary-200); border-radius: 0.75rem; background: var(--primary-50); box-shadow: var(--tala-shadow-detail); }
-.dark .tala-home-help { border-color: var(--primary-900); background: color-mix(in oklab, var(--primary-950) 55%, #242429); }
+.dark .tala-home-help { border-color: var(--tala-selected-edge); background: color-mix(in srgb, var(--tala-brand-tint) 65%, var(--tala-surface)); }
 .tala-home-help__icon { display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 3rem; height: 3rem; border-radius: 9999px; background: #fff; color: var(--primary-700); box-shadow: inset 0 0 0 1px var(--primary-200); }
-.dark .tala-home-help__icon { background: var(--primary-950); color: var(--primary-300); box-shadow: inset 0 0 0 1px var(--primary-800); }
+.dark .tala-home-help__icon { background: var(--tala-brand-tint); color: var(--tala-brand-foreground); box-shadow: inset 0 0 0 1px var(--tala-selected-edge); }
 .tala-home-help__copy { display: grid; flex: 1 1 16rem; gap: 0.25rem; min-width: 0; }
 .tala-home-help__copy h2 { margin: 0; font-size: 1rem; font-weight: 600; color: var(--gray-950); }
-.dark .tala-home-help__copy h2 { color: #fff; }
+.dark .tala-home-help__copy h2 { color: var(--tala-text); }
 .tala-home-help__copy p, .tala-home-help__contact { margin: 0; font-size: 0.875rem; line-height: 1.55; color: var(--primary-900); }
-.dark .tala-home-help__copy p, .dark .tala-home-help__contact { color: var(--primary-100); }
+.dark .tala-home-help__copy p, .dark .tala-home-help__contact { color: var(--tala-on-brand-tint); }
 .tala-home-help__contact { margin-block-start: 0.25rem !important; font-weight: 600; overflow-wrap: anywhere; }
 @container (max-width: 30rem) {
     .tala-journey { grid-template-columns: 1fr; gap: 0; }
@@ -1881,6 +1941,8 @@
     .tala-planning-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tala-term-planning-page .fi-breadcrumbs-item:not(:nth-last-child(2)):not(:last-child) { display: none; }
     .tala-term-planning-page .fi-breadcrumbs-item:nth-last-child(2) .fi-breadcrumbs-item-separator { display: none; }
+    .tala-term-planning-page .tala-planning-heading--oversight .fi-breadcrumbs-item:first-child { display: flex; }
+    .tala-term-planning-page .tala-planning-heading--oversight .fi-breadcrumbs-item:not(:first-child):not(:last-child) { display: none; }
 }
 @media (forced-colors: active) {
     .tala-planning-tasks .fi-tabs-item[aria-current='step'] { border: 2px solid Highlight; }
@@ -3278,24 +3340,63 @@ dialog::backdrop,
         overflow-wrap: anywhere;
     }
 }
-/* Applicant, Registrar and other staff/Student Hub top bars: signed-in person's name at the start, current Asia/Manila date and time at the end; no account or notification controls. */
+/* Applicant, Registrar and other staff/Student Hub top bars: signed-in person's name at the start, current Asia/Manila date and time at the end; Student Hub surfaces mobile utilities below 64rem. */
 :is(.tala-applicant-topbar, .tala-registrar-topbar, .tala-staff-topbar) { position: sticky; inset-block-start: 0; z-index: 20; display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-block-size: var(--tala-workspace-header-height, 3.75rem); block-size: var(--tala-workspace-header-height, 3.75rem); box-sizing: border-box; padding-inline: 2rem; border-bottom: 1px solid var(--tala-chrome-divider); background: var(--tala-chrome); box-shadow: var(--tala-shadow-detail); }
 :is(.tala-applicant-topbar__identity, .tala-registrar-topbar__identity, .tala-staff-topbar__identity) { display: none; min-width: 0; }
 :is(.tala-applicant-topbar__identity, .tala-registrar-topbar__identity, .tala-staff-topbar__identity) .tala-brand__name { font-size: 0.875rem; }
-:is(.tala-applicant-topbar__person, .tala-registrar-topbar__person, .tala-staff-topbar__person) { display: inline-flex; align-items: center; gap: 0.5rem; min-width: 0; margin: 0; font-size: 0.9375rem; font-weight: 600; color: var(--gray-900); }
-.dark :is(.tala-applicant-topbar__person, .tala-registrar-topbar__person, .tala-staff-topbar__person) { color: var(--gray-100); }
-:is(.tala-applicant-topbar__person-icon, .tala-registrar-topbar__person-icon, .tala-staff-topbar__person-icon) { flex: 0 0 auto; width: 1.5rem; height: 1.5rem; color: var(--primary-700); }
-.dark :is(.tala-applicant-topbar__person-icon, .tala-registrar-topbar__person-icon, .tala-staff-topbar__person-icon) { color: var(--primary-400); }
+:is(.tala-applicant-topbar__person, .tala-registrar-topbar__person, .tala-staff-topbar__person) {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    max-inline-size: 100%;
+    min-block-size: 2.25rem;
+    margin: 0;
+    padding: 0.25rem 0.375rem 0.25rem 0.875rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: 9999px;
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    color: var(--tala-text);
+}
 :is(.tala-applicant-topbar__person-name, .tala-registrar-topbar__person-name, .tala-staff-topbar__person-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tala-topbar-student-number { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0.125rem 0.5625rem; border: 1px solid var(--tala-selected-edge); border-radius: 999px; background: var(--tala-brand-tint); color: var(--tala-on-brand-tint); font-size: 0.75rem; font-weight: 600; line-height: 1.35; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+:is(.tala-topbar-student-number, .tala-topbar-role-badge) { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0.125rem 0.5625rem; border: 1px solid var(--tala-selected-edge); border-radius: 999px; background: var(--tala-brand-tint); color: var(--tala-on-brand-tint); font-size: 0.75rem; font-weight: 600; line-height: 1.35; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tala-student-topbar-utilities { display: none; }
 :is(.tala-applicant-topbar__end, .tala-registrar-topbar__end, .tala-staff-topbar__end) { display: flex; flex: 0 0 auto; margin-inline-start: auto; }
-.tala-clock { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; font-size: 0.875rem; font-weight: 600; color: var(--gray-800); font-variant-numeric: tabular-nums; }
-.dark .tala-clock { color: var(--gray-200); }
-.tala-clock__part { display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.125rem; padding-inline: 0.75rem; border: 1px solid var(--tala-edge); border-radius: 0.625rem; background: var(--tala-surface); white-space: nowrap; }
-.tala-clock__icon { width: 1.125rem; height: 1.125rem; color: var(--primary-700); }
-.dark .tala-clock__icon { color: var(--primary-400); }
-.tala-clock__zone { font-size: 0.75rem; font-weight: 500; color: var(--tala-muted); }
-.tala-clock--compact { display: none; }
+/* The topbar calendar button is the round Student topbar utility button; from desktop width it grows into a pill with the date and time. */
+.tala-clock { display: inline-flex; align-items: center; justify-content: center; inline-size: 2.5rem; block-size: 2.5rem; padding: 0; border: 1px solid var(--tala-edge); border-radius: 9999px; background: var(--tala-surface); color: var(--tala-text); box-shadow: var(--tala-material-detail); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+.tala-clock[aria-expanded="true"] { background: var(--tala-surface-sunken); border-color: var(--tala-edge-strong); color: var(--tala-brand-foreground); }
+.tala-clock:focus-visible { outline: 3px solid var(--tala-focus); outline-offset: 2px; }
+@media (hover: hover) {
+    .tala-clock:hover { background: var(--tala-surface-sunken); border-color: var(--tala-edge-strong); color: var(--tala-brand-foreground); }
+}
+.tala-clock :is(.tala-clock__date, .tala-clock__time) { display: none; }
+@media (pointer: coarse) {
+    .tala-clock { inline-size: 2.75rem; block-size: 2.75rem; }
+}
+@media (min-width: 64rem) {
+    .tala-clock { inline-size: auto; gap: 0.5rem; padding-inline: 0.75rem 0.875rem; font-size: 0.875rem; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .tala-clock :is(.tala-clock__date, .tala-clock__time) { display: block; }
+    .tala-clock__time { padding-inline-start: 0.5rem; border-inline-start: 1px solid var(--tala-edge-strong); color: var(--tala-muted); font-weight: 500; }
+}
+.tala-clock__icon { flex: none; inline-size: 1.25rem; block-size: 1.25rem; color: inherit; }
+.tala-clock-now { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.75rem 1rem; border-block-end: 1px solid var(--tala-edge); color: var(--tala-text); font-size: 0.875rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tala-clock-now > time:last-child { color: var(--tala-muted); font-weight: 500; }
+/* The calendar arrows are the sidebar's collapse and search buttons: same surface, edge, radius and states. */
+.fi-dropdown-panel .tala-calendar-panel__nav .fi-icon-btn {
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-control-radius);
+    background-color: var(--tala-surface);
+    color: var(--tala-muted);
+}
+.fi-dropdown-panel .tala-calendar-panel__nav .fi-icon-btn:not(:disabled):is(:hover, :focus-visible) {
+    background-color: var(--tala-overlay);
+    color: var(--tala-text);
+}
+.fi-dropdown-panel .tala-calendar-panel__nav .fi-icon-btn:focus-visible { outline: 2px solid var(--tala-focus); outline-offset: 2px; }
+.fi-dropdown-panel .tala-calendar-panel__nav .fi-icon-btn > .fi-icon { color: inherit; }
 @media (max-width: 63.999rem) {
     :is(.tala-applicant-topbar, .tala-registrar-topbar, .tala-staff-topbar) {
         position: relative;
@@ -3303,23 +3404,148 @@ dialog::backdrop,
         min-block-size: var(--tala-workspace-header-height);
         padding-inline: calc(var(--tala-compact-page-inset) + var(--tala-workspace-toggle-size) + var(--tala-card-gap)) var(--tala-compact-page-inset);
     }
+    .tala-staff-topbar[data-tala-workspace="student"] {
+        position: sticky;
+        inset-block-start: 0;
+        z-index: 20;
+        block-size: var(--tala-workspace-header-height, 3.75rem);
+        gap: 0.5rem;
+    }
+    .fi-body:has(.tala-staff-topbar[data-tala-workspace="student"]) .fi-layout-sidebar-toggle-btn-ctn {
+        position: fixed;
+        inset-block-start: var(--tala-workspace-header-inset);
+        inset-inline-start: var(--tala-compact-page-inset);
+        z-index: 25;
+    }
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__end { display: none; }
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person {
+        flex: 0 1 auto;
+        flex-wrap: nowrap;
+        min-inline-size: 0;
+        gap: 0.375rem 0.5rem;
+        align-items: center;
+        padding: 0.25rem 0.3125rem 0.25rem 0.6875rem;
+    }
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person-name {
+        min-inline-size: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-topbar-student-number {
+        flex-shrink: 0;
+    }
+    .tala-student-topbar-utilities {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.375rem;
+        flex: 0 0 auto;
+        margin-inline-start: auto;
+    }
+    .tala-student-topbar-utility-btn {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        inline-size: 2.5rem;
+        block-size: 2.5rem;
+        min-inline-size: 2.5rem;
+        min-block-size: 2.5rem;
+        padding: 0;
+        border: 1px solid var(--tala-edge);
+        border-radius: 9999px;
+        background: var(--tala-surface);
+        color: var(--tala-text);
+        box-shadow: var(--tala-material-detail);
+        cursor: pointer;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .tala-student-topbar-account-btn {
+        border-color: var(--tala-edge-strong);
+        overflow: hidden;
+    }
+    .tala-student-topbar-account-btn .tala-student-topbar-avatar,
+    .tala-student-topbar-account-btn .fi-avatar {
+        inline-size: 100%;
+        block-size: 100%;
+        object-fit: cover;
+        border-radius: 9999px;
+    }
+    @media (hover: hover) {
+        .tala-student-topbar-utility-btn:hover {
+            background: var(--tala-surface-sunken);
+            border-color: var(--tala-edge-strong);
+            color: var(--tala-brand-foreground);
+        }
+    }
+    .tala-student-topbar-utility-btn:focus-visible {
+        outline: 3px solid var(--tala-focus);
+        outline-offset: 2px;
+    }
+    .tala-student-topbar-utility-icon {
+        inline-size: 1.25rem;
+        block-size: 1.25rem;
+        flex: none;
+    }
+    .tala-student-topbar-utility-badge {
+        position: absolute;
+        inset-block-start: -0.25rem;
+        inset-inline-end: -0.25rem;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-inline-size: 1.125rem;
+        block-size: 1.125rem;
+        padding-inline: 0.3rem;
+        border-radius: 9999px;
+        border: 1px solid var(--tala-surface);
+        background: var(--tala-brand-fill);
+        color: var(--tala-on-brand);
+        font-size: 0.6875rem;
+        font-weight: 700;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        pointer-events: none;
+    }
+}
+.fi-dropdown-panel.tala-student-topbar-menu-panel {
+    z-index: 30;
+    max-width: min(17.5rem, calc(100vw - 1.5rem)) !important;
+}
+@media (forced-colors: none) {
+    :root:not(.dark) .fi-body .fi-dropdown-panel.tala-student-topbar-menu-panel :is(.fi-dropdown-list-item.fi-color-danger, .fi-dropdown-list-item.fi-color-warning) {
+        --text: var(--color-700);
+        --hover-text: var(--color-700);
+    }
+}
+@media (max-width: 63.999rem) and (pointer: coarse) {
+    .tala-student-topbar-utility-btn,
+    .tala-student-topbar-account-btn {
+        inline-size: 2.75rem;
+        block-size: 2.75rem;
+        min-inline-size: 2.75rem;
+        min-block-size: 2.75rem;
+    }
 }
 @media (max-width: 39.999rem) {
     /* Applicant swaps its name for the school brand on mobile; the Registrar and other staff/Student Hub top bars keep the signed-in name instead (#80). */
     :is(.tala-applicant-topbar, .tala-registrar-topbar, .tala-staff-topbar) { block-size: auto; }
     .tala-applicant-topbar__identity { display: block; }
     .tala-applicant-topbar__person { display: none; }
-    :is(.tala-registrar-topbar__person, .tala-staff-topbar__person) { flex: 1 1 auto; flex-wrap: wrap; row-gap: 0.25rem; }
+    :is(.tala-registrar-topbar__person, .tala-staff-topbar__person) {
+        flex: 0 1 auto;
+        flex-wrap: nowrap;
+        gap: 0.375rem 0.5rem;
+        padding: 0.25rem 0.3125rem 0.25rem 0.6875rem;
+    }
     .tala-staff-topbar[data-tala-workspace="student"] { block-size: var(--tala-workspace-header-height, 3.75rem); }
-    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__end { display: none; }
-    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person { flex: 1 1 auto; flex-wrap: nowrap; min-inline-size: 0; gap: 0.5rem; align-items: center; }
-    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person-icon { display: none; }
-    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person-name { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .tala-staff-topbar[data-tala-workspace="student"] .tala-topbar-student-number { margin-inline-start: auto; flex-shrink: 0; }
-    .tala-clock--bar { display: none; }
-    .tala-clock--compact { display: grid; justify-items: end; gap: 0.125rem; flex: 0 0 auto; font-size: 0.8125rem; text-align: end; }
-    .tala-clock--compact .tala-clock__part { min-height: 0; padding: 0; border: 0; background: none; }
-    .tala-clock--compact .tala-clock__icon { width: 1rem; height: 1rem; }
+    :is(.tala-topbar-student-number, .tala-topbar-role-badge) {
+        padding: 0.125rem 0.4375rem;
+        font-size: 0.6875rem;
+    }
+    /* The calendar button needs the room: keep the name readable and the number for assistive technology (it is also on Overview and Profile). */
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-topbar-student-number { position: absolute; inline-size: 1px; block-size: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-staff-topbar__person { padding-inline-end: 0.6875rem; }
 }
 /* Applicant Home greeting card (#61 F77): tinted card with a quiet paper-plane illustration. */
 .tala-home-greeting { position: relative; overflow: hidden; isolation: isolate; padding: 1.75rem 2rem; border: 1px solid var(--primary-100); border-radius: 0.875rem; background: linear-gradient(115deg, #ffffff 0%, #ffffff 38%, var(--primary-50) 100%); box-shadow: var(--tala-material-raised); }
@@ -3335,8 +3561,8 @@ dialog::backdrop,
 .tala-home-greeting__plane-fold { fill: var(--primary-700, #256331); }
 .dark .tala-home-greeting__hill { fill: var(--primary-900, #193e20); opacity: 0.55; }
 .dark .tala-home-greeting__hill--back { fill: var(--primary-800, #1f4f28); opacity: 0.35; }
-.dark .tala-home-greeting__trail { stroke: var(--primary-400, #6acb7c); }
-.dark .tala-home-greeting__plane { fill: var(--primary-400, #6acb7c); }
+.dark .tala-home-greeting__trail { stroke: var(--primary-400, #6bc47c); }
+.dark .tala-home-greeting__plane { fill: var(--primary-400, #6bc47c); }
 .dark .tala-home-greeting__plane-fold { fill: var(--primary-600, #2f7d3b); }
 .tala-record-identity.tala-record-identity--access {
     margin-block-start: 1.25rem;
@@ -3394,6 +3620,116 @@ dialog::backdrop,
 }
 .tala-record-identity--access .tala-access-invite-context__roles {
     margin-top: 0.5rem;
+}
+.tala-workspace-chooser .tala-record-identity.tala-workspace-account {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 0;
+    margin-block-start: 0;
+    padding: 0;
+}
+.tala-workspace-account > .tala-record-identity-art-clip {
+    grid-area: 1 / 1 / 2 / 2;
+}
+.tala-workspace-account .tala-record-identity-person {
+    min-inline-size: 0;
+    gap: 0.625rem;
+    padding: 0.75rem var(--tala-card-pad, 1.25rem);
+}
+.tala-workspace-account .tala-record-identity-person > div:last-child {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+.tala-workspace-account :is(h2, p) {
+    line-height: 1.3;
+}
+.tala-workspace-account h2 {
+    font-size: 0.9375rem;
+}
+.tala-workspace-account .student-profile-avatar {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    font-size: 0.875rem;
+}
+.tala-workspace-account > .tala-record-actions > .fi-btn {
+    inline-size: 100%;
+    justify-content: center;
+}
+.tala-auth-main:has(.tala-workspace-chooser) {
+    --tala-auth-media-height: clamp(7.5rem, 20svh, 13rem);
+}
+.tala-auth-main .fi-auth-form-container:has(.tala-workspace-chooser) {
+    inline-size: 100%;
+    max-inline-size: 32rem;
+}
+.tala-workspace-grid--scrollable {
+    --tala-workspace-row-size: 5rem;
+    --tala-workspace-row-gap: 0.625rem;
+    grid-auto-rows: minmax(var(--tala-workspace-row-size), max-content);
+    gap: var(--tala-workspace-row-gap);
+    max-block-size: calc(2 * var(--tala-workspace-row-size) + var(--tala-workspace-row-gap) + 6px);
+    padding: 3px;
+    overflow-y: auto;
+    scroll-padding-block: 3px;
+    scrollbar-gutter: stable;
+}
+.tala-workspace-grid--scrollable :is(form, .tala-workspace-choice) {
+    block-size: 100%;
+}
+@property --tala-workspace-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --tala-workspace-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@supports (animation-timeline: scroll(self block)) {
+    @media (forced-colors: none) {
+        .tala-workspace-grid--scrollable {
+            --tala-workspace-fade-size: 0.875rem;
+            scroll-padding-block: var(--tala-workspace-fade-size);
+            mask:
+                linear-gradient(black, black) no-clip subtract,
+                linear-gradient(black, transparent) top / 100% var(--tala-workspace-fade-start) no-repeat no-clip,
+                linear-gradient(transparent, black) bottom / 100% var(--tala-workspace-fade-end) no-repeat no-clip;
+            animation: tala-workspace-fade-start linear both, tala-workspace-fade-end linear both;
+            animation-duration: auto;
+            animation-timeline: scroll(self block);
+            animation-range: 0 var(--tala-workspace-fade-size), calc(100% - var(--tala-workspace-fade-size)) 100%;
+        }
+    }
+}
+@keyframes tala-workspace-fade-start {
+    to { --tala-workspace-fade-start: var(--tala-workspace-fade-size); }
+}
+@keyframes tala-workspace-fade-end {
+    from { --tala-workspace-fade-end: var(--tala-workspace-fade-size); }
+}
+.tala-workspace-scroll-hint {
+    margin: 0;
+    text-align: center;
+    color: var(--tala-muted);
+    font-size: 0.8125rem;
+}
+@media (max-width: 29.999rem) {
+    .tala-workspace-grid--scrollable {
+        --tala-workspace-row-size: 5.75rem;
+    }
+}
+@media (max-width: 22rem) {
+    .tala-workspace-grid--scrollable {
+        --tala-workspace-row-size: 6.75rem;
+    }
+}
+@media (forced-colors: none) {
+    .tala-workspace-account .student-identity-art,
+    .dark .tala-workspace-account .student-identity-art {
+        opacity: 0.16;
+    }
 }
 @media (max-width: 39.999rem) {
     .tala-home-greeting { padding: 1.25rem 1.25rem 1.5rem; }
@@ -4384,7 +4720,7 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
     .tala-journey-card > .fi-section-header > .fi-section-header-after-ctn { flex-basis: 100%; margin-inline-start: 0; }
 }
 
-/* Student Hub non-blocking Quick Tour invitation banner & Driver.js 1.4.0 Zero-Blue popover theme. */
+/* System-wide non-blocking Quick Tour invitation banner & Driver.js 1.4.0 Zero-Blue popover theme. */
 .tala-quick-tour-invite {
     display: flex;
     flex-wrap: wrap;
@@ -4546,6 +4882,10 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 .tala-driver-popover .driver-popover-arrow-side-top { border-top-color: var(--tala-surface); }
 .tala-driver-popover .driver-popover-arrow-side-bottom { border-bottom-color: var(--tala-surface); }
 @media (prefers-reduced-motion: reduce) {
+    .tala-clock,
+    .tala-student-topbar-utility-btn {
+        transition: none;
+    }
     .driver-fade .driver-overlay,
     .driver-fade .driver-popover {
         animation: none;
@@ -4553,12 +4893,20 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 }
 @media (forced-colors: active) {
     .tala-topbar-student-number,
+    .tala-student-topbar-utility-btn,
+    .tala-clock,
     .tala-quick-tour-invite,
     .tala-driver-popover.driver-popover {
         border: 1px solid CanvasText;
         background: Canvas;
         color: CanvasText;
         box-shadow: none;
+    }
+    .tala-student-topbar-utility-badge {
+        forced-color-adjust: none;
+        border: 1px solid Canvas;
+        background: Highlight;
+        color: HighlightText;
     }
     .tala-driver-popover .driver-popover-footer button,
     .tala-driver-popover .driver-popover-close-btn {

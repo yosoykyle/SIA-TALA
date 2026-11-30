@@ -7,7 +7,7 @@
 @endphp
 <div class="tala-irregular-request-step">
     <dl class="tala-irregular-request-facts" aria-label="Student information">
-        <div><dt>Student number</dt><dd>{{ $student?->student_number ?? 'Not recorded' }}</dd></div>
+        <div><dt>Student number</dt><dd class="tala-tabular-nums">{{ $student?->student_number ?? 'Not recorded' }}</dd></div>
         <div><dt>Full name</dt><dd>{{ collect([$student?->first_name, $student?->middle_name, $student?->last_name])->filter()->implode(' ') }}</dd></div>
         <div><dt>Program</dt><dd>{{ $student?->program?->name ?? 'Not recorded' }}</dd></div>
         <div><dt>Current year level</dt><dd>{{ $studyContext['study_level_label'] ?? 'Not recorded' }}</dd></div>

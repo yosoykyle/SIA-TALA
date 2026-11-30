@@ -1212,8 +1212,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->assertDontSee('Examination');
         Livewire::withQueryParams(['termId' => $fixture['term']->id])->actingAs($academicHead)->test(AcademicApprovals::class)
             ->assertSee('Exam period')
-            ->assertSee('May 10, 2027')
-            ->assertSee('May 15, 2027')
+            ->assertSee('10 May 2027')
+            ->assertSee('15 May 2027')
             ->assertSee('BOARD-CALENDAR-2026-03')
             ->assertSee('Class-level examination arrangements are not inferred.');
 
@@ -2385,7 +2385,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $this->assertSame(2, $headings->length);
         $levelsByTerm = [];
         foreach ($headings as $heading) {
-            $term = trim($xpath->query('.//h2', $heading)->item(0)->textContent);
+            $term = trim($xpath->query('.//h3', $heading)->item(0)->textContent);
             $levelsByTerm[$term] = trim($xpath->query('.//p', $heading)->item(0)->textContent);
         }
         $this->assertStringContainsString('Second Year', $levelsByTerm['Second Semester']);

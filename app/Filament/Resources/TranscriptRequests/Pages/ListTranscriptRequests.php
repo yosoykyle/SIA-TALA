@@ -30,7 +30,7 @@ class ListTranscriptRequests extends ListRecords
     public function getSubheading(): ?string
     {
         return auth()->user()?->hasRole(User::StaffRoleAccounting)
-            ? 'Open a request to record or resolve an actual Accounting restriction. Requests without restrictions need no clearance entry.'
+            ? 'Open a request to place or lift a payment hold. Requests without a hold need no action.'
             : 'Prepare and issue requested transcripts. Each request keeps its original date and 30-day due date while blockers are resolved.';
     }
 

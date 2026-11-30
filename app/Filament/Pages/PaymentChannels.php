@@ -74,7 +74,7 @@ class PaymentChannels extends Page
 
     public function getSubheading(): ?string
     {
-        return 'Configure verified bank transfer, e-wallet, and campus cashier details shown to students and applicants.';
+        return 'Set up the bank accounts, e-wallets, and Campus Cashier hours shown to students and applicants.';
     }
 
     /** @return array<string|int, string> */
@@ -207,7 +207,7 @@ class PaymentChannels extends Page
             return 'All channels are turned off. Students and applicants will see standard campus cashier instructions immediately after saving.';
         }
 
-        return 'Active channels: '.implode(', ', $active).'. Changes apply immediately to How to pay and are recorded in the audit log.';
+        return 'Active channels: '.implode(', ', $active).'. Students will see these instructions immediately on How to pay.';
     }
 
     public function form(Schema $schema): Schema
@@ -591,7 +591,7 @@ class PaymentChannels extends Page
         if ($isDirty) {
             $headline = 'Changes not saved';
             $caption = $enabledCount === 0
-                ? 'All methods are off in this preview. Saving will show standard campus cashier instructions. Students still see the saved instructions until then.'
+                ? 'All methods are off in this preview. Saving will show standard campus cashier instructions. Students still see the saved instructions until you publish.'
                 : 'The preview shows your changes. Students and applicants see the saved instructions until you save.';
         } elseif ($enabledCount === 0) {
             $headline = 'Cashier instructions shown';
@@ -799,14 +799,14 @@ class PaymentChannels extends Page
             <div class="payment-channels-hints" aria-label="Registrar academic calendar reference">
                 <div class="payment-channels-hints__head">
                     <p class="payment-channels-hints__title">Registrar academic calendar reference</p>
-                    <p class="payment-channels-hints__sub">Informational only: campus cashier closures stay independent unless you add them.</p>
+                    <p class="payment-channels-hints__sub">From the academic calendar — add any that also apply to the Campus Cashier.</p>
                 </div>
                 <ul class="payment-channels-hints__list">
                     @foreach ($hints as $hint)
                         <li class="payment-channels-hints__item" wire:key="registrar-hint-{{ $hint['id'] }}">
                             <div class="payment-channels-hints__meta">
                                 <strong>{{ $hint['label'] }}</strong>
-                                <span>{{ $hint['date_label'] }} · {{ \Illuminate\Support\Str::headline($hint['exception_type']) }}</span>
+                                <span>{{ $hint['date_label'] }} · {{ \App\Actions\Finance\AccountingDisplay::calendarExceptionTypeLabel($hint['exception_type']) }}</span>
                             </div>
                             <div class="payment-channels-hints__action">
                                 @if ($hint['already_added'])

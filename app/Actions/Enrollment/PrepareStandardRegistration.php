@@ -3,6 +3,7 @@
 namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
+use App\Actions\Finance\AccountingNotificationService;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
@@ -53,21 +54,37 @@ class PrepareStandardRegistration
             return $enrollment->refresh();
         }
 
+        $placed = false;
+        $assessed = false;
+        $hadAllActiveReservations = false;
+
         try {
             $proposal = $enrollment->currentProposalVersion;
             if ($proposal === null) {
                 $proposal = $this->prepare->execute($enrollment, $actor, $this->sectionIds($enrollment), $enrollment->lock_version);
             }
             if ($proposal->state === RegistrationProposalVersion::StateDraft) {
-                $this->place->execute($proposal, $actor);
+                $itemCount = $proposal->items()->count();
+                $hadAllActiveReservations = $itemCount > 0
+                    && $proposal->items()
+                        ->whereHas('reservation', fn ($query) => $query->where('status', EnrollmentSeatReservation::StatusActive))
+                        ->count() === $itemCount;
+                $this->place->execute($proposal, $actor, notifyAccounting: false);
+                $placed = true;
                 $this->assess->execute($enrollment->fresh(), $actor);
+                $assessed = true;
                 $proposal = $proposal->fresh();
                 if ($proposal->state === RegistrationProposalVersion::StateDraft) {
                     $this->issue->issuePrepared($proposal);
                 }
             }
         } catch (ValidationException|CalendarGateViolation $exception) {
-            $enrollment->refresh()->update(['status_reason' => $exception->getMessage()]);
+            $refreshed = $enrollment->refresh();
+            $refreshed->update(['status_reason' => $exception->getMessage()]);
+
+            if ($placed && ! $hadAllActiveReservations && ! $assessed) {
+                app(AccountingNotificationService::class)->notifyEnrollmentNeedsAssessment($refreshed);
+            }
         }
 
         return $enrollment->refresh();

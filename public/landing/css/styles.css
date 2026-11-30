@@ -43,8 +43,8 @@
     --landing-gold-soft: #f5ebd4;
     --landing-ambient-green: #2f7d3b;
     --landing-ambient-gold: #c9972c;
-    --landing-grid-line: rgb(24 24 27 / 4.5%);
-    --landing-dot-color: rgb(24 24 27 / 11%);
+    --landing-grid-line: var(--tala-grid-line, rgb(24 24 27 / 4.5%));
+    --landing-dot-color: var(--tala-dot-color, rgb(24 24 27 / 11%));
     --landing-spot-primary: rgb(47 125 59 / 8%);
     --landing-spot-secondary: rgb(201 151 44 / 4.5%);
     --landing-card-shadow: 0 1px 2px rgb(9 9 11 / 4%), 0 6px 18px -10px rgb(9 9 11 / 9%);
@@ -74,8 +74,8 @@
     --landing-ambient-gold: #f4d598;
     --aurora-lo: 0.34;
     --aurora-hi: 0.54;
-    --landing-grid-line: rgb(245 246 247 / 4%);
-    --landing-dot-color: rgb(245 246 247 / 9.5%);
+    --landing-grid-line: var(--tala-grid-line, rgb(245 246 247 / 4%));
+    --landing-dot-color: var(--tala-dot-color, rgb(245 246 247 / 9.5%));
     --landing-spot-primary: rgb(106 203 124 / 12%);
     --landing-spot-secondary: rgb(244 213 152 / 5.5%);
     --landing-card-shadow: 0 1px 2px rgb(0 0 0 / 28%), 0 12px 28px -14px rgb(0 0 0 / 42%);
@@ -1089,59 +1089,8 @@ select:focus-visible,
     background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3e%3cpath stroke='%23ffffff' stroke-linecap='round' stroke-miterlimit='10' stroke-width='2' d='M4 7h22M4 15h22M4 23h22'/%3e%3c/svg%3e");
 }
 
-.backdrop-blur {
-    display: grid;
-    inset: 0;
-    pointer-events: none;
-    position: absolute;
+.landing-navbar-blur {
     z-index: -1;
-}
-
-.backdrop-blur > span {
-    grid-area: 1 / 1;
-    transition: opacity 200ms linear;
-}
-
-.backdrop-blur > :first-child {
-    -webkit-backdrop-filter: blur(1px);
-    backdrop-filter: blur(1px);
-    -webkit-mask: linear-gradient(0deg, transparent 0, #000 0.75rem);
-    mask: linear-gradient(0deg, transparent 0, #000 0.75rem);
-}
-
-.backdrop-blur > :nth-child(2) {
-    -webkit-backdrop-filter: blur(3px);
-    backdrop-filter: blur(3px);
-    -webkit-mask: linear-gradient(0deg, transparent 0.75rem, #000 1.5rem);
-    mask: linear-gradient(0deg, transparent 0.75rem, #000 1.5rem);
-}
-
-.backdrop-blur > :nth-child(3) {
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
-    -webkit-mask: linear-gradient(0deg, transparent 1.5rem, #000 2.25rem);
-    mask: linear-gradient(0deg, transparent 1.5rem, #000 2.25rem);
-}
-
-.backdrop-blur > :nth-child(4) {
-    -webkit-backdrop-filter: blur(12px);
-    backdrop-filter: blur(12px);
-    -webkit-mask: linear-gradient(0deg, transparent 2.25rem, #000 3rem);
-    mask: linear-gradient(0deg, transparent 2.25rem, #000 3rem);
-}
-
-.backdrop-blur > :nth-child(5) {
-    -webkit-backdrop-filter: blur(20px);
-    backdrop-filter: blur(20px);
-    -webkit-mask: linear-gradient(0deg, transparent 3rem, #000 3.75rem);
-    mask: linear-gradient(0deg, transparent 3rem, #000 3.75rem);
-}
-
-.backdrop-blur > :nth-child(6) {
-    -webkit-backdrop-filter: blur(32px);
-    backdrop-filter: blur(32px);
-    -webkit-mask: linear-gradient(0deg, transparent 3.75rem, #000 4.75rem);
-    mask: linear-gradient(0deg, transparent 3.75rem, #000 4.75rem);
 }
 
 .public-sign-in {
@@ -1222,6 +1171,14 @@ select:focus-visible,
     border-radius: var(--tala-btn-radius);
     padding-inline: 1.125rem;
     font-size: 0.875rem;
+}
+
+/* Square icon-only button shared by the campus photos and the academic calendar. */
+.btn-icon-action {
+    flex: none;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0;
 }
 
 .btn-hero-primary {
@@ -1312,6 +1269,12 @@ button.text-link {
     box-shadow: inset 0 0 0 1px var(--landing-optical-outline);
     pointer-events: none;
     z-index: 2;
+}
+
+/* Every public card carries the cursor glow: add data-spotlight to any new one. */
+.accordion-custom .accordion-item[data-spotlight],
+.visit-guidelines-strip[data-spotlight] {
+    position: relative;
 }
 
 /* Cursor-tracking spotlight on fine-pointer devices */
@@ -1661,7 +1624,7 @@ button.text-link {
    ========================================================================== */
 
 .section-block {
-    padding-block: clamp(3rem, 6vw, 4.5rem);
+    padding-block: clamp(2rem, 4vw, 3rem);
     background: transparent;
 }
 
@@ -1698,8 +1661,7 @@ button.text-link {
     align-items: stretch;
 }
 
-.bento-card--admissions,
-.bento-card--announcements {
+.bento-card--admissions {
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -1734,95 +1696,198 @@ button.text-link {
     min-width: 0;
 }
 
-.admission-card__body {
-    padding: 1rem 1.25rem;
+.bento-card--admissions {
+    container: admission / inline-size;
+}
+
+.admission-main {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1.25rem 1.75rem;
+    padding: clamp(1.25rem, 3cqi, 2rem) clamp(1rem, 2.4vw, 1.75rem);
+    background:
+        radial-gradient(34rem 18rem at 100% 0%, color-mix(in srgb, var(--landing-ambient-green) 16%, transparent), transparent 70%),
+        var(--landing-surface);
+}
+
+.admission-copy {
+    display: grid;
+    flex: 1 1 14rem;
+    justify-items: start;
     gap: 0.5rem;
-}
-
-.admission-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem 1.25rem;
-}
-
-.admission-heading-group {
-    display: flex;
-    flex-direction: column;
-    gap: 0.25rem;
     min-width: 0;
-    flex: 1 1 20rem;
 }
 
-.admission-aside {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 0.625rem 0.875rem;
-    flex: 0 1 auto;
-}
-
-.admission-paths {
-    margin: 0 0 0.125rem;
+.admission-title {
+    margin: 0;
     color: var(--tala-ink);
-    font-size: 0.9375rem;
-    font-weight: 600;
-    line-height: 1.4;
+    font-size: clamp(1.5rem, 3cqi, 2.125rem);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    line-height: 1.15;
+    text-wrap: balance;
 }
 
+/* Heading first for assistive technology; the status still sits above it visually. */
+.admission-copy > .status-pill {
+    order: -1;
+}
+
+.admission-date,
 .admission-note {
     margin: 0;
-    color: var(--tala-muted);
-    font-size: 0.9375rem;
-    line-height: 1.5;
     max-width: 62ch;
+    color: var(--tala-muted);
+    line-height: 1.5;
     text-wrap: pretty;
 }
 
-.admission-deadline {
-    margin: 0;
-    padding: 0.5rem 0.875rem;
-    border: 1px solid var(--landing-edge);
-    border-radius: var(--tala-radius-sm);
-    background-color: var(--landing-surface-sunken);
-}
-
-.admission-deadline dt {
-    display: flex;
-    align-items: center;
-    gap: 0.375rem;
-    margin-block-end: 0.125rem;
-    color: var(--tala-muted);
-    font-size: 0.75rem;
-    font-weight: 600;
-}
-
-.admission-deadline dt .tala-public-icon {
-    color: var(--landing-accent);
-}
-
-.admission-deadline dd {
-    margin: 0;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: 0.125rem 0.5rem;
+.admission-date strong {
+    color: var(--tala-ink);
     font-variant-numeric: tabular-nums;
 }
 
-.admission-deadline dd strong {
-    color: var(--tala-ink);
-    font-size: 0.9375rem;
-    font-weight: 700;
-    line-height: 1.3;
+.admission-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.625rem;
+    margin-block-start: 0.5rem;
 }
 
-.admission-deadline dd span {
+.admission-facts {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    padding: 0;
+    border-block-start: 1px solid var(--landing-edge);
+    background-color: var(--landing-surface-sunken);
+    list-style: none;
+}
+
+.admission-facts li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-width: 0;
+    padding: 1rem clamp(1rem, 2.4vw, 1.75rem);
+}
+
+.admission-facts li + li {
+    border-block-start: 1px solid var(--landing-edge);
+}
+
+.admission-facts li:has(a, button):hover {
+    background-color: color-mix(in srgb, var(--landing-accent-soft) 60%, transparent);
+}
+
+.admission-facts__icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: var(--tala-radius);
+    background-color: var(--landing-accent-soft);
+    color: var(--landing-accent);
+}
+
+.admission-facts__icon .tala-public-icon {
+    width: 1.375rem;
+    height: 1.375rem;
+}
+
+.admission-facts p {
+    margin: 0;
+}
+
+.admission-facts__title {
+    color: var(--tala-ink);
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.admission-facts__title :is(a, button) {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: start;
+    text-decoration: none;
+}
+
+/* The whole tile is the target. */
+.admission-facts__title :is(a, button)::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+}
+
+.admission-facts__title :is(a, button):focus-visible {
+    outline: 0;
+}
+
+.admission-facts li:has(:focus-visible) {
+    outline: 0.1875rem solid var(--tala-focus);
+    outline-offset: -0.1875rem;
+}
+
+.admission-facts__note {
     color: var(--tala-muted);
-    font-size: 0.75rem;
-    font-weight: 500;
+    font-size: 0.875rem;
+}
+
+/* Narrow cards: status and title sit beside the leaf; details and actions use the full width below. */
+@container admission (max-width: 30rem) {
+    .admission-main {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        gap: 0.5rem 1rem;
+        align-items: start;
+    }
+
+    .admission-main .calendar-leaf {
+        grid-row: 1 / span 2;
+        width: 7rem;
+    }
+
+    .admission-copy {
+        display: contents;
+    }
+
+    .admission-copy > .status-pill {
+        grid-area: 1 / 2;
+        justify-self: start;
+        align-self: end;
+    }
+
+    .admission-copy > .admission-title {
+        grid-area: 2 / 2;
+    }
+
+    .admission-copy > :not(.status-pill, .admission-title) {
+        grid-column: 1 / -1;
+    }
+
+    .admission-actions .btn {
+        width: 100%;
+    }
+}
+
+@container admission (min-width: 40rem) {
+    .admission-facts {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+    }
+
+    .admission-facts li + li {
+        border-block-start: 0;
+        border-inline-start: 1px solid var(--landing-edge);
+    }
 }
 
 .bento-card__footer {
@@ -1837,129 +1902,567 @@ button.text-link {
     border-block-start: 1px solid var(--landing-edge);
 }
 
-/* Announcements Twin Card Body & Hairline Rows */
-.announcements-body {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
+/* ==========================================================================
+   Academic Calendar (Registrar term dates, shared empty state & disclosure)
+   ========================================================================== */
+
+.calendar-heading {
+    margin-block-end: 1.5rem;
+}
+
+.calendar-terms {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: 1.25rem;
+}
+
+.calendar-term {
+    container: calendar-term / inline-size;
+    overflow: clip;
+}
+
+.calendar-board {
+    padding: clamp(1rem, 2.4vw, 1.75rem);
     min-width: 0;
 }
 
-.notices-list {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-}
-
-.notice-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
-    min-inline-size: 0;
-    padding-block: 0.875rem;
-    border-block-start: 1px solid var(--landing-edge);
-}
-
-.notice-row:first-child {
-    padding-block-start: 0.75rem;
-}
-
-.notice-row:last-child {
-    padding-block-end: 0;
-}
-
-.notices-list--grid {
-    gap: 0 2rem;
-}
-
-.notice-row__head {
+.calendar-board__head {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
+    align-items: center;
+    gap: 0.75rem 1.5rem;
+    margin-block-end: 1rem;
 }
 
-.notice-row__title {
-    margin: 0;
-    min-inline-size: 0;
-    color: var(--tala-ink);
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.35;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-}
-
-.notice-row__date {
-    color: var(--landing-gold);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-}
-
-.notice-row__message {
-    margin: 0;
-    min-inline-size: 0;
-    color: var(--tala-muted);
-    font-size: 0.9375rem;
-    line-height: 1.58;
-    max-width: 60ch;
-    white-space: pre-line;
-    text-wrap: pretty;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-}
-
-.notice-row__actions {
-    margin-block-start: 0.25rem;
-}
-
-.notice-row__link {
-    font-size: 0.875rem;
-    min-height: 2.25rem;
-}
-
-.notices-empty-inset {
-    display: flex;
-    flex: 1 1 auto;
-    flex-direction: column;
-    justify-content: center;
-    gap: 0.375rem;
-    padding: 1rem 1.125rem;
-    border: 1px solid var(--landing-edge);
-    border-radius: var(--tala-radius-sm);
-    background-color: var(--landing-surface-sunken);
-}
-
-.notices-empty-inset__head {
+.calendar-nav:not([hidden]) {
     display: flex;
     align-items: center;
     gap: 0.5rem;
 }
 
-.notices-empty-inset__icon {
-    color: var(--landing-gold);
-    width: 1.125rem;
-    height: 1.125rem;
-    flex: none;
+.calendar-nav__label {
+    min-width: 9.5rem;
+    margin: 0;
+    color: var(--tala-ink);
+    font-weight: 700;
+    text-align: center;
 }
 
-.announcements-footer__note {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
+.calendar-month + .calendar-month {
+    margin-block-start: 2rem;
+}
+
+/* Without JavaScript every month stays on the page; with it, one shows at a time. */
+[data-calendar-ready] .calendar-month {
+    margin-block-start: 0;
+}
+
+[data-calendar-ready] .calendar-month:not([data-open]),
+[data-calendar-ready] .calendar-month__title {
+    display: none;
+}
+
+.calendar-month__title,
+.calendar-agenda__title {
+    margin: 0 0 0.75rem;
+    color: var(--tala-ink);
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.calendar-weekdays,
+.calendar-week {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.calendar-weekdays {
+    padding-block-end: 0.5rem;
     color: var(--tala-muted);
     font-size: 0.8125rem;
-    font-weight: 500;
-    line-height: 1.4;
+    font-weight: 600;
+    text-align: center;
 }
 
-.announcements-footer__note .tala-public-icon {
-    color: var(--landing-gold);
+.calendar-week {
+    grid-template-rows: 2.25rem repeat(var(--lanes), auto) minmax(0.375rem, 1fr);
+    row-gap: 0.1875rem;
+    min-height: 3.25rem;
+    border-block-start: 1px solid var(--landing-edge);
+}
+
+.calendar-day {
+    grid-row: 1 / -1;
+    padding: 0.25rem;
+    border-inline-end: 1px solid var(--landing-edge);
+    text-align: center;
+}
+
+.calendar-day:nth-child(7) {
+    border-inline-end: 0;
+}
+
+.calendar-day--outside {
+    background-color: color-mix(in srgb, var(--landing-surface-sunken) 55%, transparent);
+}
+
+.calendar-day__number {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    color: var(--tala-ink);
+    font-size: 0.875rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.calendar-day--today {
+    background-color: color-mix(in srgb, var(--landing-accent-soft) 55%, transparent);
+}
+
+.calendar-day--today .calendar-day__number {
+    background-color: var(--landing-accent);
+    color: var(--landing-surface);
+}
+
+.calendar-bar {
+    min-width: 0;
+    height: 0.5rem;
+    background-color: color-mix(in srgb, var(--kind) 72%, var(--kind-soft));
+    color: var(--kind);
+}
+
+.calendar-bar.calendar-kind--exam {
+    background-color: var(--kind-soft);
+}
+
+.calendar-bar--starts {
+    margin-inline-start: 0.1875rem;
+    border-start-start-radius: 0.375rem;
+    border-end-start-radius: 0.375rem;
+}
+
+.calendar-bar--ends {
+    margin-inline-end: 0.1875rem;
+    border-start-end-radius: 0.375rem;
+    border-end-end-radius: 0.375rem;
+}
+
+.calendar-bar span {
+    display: none;
+}
+
+.calendar-agenda {
+    margin-block-start: 1.25rem;
+}
+
+.calendar-agenda__none {
+    margin: 0;
+    color: var(--tala-muted);
+}
+
+.calendar-list,
+.calendar-legend {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.calendar-list {
+    display: grid;
+    gap: 0.875rem;
+}
+
+.calendar-entry {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.calendar-entry__icon {
+    display: grid;
+    place-items: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: var(--tala-radius-sm);
+    background-color: var(--kind-soft);
+    color: var(--kind);
+}
+
+.calendar-entry__title {
+    margin: 0;
+    color: var(--tala-ink);
+    font-weight: 600;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.calendar-entry__date {
+    margin: 0.125rem 0 0;
+    color: var(--tala-muted);
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.calendar-entry--ended .calendar-entry__title {
+    color: var(--tala-muted);
+}
+
+.calendar-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.25rem;
+    margin-block-start: 1.25rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--landing-edge);
+    color: var(--tala-ink);
+    font-size: 0.875rem;
+}
+
+.calendar-legend li {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.calendar-legend .tala-public-icon {
+    box-sizing: content-box;
     width: 1rem;
     height: 1rem;
+    padding: 0.25rem;
+    border-radius: 0.375rem;
+    background-color: var(--kind-soft);
+    color: var(--kind);
+}
+
+.calendar-next {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border-block-end: 1px solid var(--landing-edge);
+    background-color: var(--landing-surface-sunken);
+}
+
+.calendar-next__main,
+.calendar-next > .servitech-empty-state {
+    padding: clamp(1rem, 2.4vw, 1.75rem);
+}
+
+.calendar-next__main {
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+    min-width: 0;
+}
+
+.calendar-term {
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+/* Tear-off calendar page */
+.calendar-leaf {
+    display: grid;
     flex: none;
+    width: 8.5rem;
+    overflow: hidden;
+    border-radius: var(--tala-radius);
+    background-color: var(--landing-surface);
+    box-shadow: var(--landing-card-shadow);
+    text-align: center;
+}
+
+.calendar-leaf__month {
+    padding-block: 0.4375rem;
+    background-color: var(--landing-accent);
+    color: var(--landing-surface);
+    font-size: 0.9375rem;
+    font-weight: 700;
+}
+
+.calendar-leaf__day {
+    padding-block-start: 0.375rem;
+    color: var(--tala-ink);
+    font-size: 4rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+    font-variant-numeric: tabular-nums;
+}
+
+.calendar-leaf__icon {
+    box-sizing: content-box;
+    justify-self: center;
+    width: 3.75rem;
+    height: 3.75rem;
+    padding-block: 1.5rem;
+    color: var(--landing-accent);
+}
+
+.calendar-leaf--icon .calendar-leaf__month {
+    min-height: 2.25rem;
+}
+
+.calendar-leaf__weekday {
+    padding-block-end: 0.75rem;
+    color: var(--tala-muted);
+    font-size: 0.875rem;
+}
+
+.calendar-next__copy {
+    flex: 1 1 8rem;
+    min-width: 0;
+}
+
+.calendar-next__copy p {
+    margin: 0;
+}
+
+.calendar-next__when {
+    color: var(--landing-accent);
+    font-weight: 700;
+}
+
+.calendar-next__title {
+    color: var(--tala-ink);
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+}
+
+.calendar-next__date {
+    color: var(--tala-muted);
+}
+
+.calendar-next__pill {
+    margin-block-start: 0.625rem;
+    background-color: var(--kind-soft);
+    color: var(--kind);
+}
+
+.calendar-following {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0;
+    padding: 0;
+    border-block-start: 1px solid var(--landing-edge);
+    list-style: none;
+}
+
+.calendar-following li {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    min-width: 0;
+    padding: 0.875rem clamp(1rem, 2.4vw, 1.75rem);
+}
+
+.calendar-following li + li {
+    border-block-start: 1px solid var(--landing-edge);
+}
+
+.calendar-following__copy {
+    min-width: 0;
+}
+
+.calendar-following__copy p {
+    margin: 0;
+}
+
+.calendar-following__title {
+    color: var(--tala-ink);
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.calendar-following__kind {
+    color: var(--tala-muted);
+    font-size: 0.8125rem;
+}
+
+.calendar-chip {
+    display: grid;
+    flex: none;
+    width: 3.25rem;
+    overflow: hidden;
+    border-radius: var(--tala-radius-sm);
+    background-color: var(--landing-surface);
+    box-shadow: var(--landing-card-shadow);
+    text-align: center;
+}
+
+.calendar-chip span {
+    background-color: var(--kind-soft);
+    color: var(--kind);
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.5;
+}
+
+.calendar-chip strong {
+    padding-block: 0.125rem;
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+
+@container calendar-term (min-width: 40rem) {
+    .calendar-week {
+        min-height: 5rem;
+    }
+
+    .calendar-day {
+        text-align: start;
+    }
+
+    .calendar-bar {
+        height: auto;
+        padding: 0.1875rem 0.5rem;
+        background-color: var(--kind-soft);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kind) 28%, transparent);
+        font-size: 0.8125rem;
+        font-weight: 600;
+        line-height: 1.3;
+    }
+
+    .calendar-bar span {
+        display: -webkit-box;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+}
+
+/* Equal tiles share the full row, so one, two or three dates never leave a blank side. */
+@container calendar-term (min-width: 40rem) {
+    .calendar-following {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+    }
+
+    .calendar-following li + li {
+        border-block-start: 0;
+        border-inline-start: 1px solid var(--landing-edge);
+    }
+}
+
+@container calendar-term (min-width: 64rem) {
+    .calendar-next:has(.calendar-following) {
+        grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    }
+
+    .calendar-following {
+        border-block-start: 0;
+        border-inline-start: 1px solid var(--landing-edge);
+    }
+
+    .calendar-following li {
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        padding-inline: 1.25rem;
+    }
+}
+
+@container calendar-term (min-width: 60rem) {
+    .calendar-month {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 17rem;
+        gap: 2rem;
+    }
+
+    .calendar-agenda {
+        margin-block-start: 0;
+    }
+}
+
+/* Shared empty state. The public page does not load the panel theme, so its layout lives here. */
+.servitech-empty-state {
+    width: 100%;
+    min-width: 0;
+}
+
+.servitech-empty-state .fi-empty-state-content {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.servitech-empty-state .fi-empty-state-text-ctn {
+    min-width: 0;
+}
+
+.servitech-empty-state .fi-empty-state-icon-bg {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    border-radius: 50%;
+    background-color: var(--landing-accent-soft);
+    color: var(--landing-accent);
+}
+
+.servitech-empty-state .fi-empty-state-icon-bg .fi-icon {
+    width: 1.375rem;
+    height: 1.375rem;
+}
+
+.servitech-empty-state .fi-empty-state-heading {
+    margin: 0;
+    color: var(--tala-brand-foreground);
+    font-size: 1rem;
+    font-weight: 700;
+    line-height: 1.35;
+    text-wrap: balance;
+}
+
+.servitech-empty-state .fi-empty-state-description {
+    max-inline-size: 62ch;
+    margin: 0.125rem 0 0;
+    color: var(--tala-muted);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    text-wrap: pretty;
+}
+
+.servitech-empty-state .fi-empty-state-footer {
+    margin-block-start: 0.75rem;
+}
+
+:is(.landing-empty, .program-empty) > .servitech-empty-state {
+    padding: clamp(1.25rem, 2.4vw, 1.5rem);
+}
+
+.servitech-empty-state--illustrated {
+    padding: clamp(1.5rem, 4vw, 2.5rem);
+}
+
+.servitech-empty-state--illustrated .servitech-empty-state__layout,
+.servitech-empty-state--illustrated .fi-empty-state-text-ctn {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    text-align: center;
+}
+
+.servitech-empty-state--illustrated .fi-empty-state-heading {
+    font-size: clamp(1.5rem, 2.4vw, 2rem);
+    line-height: 1.2;
+}
+
+.servitech-empty-state__art {
+    inline-size: clamp(8.5rem, 42vw, 11.5rem);
+    block-size: auto;
+    pointer-events: none;
 }
 
 /* ==========================================================================
@@ -2029,7 +2532,6 @@ button.text-link {
     inset: 0.375rem 1rem 0.625rem 0.375rem;
     margin: 0;
     border-radius: var(--tala-radius-lg);
-    overflow: hidden;
     background-color: var(--landing-surface-sunken);
     box-shadow: var(--landing-card-shadow);
     transform-origin: center bottom;
@@ -2048,6 +2550,14 @@ button.text-link {
     box-shadow: inset 0 0 0 1px var(--landing-optical-outline);
     pointer-events: none;
     z-index: 2;
+}
+
+/* One clip around photo and blur: clipping only the blur would hide the photo from it. */
+.campus-deck__media {
+    container-type: inline-size;
+    position: absolute;
+    inset: 0;
+    clip-path: inset(0 round var(--tala-radius-lg));
 }
 
 .campus-deck__card img {
@@ -2101,59 +2611,156 @@ button.text-link {
     }
 }
 
+.campus-deck__stage {
+    touch-action: pan-y pinch-zoom;
+}
+
+.campus-deck__media > .tala-progressive-blur {
+    --blur-direction: 180deg;
+    --blur-step: 1.375rem;
+    --blur-scale: 0.45;
+    inset-block-start: 44%;
+    z-index: 1;
+    background-image: var(--tala-photo-scrim);
+    transition: opacity 320ms ease;
+}
+
+/* Only the front photo carries the blur and caption, so no dark edge shows from the photos stacked behind it. */
+.campus-deck__card:not(.is-active) :is(.tala-progressive-blur, .campus-deck__caption) {
+    opacity: 0;
+}
+
+.campus-deck__caption {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    z-index: 2;
+    padding: 1rem clamp(1.25rem, 5cqi, 1.75rem) clamp(1.125rem, 4.5cqi, 1.625rem);
+    color: #ffffff;
+    transition: opacity 320ms ease;
+    /* Scales with the photo, not the window. */
+    font-size: clamp(1.375rem, 5.4cqi, 1.875rem);
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+    text-wrap: balance;
+    overflow-wrap: anywhere;
+}
+
+/* Controls start at the left so the floating Back to top button never covers them. */
 .campus-deck__controls {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
+    gap: 0.375rem;
     padding-inline: 0.375rem;
 }
 
-.campus-deck__meta {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    color: var(--tala-muted);
-    font-size: 0.8125rem;
-    font-weight: 500;
+.campus-deck__play,
+.campus-deck__toggle.is-stopped .campus-deck__pause {
+    display: none;
 }
 
-.campus-deck__meta .tala-public-icon {
-    color: var(--landing-accent);
-    width: 1rem;
-    height: 1rem;
+.campus-deck__toggle.is-stopped .campus-deck__play {
+    display: block;
 }
 
 .campus-deck__counter {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.125rem 0.5rem;
-    border-radius: 999px;
-    border: 1px solid var(--landing-edge);
-    background-color: var(--landing-surface);
-    color: var(--tala-ink);
-    font-size: 0.75rem;
+    margin-inline-start: 0.375rem;
+    color: var(--tala-muted);
+    font-size: 0.875rem;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
 }
 
-.campus-deck__nav {
-    display: inline-flex;
+.campus-deck__thumbs {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.25rem 0.375rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+
+.campus-deck__thumb {
+    flex: none;
+    width: 4.5rem;
+    height: 3rem;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--tala-radius-sm);
+    background-color: var(--landing-surface-sunken);
+    opacity: 0.62;
+    transition: opacity 160ms ease;
+}
+
+.campus-deck__thumb img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.campus-deck__thumb:hover,
+.campus-deck__thumb[aria-current] {
+    opacity: 1;
+}
+
+.campus-deck__thumb[aria-current] {
+    outline: 2px solid var(--landing-accent);
+    outline-offset: 1px;
+}
+
+.campus-deck__thumb:focus-visible {
+    outline: 0.1875rem solid var(--tala-focus);
+    outline-offset: 1px;
+    opacity: 1;
+}
+
+.campus-viewer {
+    width: min(78rem, calc(100vw - 2rem));
+    max-width: none;
+    max-height: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    border: 1px solid var(--landing-edge);
+    border-radius: var(--tala-radius-lg);
+    background-color: var(--landing-surface);
+    color: var(--tala-ink);
+}
+
+.campus-viewer:modal {
+    overscroll-behavior: contain;
+}
+
+.campus-viewer::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgb(9 9 11 / 82%);
+}
+
+.campus-viewer__frame > img {
+    display: block;
+    width: 100%;
+    max-height: calc(100dvh - 8.5rem);
+    object-fit: contain;
+    background-color: #09090b;
+}
+
+.campus-viewer__bar {
+    display: flex;
     align-items: center;
     gap: 0.375rem;
+    padding: 0.75rem 1rem;
 }
 
-.campus-deck__btn {
-    width: 2.5rem;
-    min-height: 2.5rem;
-    height: 2.5rem;
-    padding: 0;
-    border-radius: var(--tala-btn-radius);
-}
-
-.campus-deck__btn .tala-public-icon {
-    width: 1rem;
-    height: 1rem;
+.campus-viewer__caption {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
 }
 
 .campus-deck__empty {
@@ -2614,23 +3221,89 @@ html.has-program-filter-js .program-filters__submit {
 
 .program-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
     gap: var(--tala-section-gap, 1rem);
 }
 
-.program-row__header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.375rem 0.75rem;
-    padding: 0.75rem 1.25rem;
-    background-color: var(--landing-surface-sunken);
+.program-row__banner {
+    position: relative;
+    display: grid;
+    justify-items: start;
+    gap: 0.75rem;
+    padding: 1.25rem;
+    overflow: hidden;
     border-block-end: 1px solid var(--landing-edge);
+    background:
+        radial-gradient(18rem 12rem at 100% 0%, color-mix(in srgb, var(--landing-ambient-gold) 20%, transparent), transparent 72%),
+        var(--landing-surface-sunken);
 }
 
-.program-row--open .program-row__header {
-    background-color: var(--landing-surface-sunken);
+.program-row--open .program-row__banner {
+    background:
+        radial-gradient(18rem 12rem at 100% 0%, color-mix(in srgb, var(--landing-ambient-green) 34%, transparent), transparent 72%),
+        var(--landing-surface-sunken);
+}
+
+.program-row__mark {
+    position: absolute;
+    inset-block-start: -0.75rem;
+    inset-inline-end: -0.75rem;
+    width: 7.5rem;
+    height: 7.5rem;
+    color: var(--landing-accent);
+    opacity: 0.14;
+    rotate: 12deg;
+    pointer-events: none;
+}
+
+/* Each program draws its own length: one stop per recorded year, then completion. */
+.program-path {
+    display: flex;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.program-path li {
+    position: relative;
+    flex: 1 1 0;
+}
+
+.program-path li:not(.program-path__end)::after {
+    content: '';
+    position: absolute;
+    inset-block-start: calc(50% - 1px);
+    inset-inline: 1.75rem 0;
+    height: 2px;
+    background-color: color-mix(in srgb, var(--landing-accent) 45%, var(--landing-surface-sunken));
+}
+
+.program-path__end {
+    flex: none !important;
+}
+
+.program-path span {
+    display: grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    background-color: var(--landing-accent-soft);
+    color: var(--landing-accent);
+    font-size: 0.8125rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+.program-path__end span {
+    background-color: var(--landing-accent);
+    color: var(--landing-surface);
+}
+
+.program-path .tala-public-icon {
+    width: 1rem;
+    height: 1rem;
 }
 
 .program-row__body {
@@ -2642,17 +3315,13 @@ html.has-program-filter-js .program-filters__submit {
 }
 
 .program-duration {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
+    margin: 0;
     color: var(--tala-ink);
-    font-size: 0.8125rem;
-    font-weight: 600;
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1;
     font-variant-numeric: tabular-nums;
-}
-
-.program-duration .tala-public-icon {
-    color: var(--landing-accent);
 }
 
 .program-availability {
@@ -2677,9 +3346,10 @@ html.has-program-filter-js .program-filters__submit {
 .program-row__title {
     margin: 0.125rem 0 0;
     color: var(--tala-ink);
-    font-size: 1.0625rem;
-    font-weight: 600;
-    line-height: 1.35;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+    line-height: 1.3;
     text-wrap: pretty;
 }
 
@@ -2697,14 +3367,11 @@ html.has-program-filter-js .program-filters__submit {
 }
 
 .program-row__footer {
-    padding: 0.75rem 1.25rem;
-    background-color: var(--landing-surface-sunken);
-    border-block-start: 1px solid var(--landing-edge);
+    padding: 0 1.25rem 1.25rem;
 }
 
 .program-read-more {
-    font-size: 0.875rem;
-    min-height: 2rem;
+    width: 100%;
 }
 
 .program-read-more .tala-public-icon {
@@ -2717,29 +3384,11 @@ html.has-program-filter-js .program-filters__submit {
 
 .program-empty {
     grid-column: 1 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.875rem 1.25rem;
-    padding: 1.25rem 1.375rem;
-    color: var(--tala-muted);
+    list-style: none;
 }
 
 .program-empty[hidden] {
     display: none;
-}
-
-.program-empty__copy {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.625rem;
-    min-width: 0;
-}
-
-.program-empty .tala-public-icon {
-    margin-block-start: 0.1875rem;
-    color: var(--landing-accent);
 }
 
 .program-detail-modal .program-facts {
@@ -2798,34 +3447,6 @@ html.has-program-filter-js .program-filters__submit {
     min-width: 0;
 }
 
-.faq-help {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 1rem 1.25rem;
-    padding: 1.5rem;
-}
-
-.faq-help__mark {
-    width: 2.25rem;
-    height: 2.25rem;
-    color: var(--landing-gold);
-    align-self: start;
-}
-
-.faq-help__copy {
-    min-width: 0;
-    color: var(--tala-muted);
-}
-
-.faq-help__title {
-    color: var(--tala-ink);
-    font-size: 1.25rem;
-    font-weight: 700;
-    line-height: 1.3;
-    margin: 0 0 0.25rem;
-}
-
 .accordion-custom {
     display: grid;
     gap: var(--tala-card-gap, 0.75rem);
@@ -2838,6 +3459,13 @@ html.has-program-filter-js .program-filters__submit {
     box-shadow: var(--landing-card-shadow);
     color: var(--tala-ink);
     overflow: hidden;
+}
+
+/* Bootstrap paints its dark chevron blue; mask it so it follows the school palette. */
+.accordion-custom .accordion-button::after {
+    background: currentColor;
+    -webkit-mask: var(--bs-accordion-btn-icon) center / contain no-repeat;
+    mask: var(--bs-accordion-btn-icon) center / contain no-repeat;
 }
 
 .accordion-custom .accordion-button {
@@ -3590,6 +4218,16 @@ html.has-program-filter-js .program-filters__submit {
     gap: 0.625rem;
 }
 
+@media (max-width: 36rem) {
+    .footer-top-actions {
+        gap: 0.5rem;
+    }
+
+    .footer-top-actions > .btn {
+        padding-inline: clamp(0.25rem, 10vw - 1.75rem, 1.25rem);
+    }
+}
+
 .footer-navigation {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -4091,13 +4729,6 @@ html.has-program-filter-js .program-filters__submit {
         top: calc(var(--tala-navbar-height) + 1.5rem);
     }
 
-    .notices-list--grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .notices-list--grid .notice-row:nth-child(-n + 2) {
-        padding-block-start: 0.75rem;
-    }
 }
 
 @media (min-width: 62rem) {

@@ -11,7 +11,23 @@
             />
         </section>
     @else
+        @php
+            $returnEnrollmentTerm = $academicView === 'plan'
+                ? ($this->enrollmentTerm ?: (request()->integer('enrollmentTerm') ?: null))
+                : null;
+            $returnEnrollmentUrl = $returnEnrollmentTerm
+                ? \App\Filament\Student\Pages\Enrollment::getUrl(['term' => $returnEnrollmentTerm], panel: 'student')
+                : null;
+            $showAcademicGuidance = ! ($isCompletedStudent ?? false);
+        @endphp
         <div @class(['student-academics student-academic-reading', 'student-academic-record' => $academicView === 'record'])>
+            @if ($returnEnrollmentUrl !== null)
+                <div class="student-plan-return-bar">
+                    <x-filament::button tag="a" size="sm" color="gray" outlined :href="$returnEnrollmentUrl" icon="heroicon-o-arrow-left">
+                        Return to enrollment
+                    </x-filament::button>
+                </div>
+            @endif
             <x-tala-navigation label="Grades sections" stretch class="student-workspace-nav">
                 <x-filament::tabs.item
                     tag="a"
@@ -54,7 +70,7 @@
                         $planPercent = $planTotalUnits > 0 ? (int) round($planCompletedUnits / $planTotalUnits * 100) : 0;
                         $planHasProgress = $planCompletedUnits > 0 || $planRows->contains('status', 'In progress');
                         $planFollowUps = $planRows->where('status', 'Deficient')->values();
-                        $planNeedsAdvising = $effect['needs_attention'] || $planFollowUps->isNotEmpty();
+                        $planNeedsAdvising = $showAcademicGuidance && ($effect['needs_attention'] || $planFollowUps->isNotEmpty());
                         $planFollowUpHeading = match (true) {
                             in_array($effect['effect'], ['BLOCKED', 'PENDING_DECISION'], true), $effect['context_state'] === 'ambiguous' => $effect['label'],
                             $planFollowUps->count() === 1 => ($planFollowUps->first()['curriculum_entry']->courseSpecification?->title ?? 'One subject').' needs follow-up',
@@ -79,13 +95,6 @@
                         $planOpenIndex = $planOpenIndex === false ? $planYears->search(fn (array $planYear): bool => $planYear['active']) : $planOpenIndex;
                         $planOpenIndex = $planOpenIndex === false ? $planYears->search(fn (array $planYear): bool => ! $planYear['complete']) : $planOpenIndex;
                         $planOpenIndex = $planOpenIndex === false ? 0 : $planOpenIndex;
-                        $planCurrentLabels = $planYears->where('current', true)->pluck('label');
-                    @endphp
-                    @php
-                        $returnEnrollmentTerm = $this->enrollmentTerm ?: (request()->integer('enrollmentTerm') ?: null);
-                        $planEnrollmentUrl = $returnEnrollmentTerm
-                            ? \App\Filament\Student\Pages\Enrollment::getUrl(['term' => $returnEnrollmentTerm], panel: 'student')
-                            : $enrollmentUrl;
                     @endphp
                     @if ($planNeedsAdvising)
                         @include('filament.student.pages.academic-guidance', [
@@ -100,7 +109,7 @@
                     @endif
                     <section class="tala-task-surface student-card--two-tone student-plan-overview" aria-label="Program and study plan progress">
                         <div class="student-card__body">
-                            <div class="student-academic-reading-grid" style="align-items: center;">
+                            <div class="student-academic-reading-grid student-plan-overview-grid">
                                 <div class="student-plan-overview-program">
                                     <h2>{{ $studyContext['program_name'] ?? 'Program unavailable' }}</h2>
                                     @if ($studyContext['is_official'])
@@ -117,14 +126,9 @@
                                 </div>
                                 <div class="student-plan-overview-progress">
                                     <p><strong>{{ $planCompletedUnits }}</strong>@if ($planTotalUnits > 0) of <strong>{{ $planTotalUnits }}</strong>@endif units completed</p>
-                                    @if ($planTotalUnits > 0)<div class="student-tile-bar" role="img" aria-label="{{ $planPercent }} percent of curriculum units completed"><span style="inline-size: {{ $planPercent }}%"></span></div>@endif
+                                    @if ($planTotalUnits > 0)<div class="student-tile-bar" role="progressbar" aria-valuenow="{{ $planPercent }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ $planPercent }} percent of curriculum units completed"><span style="inline-size: {{ $planPercent }}%"></span></div>@endif
                                 </div>
                             </div>
-                        </div>
-                        <div class="student-card__footer" style="justify-content: flex-end;">
-                            <x-filament::button tag="a" size="sm" color="gray" outlined :href="$planEnrollmentUrl" :icon="$returnEnrollmentTerm ? 'heroicon-o-arrow-left' : 'heroicon-o-clipboard-document-check'">
-                                {{ $returnEnrollmentTerm ? 'Return to enrollment' : 'View enrollment' }}
-                            </x-filament::button>
                         </div>
                     </section>
                     @if ($totals = $curriculum['checklist_totals'] ?? null)
@@ -132,45 +136,57 @@
                             $completedCount = (int) $totals['passed'] + (int) ($totals['pre_tala'] ?? 0) + (int) ($totals['credited'] ?? 0);
                             $followUpCount = (int) $totals['failed'] + (int) $totals['dropped'];
                             $completedMeta = ($totals['pre_tala'] ?? 0) > 0
-                                ? 'Passed at SIA: '.$totals['passed'].' · Pre-TALA: '.$totals['pre_tala'].' · Transfer / credited: '.($totals['credited'] ?? 0)
-                                : 'Passed at SIA: '.$totals['passed'].' · Transfer / credited: '.($totals['credited'] ?? 0);
+                                ? 'SIA: '.$totals['passed'].' · Pre-TALA: '.$totals['pre_tala'].' · Credited: '.($totals['credited'] ?? 0)
+                                : 'SIA: '.$totals['passed'].' · Credited: '.($totals['credited'] ?? 0);
                             $remainingMeta = ($totals['in_progress'] ?? 0) > 0
-                                ? 'In progress: '.$totals['in_progress'].' · Not yet taken: '.$totals['not_taken']
+                                ? 'In progress: '.$totals['in_progress'].' · Not taken: '.$totals['not_taken']
                                 : 'Not yet taken: '.$totals['not_taken'];
-                            $planKpis = [
+                            $followUpMeta = $followUpCount > 0
+                                ? 'Failed: '.$totals['failed'].' · Dropped/INC: '.$totals['dropped']
+                                : 'No retakes or open INC';
+                            $planSummaryItems = [
                                 [
                                     'label' => 'Total subjects',
                                     'value' => $totals['total'],
-                                    'meta' => 'Full curriculum checklist',
-                                    'icon' => 'heroicon-o-book-open',
+                                    'meta' => 'Full checklist',
                                     'tone' => 'default',
                                 ],
                                 [
                                     'label' => 'Completed',
                                     'value' => $completedCount,
                                     'meta' => $completedMeta,
-                                    'icon' => 'heroicon-o-check-circle',
                                     'tone' => $completedCount > 0 ? 'success' : 'default',
                                 ],
                                 [
                                     'label' => 'Remaining',
                                     'value' => $totals['remaining'],
                                     'meta' => $remainingMeta,
-                                    'icon' => 'heroicon-o-clock',
                                     'tone' => 'default',
                                 ],
                                 [
                                     'label' => 'Needs follow-up',
                                     'value' => $followUpCount,
-                                    'meta' => 'Failed – retake: '.$totals['failed'].' · Dropped or INC: '.$totals['dropped'],
-                                    'icon' => 'heroicon-o-exclamation-triangle',
+                                    'meta' => $followUpMeta,
                                     'tone' => $followUpCount > 0 ? ($totals['failed'] > 0 ? 'danger' : 'warning') : 'default',
                                 ],
                             ];
                         @endphp
-                        <x-tala-kpi-strip :items="$planKpis" aria-label="Subject checklist summary" />
+                        <section class="tala-task-surface student-plan-summary-strip" aria-label="Subject checklist summary">
+                            <dl class="student-plan-summary-strip__grid">
+                                @foreach ($planSummaryItems as $summaryItem)
+                                    <div @class([
+                                        'student-plan-summary-item',
+                                        'student-plan-summary-item--'.$summaryItem['tone'] => $summaryItem['tone'] !== 'default',
+                                    ])>
+                                        <dt class="student-plan-summary-item__label">{{ $summaryItem['label'] }}</dt>
+                                        <dd class="student-plan-summary-item__value">{{ $summaryItem['value'] }}</dd>
+                                        <dd class="student-plan-summary-item__meta">{{ $summaryItem['meta'] }}</dd>
+                                    </div>
+                                @endforeach
+                            </dl>
+                        </section>
                     @endif
-                    <div class="student-plan-years" style="display: grid; gap: var(--tala-card-gap, 12px); min-inline-size: 0;" x-data="{ planYear: {{ $planOpenIndex }} }">
+                    <div class="student-plan-years" x-data="{ planYear: {{ $planOpenIndex }} }">
                         @if (! $planHasProgress)
                             <p class="student-plan-lead">
                                 <x-filament::icon icon="heroicon-o-map" aria-hidden="true" />
@@ -178,24 +194,26 @@
                             </p>
                         @endif
                         @if ($planYears->count() > 1)
-                            <ol class="student-plan-year-tabs" aria-label="Curriculum years">
+                            <ol class="student-plan-year-tabs" aria-label="Curriculum years" role="tablist">
                                 @foreach ($planYears as $planIndex => $planYear)
                                     <li>
                                         <button
                                             type="button"
+                                            role="tab"
                                             @class(['student-plan-year-tab', 'is-active' => $planIndex === $planOpenIndex])
                                             x-on:click="planYear = {{ $planIndex }}; $el.scrollIntoView({ block: 'nearest', inline: 'nearest' })"
                                             x-bind:class="{ 'is-active': planYear === {{ $planIndex }} }"
-                                            x-bind:aria-current="planYear === {{ $planIndex }} ? 'step' : false"
-                                            @if ($planIndex === $planOpenIndex) aria-current="step" @endif
+                                            x-bind:aria-selected="planYear === {{ $planIndex }} ? 'true' : 'false'"
+                                            aria-selected="{{ $planIndex === $planOpenIndex ? 'true' : 'false' }}"
+                                            aria-controls="student-plan-year-panel-{{ $planIndex }}"
                                         >
-                                            <span style="display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; inline-size: 100%;">
-                                                <span style="font-size: 0.9375rem; font-weight: 700; line-height: 1.3;">{{ $planYear['label'] }}</span>
+                                            <span class="student-plan-year-tab__top">
+                                                <span class="student-plan-year-tab__label">{{ $planYear['label'] }}</span>
                                                 @if ($planYear['current'])
                                                     <x-filament::badge color="success" size="sm">{{ $studyContext['is_official'] ? 'Current' : 'Provisional' }}</x-filament::badge>
                                                 @endif
                                             </span>
-                                            <span style="font-size: 0.75rem; line-height: 1.4; color: var(--tala-muted); font-variant-numeric: tabular-nums;">{{ $planYear['done'] }} of {{ $planYear['total'] }} completed</span>
+                                            <span class="student-plan-year-tab__meta">{{ $planYear['done'] }} of {{ $planYear['total'] }} completed</span>
                                         </button>
                                     </li>
                                 @endforeach
@@ -205,26 +223,37 @@
                             @php
                                 $planYear = $planYears[$loop->index];
                             @endphp
-                            <section class="student-plan-year" aria-labelledby="student-plan-year-{{ $loop->index }}" x-show="planYear === {{ $loop->index }}" @if ($loop->index !== $planOpenIndex) x-cloak @endif>
-                                <header class="student-record-year-heading">
-                                    <div class="student-record-year-title-group">
-                                        <span class="student-record-year-kicker">Curriculum year</span>
-                                        <h2 id="student-plan-year-{{ $loop->index }}" class="student-record-year-label">{{ $planYear['label'] }}</h2>
-                                    </div>
-                                    <p style="margin: 0; font-size: 0.875rem; color: var(--tala-muted); font-variant-numeric: tabular-nums;">
-                                        {{ $planYear['done'] }} of {{ $planYear['total'] }} {{ $planYear['total'] === 1 ? 'subject' : 'subjects' }} completed{{ $planYear['current'] ? ($studyContext['is_official'] ? ' · Your current year' : ' · Provisional standing') : '' }}
-                                    </p>
-                                </header>
-                                <div style="display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--tala-card-gap, 12px);">
+                            <section
+                                id="student-plan-year-panel-{{ $loop->index }}"
+                                class="student-plan-year"
+                                role="tabpanel"
+                                aria-labelledby="student-plan-year-{{ $loop->index }}"
+                                x-show="planYear === {{ $loop->index }}"
+                                @if ($loop->index !== $planOpenIndex) x-cloak @endif
+                            >
+                                @if ($planYears->count() > 1)
+                                    <h2 id="student-plan-year-{{ $loop->index }}" class="sr-only">{{ $planYear['label'] }}</h2>
+                                @else
+                                    <header class="student-record-year-heading">
+                                        <div class="student-record-year-title-group">
+                                            <span class="student-record-year-kicker">Curriculum year</span>
+                                            <h2 id="student-plan-year-{{ $loop->index }}" class="student-record-year-label">{{ $planYear['label'] }}</h2>
+                                        </div>
+                                        <p class="student-record-year-meta">
+                                            {{ $planYear['done'] }} of {{ $planYear['total'] }} {{ $planYear['total'] === 1 ? 'subject' : 'subjects' }} completed{{ $planYear['current'] ? ($studyContext['is_official'] ? ' · Your current year' : ' · Provisional standing') : '' }}
+                                        </p>
+                                    </header>
+                                @endif
+                                <div class="student-plan-terms-list">
                                     @foreach ($termGroups as $termLabel => $rows)
                                         @php
                                             $termUnits = (float) $rows->sum(fn (array $row): float => (float) $row['curriculum_entry']->courseSpecification?->credit_units);
                                         @endphp
                                         <section class="tala-task-surface student-card--two-tone student-plan-term-card">
-                                            <div class="student-card__body" style="padding-block: 0.875rem;">
-                                                <div style="display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.375rem 0.75rem;">
-                                                    <h3 style="margin: 0; font-size: 1.0625rem; font-weight: 700; line-height: 1.3; color: var(--tala-text);">{{ $termLabel ?: 'Term not recorded' }}</h3>
-                                                    <span style="font-size: 0.8125rem; color: var(--tala-muted); font-variant-numeric: tabular-nums;">
+                                            <div class="student-card__body student-plan-term-card__head">
+                                                <div class="student-plan-term-card__title-row">
+                                                    <h3 class="student-plan-term-card__title">{{ $termLabel ?: 'Term not recorded' }}</h3>
+                                                    <span class="student-plan-term-card__meta">
                                                         {{ $rows->count() }} {{ $rows->count() === 1 ? 'subject' : 'subjects' }} · {{ $termUnits }} {{ $termUnits == 1.0 ? 'unit' : 'units' }}
                                                     </span>
                                                 </div>
@@ -234,8 +263,8 @@
                                                     <thead>
                                                         <tr>
                                                             <th scope="col">Subject</th>
-                                                            <th scope="col" class="tala-data-table-number" style="inline-size: 6.5rem;">Units</th>
-                                                            <th scope="col" style="inline-size: 17rem;">Status</th>
+                                                            <th scope="col" class="tala-data-table-number student-plan-col-units">Units</th>
+                                                            <th scope="col" class="student-plan-col-status">Status</th>
                                                         </tr>
                                                     </thead>
                                                     <tbody>
@@ -290,8 +319,8 @@
                                                                     @endif
                                                                 </th>
                                                                 <td class="tala-data-table-number">{{ (float) $row['curriculum_entry']->courseSpecification?->credit_units }} units</td>
-                                                                <td data-checklist-state="{{ $checklistState }}">
-                                                                    <x-filament::badge :color="$badgeColor" :icon="$badgeIcon" size="sm" style="max-inline-size: 100%; white-space: normal; text-align: start;">
+                                                                <td class="student-plan-status-cell" data-checklist-state="{{ $checklistState }}">
+                                                                    <x-filament::badge :color="$badgeColor" :icon="$badgeIcon" size="sm" class="student-plan-status-badge">
                                                                         {{ $badgeLabel }}
                                                                     </x-filament::badge>
                                                                 </td>
@@ -305,13 +334,13 @@
                                 </div>
                             </section>
                         @endforeach
-                        <footer class="student-plan-note" style="border-block-start: 0; padding-block-start: 0.25rem;">
+                        <footer class="student-plan-note student-plan-note--compact">
                             <p>Completed units include released passing results and approved credits.</p>
                             <p>The Registrar maintains your curriculum evaluation and confirms your next subject selection.</p>
                         </footer>
                     </div>
                 @else
-                    @if ($effect['needs_attention'])
+                    @if ($showAcademicGuidance && $effect['needs_attention'])
                         @include('filament.student.pages.academic-guidance', [
                             'enrollmentUrl' => null,
                             'actionUrl' => null,
@@ -328,12 +357,12 @@
                     </section>
                 @endif
                 @if ($competencyRequirements->isNotEmpty())
-                    <section class="tala-task-surface student-card--two-tone" aria-labelledby="student-external-qualifications">
-                        <div class="student-card__body" style="padding-block: 0.875rem;">
-                            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem;">
+                    <section class="tala-task-surface student-card--two-tone student-plan-external-card" aria-labelledby="student-external-qualifications">
+                        <div class="student-card__body student-plan-external-head">
+                            <div class="student-plan-external-head__row">
                                 <div>
                                     <h2 id="student-external-qualifications">External qualifications</h2>
-                                    <p class="student-academic-secondary" style="margin-block-start: 0.125rem;">Qualifications tracked in your curriculum and their current verified status.</p>
+                                    <p class="student-academic-secondary student-plan-external-head__subtitle">Qualifications tracked in your curriculum and their current verified status.</p>
                                 </div>
                                 @if ($competencyRequirements->contains(fn ($requirement) => $requirement->currentResult !== null))
                                     <x-filament::button tag="a" size="sm" color="gray" outlined :href="static::getUrl(panel: 'student').'#external-assessment-history'" icon="heroicon-o-clock">View assessment history</x-filament::button>
@@ -346,7 +375,7 @@
                                     <tr>
                                         <th scope="col">Qualification</th>
                                         <th scope="col">Requirement</th>
-                                        <th scope="col" style="inline-size: 17rem;">Status</th>
+                                        <th scope="col" class="student-plan-col-status">Status</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -378,8 +407,8 @@
                                                 @endif
                                             </th>
                                             <td>{{ $requiredForCompletion ? 'Required for graduation' : 'Tracked only' }}</td>
-                                            <td>
-                                                <x-filament::badge :color="$extBadgeColor" :icon="$extBadgeIcon" size="sm" style="max-inline-size: 100%; white-space: normal; text-align: start;">
+                                            <td class="student-plan-status-cell">
+                                                <x-filament::badge :color="$extBadgeColor" :icon="$extBadgeIcon" size="sm" class="student-plan-status-badge">
                                                     {{ \App\Models\ExternalCompetencyResult::outcomeLabel($result?->outcome) }}
                                                 </x-filament::badge>
                                             </td>
@@ -390,13 +419,13 @@
                         </div>
                         @if ($competencyRequirements->contains('treatment', \App\Models\ExternalCompetencyRequirement::TreatmentTrackedOnly))
                             <div class="student-card__footer">
-                                <p class="student-academic-note" style="padding-block-start: 0;">Qualifications marked “Tracked only” are for reference and do not affect enrollment or graduation.</p>
+                                <p class="student-academic-note student-academic-note--flush">Qualifications marked “Tracked only” are for reference and do not affect enrollment or graduation.</p>
                             </div>
                         @endif
                     </section>
                 @endif
             @elseif ($academicView === 'record')
-                @if ($effect['needs_attention'])
+                @if ($showAcademicGuidance && $effect['needs_attention'])
                     @include('filament.student.pages.academic-guidance', [
                         'enrollmentUrl' => null,
                         'actionUrl' => null,
@@ -405,7 +434,6 @@
                     ])
                 @endif
                 @if ($results->whereNotNull('outcome_source')->isEmpty() && $historicalResults->isEmpty())
-                    <div class="student-record-context"><strong>{{ $studyContext['program_name'] ?? 'Program not recorded' }}</strong><span>{{ trim($student->first_name.' '.$student->last_name) }}</span></div>
                     <section class="student-record-empty tala-task-surface">
                         <x-servitech-empty-state illustrated heading="No released results yet" description="Results appear after the Registrar releases them.">
                             <x-filament::button tag="a" :href="static::getUrl(['view' => 'plan'], panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
@@ -414,6 +442,7 @@
                 @else
                     @php
                         $recordIncomplete = $results->where('result', 'INC');
+                        $hasOverdueInc = $recordIncomplete->contains(fn (array $inc): bool => ($inc['inc_state'] ?? null) === \App\Actions\Grades\IncDeadlineService::StateCompletionOverdue);
                     @endphp
                     <div class="student-record-summary-row">
                     <section class="student-plan-overview student-record-masthead" aria-label="Grades summary">
@@ -454,10 +483,10 @@
 
                     @if ($recordIncomplete->isNotEmpty())
                         <section class="student-record-inc" aria-label="Incomplete results and next steps">
-                            <x-filament::icon icon="heroicon-o-exclamation-triangle" />
+                            <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
                             <div>
                                 <h2>{{ $recordIncomplete->count() === 1 ? ($recordIncomplete->first()['course_specification']?->title ?? 'Subject') : $recordIncomplete->count().' incomplete subjects' }}</h2>
-                                <p class="student-record-inc-status">INC completion {{ ($recordIncomplete->first()['inc_state'] ?? null) === \App\Actions\Grades\IncDeadlineService::StateCompletionOverdue ? 'overdue' : 'pending' }}</p>
+                                <p class="student-record-inc-status">INC completion {{ $hasOverdueInc ? 'overdue' : 'pending' }}</p>
 
                             </div>
                             @if ($recordIncomplete->count() === 1 && $recordIncomplete->first()['event']?->inc_completion_note)
@@ -466,9 +495,9 @@
                                 <x-supporting-details class="student-record-inc-details">
                                     <x-slot:summary>
                                         @if ($recordIncomplete->count() === 1 && ($recordIncomplete->first()['inc_deadline'] ?? null))
-                                            <span class="student-record-inc-deadline"><x-filament::icon icon="heroicon-o-calendar-days" /><time datetime="{{ $recordIncomplete->first()['inc_deadline']->toDateString() }}">{{ $recordIncomplete->first()['inc_deadline']->format('M j, Y') }}</time></span>
+                                            <span class="student-record-inc-deadline"><x-filament::icon icon="heroicon-o-calendar-days" aria-hidden="true" /><span class="sr-only">Deadline: </span><time datetime="{{ $recordIncomplete->first()['inc_deadline']->toDateString() }}">{{ $recordIncomplete->first()['inc_deadline']->format('M j, Y') }}</time></span>
                                         @endif
-                                        <span class="student-record-inc-toggle">View INC details<x-filament::icon icon="heroicon-m-chevron-down" /></span>
+                                        <span class="student-record-inc-toggle">View INC details<x-filament::icon icon="heroicon-m-chevron-down" aria-hidden="true" /></span>
                                     </x-slot:summary>
                                     @foreach ($recordIncomplete as $incomplete)
                                         @if ($recordIncomplete->count() > 1)<h3>{{ $incomplete['course_specification']?->title }}</h3>@endif
@@ -487,7 +516,7 @@
                                 <header class="student-record-year-heading">
                                     <div class="student-record-year-title-group">
                                         <span class="student-record-year-kicker">Academic year</span>
-                                        <p class="student-record-year-label">{{ $yearGroup['label'] }}</p>
+                                        <h2 class="student-record-year-label">{{ $yearGroup['label'] }}</h2>
                                     </div>
                                     <dl class="student-record-year-gwa">
                                         <dt>Academic Year GWA</dt>
@@ -508,7 +537,7 @@
                                     @endphp
                                     <section class="student-record-term">
                                         <header class="student-record-term-heading">
-                                            <div><h2>{{ $period['label'] }}</h2>@if (filled($period['subtitle']))<p>{{ $period['subtitle'] }}</p>@endif</div>
+                                            <div><h3>{{ $period['label'] }}</h3>@if (filled($period['subtitle']))<p>{{ $period['subtitle'] }}</p>@endif</div>
                                             <div class="student-record-term-average"><x-academic-average :$average compact /></div>
                                         </header>
                                         <div class="tala-data-table-scroll student-academic-table-wrap" role="region" aria-label="{{ $period['label'] }} grades" tabindex="0"><table class="tala-data-table student-academic-table"><thead><tr><th scope="col">Subject</th><th scope="col">Units</th><th scope="col">Grades</th></tr></thead><tbody>
@@ -571,13 +600,49 @@
                 @endphp
                 <div class="student-graduation-records">
                 @if ($completion['conferral'])
-                    <section class="student-degree-summary"><h2>{{ $completion['conferral']->degree_name }}</h2><p>{{ $completion['conferral']->conferred_on ? 'Conferred '.$completion['conferral']->conferred_on->format('M j, Y') : 'External graduation date not recorded' }}</p><p class="student-academic-note">Recorded by the Registrar {{ $completion['conferral']->recorded_at?->format('M j, Y') }}.</p></section>
+                    <section class="tala-task-surface student-card--two-tone student-graduation-summary" aria-labelledby="graduation-degree-heading">
+                        <div class="student-card__body">
+                            <h2 id="graduation-degree-heading">{{ $completion['conferral']->degree_name }}</h2>
+                            <p class="student-graduation-summary__date">{{ $completion['conferral']->conferred_on ? 'Conferred '.$completion['conferral']->conferred_on->format('M j, Y') : 'External graduation date not recorded' }}</p>
+                        </div>
+                        <div class="student-card__footer">
+                            <p class="student-academic-note student-academic-note--flush">Recorded by the Registrar {{ $completion['conferral']->recorded_at?->format('M j, Y') }}.</p>
+                        </div>
+                    </section>
                 @endif
                 @if ($earlierConferrals->isNotEmpty())
-                    <details class="learner-disclosure"><summary>Earlier degree records</summary><div><ol class="student-record-timeline">@foreach ($earlierConferrals as $conferral)<li><strong>{{ $conferral->degree_name }}</strong>@if($conferral->conferred_on)<time datetime="{{ $conferral->conferred_on->toDateString() }}">{{ $conferral->conferred_on->format('M j, Y') }}</time>@else<span>External graduation date not recorded</span>@endif</li>@endforeach</ol></div></details>
+                    <x-supporting-details summary="Earlier degree records ({{ $earlierConferrals->count() }})" class="student-graduation-disclosure">
+                        <ol class="tala-record-timeline">
+                            @foreach ($earlierConferrals as $conferral)
+                                <li class="tala-record-timeline-item">
+                                    <strong>{{ $conferral->degree_name }}</strong>
+                                    @if ($conferral->conferred_on)
+                                        <time datetime="{{ $conferral->conferred_on->toDateString() }}">{{ $conferral->conferred_on->format('M j, Y') }}</time>
+                                    @else
+                                        <span>External graduation date not recorded</span>
+                                    @endif
+                                </li>
+                            @endforeach
+                        </ol>
+                    </x-supporting-details>
                 @endif
                 @if ($graduationApplications->isNotEmpty())
-                    <section class="student-record-section"><h2>Application history</h2><ol class="student-record-timeline">@foreach ($graduationApplications as $application)<li><time datetime="{{ $application->applied_at->toDateString() }}">{{ $application->applied_at->format('M j, Y') }}</time><strong>{{ match ($application->state) { \App\Models\GraduationApplication::StateActive => 'On file', \App\Models\GraduationApplication::StateCorrected => 'Corrected record', default => str($application->state)->replace('_', ' ')->headline() } }}</strong></li>@endforeach</ol></section>
+                    <section class="tala-task-surface student-card--two-tone student-graduation-applications" aria-labelledby="graduation-applications-heading">
+                        <div class="student-card__body">
+                            <h2 id="graduation-applications-heading" class="student-record-heading">
+                                <x-filament::icon icon="heroicon-o-document-text" aria-hidden="true" />
+                                <span>Application history</span>
+                            </h2>
+                            <ol class="tala-record-timeline student-graduation-timeline">
+                                @foreach ($graduationApplications as $application)
+                                    <li class="tala-record-timeline-item">
+                                        <time datetime="{{ $application->applied_at->toDateString() }}">{{ $application->applied_at->format('M j, Y') }}</time>
+                                        <strong>{{ match ($application->state) { \App\Models\GraduationApplication::StateActive => 'On file', \App\Models\GraduationApplication::StateCorrected => 'Corrected record', default => str($application->state)->replace('_', ' ')->headline() } }}</strong>
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </div>
+                    </section>
                 @endif
                 <p class="student-academic-note">These records are maintained by the Registrar. Contact the Registrar about corrections.</p>
                 @if ($this->resendCompletionUpdateAction->isVisible()){{ $this->resendCompletionUpdateAction }}@endif

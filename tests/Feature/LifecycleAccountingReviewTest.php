@@ -235,7 +235,7 @@ class LifecycleAccountingReviewTest extends TestCase
         Livewire::actingAs($learner)->test(Finance::class)
             ->assertSee('Accounting is reviewing a student change')
             ->assertSee($case->term->label)
-            ->assertSee('Account source unavailable')
+            ->assertSee('Your term account is not ready yet')
             ->assertDontSee('PRIVATE-MISSING-ACCOUNT-REASON')
             ->assertDontSee('FOREIGN-TERM-MUST-NOT-APPEAR')
             ->assertDontSee('PHP 0.00');

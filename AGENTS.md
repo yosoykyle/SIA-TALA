@@ -181,75 +181,36 @@ This project has domain-specific skills available in `**/skills/**`. You MUST ac
 
 </laravel-boost-guidelines>
 
-<TALA_ORCHESTRATOR_ROUTER>
-<!-- TALA Workflow Router: Governs agent execution boundaries, domain authorities, and lifecycle state across all environments -->
+<TALA_WORKFLOW>
+<!-- TALA Repository Workflow: Portable authority, permission boundaries, and verification rules for any agent or mode -->
 
-<authorities>
-<!-- Orthogonal Domain Authorities: Each authority owns a distinct aspect of the project -->
-1. Product Behavior & Policies: PRD modules (`00_Project_Documents/prd_modules/`).
-2. User Interface & Role Surfaces: UI Surface Blueprint (`00_Project_Documents/ui_surface_blueprint.md`).
-3. System Architecture & Boundaries: Architecture Specification (`00_Project_Documents/architecture_specification.md`).
-4. Working Technical Reality: Passing test suites, live codebase, and active schema.
-5. Task Scope & Acceptance: The active GitHub Issue (or direct user prompt for untracked work).
-6. Workflow Governance & Boundaries: TALA Orchestrator Protocol (`00_Project_Documents/TALA-Orchestrator-Protocol.md`) and this Router.
-7. Framework & Ecosystem Standards: The `<laravel-boost-guidelines>` block above.
+Read [`00_Project_Documents/TALA-Development-Workflow.md`](00_Project_Documents/TALA-Development-Workflow.md) for full details.
 
-*Conflict Resolution: If canonical documentation conflicts with proven, passing code, report the discrepancy before modifying working code. PRDs own product behavior; UI blueprint owns UI/roles; architecture owns deployment/integration boundaries; GitHub Issue owns task scope/status but never overrides product authority; GitHub Projects is a view, not a second task database.*
-</authorities>
+## Authority Order
+1. Product Vision & Visuals: `PRODUCT.md`, `DESIGN.md`
+2. Product Behavior & Policies: `00_Project_Documents/prd_modules/` (`00`–`06`)
+3. User Interface & Role Surfaces: `00_Project_Documents/ui_surface_blueprint.md`
+4. System & Integration Boundaries: `00_Project_Documents/architecture_specification.md`
+5. Implementation Reality: Passing tests, live codebase, and active schema
+6. Task Scope: Active GitHub Issue (for tracked work) or direct user prompt
+7. Framework Standards: `<laravel-boost-guidelines>` above
 
-<workflow_boundaries>
-<!-- Boundaries define permissions; a request may explicitly authorize multiple phases without separate chat turns. -->
+If canonical docs conflict with proven, passing code, stop and report the discrepancy before modifying working code.
 
-Reuse a sufficient accepted Issue contract or direct task scope as the plan. Continue necessary inspection, implementation, verification, in-scope fixes, and review within the stated authorization. Commit, publication, Issue writes, isolation setup, merge, and deployment require their corresponding explicit authorization; multiple effects may be named in one request. Read-only requests remain read-only.
+## Permission Boundaries
+- `READ_ONLY` (`Plan`, `review`, `audit`, `diagnose`): Inspect files, Git/GitHub state, and read-only DB queries. No edits, commits, branches, pushes, or external mutations.
+- `LOCAL_EXECUTION` (`Implement`, `fix`, `change`, `proceed`): Bounded in-scope edits, running tests, fixing in-scope failures, formatting. No commits, pushes, branches, PRs, or deployments.
+- `COMPLETION_AND_PUBLISH` (`Commit`, `Complete #NN`, `Publish #NN`): Create bounded local commit(s); push solo work to `origin/main` or concurrent work to an Issue branch + PR (`Closes #NN`). Never force-push, merge PRs, or deploy without explicit authorization.
 
-<boundary name="READ_ONLY" triggers="Plan #NN, Review, Audit, Diagnosis, Derive">
-  <allowed>Read files, inspect git state, run read-only database queries, formulate implementation plans, draft issue contracts.</allowed>
-  <prohibited>No file modifications, no code generation into workspace, no git commits, no branch creation, no git push, no issue creation or mutations.</prohibited>
-</boundary>
+## Working Mode & Verification
+- **Mode-agnostic:** Work solo, in parallel swarms, or via any agent harness/mode the developer chooses.
+- **Git hygiene:** Solo untracked work operates directly on `main`. Tracked concurrent work uses a branch + PR.
+- **Verification:** Run the project formatter and affected tests (or link/diff checks for docs) to reach a clean, reviewable baseline. Final functional and UX acceptance belongs to humans (developers, QA, and clients).
 
-<boundary name="LOCAL_EXECUTION" triggers="Implement, Fix, Change, Proceed">
-  <allowed>Bounded edits to in-scope files, running tests, fixing in-scope failures, code formatting (Pint).</allowed>
-  <prohibited>No git commit, no git push, no implicit branch creation, no PR creation, no deployment, no file edits outside in-scope target files. Necessary concurrent isolation setup requires explicit authorization as defined by the protocol.</prohibited>
-</boundary>
-
-<boundary name="COMPLETION_AND_PUBLISH" triggers="Complete #NN, Publish #NN, Commit">
-  <allowed>
-    - Complete: Finishes any remaining bounded implementation and verification under the accepted contract; requires an all-Verified criterion ledger before creating exactly ONE bounded local commit. Reuse completed work and valid evidence.
-    - Publish (Solo Work on main): Pushes accepted commit range directly to origin/main after fresh, task-applicable local verification under Protocol Section 7 (including meaningful affected tests when behavior changes). Required CI must pass on the published commit before issue closure.
-    - Publish (Concurrent Work): Pushes issue branch and opens PR containing "Closes #NN".
-  </allowed>
-  <prohibited>Never force-push, never merge PRs without separate explicit authorization, never deploy, never mutate unrelated issues.</prohibited>
-</boundary>
-</workflow_boundaries>
-
-<github_projects_v2_automation>
-<!-- Alignment with GitHub Projects v2 ("TALA Development") lifecycle statuses -->
-- `Todo`: Newly created issues labeled `implementation` are automatically added to `Todo` by GitHub Project workflow automation.
-- `In Progress`: Set by the agent under authorized lifecycle writes when tracked `LOCAL_EXECUTION` or `Complete #NN` begins, when a coordination cycle is active, or while an open PR is under review.
-- `Done`: Set automatically by GitHub Project automation upon issue closure or linked PR merge.
-- `Canceled`: Set by the agent only upon explicit, authorized abandonment or supersession with recorded rationale.
-*Prohibition: Do not create custom statuses (e.g., 'In Review') or local shadow task queues. GitHub Projects is an issue view, not a second task database.*
-</github_projects_v2_automation>
-
-<task_modes>
-- Tracked Work (`#NN`): Read named GitHub Issue. Transitions through Todo -> In Progress -> Done.
-- Delegated executor reporting follows Protocol Section 1: finish and wait in the executor chat for owner hands-on review/refinements; report original work plus owner additions to the orchestrator only with explicit owner permission. Orchestrator remediation handback occurs only after that permitted return. An earlier automatic-return instruction is superseded; no status change or test result grants reporting permission.
-- Issues and PRDs are living records. The owner decides per case which orchestrator, executor or bounded helper may update which records; preserve authority ownership, history and the corresponding material-decision/write scope.
-- Clear Direct Work (Untracked): Solo work operates directly on primary checkout (`main`) without creating extra branches, worktrees, or GitHub Issues. Follows the same 3 permission boundaries above.
-- Task-applicable verification follows Protocol Section 7. For behavior-preserving changes, adequate affected tests satisfy verification without an extra test-only edit; add or update tests when changed behavior lacks coverage. This project-specific coverage rule qualifies the generic test-edit instruction in the generated Boost block.
-- Issue derivation follows the Protocol's Practical acceptance criteria section: use short, observable, bounded outcomes with feasible evidence. Verification establishes implementation readiness; owner/user/client acceptance of the actual experience follows Section 1. Reuse sufficient checks and avoid extra verification gates.
-- Compaction & Resumption: Re-anchor from recent messages, live git state, and issue comments before acting. Continue only within the authorized boundary.
-</task_modes>
-
-<human_gates>
-Stop and ask confirmation ONLY when the existing authorization does not settle:
-- A material product decision, authority conflict, or scope expansion.
-- An external write or isolation setup outside the explicitly authorized effects.
-- Destructive or hard-to-reverse operations.
-- Adding new package dependencies, credentials, or cloud infrastructure costs.
-- Structural architecture pivots that contradict established domain boundaries.
-- Merging pull requests or deploying to production.
-
-Do not ask again for an already explicit, applicable authorization. A material change to its scope or safety conditions requires a new decision. The protocol governs task-specific prerequisites, evidence reuse, and publication follow-through.
-</human_gates>
-</TALA_ORCHESTRATOR_ROUTER>
+## Human Gates
+Stop and ask before:
+- Material product decisions, authority conflicts, or scope expansions.
+- Unauthorized external writes (GitHub Issues/PRs, branches, pushes).
+- Destructive operations, new dependencies, credentials, or cloud costs.
+- Structural architecture pivots, merging PRs, or deploying to production.
+</TALA_WORKFLOW>

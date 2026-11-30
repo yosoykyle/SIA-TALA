@@ -12,8 +12,8 @@
                         <p class="student-finance-secondary">Choose a term to find its statements, payments and submitted receipts.</p>
                     </div>
                 </div>
-                <div class="student-card__table-flush student-academic-table-wrap" role="region" aria-label="Past term accounts" tabindex="0">
-                    <table class="tala-data-table student-academic-table">
+                <div class="student-card__table-flush tala-data-table-scroll student-academic-table-wrap student-finance-history-table-wrap" role="region" aria-label="Past term accounts" tabindex="0">
+                    <table class="tala-data-table student-academic-table student-finance-history-table">
                         <thead>
                             <tr>
                                 <th scope="col">Term</th>
@@ -58,10 +58,12 @@
             $hasPrintableStatement = $statementAssessment !== null
                 && ((float) $statementAssessment->total > 0 || $statementAssessment->lines->isNotEmpty());
             $earlierAssessments = $pastAccount->assessments->reject(fn ($assessment) => $assessment->is($statementAssessment));
+            $sortedPastPayments = $pastAccount->payments
+                ->sortByDesc(fn ($payment): int => ($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at)?->getTimestamp() ?? 0);
         @endphp
         <section class="tala-task-surface student-card--two-tone" aria-labelledby="past-term-heading">
             <div class="student-card__body">
-                <header class="student-finance-history-heading border-b border-[var(--tala-edge)] pb-3">
+                <header class="student-finance-history-heading">
                     <div>
                         <h2 id="past-term-heading">{{ collect([$pastAccount->term?->label ?? 'Term not recorded', $pastAccount->term?->academicYear?->label])->filter()->implode(' · ') }}</h2>
                         <p class="student-finance-secondary">Past payments and documents for this term.</p>
@@ -76,20 +78,19 @@
                     <div class="student-finance-history-activity">
                         <section aria-labelledby="past-payments">
                             <h3 id="past-payments">Payments</h3>
-                            @forelse ($pastAccount->payments as $payment)
+                            @forelse ($sortedPastPayments as $payment)
                                 <article class="student-finance-past-record">
                                     <div class="student-finance-history-record-heading">
                                         <h4>{{ $payment->state === \App\Models\Payment::StatePosted ? 'Verified payment' : 'Payment reversal' }}</h4>
-                                        <strong>{{ $money($payment->amount) }}</strong>
+                                        <strong class="student-finance-number">{{ $money($payment->amount) }}</strong>
                                     </div>
                                     <p>{{ $payment->channelDetailLabel() }} · {{ $date($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at) }}</p>
                                     @if ($payment->state === \App\Models\Payment::StatePosted)
-                                        <x-filament::link :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">View payment record</x-filament::link>
+                                        <x-filament::link :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::link>
                                     @endif
                                 </article>
                             @empty
                                 <x-servitech-empty-state
-                                    illustrated
                                     heading="No verified payments recorded"
                                     description="No verified payment is recorded for this term."
                                     heading-tag="h3"
@@ -119,23 +120,20 @@
                         @endif
 
                         @if ($earlierAssessments->isNotEmpty())
-                            <details class="learner-disclosure">
-                                <summary>Earlier statements</summary>
-                                <div>
-                                    @foreach ($earlierAssessments as $assessment)
-                                        <p><x-filament::link :href="route('finance.statement', $assessment)" target="_blank" rel="noopener">Statement{{ $assessment->created_at ? ' · '.$date($assessment->created_at) : '' }} · {{ $money($assessment->total) }}</x-filament::link></p>
-                                    @endforeach
-                                </div>
-                            </details>
+                            <x-supporting-details summary="Earlier statements ({{ $earlierAssessments->count() }})" class="student-finance-statements-disclosure" inset>
+                                @foreach ($earlierAssessments as $assessment)
+                                    <p><x-filament::link :href="route('finance.statement', $assessment)" target="_blank" rel="noopener">Statement{{ $assessment->created_at ? ' · '.$date($assessment->created_at) : '' }} · {{ $money($assessment->total) }}</x-filament::link></p>
+                                @endforeach
+                            </x-supporting-details>
                         @endif
                     </div>
 
                     @if ($pastAccount->coverages->isNotEmpty())
-                        <aside class="student-finance-history-assistance border border-[var(--tala-edge)]" aria-labelledby="past-sources">
+                        <aside class="student-finance-history-assistance" aria-labelledby="past-sources">
                             <h3 id="past-sources">Fee assistance</h3>
                             @foreach ($pastAccount->coverages as $coverage)
                                 <article class="student-finance-past-record">
-                                    <h4>{{ $coverage->safe_source_description }} · {{ $money($coverage->amount) }}</h4>
+                                    <h4>{{ $coverage->safe_source_description }} · <span class="student-finance-number">{{ $money($coverage->amount) }}</span></h4>
                                     <p>{{ str($coverage->state)->headline() }}@if ($coverage->effective_date) · {{ $coverage->effective_date->format('M j, Y') }}@endif</p>
                                     @if ($coverage->reversal_reason)
                                         <p>{{ $coverage->reversal_reason }}</p>
@@ -150,7 +148,7 @@
             <div class="student-card__footer">
                 <x-filament::button tag="a" wire:navigate color="gray" outlined icon="heroicon-o-arrow-left" :href="static::getUrl(['view' => 'history'], panel: 'student')">All past statements</x-filament::button>
                 @if ($hasPrintableStatement)
-                    <x-filament::button tag="a" color="gray" icon="heroicon-o-printer" :href="route('finance.statement', $statementAssessment)" target="_blank" rel="noopener">View statement</x-filament::button>
+                    <x-filament::button tag="a" color="gray" icon="heroicon-o-printer" :href="route('finance.statement', $statementAssessment)" target="_blank" rel="noopener">Open account statement</x-filament::button>
                 @endif
             </div>
         </section>

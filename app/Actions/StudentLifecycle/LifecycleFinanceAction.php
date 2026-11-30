@@ -2,6 +2,7 @@
 
 namespace App\Actions\StudentLifecycle;
 
+use App\Actions\Finance\AccountingNotificationService;
 use App\Models\OperationalEvent;
 use App\Models\StudentLifecycleChange;
 use App\Models\User;
@@ -16,7 +17,7 @@ class LifecycleFinanceAction
             return null;
         }
 
-        return OperationalEvent::query()->firstOrCreate(
+        $event = OperationalEvent::query()->firstOrCreate(
             [
                 'event_domain' => OperationalEvent::DomainOperations,
                 'external_id' => "lifecycle-accounting-review:{$change->id}",
@@ -41,5 +42,14 @@ class LifecycleFinanceAction
                 ],
             ],
         );
+
+        if ($event->wasRecentlyCreated && $change->enrollment !== null) {
+            app(AccountingNotificationService::class)->notifyLifecycleChangeForReview(
+                $change->enrollment,
+                StudentLifecycleChange::typeOptions()[$change->type] ?? 'status change',
+            );
+        }
+
+        return $event;
     }
 }

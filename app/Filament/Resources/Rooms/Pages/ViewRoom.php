@@ -25,6 +25,11 @@ class ViewRoom extends ViewRecord
         return [...$this->getTermPlanningPageClasses(), 'tala-room-detail'];
     }
 
+    public function getBreadcrumb(): string
+    {
+        return $this->isAcademicHeadPlanningReader() ? (string) $this->getTitle() : parent::getBreadcrumb();
+    }
+
     protected function getHeaderActions(): array
     {
         return [

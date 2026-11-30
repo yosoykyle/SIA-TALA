@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CurriculumVersions\Pages;
 
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
@@ -9,14 +10,12 @@ use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Support\Icons\Heroicon;
-use Livewire\Attributes\Url;
 
 class ListCurriculumVersions extends ListRecords
 {
-    protected static string $resource = CurriculumVersionResource::class;
+    use HasAcademicOversightReturn;
 
-    #[Url]
-    public ?int $oversightTermId = null;
+    protected static string $resource = CurriculumVersionResource::class;
 
     public function getTitle(): string
     {
@@ -31,9 +30,8 @@ class ListCurriculumVersions extends ListRecords
     public function getBreadcrumbs(): array
     {
         return [
-            CatalogCurriculaWorkbench::getUrl(array_filter([
-                'oversightTermId' => $this->oversightTermId,
-            ], fn (mixed $value): bool => $value !== null)) => 'Programs & Curricula',
+            ...($this->isAcademicHeadReader() ? $this->academicOversightBreadcrumb() : []),
+            CatalogCurriculaWorkbench::getUrl($this->oversightQueryParameters()) => 'Programs & Curricula',
             'Curricula',
         ];
     }

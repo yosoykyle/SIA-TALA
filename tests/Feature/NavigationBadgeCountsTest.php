@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
+use App\Actions\Enrollment\PlaceRegistrationProposal;
+use App\Actions\Enrollment\PrepareRegistrationProposal;
+use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Pages\GradesAndCompletion;
@@ -16,17 +19,25 @@ use App\Models\Assessment;
 use App\Models\AssessmentObligation;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseEnrollment;
+use App\Models\CurriculumEntry;
 use App\Models\Enrollment;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
 use App\Models\PaymentEvidenceVersion;
+use App\Models\PublishedTimetableMeeting;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalConfirmation;
 use App\Models\RegistrationProposalVersion;
+use App\Models\Section;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
+use App\Models\Term;
 use App\Models\TermAccount;
+use App\Models\TermCalendarPackage;
+use App\Models\TermCalendarWindow;
+use App\Models\TermOffering;
 use App\Models\TranscriptRequest;
 use App\Models\User;
 use App\Providers\Filament\AdminPanelProvider;
@@ -94,10 +105,35 @@ class NavigationBadgeCountsTest extends TestCase
         $baselineChanges = (int) ($baselineChildren['Student status changes']->getBadge() ?? 0);
         $this->assertNull($baselineChildren['All student accounts']->getBadge());
 
-        // Case 1: unassessed in-progress enrollment + submitted receipt (same enrollment -> deduplicated in rollup)
-        $overlapCase = Enrollment::factory()->create([
-            'canonical_outcome' => Enrollment::OutcomeInProgress,
+        // Case 1: unassessed in-progress enrollment with ready proposal + submitted receipt (same enrollment -> deduplicated in rollup)
+        Role::findOrCreate(User::StaffRoleRegistrar, 'web');
+        Role::findOrCreate('student', 'web');
+        $registrarActor = User::factory()->create(['status' => User::StatusActive]);
+        $registrarActor->assignRole(User::StaffRoleRegistrar);
+        $overlapTerm = Term::factory()->create(['state' => Term::StateActive]);
+        $overlapPackage = TermCalendarPackage::factory()->for($overlapTerm)->create([
+            'state' => TermCalendarPackage::StateActive,
+            'activated_at' => now(),
         ]);
+        TermCalendarWindow::factory()->for($overlapPackage, 'package')->create([
+            'window_type' => TermCalendarWindow::TypeEnrollment,
+            'opens_on' => now()->subDay()->toDateString(),
+            'closes_on' => now()->addWeek()->toDateString(),
+            'cutoff_at' => '23:59:59',
+        ]);
+        $overlapProfile = StudentProfile::factory()->create();
+        $overlapProfile->user->update(['status' => User::StatusActive]);
+        $overlapProfile->user->assignRole('student');
+        $overlapEntry = CurriculumEntry::factory()->for($overlapProfile->curriculumVersion)->create();
+        $overlapOffering = TermOffering::factory()->for($overlapTerm)->for($overlapEntry)->create(['state' => TermOffering::StateScheduled]);
+        $overlapSection = Section::factory()->for($overlapOffering, 'termOffering')->create(['state' => Section::StateOpen]);
+        $overlapTimetable = PublishedTimetableVersion::factory()->for($overlapTerm)->create();
+        PublishedTimetableMeeting::factory()->for($overlapTimetable, 'timetableVersion')->create(['section_id' => $overlapSection->id]);
+        $overlapCase = app(StartRegistrationCase::class)->forContinuingStudent($overlapProfile, $overlapTerm, $overlapProfile->user);
+        $overlapCase->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $overlapProposal = app(PrepareRegistrationProposal::class)->execute($overlapCase->fresh(), $registrarActor, [$overlapSection->id], $overlapCase->fresh()->lock_version);
+        app(PlaceRegistrationProposal::class)->execute($overlapProposal, $registrarActor);
+        $overlapCase = $overlapCase->fresh();
         $overlapAccount = TermAccount::factory()->create(['enrollment_id' => $overlapCase->id]);
         PaymentEvidenceVersion::factory()->create([
             'term_account_id' => $overlapAccount->id,
@@ -336,16 +372,17 @@ class NavigationBadgeCountsTest extends TestCase
         $this->assertNull($studentEnrollmentNav['Grades']->getBadge());
         $this->assertSame('1', $studentEnrollmentNav['Enrollment']->getBadge());
         $this->assertSame('warning', $studentEnrollmentNav['Enrollment']->getBadgeColor());
-        $this->assertSame('1', $studentEnrollmentNav['Current registration']->getBadge());
-        $this->assertNull($studentEnrollmentNav['Certificate (COR)']->getBadge());
+        $this->assertArrayNotHasKey('Current registration', $studentEnrollmentNav);
+        $this->assertArrayNotHasKey('Certificate (COR)', $studentEnrollmentNav);
         $this->assertNull($studentEnrollmentNav['Class schedule']->getBadge());
         $this->assertSame('1', $studentEnrollmentNav['Fees and payments']->getBadge());
         $this->assertSame('warning', $studentEnrollmentNav['Fees and payments']->getBadgeColor());
 
         $this->resolveCurrentPanelPage('student', StudentFinancePage::getRouteName(Filament::getPanel('student')));
         $studentFinanceNav = $this->flattenNavigationItems($this->studentNavigation());
-        $this->assertSame('1', $studentFinanceNav['This term']->getBadge());
-        $this->assertNull($studentFinanceNav['Past statements']->getBadge());
+        $this->assertSame('1', $studentFinanceNav['Fees and payments']->getBadge());
+        $this->assertArrayNotHasKey('This term', $studentFinanceNav);
+        $this->assertArrayNotHasKey('Past statements', $studentFinanceNav);
 
         // Confirming the proposal clears the Enrollment badge once confirmed
         RegistrationProposalConfirmation::factory()->create([

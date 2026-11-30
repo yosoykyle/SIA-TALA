@@ -9,11 +9,13 @@ use App\Filament\Clusters\Admissions;
 use App\Filament\Clusters\PublicContent;
 use App\Filament\Components\AccessibleSidebar;
 use App\Filament\Pages\AcademicApprovals;
+use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Pages\FacultyAcademicCalendar;
 use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\GovernanceAudit;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Pages\MyAvailability;
+use App\Filament\Pages\SchoolResources;
 use App\Filament\Pages\SystemHealth;
 use App\Filament\Pages\TermOverview;
 use App\Filament\Resources\AcademicCalendarWindows\AcademicCalendarWindowResource;
@@ -29,9 +31,13 @@ use App\Filament\Resources\DuplicateProfileResolutionResource;
 use App\Filament\Resources\DuplicateProfileResolutionResource\Pages\CreateDuplicateProfileResolution;
 use App\Filament\Resources\DuplicateProfileResolutionResource\Pages\ListDuplicateProfileResolutions;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
+use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
+use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\FaqEntries\FaqEntryResource;
 use App\Filament\Resources\FaqEntries\Pages\CreateFaqEntry;
 use App\Filament\Resources\FaqEntries\Pages\ListFaqEntries;
+use App\Filament\Resources\Programs\Pages\ViewProgram;
+use App\Filament\Resources\Programs\ProgramResource;
 use App\Filament\Resources\PublicNotices\Pages\CreatePublicNotice;
 use App\Filament\Resources\PublicNotices\Pages\ListPublicNotices;
 use App\Filament\Resources\PublicNotices\PublicNoticeResource;
@@ -41,7 +47,10 @@ use App\Filament\Resources\Users\Pages\ViewUser;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\AcademicYear;
 use App\Models\ChecklistItem;
+use App\Models\Enrollment;
+use App\Models\Program;
 use App\Models\StudentProfile;
+use App\Models\Term;
 use App\Models\User;
 use App\Support\WorkspaceNavigationSearchProvider;
 use Filament\Actions\Action;
@@ -123,11 +132,12 @@ class WorkspaceNavigationSearchTest extends TestCase
         $accounts = $items->first(fn ($item): bool => $item->getLabel() === 'Student accounts');
 
         $this->assertSame([
-            'All student accounts',
             'Assessment reviews',
             'Review receipts',
             'Waiting for payment',
             'Student status changes',
+            'All student accounts',
+            'TOR restrictions',
         ], collect($accounts->getChildItems())->map->getLabel()->values()->all());
 
         foreach ([
@@ -192,6 +202,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         $this->signIn(User::StaffRoleSystemSuperAdmin, ['manage-faqs', 'manage-public-notices']);
 
         $this->assertContains('FAQs', $this->titles('FAQs'));
+        $this->assertContains('Campus photos', $this->titles('Campus photos'));
 
         $publicContent = collect(Filament::getNavigation())
             ->flatMap(fn ($group) => $group->getItems())
@@ -199,7 +210,7 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->assertNotNull($publicContent);
         $this->assertSame(
-            ['Announcements', 'FAQs'],
+            ['Announcements', 'FAQs', 'Campus photos'],
             collect($publicContent->getChildItems())->map->getLabel()->values()->all(),
         );
     }
@@ -220,7 +231,7 @@ class WorkspaceNavigationSearchTest extends TestCase
     public static function otherStaffWorkspaces(): array
     {
         return [
-            'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Student accounts', 'Fee plans', 'Payment channels'], []],
+            'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Fee plans', 'Student accounts', 'Payment channels'], []],
             'Faculty' => [User::StaffRoleFaculty, ['Overview', 'My schedule', 'Academic calendar', 'My availability', 'Class list & grades'], []],
             'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight'], []],
             'System Administrator' => [User::StaffRoleSystemSuperAdmin, ['Users & Access', 'Public Content', 'System Health', 'Governance & Audit'], ['manage-faqs', 'manage-public-notices']],
@@ -389,7 +400,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         $this->assertSame([], Livewire::test(AcademicApprovals::class)->instance()->getBreadcrumbs());
         $this->assertSame([
             AcademicApprovals::getUrl() => 'Academic Oversight',
-            'Student Profiles',
+            'Student Academic Records',
         ], Livewire::test(ListStudentProfiles::class)->instance()->getBreadcrumbs());
         $this->assertSame([
             AcademicApprovals::getUrl() => 'Academic Oversight',
@@ -451,6 +462,55 @@ class WorkspaceNavigationSearchTest extends TestCase
             ApplicantDashboard::getUrl(panel: 'applicant') => 'Home',
             "Applicant's History",
         ], Livewire::test(ApplicationHistory::class)->instance()->getBreadcrumbs());
+    }
+
+    public function test_academic_head_catalog_and_school_resources_breadcrumbs_return_to_the_selected_oversight_term(): void
+    {
+        $this->signIn(User::StaffRoleAcademicHead);
+        $term = Term::factory()->create();
+        $program = Program::factory()->create();
+        $oversightUrl = AcademicApprovals::getUrl(['termId' => $term->id]);
+        $parameters = ['oversightTermId' => $term->id];
+
+        $catalog = Livewire::withQueryParams($parameters)->test(CatalogCurriculaWorkbench::class);
+        $programPage = Livewire::withQueryParams($parameters)->test(ViewProgram::class, ['record' => $program->getRouteKey()]);
+        $schoolResources = Livewire::withQueryParams(['termId' => $term->id])->test(SchoolResources::class);
+
+        $this->assertSame([$oversightUrl => 'Academic Oversight', 'Programs & Curricula'], $catalog->instance()->getBreadcrumbs());
+        $this->assertSame([
+            $oversightUrl => 'Academic Oversight',
+            CatalogCurriculaWorkbench::getUrl($parameters) => 'Programs & Curricula',
+            ProgramResource::getUrl('index', $parameters) => 'Programs',
+            $program->code,
+        ], $programPage->instance()->getBreadcrumbs());
+        $this->assertSame([$oversightUrl => 'Academic Oversight', 'School Resources'], $schoolResources->instance()->getBreadcrumbs());
+    }
+
+    public function test_academic_head_enrollment_breadcrumbs_restore_the_filtered_list_and_oversight_term(): void
+    {
+        $this->signIn(User::StaffRoleAcademicHead);
+        $oversightTerm = Term::factory()->create();
+        $enrollment = Enrollment::factory()->create();
+        $oversightUrl = AcademicApprovals::getUrl(['termId' => $oversightTerm->id]);
+        $filters = ['term' => ['value' => $enrollment->term_id]];
+
+        $enrollments = Livewire::withQueryParams(['oversightTermId' => $oversightTerm->id])->test(ListEnrollments::class);
+        $detail = Livewire::withQueryParams([
+            'oversightTermId' => $oversightTerm->id,
+            'returnFilters' => $filters,
+            'returnSearch' => 'Student search',
+        ])->test(ViewEnrollment::class, ['record' => $enrollment->getRouteKey()]);
+
+        $this->assertSame([$oversightUrl => 'Academic Oversight', 'Enrollment oversight'], $enrollments->instance()->getBreadcrumbs());
+        $this->assertSame([
+            $oversightUrl => 'Academic Oversight',
+            EnrollmentResource::getUrl('index', [
+                'oversightTermId' => $oversightTerm->id,
+                'filters' => $filters,
+                'search' => 'Student search',
+            ]) => 'Enrollment oversight',
+            $enrollment->credentialUser->getFilamentName(),
+        ], $detail->instance()->getBreadcrumbs());
     }
 
     /** @param list<string> $permissions */

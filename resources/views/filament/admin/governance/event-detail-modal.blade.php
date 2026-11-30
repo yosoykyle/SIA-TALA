@@ -39,7 +39,7 @@
                 </p>
                 <code
                     class="mt-1 inline-block rounded border px-2 py-0.5 font-mono text-xs tabular-nums"
-                    style="border-color: var(--tala-edge); background: var(--tala-surface-subtle); color: var(--tala-text);"
+                    style="border-color: var(--tala-edge); background: var(--tala-surface-sunken); color: var(--tala-text);"
                 >
                     {{ $referenceId }}
                 </code>
@@ -96,7 +96,7 @@
 
     <div
         class="rounded-xl border p-4"
-        style="border-color: var(--tala-edge); background: var(--tala-surface-subtle);"
+        style="border-color: var(--tala-edge); background: var(--tala-surface-sunken);"
     >
         <p class="text-xs font-medium uppercase tracking-wide" style="color: var(--tala-muted);">
             Summary

@@ -17,11 +17,12 @@ use App\Models\GradeRoster;
 use App\Models\Program;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
+use App\Models\Section;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
+use App\Models\TermCohort;
 use App\Models\User;
-use App\Support\HasSearchableTermSelection;
 use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Illuminate\Contracts\View\View;
@@ -29,8 +30,6 @@ use Livewire\Attributes\Url;
 
 class AcademicApprovals extends Page
 {
-    use HasSearchableTermSelection;
-
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
 
     protected static ?string $navigationLabel = 'Academic Oversight';
@@ -65,6 +64,11 @@ class AcademicApprovals extends Page
         }
     }
 
+    public function rendering(): void
+    {
+        \Filament\Support\original_request()->attributes->set('tala.selected_term_id', $this->termId);
+    }
+
     public function selectTerm(int|string|null $termId): void
     {
         $selectedId = filled($termId) ? (int) $termId : null;
@@ -78,6 +82,8 @@ class AcademicApprovals extends Page
         $term = $this->termId !== null ? Term::query()->with('academicYear')->find($this->termId) : null;
         $calendar = $term?->calendarPackages()->with('windows')->where('state', TermCalendarPackage::StateActive)->latest('version')->first();
         $calendarReadiness = $calendar ? app(TermCalendarPackageReadinessService::class)->for($calendar) : null;
+        $availability = $term ? app(FacultyAvailabilityStatusProjection::class)->forTerm($term) : null;
+        $gradeSummary = $this->gradeSummary($term);
         $timetable = $term ? PublishedTimetableVersion::query()->where('term_id', $term->id)
             ->where('state', PublishedTimetableVersion::StatePublished)->withCount('meetings')->latest('version')->first() : null;
         $hasDraftTimetable = $term !== null && $timetable === null
@@ -120,17 +126,17 @@ class AcademicApprovals extends Page
             ...($timetable ? ['timetableState' => 'official', 'selectedVersionId' => $timetable->id] : []),
         ]);
         if ($term && ! $calendar) {
-            $attention[] = ['title' => 'Active term calendar unavailable', 'detail' => 'No active term calendar is recorded for this term.', 'owner' => 'Registrar', 'url' => $calendarUrl, 'scope' => 'Selected term'];
+            $attention[] = ['title' => 'Active term calendar unavailable', 'detail' => 'No active term calendar is recorded for this term.', 'owner' => 'Registrar', 'next_step' => 'Record and activate the approved calendar.', 'url' => $calendarUrl, 'action' => 'View calendar', 'scope' => 'Selected term'];
         }
         foreach ($calendarReadiness['blockers'] ?? [] as $blocker) {
-            $attention[] = ['title' => $blocker['source'], 'detail' => $blocker['reason'], 'owner' => $blocker['owner'], 'url' => $calendarUrl, 'scope' => 'Selected term'];
+            $attention[] = ['title' => $blocker['source'], 'detail' => $blocker['reason'], 'owner' => $blocker['owner'], 'next_step' => $blocker['next_action'], 'url' => $calendarUrl, 'action' => 'View calendar', 'scope' => 'Selected term'];
         }
-        $examination = $this->examinationPeriod();
+        $examination = app(ExaminationPeriodProjection::class)->forTerm($term);
         if ($term && $examination['status'] === 'Unavailable') {
-            $attention[] = ['title' => 'Exam period unavailable', 'detail' => $examination['message'], 'owner' => $examination['owner'], 'url' => $calendarUrl, 'scope' => 'Selected term'];
+            $attention[] = ['title' => 'Exam period unavailable', 'detail' => $examination['message'], 'owner' => $examination['owner'], 'next_step' => 'Check the approved examination dates.', 'url' => $calendarUrl, 'action' => 'View calendar', 'scope' => 'Selected term'];
         }
         if ($term instanceof Term) {
-            array_push($attention, ...$this->selectedTermOperationalFindings($term, $timetable));
+            array_push($attention, ...$this->selectedTermOperationalFindings($term, $timetable, $gradeSummary, $availability));
         }
         foreach ($authorityRows as $row) {
             if ($row['readiness']['status'] !== 'Active') {
@@ -138,6 +144,8 @@ class AcademicApprovals extends Page
                     'title' => $row['program']->code.' · '.$row['readiness']['status'],
                     'detail' => $row['readiness']['blocker'],
                     'owner' => 'Registrar',
+                    'next_step' => 'Review the program’s curriculum requirements.',
+                    'action' => 'View source',
                     'url' => $row['url'],
                     'scope' => 'Institution-wide',
                 ];
@@ -146,42 +154,59 @@ class AcademicApprovals extends Page
                     'title' => $row['program']->code.' · Successor draft · '.$row['successorReadiness']['status'],
                     'detail' => 'Active curriculum remains in effect. Successor draft "'.$row['successorDraft']->name.'": '.$row['successorReadiness']['blocker'],
                     'owner' => 'Registrar',
+                    'next_step' => 'Review the successor draft’s outstanding requirements.',
+                    'action' => 'View draft',
                     'url' => $row['successorUrl'],
                     'scope' => 'Institution-wide',
                 ];
             }
         }
 
+        $hasClasses = $term && Section::query()->where('state', '!=', Section::StateCancelled)
+            ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))->exists();
+        $hasCohorts = $term && TermCohort::query()->where('term_id', $term->id)->exists();
         $termLinks = $term instanceof Term ? [
             [
                 'label' => 'Calendar',
                 'icon' => 'heroicon-o-calendar',
                 'url' => $calendarUrl,
+                'status' => $calendar === null ? 'Calendar missing' : ($calendarReadiness['ready'] ? 'Recorded' : 'Needs review'),
+                'color' => ($calendarReadiness['ready'] ?? false) ? 'success' : 'warning',
             ],
             [
-                'label' => 'Classes & sections',
+                'label' => 'Sections & classes',
                 'icon' => 'heroicon-o-rectangle-group',
                 'url' => TermClasses::getUrl(['termId' => $term->id]),
+                'status' => $hasClasses || $hasCohorts ? 'Records available' : 'No records yet',
+                'color' => $hasClasses || $hasCohorts ? 'success' : 'gray',
             ],
             [
                 'label' => 'Faculty & rooms',
                 'icon' => 'heroicon-o-users',
                 'url' => TermResources::getUrl(['termId' => $term->id]),
+                'status' => match (true) {
+                    $availability['late_impact_count'] > 0 => 'Conflict reported',
+                    $availability['needs_review_count'] > 0 => 'Availability needs review',
+                    $availability['replied_count'] > 0 => 'Availability recorded',
+                    default => 'No availability responses',
+                },
+                'color' => ($availability['late_impact_count'] > 0 || $availability['needs_review_count'] > 0) ? 'warning' : 'gray',
             ],
             [
-                'label' => $timetable
-                    ? 'Timetable ('.$timetable->meetings_count.' published)'
-                    : ($hasDraftTimetable ? 'Timetable (Draft)' : 'Timetable (Unpublished)'),
+                'label' => 'Timetable',
                 'icon' => 'heroicon-o-table-cells',
                 'url' => $timetableUrl,
+                'status' => $timetable
+                    ? 'Official version '.$timetable->version.' · '.$timetable->meetings_count.' '.str('meeting')->plural($timetable->meetings_count)
+                    : ($hasDraftTimetable ? 'Draft timetable' : 'Unpublished'),
+                'color' => $timetable ? 'success' : ($hasDraftTimetable ? 'warning' : 'gray'),
             ],
         ] : [];
 
-        return compact('term', 'calendar', 'calendarReadiness', 'timetable', 'hasDraftTimetable', 'timetableUrl', 'termLinks', 'authorityRows', 'attention', 'examination') + [
+        return compact('term', 'calendar', 'timetable', 'termLinks', 'authorityRows', 'attention', 'examination', 'gradeSummary') + [
             'terms' => Term::query()->with('academicYear')->latest('starts_on')->get(),
             'checkedAt' => now('Asia/Manila'),
             'enrollmentSummary' => $this->enrollmentSummary($term),
-            'gradeSummary' => $this->gradeSummary($term),
             'curriculumSummary' => [
                 'total' => $authorityRows->count(),
                 'ready' => $authorityRows->where('readiness.status', 'Active')->count(),
@@ -192,26 +217,22 @@ class AcademicApprovals extends Page
     }
 
     /**
-     * @return list<array{title: string, detail: string, owner: string, url: string, scope: string}>
+     * @param  array<string, mixed>  $gradeSummary
+     * @param  array<string, mixed>  $availability
+     * @return list<array{title: string, detail: string, owner: string, next_step: string, url: string, action: string, scope: string}>
      */
-    private function selectedTermOperationalFindings(Term $term, ?PublishedTimetableVersion $timetable): array
+    private function selectedTermOperationalFindings(Term $term, ?PublishedTimetableVersion $timetable, array $gradeSummary, array $availability): array
     {
         $findings = [];
 
-        $rosterCounts = GradeRoster::query()
-            ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))
-            ->whereIn('state', [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted])
-            ->select('state')
-            ->selectRaw('COUNT(*) AS aggregate')
-            ->groupBy('state')
-            ->pluck('aggregate', 'state');
-
-        $returnedCount = (int) $rosterCounts->get(GradeRoster::StateReturned, 0);
+        $returnedCount = $gradeSummary['returned'];
         if ($returnedCount > 0) {
             $findings[] = [
                 'title' => $returnedCount.' returned '.str('class roster')->plural($returnedCount),
-                'detail' => 'Returned grade rosters require Faculty correction and resubmission before Registrar release.',
+                'detail' => 'Faculty correction and resubmission are pending.',
                 'owner' => 'Faculty',
+                'next_step' => 'Correct and resubmit the affected rosters for Registrar review.',
+                'action' => 'View class rosters',
                 'url' => GradeRosterResource::getUrl('index', [
                     'oversightTermId' => $term->id,
                     'filters' => [
@@ -223,12 +244,14 @@ class AcademicApprovals extends Page
             ];
         }
 
-        $overdueCount = (int) $rosterCounts->get(GradeRoster::StateLateNotSubmitted, 0);
+        $overdueCount = $gradeSummary['overdue'];
         if ($overdueCount > 0) {
             $findings[] = [
                 'title' => $overdueCount.' overdue '.str('class roster')->plural($overdueCount),
-                'detail' => 'Grade entry closed without submission. Faculty submission requires Registrar late-encoding authorization.',
+                'detail' => 'Grade entry closed without submission.',
                 'owner' => 'Faculty · Registrar',
+                'next_step' => 'Registrar reviews whether to authorize late entry for Faculty.',
+                'action' => 'View class rosters',
                 'url' => GradeRosterResource::getUrl('index', [
                     'oversightTermId' => $term->id,
                     'filters' => [
@@ -256,12 +279,13 @@ class AcademicApprovals extends Page
                 'title' => 'Latest timetable generation run '.$statusLabel,
                 'detail' => $evidence['meaning'],
                 'owner' => $evidence['outcome'] === 'ModelInvalid' ? 'System Administrator' : 'Registrar',
+                'next_step' => 'Review the generation run and its recorded diagnostics.',
+                'action' => 'View timetable',
                 'url' => TermTimetable::getUrl(['termId' => $term->id]),
                 'scope' => 'Selected term',
             ];
         }
 
-        $availability = app(FacultyAvailabilityStatusProjection::class)->forTerm($term);
         if (($availability['late_impact_count'] ?? 0) > 0) {
             $officialRevisionUrl = TermTimetable::getUrl([
                 'termId' => $term->id,
@@ -277,6 +301,8 @@ class AcademicApprovals extends Page
                         .' '.($meetingCount === 1 ? 'conflicts' : 'conflict')
                         .' with updated availability ('.$impact['mode_label'].'). Official timetable revision is pending.',
                     'owner' => 'Registrar',
+                    'next_step' => 'Review the affected meetings for a timetable revision.',
+                    'action' => 'View timetable',
                     'url' => $officialRevisionUrl,
                     'scope' => 'Selected term',
                 ];
@@ -328,7 +354,7 @@ class AcademicApprovals extends Page
     /** @return array<string, mixed> */
     private function gradeSummary(?Term $term): array
     {
-        $summary = ['total' => null, 'released' => null, 'submitted' => null, 'in_progress' => null, 'unknown' => null, 'url' => null];
+        $summary = ['total' => null, 'released' => null, 'submitted' => null, 'returned' => null, 'overdue' => null, 'draft' => null, 'unknown' => null, 'url' => null];
         if ($term === null) {
             return $summary;
         }
@@ -338,8 +364,10 @@ class AcademicApprovals extends Page
         $summary['total'] = (int) $counts->sum();
         $summary['released'] = (int) $counts->get(GradeRoster::StateReleased, 0);
         $summary['submitted'] = (int) $counts->get(GradeRoster::StateSubmitted, 0);
-        $summary['in_progress'] = (int) $counts->only([GradeRoster::StateDraft, GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted])->sum();
-        $summary['unknown'] = $summary['total'] - $summary['released'] - $summary['submitted'] - $summary['in_progress'];
+        $summary['returned'] = (int) $counts->get(GradeRoster::StateReturned, 0);
+        $summary['overdue'] = (int) $counts->get(GradeRoster::StateLateNotSubmitted, 0);
+        $summary['draft'] = (int) $counts->get(GradeRoster::StateDraft, 0);
+        $summary['unknown'] = $summary['total'] - $summary['released'] - $summary['submitted'] - $summary['returned'] - $summary['overdue'] - $summary['draft'];
         $summary['url'] = GradeRosterResource::getUrl('index', ['oversightTermId' => $term->id, 'filters' => ['term' => ['value' => $term->id]]]);
 
         return $summary;
@@ -351,10 +379,12 @@ class AcademicApprovals extends Page
     private function calendarTimeline(?TermCalendarPackage $calendar, array $examination, string $url): array
     {
         $enrollment = $calendar?->windows->firstWhere('window_type', TermCalendarWindow::TypeEnrollment);
+        $gradeEntry = $calendar?->windows->firstWhere('window_type', TermCalendarWindow::TypeGradeEntry);
         $rows = [
             ['key' => 'enrollment', 'label' => 'Enrollment', 'opens_on' => $enrollment?->opens_on, 'closes_on' => $enrollment?->closes_on],
             ['key' => 'teaching', 'label' => 'Teaching', 'opens_on' => $calendar?->classes_start_on, 'closes_on' => $calendar?->classes_end_on],
             ['key' => 'exams', 'label' => 'Exams', 'opens_on' => $examination['opens_on'], 'closes_on' => $examination['closes_on']],
+            ['key' => 'grade-entry', 'label' => 'Grade entry', 'opens_on' => $gradeEntry?->opens_on, 'closes_on' => $gradeEntry?->closes_on],
         ];
         $today = CarbonImmutable::now('Asia/Manila')->startOfDay();
         foreach ($rows as &$row) {
@@ -372,7 +402,7 @@ class AcademicApprovals extends Page
         $months = [];
         if ($start !== null && $end !== null && $days > 0) {
             for ($month = $start; $month->lt($end); $month = $month->addMonth()) {
-                $months[] = ['label' => $month->format('M Y'), 'left_percent' => round($start->diffInDays($month) / $days * 100, 4)];
+                $months[] = ['label' => $month->format('M Y'), 'short_label' => $month->format('M'), 'left_percent' => round($start->diffInDays($month) / $days * 100, 4)];
             }
             foreach ($rows as &$row) {
                 if ($row['available']) {

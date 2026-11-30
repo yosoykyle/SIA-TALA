@@ -313,10 +313,14 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
+        $this->actingAs($student)
+            ->get(ScheduleView::getUrl(panel: 'student'))
+            ->assertOk()
+            ->assertSee($profile->student_number);
+
         Livewire::actingAs($student)
             ->test(ScheduleView::class)
             ->assertOk()
-            ->assertSee($profile->student_number)
             ->assertSee('Your registered classes, meeting times, and term calendar.')
             ->assertSee('Class Schedule')
             ->assertSee('Academic Calendar')

@@ -72,6 +72,26 @@ class FeePlan extends Model
         return $this->hasMany(FeePlanObligation::class)->orderBy('sequence')->orderBy('id');
     }
 
+    public function hasPerUnitCharges(): bool
+    {
+        $charges = $this->relationLoaded('charges') ? $this->charges : $this->charges()->get();
+
+        return $charges->contains(fn (FeePlanCharge $charge): bool => $charge->isPerUnit());
+    }
+
+    public function usesVariableSchedule(): bool
+    {
+        $obligations = $this->relationLoaded('obligations') ? $this->obligations : $this->obligations()->get();
+
+        return $obligations->contains(
+            fn (FeePlanObligation $obligation): bool => in_array(
+                $obligation->allocation_mode,
+                [FeePlanObligation::AllocationPercentage, FeePlanObligation::AllocationBalance],
+                true,
+            ),
+        );
+    }
+
     public function contentFingerprint(): string
     {
         $stored = self::query()->with(['charges', 'obligations'])->findOrFail($this->getKey());
@@ -79,8 +99,8 @@ class FeePlan extends Model
         return hash('sha256', json_encode([
             'plan' => $stored->only(['id', 'program_id', 'term_id', 'version', 'state', 'currency', 'supersedes_fee_plan_id',
                 'authority_reference', 'authority_date', 'no_payment_required_authority_reference', 'content_hash', 'published_by', 'published_at']),
-            'charges' => $stored->charges->map->only(['sequence', 'code', 'label', 'category', 'amount'])->all(),
-            'obligations' => $stored->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
+            'charges' => $stored->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'amount'])->all(),
+            'obligations' => $stored->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'allocation_mode', 'percentage', 'due_at', 'required_for_enrollment'])->all(),
         ], JSON_THROW_ON_ERROR));
     }
 

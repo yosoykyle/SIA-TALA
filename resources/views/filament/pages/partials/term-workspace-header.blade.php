@@ -38,7 +38,6 @@
         $term->state === \App\Models\Term::StateDraft => 'Draft term: setup in progress',
         default => 'Closed term: read-only historical record',
     } : null;
-    $termStartFormatted = $term ? ($term->starts_on->year === $term->ends_on->year ? $term->starts_on->format('M j') : $term->starts_on->format('M j, Y')) : null;
     $switcherOptions = $term ? $this->termSwitcherOptions() : [];
     $headerActions = $term
         ? [
@@ -48,7 +47,7 @@
         : [];
     $showStageBar = $term && ! $readOnly && in_array($viewTab, ['overview', 'classes', 'resources', 'generate', 'published'], true);
 @endphp
-<div class="tala-planning-heading">
+<div @class(['tala-planning-heading', 'tala-planning-heading--oversight' => $readOnly])>
     <x-filament-panels::header
         :heading="$term ? $taskTitle : 'Term Planning'"
         :subheading="$term ? null : 'Plan each semester across all programs: calendar, classes, faculty & rooms, and the school-wide timetable.'"
@@ -56,29 +55,12 @@
         :actions="$headerActions"
     />
     @if ($term)
-        <div class="tala-term-context-strip">
-            <div class="tala-term-context-strip__switcher">
-                <x-filament::input.wrapper prefix-icon="heroicon-o-calendar-days" class="tala-term-switcher">
-                    <x-filament::input.select
-                        id="term-context-switcher"
-                        aria-label="Switch term"
-                        wire:change="selectTerm($event.target.value)"
-                    >
-                        @foreach ($switcherOptions as $optionTermId => $optionLabel)
-                            <option value="{{ $optionTermId }}" @selected((int) $optionTermId === (int) $term->id)>{{ $optionLabel }}</option>
-                        @endforeach
-                    </x-filament::input.select>
-                </x-filament::input.wrapper>
-            </div>
-            <div class="tala-term-context-strip__meta">
-                <span class="tala-term-context-strip__dates">
-                    <time datetime="{{ $term->starts_on->toDateString() }}">{{ $termStartFormatted }}</time>
-                    <span aria-hidden="true">–</span>
-                    <time datetime="{{ $term->ends_on->toDateString() }}">{{ $term->ends_on->format('M j, Y') }}</time>
-                </span>
-                <x-filament::badge :color="$termStateColor" size="sm" :title="$termStateTitle">{{ $termStateLabel }}</x-filament::badge>
-            </div>
-        </div>
+        <x-tala-term-context-strip
+            :options="$switcherOptions" :selected-term-id="(int) $term->id"
+            :starts-on="$term->starts_on" :ends-on="$term->ends_on"
+        >
+            <x-filament::badge :color="$termStateColor" size="sm" :title="$termStateTitle">{{ $termStateLabel }}</x-filament::badge>
+        </x-tala-term-context-strip>
         @if ($showStageBar)
             @include('filament.pages.partials.term-planning-stepper')
         @endif

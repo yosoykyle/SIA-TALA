@@ -2,6 +2,8 @@
 
 namespace App\Support;
 
+use App\Actions\Enrollment\RegistrationPlacementValidator;
+use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\TermAccountProjection;
@@ -30,6 +32,7 @@ use App\Queries\Admissions\AdmissionQueueCounts;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -509,19 +512,29 @@ class NavigationBadgeCounts
     {
         $ids = [];
 
-        // 1. In-progress enrollments missing an active assessment for their current proposal version.
+        // 1. In-progress enrollments with a ready proposal missing an active assessment for their current proposal version.
         $inProgressCases = Enrollment::query()
             ->where('canonical_outcome', Enrollment::OutcomeInProgress)
-            ->with(['termAccount.assessments' => fn ($query) => $query
-                ->where('state', Assessment::StateActive)
-                ->orderByDesc('version')
-                ->select(['id', 'term_account_id', 'version', 'source_proposal_version_id', 'state'])])
-            ->get(['id', 'canonical_outcome', 'current_proposal_version_id']);
+            ->whereNotNull('current_proposal_version_id')
+            ->with([
+                'term',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry',
+                'currentProposalVersion.items.reservation',
+                'termAccount.assessments' => fn ($query) => $query
+                    ->where('state', Assessment::StateActive)
+                    ->orderByDesc('version')
+                    ->select(['id', 'term_account_id', 'version', 'source_proposal_version_id', 'state']),
+            ])
+            ->get();
 
         foreach ($inProgressCases as $case) {
             $assessment = $case->termAccount?->assessments->first();
 
             if ($assessment === null || (int) $assessment->source_proposal_version_id !== (int) $case->current_proposal_version_id) {
+                if (! $this->hasReadyProposalForAssessment($case)) {
+                    continue;
+                }
+
                 $ids[$case->id] = (int) $case->id;
             }
         }
@@ -641,5 +654,22 @@ class NavigationBadgeCounts
         }
 
         return $ids;
+    }
+
+    private function hasReadyProposalForAssessment(Enrollment $case): bool
+    {
+        $proposal = $case->currentProposalVersion;
+        if ($proposal === null) {
+            return false;
+        }
+
+        try {
+            app(RegistrationPlacementValidator::class)->assertCurrent($case, $proposal, requireConfirmation: false);
+            app(RegistrationReadinessQuery::class)->assertSourcesCurrent($case, $proposal);
+
+            return true;
+        } catch (ValidationException|\DomainException) {
+            return false;
+        }
     }
 }

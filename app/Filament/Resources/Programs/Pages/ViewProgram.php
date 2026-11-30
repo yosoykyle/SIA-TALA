@@ -136,6 +136,7 @@ class ViewProgram extends ViewRecord
         $params = $this->oversightQueryParameters();
 
         return [
+            ...($this->isAcademicHeadReader() ? $this->academicOversightBreadcrumb() : []),
             CatalogCurriculaWorkbench::getUrl($params) => 'Programs & Curricula',
             ProgramResource::getUrl('index', $params) => 'Programs',
             $label,

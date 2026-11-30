@@ -2,9 +2,12 @@
 
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\StaffActivation;
+use App\Filament\Pages\Auth\WorkspaceChooser;
+use App\Http\Controllers\AcademicCalendarPanelController;
 use App\Http\Controllers\AdmissionApplicationAcknowledgmentController;
 use App\Http\Controllers\AdmissionEvidenceDownloadController;
 use App\Http\Controllers\ApplicantEmailVerificationController;
+use App\Http\Controllers\CampusPhotoController;
 use App\Http\Controllers\CorPrintController;
 use App\Http\Controllers\FacultySchedulePrintController;
 use App\Http\Controllers\FinanceExportDownloadController;
@@ -27,8 +30,10 @@ use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
+use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 
 Route::get('/', PublicGatewayController::class)->name('home');
+Route::get('/campus-photos/{campusPhoto}', CampusPhotoController::class)->whereNumber('campusPhoto')->name('campus-photos.show');
 $signInPanel = Filament::getPanel('admin');
 Route::get('/sign-in', $signInPanel->getLoginRouteAction())
     ->middleware($signInPanel->getMiddleware())
@@ -55,7 +60,9 @@ Route::get('/staff-email-change/{change}', StaffEmailChangeController::class)
     ->middleware('throttle:5,1')
     ->name('staff-email-changes.verify');
 
-Route::middleware('auth')->group(function (): void {
+Route::middleware('auth')->group(function () use ($signInPanel): void {
+    Route::post('/sign-in/sign-out', [AuthenticatedSessionController::class, 'destroy'])
+        ->name('auth.sign-out');
     Route::get('/account/profile-photo', [StudentProfilePhotoController::class, 'forAccount'])
         ->name('account.profile-photo');
     Route::get('/student/profile-photo', StudentProfilePhotoController::class)
@@ -65,7 +72,9 @@ Route::middleware('auth')->group(function (): void {
         ->name('admin.student-profiles.photo');
     Route::get('/staff/grade-rosters/{roster}/students/{row}/profile-photo', [StudentProfilePhotoController::class, 'forRoster'])
         ->whereNumber('row')->name('grade-rosters.student-photo');
-    Route::get('/workspace-chooser', [WorkspaceContextController::class, 'show'])->name('workspace-chooser');
+    Route::get('/workspace-chooser', WorkspaceChooser::class)
+        ->middleware($signInPanel->getMiddleware())
+        ->name('workspace-chooser');
     Route::post('/workspace-chooser', [WorkspaceContextController::class, 'store'])
         ->name('workspace-chooser.select');
 });
@@ -77,6 +86,10 @@ foreach (['admin', 'student', 'applicant'] as $panelId) {
         return redirect(AccountSecurity::getUrl(panel: $panelId).($query ? '?'.$query : ''));
     })->name("legacy.{$panelId}.account-security");
 }
+
+Route::get('/academic-calendar-panel', AcademicCalendarPanelController::class)
+    ->middleware(['auth', EnforceCanonicalSessionPolicy::class])
+    ->name('academic-calendar.panel');
 
 Route::post('/session/continue', [SessionActivityController::class, 'continue'])
     ->middleware(['auth', EnforceCanonicalSessionPolicy::class])

@@ -13,13 +13,13 @@
         "role": "primary",
         "displayName": "Servitech Green",
         "canonical": "#2f7d3b",
-        "tonalRamp": ["#132a17", "#17351c", "#1f5f2c", "#256331", "#2f7d3b", "#4ca35a", "#6acb7c", "#eaf3ec"]
+        "tonalRamp": ["#132a17", "#1a2d1f", "#1f5f2c", "#256331", "#2f7d3b", "#4ca35a", "#6bc47c", "#eaf3ec"]
       },
       "focus": {
         "role": "warning-accent",
         "displayName": "Warm Institutional Gold",
         "canonical": "#a16207",
-        "tonalRamp": ["#3a2508", "#4b3d26", "#765311", "#a16207", "#ca8a04", "#eab308", "#facc15", "#f4e7c9"]
+        "tonalRamp": ["#3a2508", "#4b3d26", "#765311", "#a16207", "#ca8a04", "#eab308", "#f5c352", "#f4e7c9"]
       },
       "danger": {
         "role": "danger",
@@ -31,13 +31,13 @@
         "role": "neutral",
         "displayName": "Pure Neutral Zinc",
         "canonical": "#f4f4f5",
-        "tonalRamp": ["#151619", "#1e2024", "#27282c", "#35373d", "#52525c", "#71717b", "#ececee", "#f4f4f5"]
+        "tonalRamp": ["#111215", "#16171b", "#1b1c20", "#222328", "#24252b", "#6b6e78", "#ececee", "#f4f4f5"]
       }
     },
     "sharedDarkAppearance": {
       "source": "DESIGN.md",
-      "updated": "2026-11-25",
-      "roles": "Pure neutral Zinc charcoal canvas (#151619), separate chrome (#1e2024), graphite task surface (#27282c), raised nested surface (#303237), lighter overlay (#35373d), sunken trough (#1b1c20); zero blue shades; Servitech green primary/links (#6acb7c / #8de698), warm gold focus/warning (#facc15), institutional crimson destructive states.",
+      "updated": "2026-11-29",
+      "roles": "Calm pure neutral Zinc obsidian canvas (#111215), quiet chrome (#16171b), subtle card surface (#1b1c20), raised nested surface (#222328), overlay (#24252b), sunken trough (#15161a), hairlines (7%/12% white), 5% top rim; zero blue shades; calm Zinc-200 ink (#e4e4e7), muted (#a1a1aa), control border (#6b6e78), Servitech green primary fill/links (#2f7d3b / #6bc47c), warm gold focus/warning (#eab308 / #f5c352), institutional crimson destructive/danger states (#f27474). All shared dark tokens live in public/css/tala-foundation.css.",
       "preserve": "School identity, native states, layout, light appearance, Light/Dark/System selection, print and forced colors."
     },
     "shadows": [
@@ -73,17 +73,17 @@
       },
       {
         "name": "shadow-surface-dark",
-        "value": "0 1px 2px rgb(0 0 0 / 25%), 0 8px 20px -10px rgb(0 0 0 / 30%)",
+        "value": "0 1px 2px rgb(0 0 0 / 28%), 0 8px 20px -10px rgb(0 0 0 / 36%)",
         "purpose": "Shared dark material depth for task surfaces."
       },
       {
         "name": "shadow-detail-dark",
-        "value": "0 1px 2px rgb(0 0 0 / 15%)",
+        "value": "0 1px 2px rgb(0 0 0 / 20%)",
         "purpose": "Shared shallow depth for nested groups in dark appearance."
       },
       {
         "name": "shadow-overlay-dark",
-        "value": "0 2px 6px rgb(0 0 0 / 40%), 0 20px 48px -12px rgb(0 0 0 / 70%)",
+        "value": "0 2px 6px rgb(0 0 0 / 45%), 0 20px 48px -12px rgb(0 0 0 / 72%)",
         "purpose": "Opaque floating menus and dialogs in dark appearance."
       },
       {
@@ -271,7 +271,7 @@
       },
       {
         "name": "The Control Meaning Rule",
-        "body": "Primary commands and affirmative submissions use native green; Cancel or Close that exits without applying work uses neutral gray. A destructive cancellation uses native danger meaning because of its effect, rather than its label. Servitech green (--tala-link: #1f5f2c light / #8de698 dark) identifies interactive links, while neutral Zinc (Filament 'info' => Color::Zinc) identifies informational badges, icons, and alerts — zero blue shades.",
+        "body": "Primary commands and affirmative submissions use native green; Cancel or Close that exits without applying work uses neutral gray. A destructive cancellation uses native danger meaning because of its effect, rather than its label. Servitech green (--tala-link: #1f5f2c light / #6bc47c dark) identifies interactive links, while neutral Zinc (Filament 'info' => Color::Zinc) identifies informational badges, icons, and alerts — zero blue shades.",
         "section": "components"
       },
       {
@@ -291,7 +291,7 @@
       },
       {
         "name": "The Shared Elevation Ladder Rule",
-        "body": "Canvas -> neutral chrome -> solid task surface -> raised detail surface -> opaque floating overlay. Dark appearance uses explicit Zinc lightness separation (#151619 / #1e2024 / #27282c / #303237 / #35373d) with sunken troughs (#1b1c20) and restrained rims.",
+        "body": "Canvas -> neutral chrome -> solid task surface -> raised detail surface -> opaque floating overlay. Dark appearance uses calm explicit Zinc lightness separation (#111215 / #16171b / #1b1c20 / #222328 / #24252b) with sunken troughs (#15161a), hairline borders (7%/12%), and 5% rims—sourced solely from public/css/tala-foundation.css.",
         "section": "elevation"
       }
     ],

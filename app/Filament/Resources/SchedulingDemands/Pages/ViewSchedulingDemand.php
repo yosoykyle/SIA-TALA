@@ -20,6 +20,17 @@ class ViewSchedulingDemand extends ViewRecord
         return [...$this->getTermPlanningPageClasses(), 'tala-planning-source-detail'];
     }
 
+    public function getBreadcrumb(): string
+    {
+        if (! $this->isAcademicHeadPlanningReader()) {
+            return parent::getBreadcrumb();
+        }
+
+        $classCode = $this->getRecord()->sectionDeliveryGroup?->section?->code;
+
+        return filled($classCode) ? $classCode.' · Weekly meeting requirement' : 'Weekly meeting requirement';
+    }
+
     protected function getHeaderActions(): array
     {
         return [];

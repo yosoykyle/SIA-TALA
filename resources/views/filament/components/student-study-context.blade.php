@@ -9,9 +9,7 @@
         @endif
         @if (filled($contextNote ?? null))<p class="student-academic-note">{{ $contextNote }}</p>@endif
     </div>
-    @if (filled($contextActionUrl ?? null))
-        <x-filament::button tag="a" :href="$contextActionUrl" icon="heroicon-o-document-text">View registration</x-filament::button>
-    @elseif (filled($contextActionMessage ?? null))
+    @if (filled($contextActionMessage ?? null))
         <p class="student-academic-note">{{ $contextActionMessage }}</p>
     @endif
 </section>

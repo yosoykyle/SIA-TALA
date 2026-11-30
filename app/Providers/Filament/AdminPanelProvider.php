@@ -16,6 +16,7 @@ use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\EmailVerificationPrompt;
 use App\Filament\Pages\Auth\RequestPasswordReset;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Pages\CompletionAndTor;
@@ -42,6 +43,7 @@ use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
+use App\Filament\Resources\CampusPhotos\CampusPhotoResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
 use App\Filament\Resources\DuplicateProfileResolutionResource;
@@ -88,6 +90,7 @@ use App\Support\TalaPanelTheme;
 use Caresome\FilamentAuthDesigner\AuthDesignerPlugin;
 use Caresome\FilamentAuthDesigner\Data\AuthPageConfig;
 use Closure;
+use Filament\Actions\Action;
 use Filament\Http\Middleware\Authenticate;
 use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
@@ -103,11 +106,13 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
+use Illuminate\Foundation\Vite;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 class AdminPanelProvider extends PanelProvider
@@ -131,8 +136,31 @@ class AdminPanelProvider extends PanelProvider
             ->emailVerification(EmailVerificationPrompt::class)
             ->emailChangeVerification()
             ->profile(AccountSecurity::class, isSimple: false)
+            ->userMenuItems([
+                'quick_tour' => Action::make('quick_tour')
+                    ->label('Quick tour')
+                    ->icon(Heroicon::OutlinedSparkles)
+                    ->sort(-1)
+                    ->url(null)
+                    ->postToUrl(false)
+                    ->visible(fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute() && $this->resolveActiveStaffRole() !== null)
+                    ->alpineClickHandler(<<<'JS'
+                        close();
+                        const mobile = window.innerWidth < 1024;
+                        if (mobile && $store?.sidebar?.isOpen) {
+                            $store.sidebar.close();
+                        }
+                        $nextTick(() => {
+                            const trigger = mobile
+                                ? document.querySelector('.fi-layout-sidebar-toggle-btn, .fi-topbar-open-sidebar-btn')
+                                : ($el.closest('.fi-user-menu')?.querySelector('.fi-user-menu-trigger') ?? document.querySelector('.fi-user-menu-trigger'));
+                            window.dispatchEvent(new CustomEvent('tala:start-quick-tour', { detail: { returnFocusEl: trigger } }));
+                        });
+                        JS),
+            ])
             ->multiFactorAuthentication(
                 TalaAppAuthentication::make()->recoverable(),
+                setUpRequiredAction: RequiredMultiFactorSetup::class,
                 isRequired: true,
             )
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfaIsEnabled::class)
@@ -179,8 +207,27 @@ class AdminPanelProvider extends PanelProvider
                         || request()->routeIs('filament.*.auth.password-reset.*', 'filament.applicant.auth.register'),
                 ]),
             )
+            ->renderHook(
+                PanelsRenderHook::CONTENT_START,
+                function (): HtmlString {
+                    $role = $this->resolveActiveStaffRole();
+
+                    if ($role === null || TalaPanelTheme::isMandatoryMfaSetupRoute()) {
+                        return new HtmlString('');
+                    }
+
+                    return new HtmlString(view('filament.components.tala-quick-tour', ['role' => $role])->render());
+                },
+            )
+            ->renderHook(
+                PanelsRenderHook::SCRIPTS_AFTER,
+                fn (): HtmlString => $this->resolveActiveStaffRole() !== null && ! TalaPanelTheme::isMandatoryMfaSetupRoute()
+                    ? app(Vite::class)(['resources/js/tala-quick-tour.js'])
+                    : new HtmlString(''),
+            )
             ->resources([
                 PublicNoticeResource::class,
+                CampusPhotoResource::class,
                 UserResource::class,
                 FaqEntryResource::class,
                 AdmissionApplicationResource::class,
@@ -342,6 +389,29 @@ class AdminPanelProvider extends PanelProvider
                 Authenticate::class,
                 EnforceCanonicalSessionPolicy::class,
             ]);
+    }
+
+    private function resolveActiveStaffRole(): ?string
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return null;
+        }
+
+        $contextResolver = app(WorkspaceContextResolver::class);
+        $selectedContext = $contextResolver->selected($user);
+
+        if ($selectedContext === null) {
+            $available = $contextResolver->availableContexts($user);
+            $selectedContext = count($available) === 1 ? array_key_first($available) : null;
+        }
+
+        if (! is_string($selectedContext) || ! array_key_exists($selectedContext, User::staffRoleOptions())) {
+            return null;
+        }
+
+        return $selectedContext;
     }
 
     private function staffNavigation(NavigationBuilder $builder): NavigationBuilder
@@ -815,9 +885,11 @@ class AdminPanelProvider extends PanelProvider
             $request = \Filament\Support\original_request();
             $inside = $request->routeIs('filament.admin.resources.enrollments.*', 'filament.admin.resources.student-lifecycle-changes.*', 'filament.admin.resources.transcript-requests.*');
             $overview = $request->routeIs('filament.admin.resources.enrollments.index') && $request->query('tab', 'overview') === 'overview';
-            $selected = $request->routeIs('filament.admin.resources.enrollments.index')
-                ? (string) $request->query('tab', 'overview')
-                : (string) $request->query('queue', 'accounts');
+            $selected = match (true) {
+                $request->routeIs('filament.admin.resources.enrollments.index') => (string) $request->query('tab', 'overview'),
+                $request->routeIs('filament.admin.resources.transcript-requests.*') => 'tor_restrictions',
+                default => (string) ($request->query('from_tab') ?: $request->query('queue', 'accounts')),
+            };
             $badgeKey = [
                 'assessment_required' => 'assessment',
                 'payment_proof' => 'proof',
@@ -825,11 +897,11 @@ class AdminPanelProvider extends PanelProvider
                 'student_changes' => 'student_changes',
             ];
             $children = collect([
-                'accounts' => ['All student accounts', Heroicon::OutlinedFolderOpen],
                 'assessment_required' => ['Assessment reviews', Heroicon::OutlinedDocumentCurrencyDollar],
                 'payment_proof' => ['Review receipts', Heroicon::OutlinedDocumentMagnifyingGlass],
                 'awaiting_payment' => ['Waiting for payment', Heroicon::OutlinedBanknotes],
                 'student_changes' => ['Student status changes', Heroicon::OutlinedClipboardDocumentCheck],
+                'accounts' => ['All student accounts', Heroicon::OutlinedFolderOpen],
             ])->map(function (array $area, string $key) use ($inside, $selected, $badgeCounts, $badgeKey): NavigationItem {
                 $child = NavigationItem::make($area[0])
                     ->icon($area[1])
@@ -847,9 +919,22 @@ class AdminPanelProvider extends PanelProvider
                 return $child;
             })->values()->all();
 
+            if (TranscriptRequestResource::canAccess()) {
+                $children[] = NavigationItem::make('TOR restrictions')
+                    ->icon(Heroicon::OutlinedShieldExclamation)
+                    ->url(TranscriptRequestResource::getUrl('index'))
+                    ->isActiveWhen(fn (): bool => $inside && $selected === 'tor_restrictions');
+            }
+
             $items[] = NavigationItem::make('Overview')->icon(Heroicon::OutlinedHome)
                 ->url(EnrollmentResource::getUrl('index'))
                 ->isActiveWhen(fn (): bool => $overview);
+            $items = [
+                ...$items,
+                ...$this->labeledNavigationItems([
+                    'Fee plans' => FeePlanResource::class,
+                ]),
+            ];
             $items[] = $this->expandableNavigationItem(
                 NavigationItem::make('Student accounts')->icon(Heroicon::OutlinedBanknotes)
                     ->url(EnrollmentResource::getUrl('index', ['tab' => 'accounts']))
@@ -861,6 +946,13 @@ class AdminPanelProvider extends PanelProvider
                 $children,
                 fn (): bool => $inside && ! $overview,
             );
+
+            return [
+                ...$items,
+                ...$this->labeledNavigationItems([
+                    'Payment channels' => PaymentChannels::class,
+                ]),
+            ];
         }
 
         return [
@@ -1123,6 +1215,13 @@ class AdminPanelProvider extends PanelProvider
                 ->badgeTooltip('Draft FAQs');
         }
 
+        if (CampusPhotoResource::canAccess()) {
+            $children[] = NavigationItem::make('Campus photos')
+                ->icon(Heroicon::OutlinedPhoto)
+                ->url(CampusPhotoResource::getUrl('index'))
+                ->isActiveWhen(fn (): bool => $request->routeIs('filament.admin.public-content.resources.campus-photos.*'));
+        }
+
         return array_map(
             fn (NavigationItem $item): NavigationItem => $item->getLabel() === 'Public Content'
                 ? $this->expandableNavigationItem(
@@ -1132,6 +1231,7 @@ class AdminPanelProvider extends PanelProvider
                         'filament.admin.public-content',
                         'filament.admin.public-content.resources.public-notices.*',
                         'filament.admin.public-content.resources.faq-entries.*',
+                        'filament.admin.public-content.resources.campus-photos.*',
                     ),
                 )
                 : $item,

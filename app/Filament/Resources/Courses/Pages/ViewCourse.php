@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Actions\AcademicSetup\CourseSpecificationLifecycleService;
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\Courses\CourseResource;
@@ -31,14 +32,12 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
-use Livewire\Attributes\Url;
 
 class ViewCourse extends ViewRecord
 {
-    protected static string $resource = CourseResource::class;
+    use HasAcademicOversightReturn;
 
-    #[Url]
-    public ?int $oversightTermId = null;
+    protected static string $resource = CourseResource::class;
 
     #[Url]
     public ?int $curriculumVersionId = null;
@@ -157,11 +156,10 @@ class ViewCourse extends ViewRecord
     public function getBreadcrumbs(): array
     {
         $course = $this->getRecord();
-        $params = array_filter([
-            'oversightTermId' => $this->oversightTermId,
-        ], fn (mixed $value): bool => $value !== null);
+        $params = $this->oversightQueryParameters();
 
         return [
+            ...($this->isAcademicHeadReader() ? $this->academicOversightBreadcrumb() : []),
             CatalogCurriculaWorkbench::getUrl($params) => 'Programs & Curricula',
             CourseResource::getUrl('index', $params) => 'Subject catalog',
             $course instanceof Course ? $course->code : 'Subject',

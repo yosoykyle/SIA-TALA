@@ -623,7 +623,7 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
 
         $this->assertNotNull($contentNav);
         $this->assertSame(
-            ['Announcements', 'FAQs'],
+            ['Announcements', 'FAQs', 'Campus photos'],
             collect($contentNav->getChildItems())->map->getLabel()->values()->all(),
         );
 

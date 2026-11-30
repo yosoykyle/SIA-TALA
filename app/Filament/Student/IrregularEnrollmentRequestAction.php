@@ -67,9 +67,7 @@ class IrregularEnrollmentRequestAction
                         Textarea::make('student_remarks')->label('Additional remarks (optional)')->rows(2)->maxLength(1000),
                         FileUpload::make('supporting_documents')
                             ->label('Supporting documents')
-                            ->helperText(fn (): string => self::hasAlreadyAppliedShift($case())
-                                ? 'Returnees: LOA letter or medical certificate. Not needed for Registrar-applied program shifts, failed, dropped or INC subjects. PDF, JPEG or PNG; up to 10 MiB each.'
-                                : 'Returnees: LOA letter or medical certificate. Shiftees: shifting approval letter. Not needed for failed, dropped or INC subjects. PDF, JPEG or PNG; up to 10 MiB each.')
+                            ->helperText(fn (): string => self::supportingDocumentsHelperText($case()))
                             ->disk('local')
                             ->directory('irregular-requests')
                             ->visibility('private')
@@ -98,7 +96,7 @@ class IrregularEnrollmentRequestAction
                         CheckboxList::make('section_ids')
                             ->label('Subjects and classes')
                             ->options(fn (Get $get): array => self::options($case(), $get('section_ids') ?? []))
-                            ->descriptions(fn (): array => self::choices()->sectionDescriptions($case()))
+                            ->descriptions(fn (): array => self::optionDescriptions($case()))
                             ->disableOptionWhen(fn (string $value, Get $get): bool => self::isLocked($case(), (int) $value, $get('section_ids') ?? []))
                             ->searchable()
                             ->columns(1)
@@ -240,26 +238,50 @@ class IrregularEnrollmentRequestAction
             && ! self::hasAlreadyAppliedShift($case);
     }
 
+    private static function supportingDocumentsHelperText(?Enrollment $case): string
+    {
+        $base = self::hasAlreadyAppliedShift($case)
+            ? 'Returnees: LOA letter or medical certificate. Not needed for Registrar-applied program shifts, failed, dropped or INC subjects. PDF, JPEG or PNG; up to 10 MiB each.'
+            : 'Returnees: LOA letter or medical certificate. Shiftees: shifting approval letter. Not needed for failed, dropped or INC subjects. PDF, JPEG or PNG; up to 10 MiB each.';
+
+        $existing = array_values(array_filter((array) (self::request($case)?->supporting_documents ?? [])));
+        if ($existing === []) {
+            return $base;
+        }
+
+        $count = count($existing);
+        $filesLabel = $count.' previously uploaded '.str('document')->plural($count);
+
+        return "Previously uploaded ({$filesLabel}) will be kept unless you upload replacement files. {$base}";
+    }
+
     /**
      * @param  list<int|string>  $selected
      * @return array<int, string>
      */
     private static function options(?Enrollment $case, array $selected): array
     {
+        return self::choices()->sectionOptions($case, $selected);
+    }
+
+    /** @return array<int, string> */
+    private static function optionDescriptions(?Enrollment $case): array
+    {
         $choices = self::choices();
         $mandatory = self::mandatoryCourseIds($case);
+        $descriptions = $choices->sectionDescriptions($case);
 
-        return collect($choices->sectionOptions($case, $selected))
-            ->map(function (string $label, int $sectionId) use ($case, $choices, $mandatory): string {
-                $section = $choices->forCase($case)['sections']->firstWhere('id', $sectionId);
-                $seats = $section instanceof Section ? $choices->seats($case, $section) : null;
-                $courseId = (int) ($section?->termOffering?->courseSpecification()?->course_id ?? 0);
-
-                return collect([
-                    $label,
-                    $mandatory->contains($courseId) ? 'MANDATORY RETAKE' : null,
-                    $seats !== null ? $seats['remaining'].'/'.$seats['capacity'].' seats open' : null,
+        return $choices->forCase($case)['sections']
+            ->mapWithKeys(function (Section $section) use ($case, $choices, $mandatory, $descriptions): array {
+                $seats = $choices->seats($case, $section);
+                $courseId = (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0);
+                $meta = collect([
+                    $mandatory->contains($courseId) ? 'Mandatory retake' : null,
+                    $seats['remaining'].'/'.$seats['capacity'].' seats open',
+                    $descriptions[$section->id] ?? null,
                 ])->filter()->implode(' · ');
+
+                return [$section->id => $meta];
             })
             ->all();
     }

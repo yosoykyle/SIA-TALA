@@ -1,19 +1,21 @@
 @assets
     <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
 @endassets
-<div class="accounting-proof-comparison">
-    <header>
-        <h2 id="proof-review-heading">Compare submitted receipt</h2>
-        <p>Compare the receipt with this account’s unpaid amounts.</p>
+<section class="tala-task-surface accounting-pending-card accounting-proof-comparison" aria-labelledby="proof-review-heading">
+    <header class="accounting-pending-card__header">
+        <div>
+            <h2 id="proof-review-heading">Compare submitted receipt</h2>
+            <p class="accounting-payment-row__meta">Match the uploaded receipt details against unpaid balances before verifying.</p>
+        </div>
     </header>
     @if ($pendingProofs->count() > 1)
         <nav class="accounting-proof-choices" aria-label="Submitted receipts">
             @foreach ($pendingProofs as $pending)
-                <x-filament::link class="accounting-proof-choice" :href="$this->enrollmentUrl(['view' => 'proof', 'proof' => $pending->id])" :aria-current="$pending->id === $proof->id ? 'page' : null">{{ $pending->original_name }} · {{ \App\Actions\Finance\AccountingDisplay::money($pending->claimed_amount) }} · {{ \App\Actions\Finance\AccountingDisplay::dateTime($pending->submitted_at) }}</x-filament::link>
+                <x-filament::link class="accounting-proof-choice" :href="$this->enrollmentUrl(['proof' => $pending->id])" :aria-current="$pending->id === $proof->id ? 'page' : null">{{ $pending->original_name }} · {{ \App\Actions\Finance\AccountingDisplay::money($pending->claimed_amount) }} · {{ \App\Actions\Finance\AccountingDisplay::dateTime($pending->submitted_at) }}</x-filament::link>
             @endforeach
         </nav>
     @endif
-    <div @class(['accounting-source-comparison', 'tala-task-surface' => ! $this->isAccountingWorkspace()]) aria-labelledby="proof-review-heading">
+    <div class="accounting-source-comparison" aria-labelledby="proof-review-heading">
         <section aria-labelledby="proof-submitted-heading">
             <h3 id="proof-submitted-heading">On the submitted receipt</h3>
             <p class="accounting-comparison-amount">{{ \App\Actions\Finance\AccountingDisplay::money($proof->claimed_amount) }} <span>claimed</span></p>
@@ -23,7 +25,7 @@
                 <div><dt>Paid on receipt</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($proof->paid_at) }}</dd></div>
                 <div><dt>Submitted on</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($proof->submitted_at) }}</dd></div>
             </dl>
-            <div class="tala-record-actions"><x-payment-proof-viewer :proof="$proof" label="View receipt" /></div>
+            <div class="accounting-action-row"><x-payment-proof-viewer :proof="$proof" label="View receipt" /></div>
         </section>
         <section aria-labelledby="proof-targets-heading">
             <h3 id="proof-targets-heading">Current unpaid target{{ $targets->count() > 1 ? 's' : '' }}</h3>
@@ -39,12 +41,12 @@
             @else
                 <div id="accounting-proof-blocker" class="tala-warning-banner accounting-source-warning" role="status">
                     <h4>Payment target changed</h4>
-                    <p>Assessed fees or payment due dates changed since this receipt was uploaded. Review the account before recording a payment.</p>
+                    <p>Fees or payment due dates changed after this receipt was uploaded. Review the account before recording a payment.</p>
                     <p>Submitted for {{ collect($proof->obligation_snapshot)->pluck('label')->join(', ') }}.</p>
                 </div>
             @endif
         </section>
-        <footer class="registrar-case-task-actions accounting-comparison-actions" style="grid-column:1/-1;padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);">
+        <footer class="accounting-comparison-actions">
             @if ($sourceCurrent)
                 {{ $this->getAction('verifyPaymentEvidence', isMounting: false) }}
             @else
@@ -54,7 +56,10 @@
         </footer>
     </div>
     @if ($proof->possible_duplicate)
-        <div class="tala-warning-banner accounting-source-warning" role="status"><h3>Possible duplicate receipt</h3><p>Check the recorded payments before recording this receipt.</p><x-filament::link :href="$this->enrollmentUrl(['view' => 'history'])">View account history</x-filament::link></div>
+        <div class="tala-warning-banner accounting-source-warning" role="status">
+            <h3>Possible duplicate receipt</h3>
+            <p>Check recorded payments below before verifying this receipt.</p>
+        </div>
     @endif
     <p class="accounting-comparison-note">The receipt has not been recorded as a payment.</p>
-</div>
+</section>

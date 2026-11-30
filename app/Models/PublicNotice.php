@@ -62,6 +62,16 @@ class PublicNotice extends Model
         return LogOptions::defaults()->useLogName('public_content')->logAll()->logOnlyDirty()->dontSubmitEmptyLogs();
     }
 
+    /**
+     * When readers could first see this notice: publication, or the later scheduled start. A draft previews as if published now.
+     */
+    public function postedAt(): Carbon
+    {
+        $publishedAt = $this->published_at ?? now();
+
+        return $this->visible_from?->greaterThan($publishedAt) ? $this->visible_from : $publishedAt;
+    }
+
     public function publisher(): BelongsTo
     {
         return $this->belongsTo(User::class, 'published_by');

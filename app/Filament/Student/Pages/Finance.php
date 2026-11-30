@@ -96,6 +96,10 @@ class Finance extends Page
 
         $howToPayDisplay = $finance['how_to_pay_display'] ?? app(SchoolPaymentChannels::class)->forDisplay();
         $hasEnabledDigitalPaymentChannels = (bool) ($finance['has_enabled_digital_channels'] ?? ($howToPayDisplay['hasEnabledDigitalChannels'] ?? false));
+        $enrollment = $account?->enrollment;
+        $isEndedRegistration = $enrollment instanceof Enrollment
+            && in_array($enrollment->canonical_outcome, Enrollment::cancelledOutcomes(), true);
+        $isCompletedStudent = ($enrollment?->studentProfile ?? $actor->studentProfile)?->lifecycle_status === StudentProfile::LifecycleCompleted;
 
         return [
             'pastAccounts' => $pastAccounts,
@@ -118,6 +122,8 @@ class Finance extends Page
             'howToPayDisplay' => $howToPayDisplay,
             'whereToPayDisplay' => $howToPayDisplay,
             'hasEnabledDigitalPaymentChannels' => $hasEnabledDigitalPaymentChannels,
+            'isEndedRegistration' => $isEndedRegistration,
+            'isCompletedStudent' => $isCompletedStudent,
             'requirement' => $account !== null ? app(EnrollmentPaymentRequirementProjection::class)->forEnrollment($account->enrollment) : null,
             'position' => $account !== null ? app(TermAccountProjection::class)->forAccount($account) : null,
             'evidence' => $account?->paymentEvidenceVersions ?? collect(),
@@ -127,6 +133,13 @@ class Finance extends Page
         ];
     }
 
+    protected function isCancelledEnrollmentAccount(): bool
+    {
+        $outcome = data_get($this->finance, 'account.enrollment.canonical_outcome');
+
+        return is_string($outcome) && in_array($outcome, Enrollment::cancelledOutcomes(), true);
+    }
+
     protected function hasPayableObligations(): bool
     {
         if ($this->showHistory) {
@@ -134,6 +147,9 @@ class Finance extends Page
         }
         $account = $this->finance['account'] ?? null;
         if ($account === null) {
+            return false;
+        }
+        if ($this->isCancelledEnrollmentAccount()) {
             return false;
         }
 
@@ -175,6 +191,7 @@ class Finance extends Page
                 ->icon('heroicon-o-credit-card')
                 ->color('primary')
                 ->visible(fn (): bool => $this->hasPayableObligations()
+                    && ! $this->isCancelledEnrollmentAccount()
                     && data_get($this->finance, 'account.enrollment.studentProfile.lifecycle_status') !== StudentProfile::LifecycleCompleted
                     && app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())
                 ->authorize(fn (): bool => app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())

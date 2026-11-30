@@ -4,34 +4,8 @@
         $hasWeeklyMeetings = $schedulePresentation && ($schedulePresentation['meetings'] ?? []) !== [];
         $hasExternallyArranged = ($externallyArrangedClasses ?? []) !== [];
         $currentTab = ($activeTab ?? 'schedule') === 'calendar' ? 'calendar' : 'schedule';
-        $studentUser = auth()->user();
-        $studentProfile = $studentUser?->studentProfile;
-        $studentInitials = $studentProfile
-            ? str($studentProfile->first_name)->substr(0, 1).str($studentProfile->last_name)->substr(0, 1)
-            : collect(preg_split('/\s+/', trim((string) ($studentName ?? ''))))->filter()->take(2)->map(fn (string $part): string => str($part)->substr(0, 1)->upper()->toString())->implode('');
-        $scheduleIdentityProgram = collect([$programName ?? null, $selectedTermFullLabel ?? null])->filter()->implode(' · ') ?: null;
     @endphp
     <div class="learner-enrollment student-schedule-reading space-y-4">
-        @if (filled($studentNumber ?? null) || filled($studentName ?? null) || filled($programName ?? null) || filled($selectedTermFullLabel ?? null))
-            <x-record-identity
-                :name="$studentName ?: 'Student'"
-                :number="$studentNumber"
-                number-label="Student No."
-                :show-number-label="true"
-                :program="$scheduleIdentityProgram"
-                :initials="$studentInitials ?: null"
-                :photo-url="$studentUser?->avatar_path ? $studentUser->getFilamentAvatarUrl() : null"
-                role="group"
-                aria-label="Student schedule identity"
-            >
-                @if (filled($selectedTermLabel ?? null))
-                    <x-slot:status>
-                        <x-filament::badge color="success" size="sm">{{ $selectedTermLabel }}</x-filament::badge>
-                    </x-slot:status>
-                @endif
-            </x-record-identity>
-        @endif
-
         <div class="student-schedule-nav-bar">
             <x-tala-navigation label="Schedule sections" stretch>
                 <x-filament::tabs.item
@@ -80,17 +54,17 @@
                             {{ count($recentScheduleRevisions) === 1 ? '1 of your classes has a recent schedule update.' : count($recentScheduleRevisions).' of your classes have recent schedule updates.' }}
                         </p>
                     </div>
-                    <ul class="tala-faculty-affected-list mt-1">
+                    <ul class="student-schedule-revisions mt-1">
                         @foreach ($recentScheduleRevisions as $revision)
-                            <li class="tala-faculty-affected-row">
-                                <div class="tala-faculty-affected-row__main">
+                            <li class="student-schedule-revision">
+                                <div class="student-schedule-revision__main">
                                     <x-filament::badge :color="$revision['badge_color']" size="sm">
                                         {{ $revision['badge_label'] }}
                                     </x-filament::badge>
                                     <strong>{{ $revision['course_section'] }}</strong>
                                     <span class="tabular-nums">{{ $revision['schedule_line'] }}</span>
                                 </div>
-                                <span class="tala-faculty-affected-row__detail">{{ $revision['detail_line'] }}</span>
+                                <span class="student-schedule-revision__detail">{{ $revision['detail_line'] }}</span>
                             </li>
                         @endforeach
                     </ul>
@@ -186,7 +160,7 @@
                                             {{ $item['course_title'] }}
                                             <span class="student-academic-secondary">{{ $item['course_code'] }}</span>
                                         </th>
-                                        <td>{{ $item['section_code'] }}</td>
+                                        <td data-has-section="{{ ($item['has_section'] ?? ($item['section_code'] !== 'Not sectioned')) ? 'true' : 'false' }}">{{ $item['section_code'] }}</td>
                                         <td class="student-academic-number tabular-nums">{{ $item['units'] }}</td>
                                         <td>{{ $item['faculty'] }}</td>
                                         <td>{{ $item['note'] }}</td>
@@ -202,7 +176,9 @@
                 <x-servitech-empty-state :illustrated="! $hasOfficialEnrollment" class="tala-task-surface student-empty-card"
                     :heading="$hasOfficialEnrollment ? 'Class meetings are not available yet' : 'Your class schedule starts with official enrollment'"
                     :description="$hasOfficialEnrollment ? 'Ask the Registrar about the published meetings for your registered classes.' : 'Your weekly schedule appears here after your enrollment is official.'">
-                    <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')">View enrollment</x-filament::button>
+                    @if (! $hasOfficialEnrollment)
+                        <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')">View enrollment</x-filament::button>
+                    @endif
                 </x-servitech-empty-state>
             @endif
         @else

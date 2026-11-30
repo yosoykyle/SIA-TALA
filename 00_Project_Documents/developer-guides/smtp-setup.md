@@ -33,7 +33,7 @@ MAIL_PORT=587
 MAIL_USERNAME=your_authorized_email@gmail.com
 MAIL_PASSWORD=[REDACTED — Contact kylefbaluyot@iskolarngbayan.pup.edu.ph for shared credentials or generate your own App Password]
 MAIL_FROM_ADDRESS=your_authorized_email@gmail.com
-MAIL_FROM_NAME="${APP_NAME}"
+MAIL_FROM_NAME="${INSTITUTION_NAME}"
 ```
 
 > **Important:** Do not wrap `MAIL_PASSWORD` in spaces or hyphens.

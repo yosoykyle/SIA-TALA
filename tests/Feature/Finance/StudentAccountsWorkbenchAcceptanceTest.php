@@ -58,6 +58,7 @@ use App\Models\TermOffering;
 use App\Models\TranscriptRequest;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Support\Facades\FilamentView;
@@ -98,8 +99,14 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $accounting = $this->accounting();
         $ordinary = $this->accountFixture('ordinary@example.test');
         $proof = $this->accountFixture('proof@example.test');
-        $assessment = $this->accountFixture('assessment@example.test');
-        $assessment['assessment']->update(['state' => Assessment::StateSuperseded]);
+        [$assessmentEnrollment, , , , $section, $registrar] = $this->advisedEnrollmentFixture(Enrollment::SelectionIndividuallyAdvised);
+        $proposal = app(PrepareRegistrationProposal::class)->execute($assessmentEnrollment, $registrar, [$section->id], $assessmentEnrollment->lock_version);
+        app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
+        $assessmentEnrollment = $assessmentEnrollment->fresh();
+        $waitingForRegistrar = Enrollment::factory()->create([
+            'case_reference' => 'REG-WAIT-PURITY',
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+        ]);
         $clearance = $this->accountFixture('clearance@example.test');
         PaymentEvidenceVersion::factory()->create([
             'term_account_id' => $proof['account']->id,
@@ -122,7 +129,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->assertSet('activeTab', 'overview')
             ->assertSee('4 accounts need review')
             ->assertSee('Across all active and prior terms')
-            ->assertSee('Open term accounts')
+            ->assertSee('Needs review')
             ->assertDontSee('Active term:')
             ->assertSee('Review fee plans')
             ->assertSee('Review assessments')
@@ -139,19 +146,19 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
 
         $component
             ->set('activeTab', 'accounts')
-            ->assertSee('Choose a term or student')
-            ->assertCanNotSeeTableRecords([$ordinary['enrollment'], $proof['enrollment'], $assessment['enrollment'], $clearance['enrollment']])
+            ->assertDontSee('Choose a term or student')
+            ->assertCanSeeTableRecords([$assessmentEnrollment])
             ->call('showAllAccountingTerms')
-            ->assertCanSeeTableRecords([$ordinary['enrollment'], $proof['enrollment'], $assessment['enrollment'], $clearance['enrollment']])
+            ->assertCanSeeTableRecords([$ordinary['enrollment'], $proof['enrollment'], $assessmentEnrollment, $clearance['enrollment'], $waitingForRegistrar])
             ->set('activeTab', 'assessment_required')
-            ->assertCanSeeTableRecords([$assessment['enrollment']])
-            ->assertCanNotSeeTableRecords([$ordinary['enrollment'], $proof['enrollment'], $clearance['enrollment']])
+            ->assertCanSeeTableRecords([$assessmentEnrollment])
+            ->assertCanNotSeeTableRecords([$ordinary['enrollment'], $proof['enrollment'], $clearance['enrollment'], $waitingForRegistrar])
             ->set('activeTab', 'payment_proof')
             ->assertCanSeeTableRecords([$proof['enrollment']])
-            ->assertCanNotSeeTableRecords([$ordinary['enrollment'], $assessment['enrollment'], $clearance['enrollment']])
+            ->assertCanNotSeeTableRecords([$ordinary['enrollment'], $assessmentEnrollment, $clearance['enrollment'], $waitingForRegistrar])
             ->set('activeTab', 'awaiting_payment')
             ->assertCanSeeTableRecords([$ordinary['enrollment'], $clearance['enrollment']])
-            ->assertCanNotSeeTableRecords([$proof['enrollment'], $assessment['enrollment']]);
+            ->assertCanNotSeeTableRecords([$proof['enrollment'], $assessmentEnrollment, $waitingForRegistrar]);
 
         $this->assertNotContains(
             'App\\Filament\\Resources\\Payments\\PaymentResource',
@@ -175,10 +182,16 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->set('activeTab', 'accounts')->searchTable('Santos Mira')
             ->assertCanSeeTableRecords([$fixture['enrollment']])
             ->assertCanNotSeeTableRecords([$other['enrollment']])
-            ->assertSee('No payment due now')->assertSeeInOrder(['Later fees', 'PHP 12,000.00'])
-            ->assertSee('Current work')
+            ->assertSee('No payment due now')
+            ->assertSeeInOrder(['PHP 12,000.00', 'Later term fees'])
+            ->assertDontSee('Current work')
             ->searchTable('SYN-LATER-0123')->assertCanSeeTableRecords([$fixture['enrollment']])
             ->searchTable('unmatched student')->assertSee('No matching accounts');
+
+        Livewire::actingAs($accounting)->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])
+            ->assertSeeInOrder(['Remaining term fees', 'PHP 12,000.00'])
+            ->assertSeeInOrder(['Later fees', 'PHP 12,000.00'])
+            ->assertSee('Enrollment payment pending');
     }
 
     public function test_filtered_queue_absence_does_not_claim_that_pending_work_is_clear(): void
@@ -216,9 +229,11 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
                 ->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id]);
             $this->assertSame($expected, $page->instance()->focusedAccountingView());
             $page->assertSee(e(EnrollmentResource::getUrl('index', ['tab' => 'accounts', 'search' => 'Santos', 'filters' => ['term' => ['value' => $fixture['term']->id]]])), false);
-            $this->assertSame(EnrollmentResource::getUrl('index', [
-                'tab' => 'accounts', 'account' => $fixture['enrollment']->id, 'search' => 'Santos',
-                'filters' => ['term' => ['value' => $fixture['term']->id]], 'view' => $view,
+            $this->assertSame(EnrollmentResource::getUrl('view', [
+                'record' => $fixture['enrollment']->id,
+                'from_tab' => 'accounts',
+                'from_term' => (string) $fixture['term']->id,
+                'from_search' => 'Santos',
             ]), $page->instance()->enrollmentUrl());
         }
     }
@@ -294,21 +309,23 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         app(LifecycleFinanceAction::class)->execute($change, $actor);
 
         foreach (['accounts' => 'overview', 'payment_proof' => 'proof', 'student_changes' => 'changes'] as $filter => $view) {
-            $page = Livewire::actingAs($actor)->withQueryParams(['tab' => $filter, 'account' => $fixture['enrollment']->id])
+            Livewire::actingAs($actor)->withQueryParams(['tab' => $filter, 'account' => $fixture['enrollment']->id])
                 ->test(ListEnrollments::class)
-                ->assertDontSee('Account work filters')
-                ->assertSeeLivewire(AccountingAccountInspector::class);
-            $this->assertSame('Student accounts', $page->instance()->getTitle());
+                ->assertRedirect(EnrollmentResource::getUrl('view', [
+                    'record' => $fixture['enrollment']->id,
+                    'from_tab' => $filter,
+                ]));
 
-            Livewire::actingAs($actor)->test(AccountingAccountInspector::class, [
-                'record' => $fixture['enrollment']->id, 'enrollmentView' => $view, 'returnQueue' => $filter,
-            ])->assertSee('Review student status changes')->assertSee('Compare submitted receipt')
-                ->assertSee('Charges and payment dates');
+            Livewire::actingAs($actor)->withQueryParams(['from_tab' => $filter, 'view' => $view])
+                ->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])
+                ->assertSee('Review student status changes')
+                ->assertSee('Compare submitted receipt')
+                ->assertSee('Charges and payment schedule');
         }
 
-        $page->set('activeTab', 'assessment_required')->assertSet('selectedAccountingId', null)
-            ->assertSee('No assessments waiting for review');
-        $this->assertNull($page->instance()->selectedAccountingRecord());
+        $page = Livewire::actingAs($actor)->test(ListEnrollments::class);
+        $this->assertSame('Student accounts', $page->set('activeTab', 'assessment_required')->instance()->getTitle());
+        $page->assertSee('No assessments waiting for review');
         $this->assertSame(0, $fixture['account']->payments()->count());
     }
 
@@ -363,8 +380,9 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->assertSeeInOrder(['Later fees', 'PHP 9,000.00'])
             ->assertSee('Enrollment payment pending')
             ->assertSee('Later term payment')
+            ->assertSee('Audit & review history')
             ->assertSee('Account history')
-            ->assertSee(e(EnrollmentResource::getUrl('index', ['tab' => 'accounts', 'account' => $fixture['enrollment']->id, 'view' => 'history'])), false)
+            ->assertDontSee(EnrollmentResource::getUrl('index', ['tab' => 'accounts', 'account' => $fixture['enrollment']->id, 'view' => 'history']), false)
             ->assertDontSee('No payment due now')
             ->assertDontSee('Fully paid')
             ->assertDontSee('Print current COR')
@@ -414,14 +432,14 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $component = Livewire::actingAs($accounting)->test(ViewEnrollment::class, ['record' => $case->id])
-            ->assertSee('Student status changes')
-            ->assertSee('Pending student status changes')
+            ->assertSee('Review student status changes')
+            ->assertSee('Leave of Absence')
             ->assertSee('Record review result')
             ->assertDontSee('PRIVATE-LIFECYCLE-REASON')
             ->assertDontSee('PRIVATE-LIFECYCLE-REFERENCE');
         $this->assertSame(6, $component->instance()->accountingViewData()['lifecycleStatus']['pending']);
         $component = Livewire::actingAs($accounting)->withQueryParams(['view' => 'changes'])->test(ViewEnrollment::class, ['record' => $case->id])
-            ->assertSee('Pending student status changes')
+            ->assertSee('Review student status changes')
             ->assertSee('Leave of Absence')
             ->assertSee(e(StudentLifecycleChangeResource::getUrl('index', ['change' => $sources->last()->id, 'account' => $case->id, 'queue' => 'student_changes'])), false)
             ->assertDontSee(StudentLifecycleChangeResource::getUrl('index', ['change' => $eventless->id]), false)
@@ -519,11 +537,12 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::actingAs($accounting)->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])
-            ->assertSee('No payment due now')
+            ->assertSeeInOrder(['Remaining term fees', 'PHP 9,000.00'])
             ->assertSee('Enrollment payment satisfied')
             ->assertSeeInOrder(['Later fees', 'PHP 9,000.00'])
-            ->assertSee('PHP 9,000.00 remaining')
+            ->assertSee('Upcoming')
             ->assertSee('Open acknowledgment')
+            ->assertDontSee('Paid in full')
             ->assertDontSee('Fully paid');
 
         $history = Livewire::actingAs($accounting)->withQueryParams(['view' => 'history'])
@@ -688,7 +707,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->assertMountedActionModalSee('The replacement remains on this fee.')
             ->setActionData([...$this->coverageData('REPLACEMENT-COVERAGE'), 'amount' => '12000.00'])
             ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Approved coverage recorded')
-            ->assertRedirect(EnrollmentResource::getUrl('index', ['tab' => 'accounts', 'account' => $fixture['enrollment']->id, 'view' => 'work']));
+            ->assertNoRedirect();
 
         $replacement = ApprovedCoverage::query()->where('authority_reference', 'REPLACEMENT-COVERAGE')->sole();
         $this->assertSame($obligation->id, $replacement->assessment_obligation_id);
@@ -1108,7 +1127,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($accounting)->test(ListEnrollments::class)
-            ->set('activeTab', 'accounts')->searchTable('MATCH-MODAL')->mountAction('exportAccountStatus')
+            ->set('activeTab', 'accounts')->searchTable('MATCH-MODAL')->mountAction(TestAction::make('exportAccountStatus')->table())
             ->assertMountedActionModalSee('Accounting account-position review')->assertMountedActionModalSee('MATCH-MODAL-001');
         $preview = $component->instance()->accountStatusExportData();
         $this->assertSame(1, $preview['count']);
@@ -1229,8 +1248,8 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $component = Livewire::actingAs($accounting)->test(ListEnrollments::class)
-            ->set('activeTab', 'accounts')->searchTable('RETRY-STATUS')->mountAction('exportAccountStatus')
-            ->callMountedAction()->assertActionMounted('exportAccountStatus')
+            ->set('activeTab', 'accounts')->searchTable('RETRY-STATUS')->mountAction(TestAction::make('exportAccountStatus')->table())
+            ->callMountedAction()->assertActionMounted(TestAction::make('exportAccountStatus')->table())
             ->assertSet('financeExportFailed', true)->assertSet('tableSearch', 'RETRY-STATUS')
             ->assertMountedActionModalSee('CSV could not be created');
 
@@ -1238,7 +1257,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $this->assertSame(FinanceExport::OutcomeFailed, $failed->outcome);
         $this->assertNull($failed->path);
 
-        $component->callMountedAction()->assertHasNoActionErrors()->assertActionNotMounted('exportAccountStatus');
+        $component->callMountedAction()->assertHasNoActionErrors()->assertActionNotMounted(TestAction::make('exportAccountStatus')->table());
         $retry = FinanceExport::query()->where('initiated_by', $accounting->id)->latest('id')->firstOrFail();
         $this->assertNotSame($failed->id, $retry->id);
         $this->assertSame(FinanceExport::OutcomeGenerated, $retry->outcome);
@@ -1367,25 +1386,25 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
                 'program_id' => $program->id,
                 'term_id' => $term->id,
                 'tuition_rate_per_unit' => '1200',
-                'tuition_units' => '18',
             ])
-            ->assertMountedActionModalSee('Computed tuition: PHP 21,600.00 · Tuition Fee (18 units @ PHP 1,200.00/unit)');
+            ->assertMountedActionModalSee('Per-unit tuition rate: PHP 1,200.00 / unit · Tuition Fee (per unit)');
 
         $charges = array_values($component->get('mountedActions.0.data.charges') ?? []);
         $this->assertCount(1, $charges);
-        $this->assertSame('Tuition Fee (18 units @ PHP 1,200.00/unit)', $charges[0]['label']);
-        $this->assertSame('21600.00', $charges[0]['amount']);
+        $this->assertSame('Tuition Fee', $charges[0]['label']);
+        $this->assertSame('per_unit', $charges[0]['calculation_type']);
+        $this->assertSame('1200.00', $charges[0]['amount']);
 
         $component
             ->setActionData([
                 'tuition_rate_per_unit' => '1250',
-                'tuition_units' => '18',
             ]);
 
         $updatedCharges = array_values($component->get('mountedActions.0.data.charges') ?? []);
         $this->assertCount(1, $updatedCharges);
-        $this->assertSame('Tuition Fee (18 units @ PHP 1,250.00/unit)', $updatedCharges[0]['label']);
-        $this->assertSame('22500.00', $updatedCharges[0]['amount']);
+        $this->assertSame('Tuition Fee', $updatedCharges[0]['label']);
+        $this->assertSame('per_unit', $updatedCharges[0]['calculation_type']);
+        $this->assertSame('1250.00', $updatedCharges[0]['amount']);
     }
 
     public function test_enrollment_history_view_uses_clear_excel_csv_label_for_verified_payments_export(): void
@@ -1503,29 +1522,26 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->filter(fn (object $attribute): bool => $attribute instanceof BaseUrl);
         $this->assertCount(0, $inspectorUrlAttributes);
 
-        // Accounting: gated workspace always mounts action-modals container, header actions execute, and section switches.
+        // Accounting: non-gated workspace always mounts action-modals container and header actions execute.
         $workspace = Livewire::actingAs($accounting)
             ->withQueryParams(['tab' => 'accounts'])
             ->test(ListEnrollments::class)
             ->assertSeeHtml('wire:partial="action-modals"')
-            ->call('selectAccountingTerm', $fixture['term']->id)
+            ->assertDontSee('Choose a term or student')
             ->assertActionVisible('accountingAllTerms')
             ->assertActionVisible('accountingChangeTerm')
-            ->assertActionVisible('exportAccountStatus')
-            ->call('showAccountingSection', 'history')
-            ->assertSet('accountingSection', 'history')
-            ->assertSet('selectedAccountingId', $fixture['enrollment']->id)
+            ->assertTableActionVisible('exportAccountStatus')
             ->callAction('accountingAllTerms')
             ->assertSet('accountingScope', 'all')
-            ->callAction('accountingChangeTerm')
-            ->assertSee('Choose a term or student');
+            ->callAction('accountingChangeTerm', ['term_id' => $fixture['term']->id])
+            ->assertHasNoActionErrors()
+            ->assertSee('1st Semester');
 
-        $this->assertTrue($workspace->instance()->accountingTermGateActive());
+        $this->assertFalse($workspace->instance()->accountingTermGateActive());
 
         $workspace
-            ->call('selectAccountingTerm', $fixture['term']->id)
-            ->callAction('exportAccountStatus')
-            ->assertHasNoActionErrors()
+            ->callTableAction('exportAccountStatus')
+            ->assertHasNoTableActionErrors()
             ->assertRedirect();
         Livewire::withQueryParams([]);
 
@@ -1566,7 +1582,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         // Non-Accounting (Registrar): Accounting methods and actions remain forbidden / blocked.
         Livewire::actingAs($registrar)
             ->test(ListEnrollments::class)
-            ->assertActionDoesNotExist('exportAccountStatus');
+            ->assertActionDoesNotExist(TestAction::make('exportAccountStatus')->table());
 
         foreach ([
             ['showAccountingSection', ['history']],

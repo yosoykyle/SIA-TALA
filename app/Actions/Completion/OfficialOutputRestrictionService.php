@@ -2,6 +2,7 @@
 
 namespace App\Actions\Completion;
 
+use App\Actions\Finance\AccountingNotificationService;
 use App\Models\OfficialOutputRestriction;
 use App\Models\StudentProfile;
 use App\Models\User;
@@ -19,7 +20,7 @@ class OfficialOutputRestrictionService
             'source_reference' => ['nullable', 'string', 'max:255'],
         ])->validate();
 
-        return DB::transaction(function () use ($student, $actor, $reason, $sourceReference): OfficialOutputRestriction {
+        $restriction = DB::transaction(function () use ($student, $actor, $reason, $sourceReference): OfficialOutputRestriction {
             StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
 
             return OfficialOutputRestriction::query()->firstOrCreate([
@@ -30,6 +31,12 @@ class OfficialOutputRestrictionService
                 'resolved_at' => null,
             ], ['recorded_by' => $actor->id, 'recorded_at' => now()]);
         }, attempts: 3);
+
+        if ($restriction->wasRecentlyCreated) {
+            app(AccountingNotificationService::class)->notifyTorHoldPlaced($restriction);
+        }
+
+        return $restriction;
     }
 
     public function resolve(OfficialOutputRestriction $restriction, User $actor, string $reason): OfficialOutputRestriction
@@ -37,15 +44,25 @@ class OfficialOutputRestrictionService
         $this->authorize($actor);
         validator(['resolution_reason' => $reason], ['resolution_reason' => ['required', 'string', 'max:1000']])->validate();
 
-        return DB::transaction(function () use ($restriction, $actor, $reason): OfficialOutputRestriction {
+        $wasUnresolved = false;
+
+        $resolved = DB::transaction(function () use ($restriction, $actor, $reason, &$wasUnresolved): OfficialOutputRestriction {
+            $wasUnresolved = false;
             StudentProfile::query()->lockForUpdate()->findOrFail($restriction->student_profile_id);
             $locked = OfficialOutputRestriction::query()->lockForUpdate()->findOrFail($restriction->id);
             if ($locked->resolved_at === null) {
+                $wasUnresolved = true;
                 $locked->update(['resolved_by' => $actor->id, 'resolved_at' => now(), 'resolution_reason' => trim($reason)]);
             }
 
             return $locked->refresh();
         }, attempts: 3);
+
+        if ($wasUnresolved) {
+            app(AccountingNotificationService::class)->notifyTorHoldLifted($resolved);
+        }
+
+        return $resolved;
     }
 
     /** @return Collection<int, OfficialOutputRestriction> */

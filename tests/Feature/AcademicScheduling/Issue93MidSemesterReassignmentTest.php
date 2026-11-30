@@ -309,9 +309,9 @@ final class Issue93MidSemesterReassignmentTest extends TestCase
         $this->assertStringContainsString('--tala-edge: rgb(9 9 11 / 12%);', $foundation);
         $this->assertStringContainsString('--tala-edge-strong: rgb(9 9 11 / 20%);', $foundation);
 
-        $this->assertStringContainsString('--tala-canvas: #151619;', $foundation);
-        $this->assertStringContainsString('--tala-surface: #27282c;', $foundation);
-        $this->assertStringContainsString('--tala-surface-raised: #303237;', $foundation);
+        $this->assertStringContainsString('--tala-canvas: #111215;', $foundation);
+        $this->assertStringContainsString('--tala-surface: #1b1c20;', $foundation);
+        $this->assertStringContainsString('--tala-surface-raised: #222328;', $foundation);
     }
 
     /**

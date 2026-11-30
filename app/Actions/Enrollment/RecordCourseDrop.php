@@ -3,6 +3,7 @@
 namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Finance\AccountingNotificationService;
 use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Models\CorVersion;
 use App\Models\CourseDropRecord;
@@ -128,6 +129,8 @@ class RecordCourseDrop
             $lockedEnrollment->update(['current_cor_version_id' => $successor->id, 'lock_version' => $lockedEnrollment->lock_version + 1]);
 
             $this->rosters->forSections([$lockedCourse->section_id], $actor);
+
+            app(AccountingNotificationService::class)->notifyCourseDropForAssessmentReview($lockedEnrollment);
 
             return $record;
         }, attempts: 3);

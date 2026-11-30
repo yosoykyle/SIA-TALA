@@ -10,12 +10,12 @@
 
 :root {
     color-scheme: light;
-    color: #111;
+    color: var(--tala-text, #18181b);
     font-family: var(--tala-font-body);
     font-size: 13px;
 }
 
-body { margin: 0; background: #eceff3; line-height: 1.45; }
+body { margin: 0; background: var(--tala-canvas, #f4f4f5); line-height: 1.45; }
 main {
     box-sizing: border-box;
     width: min(210mm, 100%);
@@ -84,7 +84,7 @@ footer { margin-top: 16px; padding-top: 8px; border-top: 1px solid #555; font-si
 }
 .controls svg { width: 18px; height: 18px; }
 .controls button { background: var(--tala-brand); color: #fff; border-color: var(--tala-brand-strong); }
-.controls :is(a, button):focus-visible { outline: 3px solid #1456a0; outline-offset: 3px; }
+.controls :is(a, button):focus-visible { outline: 3px solid var(--tala-focus, #a16207); outline-offset: 3px; }
 
 @media (forced-colors: none) {
     .controls :is(a, button) {

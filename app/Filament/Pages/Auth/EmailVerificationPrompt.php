@@ -119,7 +119,7 @@ class EmailVerificationPrompt extends BaseEmailVerification
             ->icon(Heroicon::OutlinedArrowRightStartOnRectangle)
             ->label('Sign out')
             ->size('md')
-            ->url(Filament::getLogoutUrl())
+            ->url(route('auth.sign-out'))
             ->postToUrl()
             ->extraAttributes(['class' => 'w-full justify-center']);
     }

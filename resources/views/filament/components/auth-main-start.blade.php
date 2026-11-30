@@ -6,14 +6,14 @@
             'applicant' => 'applicant.webp',
             default => 'admin.webp',
         };
-        $authSlides = \App\Support\AuthBannerMedia::slides($preferredAuthImage);
+        $authSlides = \App\Support\CampusGallery::slides($preferredAuthImage);
         $authSlideUrls = array_column($authSlides, 'url');
     @endphp
     <main id="tala-main-content" class="tala-auth-main" tabindex="-1">
         <div class="tala-auth-school">
             <x-tala-panel-brand crest="outlined" />
         </div>
-        @if (count($authSlideUrls) > 1)
+        @if ($authSlideUrls !== [])
             <div
                 class="tala-auth-slideshow"
                 data-auth-slideshow

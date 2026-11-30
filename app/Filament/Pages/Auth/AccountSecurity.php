@@ -7,8 +7,11 @@ use App\Actions\Authentication\ManageUserProfilePhoto;
 use App\Actions\Authentication\UserSessionService;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Fortify\UpdateUserPassword;
+use App\Filament\Resources\Users\Tables\UsersTable;
 use App\Filament\Student\Pages\Profile as StudentProfilePage;
+use App\Models\PendingEmailChange;
 use App\Models\User;
+use App\Support\DisplayDateTime;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Auth\MultiFactor\Contracts\MultiFactorAuthenticationProvider;
@@ -86,19 +89,36 @@ class AccountSecurity extends EditProfile
                             Grid::make(1)
                                 ->extraAttributes(['class' => 'tala-profile-access-grid'])
                                 ->schema([
+                                    TextEntry::make('accountStatus')
+                                        ->label('Account status')
+                                        ->state(fn (): string => $this->accessAndSessions()['accountStatus'])
+                                        ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
+                                    TextEntry::make('emailVerification')
+                                        ->label('Email verification')
+                                        ->state(fn (): string => $this->accessAndSessions()['emailVerification'])
+                                        ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
+                                    TextEntry::make('lastSignIn')
+                                        ->label('Last sign-in')
+                                        ->state(fn (): string => $this->accessAndSessions()['lastSignIn'])
+                                        ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
+                                    TextEntry::make('pendingEmailChange')
+                                        ->label('Pending email change')
+                                        ->state(fn (): ?string => $this->accessAndSessions()['pendingEmailChange'])
+                                        ->visible(fn (): bool => filled($this->accessAndSessions()['pendingEmailChange']))
+                                        ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
                                     TextEntry::make('availableWorkspaces')
                                         ->label('Available workspaces')
-                                        ->state(fn (): string => collect(app(WorkspaceContextResolver::class)->availableContexts($this->getUser()))->pluck('label')->implode(', '))
-                                        ->visible(fn (): bool => $this->getUser() instanceof User && count(app(WorkspaceContextResolver::class)->availableContexts($this->getUser())) > 1)
+                                        ->state(fn (): ?string => $this->accessAndSessions()['availableWorkspaces'])
+                                        ->visible(fn (): bool => filled($this->accessAndSessions()['availableWorkspaces']))
                                         ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
                                     TextEntry::make('automaticSignOut')
                                         ->label('Automatic sign-out')
-                                        ->state(fn (): string => app(UserSessionService::class)->idleTimeoutMinutes($this->getUser()).' minutes of inactivity')
+                                        ->state(fn (): string => $this->accessAndSessions()['automaticSignOut'])
                                         ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
                                     TextEntry::make('rememberDevice')
                                         ->label('Remember device')
-                                        ->state('Optional at sign-in')
-                                        ->visible(fn (): bool => $this->getUser() instanceof User && app(UserSessionService::class)->rememberAllowed($this->getUser()))
+                                        ->state(fn (): ?string => $this->accessAndSessions()['rememberDevice'])
+                                        ->visible(fn (): bool => filled($this->accessAndSessions()['rememberDevice']))
                                         ->extraEntryWrapperAttributes(['class' => 'tala-profile-access-item']),
                                 ]),
                         ]),
@@ -186,6 +206,58 @@ class AccountSecurity extends EditProfile
 
     /**
      * @return array{
+     *     accountStatus: string,
+     *     emailVerification: string,
+     *     lastSignIn: string,
+     *     pendingEmailChange: ?string,
+     *     availableWorkspaces: ?string,
+     *     automaticSignOut: string,
+     *     rememberDevice: ?string,
+     * }
+     */
+    public function accessAndSessions(): array
+    {
+        $user = $this->getUser();
+        abort_unless($user instanceof User, 403);
+
+        $user->loadMissing([
+            'pendingEmailChanges' => fn ($query) => $query
+                ->whereNull('verified_at')
+                ->whereNull('superseded_at')
+                ->where('expires_at', '>', now())
+                ->latest('id'),
+        ]);
+
+        $pendingChange = $user->pendingEmailChanges
+            ->sortByDesc('id')
+            ->first(fn (PendingEmailChange $change): bool => $change->verified_at === null
+                && $change->superseded_at === null
+                && $change->expires_at?->isFuture() === true);
+
+        $contexts = app(WorkspaceContextResolver::class)->availableContexts($user);
+        $sessionService = app(UserSessionService::class);
+
+        return [
+            'accountStatus' => User::statusLabel($user->status),
+            'emailVerification' => $user->email_verified_at !== null
+                ? 'Verified · '.DisplayDateTime::format($user->email_verified_at, 'M j, Y')
+                : 'Not verified',
+            'lastSignIn' => DisplayDateTime::format($user->last_successful_sign_in_at, 'M j, Y, g:i A', 'No sign-in recorded'),
+            'pendingEmailChange' => $pendingChange instanceof PendingEmailChange
+                ? $pendingChange->new_email.' · expires '.DisplayDateTime::format($pendingChange->expires_at, 'M j, Y, g:i A')
+                : null,
+            'availableWorkspaces' => count($contexts) > 1
+                ? collect($contexts)->pluck('label')->implode(', ')
+                : null,
+            'automaticSignOut' => $sessionService->idleTimeoutMinutes($user).' minutes of inactivity',
+            'rememberDevice' => $sessionService->rememberAllowed($user)
+                ? 'Optional at sign-in'
+                : null,
+        ];
+    }
+
+    /**
+     * @return array{
      *     name: string,
      *     email: string,
      *     initials: string,
@@ -193,6 +265,9 @@ class AccountSecurity extends EditProfile
      *     identifier: string,
      *     identifierLabel: ?string,
      *     roleBadge: string,
+     *     roleBadges: list<array{role: ?string, label: string, color: string, icon: ?string}>,
+     *     isStudentPanel: bool,
+     *     accountProfileUrl: ?string,
      *     studentProfileUrl: ?string,
      *     switchWorkspaceUrl: ?string,
      * }
@@ -202,7 +277,7 @@ class AccountSecurity extends EditProfile
         $user = $this->getUser();
         abort_unless($user instanceof User, 403);
 
-        $user->loadMissing(['staffAccessProfile', 'studentProfile', 'currentAdmissionApplication']);
+        $user->loadMissing(['roles', 'staffAccessProfile', 'studentProfile', 'currentAdmissionApplication']);
 
         $name = $user->getFilamentName();
         $resolver = app(WorkspaceContextResolver::class);
@@ -215,6 +290,30 @@ class AccountSecurity extends EditProfile
             $user->isStaffCapable() => 'Staff',
             default => 'Applicant',
         };
+
+        $canonicalOrder = array_flip(array_keys(UsersTable::roleOptions()));
+        $roleBadges = $user->roles
+            ->pluck('name')
+            ->filter(fn (mixed $role): bool => is_string($role) && trim($role) !== '')
+            ->unique()
+            ->sortBy(fn (string $role): int => $canonicalOrder[$role] ?? PHP_INT_MAX)
+            ->values()
+            ->map(fn (string $role): array => [
+                'role' => $role,
+                'label' => UsersTable::roleLabel($role),
+                'color' => UsersTable::roleColor($role),
+                'icon' => UsersTable::roleIcon($role),
+            ])
+            ->all();
+
+        if ($roleBadges === []) {
+            $roleBadges = [[
+                'role' => null,
+                'label' => $roleBadge,
+                'color' => 'gray',
+                'icon' => null,
+            ]];
+        }
 
         $identifier = '';
         $identifierLabel = null;
@@ -231,8 +330,10 @@ class AccountSecurity extends EditProfile
 
         $initials = $this->resolveInitials($user, $name);
 
-        $studentProfileUrl = Filament::getCurrentOrDefaultPanel()?->getId() === 'student'
-            && $user->hasAccessibleStudentProfile()
+        $isStudentPanel = Filament::getCurrentPanel()?->getId() === 'student';
+
+        $studentProfileUrl = $user->studentProfile !== null
+            && ($isStudentPanel || array_key_exists('student', $contexts))
             ? StudentProfilePage::getUrl(panel: 'student')
             : null;
 
@@ -244,6 +345,9 @@ class AccountSecurity extends EditProfile
             'identifier' => $identifier,
             'identifierLabel' => $identifierLabel,
             'roleBadge' => $roleBadge,
+            'roleBadges' => $roleBadges,
+            'isStudentPanel' => $isStudentPanel,
+            'accountProfileUrl' => $isStudentPanel ? self::getUrl(panel: 'student') : null,
             'studentProfileUrl' => $studentProfileUrl,
             'switchWorkspaceUrl' => count($contexts) > 1 ? route('workspace-chooser') : null,
         ];

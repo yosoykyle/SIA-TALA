@@ -2,6 +2,7 @@
 
 namespace App\Actions\Completion;
 
+use App\Actions\Finance\AccountingNotificationService;
 use App\Models\DegreeConferral;
 use App\Models\StudentProfile;
 use App\Models\TranscriptRequest;
@@ -56,7 +57,7 @@ class RecordTranscriptRequest
             $source = ['student_profile_id' => $lockedStudent->id, 'request_reference' => trim($requestReference), 'requested_on' => $date->toDateString()];
             $version = ((int) TranscriptRequest::query()->where('student_profile_id', $lockedStudent->id)->max('version')) + 1;
 
-            return TranscriptRequest::query()->create([
+            $transcriptRequest = TranscriptRequest::query()->create([
                 'student_profile_id' => $lockedStudent->id,
                 'degree_conferral_id' => $conferral?->id,
                 'version' => $version,
@@ -75,6 +76,10 @@ class RecordTranscriptRequest
                 'recorded_by' => $actor->id,
                 'recorded_at' => now(),
             ]);
+
+            app(AccountingNotificationService::class)->notifyTranscriptRequestRecorded($transcriptRequest);
+
+            return $transcriptRequest;
         }, attempts: 3);
     }
 

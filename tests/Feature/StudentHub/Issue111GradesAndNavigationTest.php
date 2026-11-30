@@ -66,7 +66,7 @@ final class Issue111GradesAndNavigationTest extends TestCase
 
         $sidebarText = trim((string) $xpath->query('//*[@id="fi-main-sidebar"]')->item(0)?->textContent);
         $this->assertStringContainsString('Grades', $sidebarText);
-        $this->assertStringContainsString('Study plan', $sidebarText);
+        $this->assertStringNotContainsString('Study plan', $sidebarText);
         $this->assertStringNotContainsString('Current subjects', $sidebarText);
         $this->assertStringNotContainsString('Academic record', $sidebarText);
 

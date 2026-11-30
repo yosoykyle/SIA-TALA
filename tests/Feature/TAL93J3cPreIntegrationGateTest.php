@@ -135,7 +135,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
             ]],
             'system super admin' => ['role' => User::StaffRoleSystemSuperAdmin, 'allowed' => [
                 'StaffEntry', 'FaqEntryResource', 'GovernanceAudit',
-                'PublicContent', 'PublicNoticeResource',
+                'CampusPhotoResource', 'PublicContent', 'PublicNoticeResource',
                 'StudentLifecycleChangeResource',
                 'SystemHealth', 'UserResource',
             ]],
@@ -200,7 +200,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
     private static function registeredResources(): array
     {
         return [
-            'PublicNoticeResource', 'UserResource', 'FaqEntryResource',
+            'PublicNoticeResource', 'CampusPhotoResource', 'UserResource', 'FaqEntryResource',
             'AdmissionApplicationResource', 'AdmissionCycleResource',
             'EnrollmentResource', 'FeePlanResource',
             'ProgramResource', 'CourseResource', 'CurriculumVersionResource',

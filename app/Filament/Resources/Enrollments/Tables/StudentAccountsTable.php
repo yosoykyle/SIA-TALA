@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Enrollments\Tables;
 
 use App\Actions\Finance\AccountingDisplay;
+use App\Actions\Finance\CreateContextualFinanceExport;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\TermAccountProjection;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
@@ -10,16 +11,27 @@ use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Models\Assessment;
 use App\Models\Enrollment;
+use App\Models\FinanceExport;
+use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
 use App\Models\Term;
 use Filament\Actions\Action;
+use Filament\Actions\BulkAction;
+use Filament\Notifications\Notification;
+use Filament\Schemas\Components\View as SchemaView;
+use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class StudentAccountsTable
 {
@@ -28,38 +40,47 @@ class StudentAccountsTable
         return $table
             ->stackedOnMobile()
             ->deferFilters(false)
-            ->extraAttributes(fn ($livewire): array => [
-                'class' => 'tala-data-table accounting-records-table'
-                    .($livewire instanceof ListEnrollments && $livewire->accountingTermGateActive() ? ' tala-table--gated' : ''),
+            ->extraAttributes([
+                'class' => 'tala-data-table accounting-records-table',
             ])
             ->modifyQueryUsing(fn (Builder $query, $livewire): Builder => $query->with([
                 'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term.academicYear',
                 'currentProposalVersion.items.reservation', 'currentProposalVersion.confirmation', 'currentCorVersion',
                 'termAccount.enrollment', 'termAccount.assessments.obligations.paymentAllocations.payment',
-                'termAccount.assessments.obligations.coverages',
+                'termAccount.assessments.obligations.coverages', 'termAccount.paymentEvidenceVersions',
             ])->where(fn (Builder $scope): Builder => $scope->whereHas('termAccount')->orWhere('canonical_outcome', Enrollment::OutcomeInProgress)
                 ->orWhereIn('id', $livewire instanceof ListEnrollments
                     ? $livewire->accountingPendingLifecycleIds()
                     : app(LifecycleAccountingReview::class)->pendingEnrollmentIds()))
-                ->when($livewire instanceof ListEnrollments && ($livewire->activeTab === 'overview' || $livewire->accountingTermGateActive()), fn (Builder $gated): Builder => $gated->whereRaw('1 = 0')))
+                ->when($livewire instanceof ListEnrollments && $livewire->activeTab === 'overview', fn (Builder $gated): Builder => $gated->whereRaw('1 = 0')))
             ->defaultSort('updated_at', 'desc')
             ->columns([
-                TextColumn::make('credentialUser.name')->label('Student')
-                    ->description(fn (Enrollment $record): string => AccountingDisplay::learnerIdentifier($record))
-                    ->weight('semibold')->sortable()->wrap(),
-                EnrollmentsTable::studentTypeColumn(),
-                TextColumn::make('program')->label('Program / term')
-                    ->state(fn (Enrollment $record): string => AccountingDisplay::learnerProgram($record))
-                    ->description(fn (Enrollment $record): string => $record->term?->label ?? 'Term unavailable')->wrap(),
-                ViewColumn::make('account_status')->label('Account status')->view('filament.admin.enrollments.accounting-record-row'),
+                ViewColumn::make('learner')
+                    ->label('Student')
+                    ->view('filament.components.student-record-label'),
+                TextColumn::make('term.label')
+                    ->label('Term')
+                    ->state(fn (Enrollment $record): string => $record->term?->label ?? 'Term unavailable')
+                    ->description(fn (Enrollment $record): ?string => $record->term?->academicYear?->label)
+                    ->wrap(),
+                TextColumn::make('account_status')
+                    ->label('Status')
+                    ->badge()
+                    ->state(fn (Enrollment $record, $livewire): string => self::statusBadge($record, $livewire)['label'])
+                    ->color(fn (Enrollment $record, $livewire): string => self::statusBadge($record, $livewire)['color'])
+                    ->description(fn (Enrollment $record, $livewire): ?string => self::statusBadge($record, $livewire)['detail'])
+                    ->wrap(),
+                TextColumn::make('balance')
+                    ->label('Balance')
+                    ->state(fn (Enrollment $record): string => self::balanceSummary($record)['amount'])
+                    ->description(fn (Enrollment $record): ?string => self::balanceSummary($record)['detail'])
+                    ->color(fn (Enrollment $record): ?string => self::balanceSummary($record)['color'])
+                    ->extraHeaderAttributes(['class' => 'accounting-col-money'])
+                    ->extraCellAttributes(['class' => 'accounting-col-money tabular-nums'])
+                    ->alignStart(),
             ])
-            ->searchable([fn (Builder $query, string $search): Builder => $query->where(function (Builder $query) use ($search): void {
-                $query->where('case_reference', 'like', "%{$search}%")
-                    ->orWhereHas('credentialUser', fn (Builder $person): Builder => $person->where('name', 'like', "%{$search}%"))
-                    ->orWhereHas('studentProfile', fn (Builder $profile): Builder => $profile->where('student_number', 'like', "%{$search}%"))
-                    ->orWhereHas('admissionApplication', fn (Builder $application): Builder => $application->where('application_reference', 'like', "%{$search}%"));
-            })])
-            ->searchPlaceholder('Name or ID')
+            ->searchable([fn (Builder $query, string $search): Builder => self::searchLearner($query, $search)])
+            ->searchPlaceholder('Name, student number, or ref')
             ->filters([
                 SelectFilter::make('term')
                     ->label('Term')
@@ -81,11 +102,188 @@ class StudentAccountsTable
                     )),
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
-            ->recordUrl(null)->recordAction(null)
-            ->recordActions([])->toolbarActions([])
+            ->recordUrl(fn (Enrollment $record, $livewire): string => self::accountUrl($record, $livewire))
+            ->recordAction(null)
+            ->recordActions([
+                Action::make('openAccount')
+                    ->button()
+                    ->label('Open account')
+                    ->icon(Heroicon::Eye)
+                    ->color('gray')
+                    ->url(fn (Enrollment $record, $livewire): string => self::accountUrl($record, $livewire)),
+            ])
+            ->toolbarActions([
+                Action::make('exportAccountStatus')
+                    ->label('Export filtered CSV')
+                    ->color('gray')
+                    ->icon(Heroicon::OutlinedArrowDownTray)
+                    ->extraAttributes(['x-show' => '! getSelectedRecordsCount()'])
+                    ->authorize(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->isAccounting())
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->activeTab !== 'overview')
+                    ->disabled(fn ($livewire): bool => ! ($livewire instanceof ListEnrollments)
+                        || $livewire->activeTab === 'overview'
+                        || ! (clone $livewire->getFilteredSortedTableQuery())->whereHas('termAccount')->exists())
+                    ->tooltip(fn ($livewire): ?string => ($livewire instanceof ListEnrollments
+                        && $livewire->activeTab !== 'overview'
+                        && ! (clone $livewire->getFilteredSortedTableQuery())->whereHas('termAccount')->exists())
+                        ? 'No term accounts match the current view.'
+                        : null)
+                    ->modalHeading('Export account status')
+                    ->modalDescription('Review the current account position before downloading.')
+                    ->modalIcon(null)
+                    ->modalWidth(Width::FiveExtraLarge)
+                    ->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])
+                    ->stickyModalHeader()
+                    ->modalFooterActionsAlignment(Alignment::End)
+                    ->stickyModalFooter()
+                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download CSV')
+                    ->modalCancelActionLabel('Close')
+                    ->fillForm(function ($livewire): array {
+                        if ($livewire instanceof ListEnrollments) {
+                            $livewire->financeExportFailed = false;
+                        }
+
+                        return [];
+                    })
+                    ->modalSubmitAction(fn (Action $action, $livewire): Action => $action->disabled(function () use ($livewire): bool {
+                        if (! ($livewire instanceof ListEnrollments) || $livewire->activeTab === 'overview') {
+                            return true;
+                        }
+
+                        $count = (clone $livewire->getFilteredSortedTableQuery())->whereHas('termAccount')->count();
+
+                        return $count === 0 || $count > 10000;
+                    }))
+                    ->schema([
+                        SchemaView::make('filament.admin.enrollments.finance-export-failure')
+                            ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->financeExportFailed),
+                        SchemaView::make('filament.admin.enrollments.account-status-export')
+                            ->viewData(fn ($livewire): array => $livewire instanceof ListEnrollments ? $livewire->accountStatusExportData() : []),
+                    ])
+                    ->action(function (Action $action, $livewire): void {
+                        abort_unless($livewire instanceof ListEnrollments && $livewire->isAccounting(), 403);
+                        try {
+                            $query = clone $livewire->getFilteredSortedTableQuery();
+                            $excluded = (clone $query)->whereDoesntHave('termAccount')->count();
+                            $enrollments = $query->whereHas('termAccount')->limit(10001)->get();
+                            $export = app(CreateContextualFinanceExport::class)->createAccountStatus(
+                                auth()->user(),
+                                CreateContextualFinanceExport::AccountStatusPurpose,
+                                $enrollments,
+                                [
+                                    'active_tab' => $livewire->activeTab,
+                                    'filters' => $livewire->tableFilters ?? [],
+                                    'search' => $livewire->getTableSearch(),
+                                    'sort' => [
+                                        'column' => $livewire->getTableSortColumn(),
+                                        'direction' => $livewire->getTableSortDirection(),
+                                    ],
+                                    'preparation_cases_excluded' => $excluded,
+                                ],
+                            );
+                            if ($export->outcome === FinanceExport::OutcomeNoRows) {
+                                Notification::make()->title('No accounts to export')
+                                    ->body('No matching cases have an account yet. Adjust the search or filters.')->info()->send();
+
+                                return;
+                            }
+                            $livewire->redirect(route('finance.exports.download', $export));
+                        } catch (ValidationException $exception) {
+                            $livewire->financeExportFailed = true;
+                            $action->halt();
+                        } catch (Throwable $exception) {
+                            report($exception);
+                            $livewire->financeExportFailed = true;
+                            $action->halt();
+                        }
+                    }),
+                BulkAction::make('exportSelectedAccountStatus')
+                    ->label('Export selected CSV')
+                    ->color('primary')
+                    ->icon(Heroicon::OutlinedArrowDownTray)
+                    ->authorize(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->isAccounting())
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->activeTab !== 'overview')
+                    ->deselectRecordsAfterCompletion()
+                    ->modalHeading('Export selected account statuses')
+                    ->modalDescription('Review the selected accounts before downloading.')
+                    ->modalIcon(null)
+                    ->modalWidth(Width::FiveExtraLarge)
+                    ->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])
+                    ->stickyModalHeader()
+                    ->modalFooterActionsAlignment(Alignment::End)
+                    ->stickyModalFooter()
+                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download CSV')
+                    ->modalCancelActionLabel('Close')
+                    ->fillForm(function ($livewire): array {
+                        if ($livewire instanceof ListEnrollments) {
+                            $livewire->financeExportFailed = false;
+                        }
+
+                        return [];
+                    })
+                    ->modalSubmitAction(fn (Action $action, EloquentCollection $records): Action => $action->disabled(
+                        fn (): bool => $records->filter(fn (Enrollment $record): bool => $record->termAccount !== null)->isEmpty()
+                    ))
+                    ->schema([
+                        SchemaView::make('filament.admin.enrollments.finance-export-failure')
+                            ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->financeExportFailed),
+                        SchemaView::make('filament.admin.enrollments.account-status-export')
+                            ->viewData(fn (EloquentCollection $records, $livewire): array => $livewire instanceof ListEnrollments
+                                ? $livewire->accountStatusExportData($records)
+                                : []),
+                    ])
+                    ->action(function (EloquentCollection $records, BulkAction $action, $livewire): void {
+                        abort_unless($livewire instanceof ListEnrollments && $livewire->isAccounting(), 403);
+                        try {
+                            $withAccounts = $records->filter(fn (Enrollment $record): bool => $record->termAccount !== null)->values();
+                            $excluded = $records->count() - $withAccounts->count();
+
+                            if ($withAccounts->isEmpty()) {
+                                Notification::make()
+                                    ->title('No term accounts selected')
+                                    ->body('None of the selected students have a term account yet.')
+                                    ->info()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $export = app(CreateContextualFinanceExport::class)->createAccountStatus(
+                                auth()->user(),
+                                CreateContextualFinanceExport::AccountStatusPurpose,
+                                $withAccounts,
+                                [
+                                    'active_tab' => $livewire->activeTab,
+                                    'selected_enrollment_ids' => $withAccounts->pluck('id')->all(),
+                                    'preparation_cases_excluded' => $excluded,
+                                ],
+                            );
+
+                            if ($export->outcome === FinanceExport::OutcomeNoRows) {
+                                Notification::make()
+                                    ->title('No accounts to export')
+                                    ->body('None of the selected records could be exported.')
+                                    ->info()
+                                    ->send();
+
+                                return;
+                            }
+
+                            $livewire->redirect(route('finance.exports.download', $export));
+                        } catch (ValidationException $exception) {
+                            $livewire->financeExportFailed = true;
+                            $action->halt();
+                        } catch (Throwable $exception) {
+                            report($exception);
+                            $livewire->financeExportFailed = true;
+                            $action->halt();
+                        }
+                    }),
+            ])
             ->emptyState(fn (Table $table, $livewire) => ! self::hasSearchOrFilters($livewire)
-                    ? view('filament.components.accounting-table-empty-state', ['table' => $table])
-                    : null)
+                ? view('filament.components.accounting-table-empty-state', ['table' => $table])
+                : null)
+            ->emptyStateIcon(Heroicon::OutlinedMagnifyingGlass)
             ->emptyStateHeading(fn ($livewire): string => self::hasSearchOrFilters($livewire) ? 'No matching accounts' : match ($livewire->activeTab) {
                 'assessment_required' => 'No assessments waiting for review',
                 'payment_proof' => 'No receipts waiting for review',
@@ -103,9 +301,17 @@ class StudentAccountsTable
                     default => 'No accounts match this view yet. Try another term or open Overview to check pending work.',
                 })
             ->emptyStateActions([
+                Action::make('clearAccountFilters')
+                    ->label(fn ($livewire): string => filled($livewire->getTableSearch()) && ! self::hasActiveFilters($livewire)
+                        ? 'Clear search'
+                        : 'Clear filters')
+                    ->color('gray')
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && self::hasSearchOrFilters($livewire))
+                    ->action(fn (ListEnrollments $livewire) => $livewire->clearAccountingFilters()),
                 Action::make('openAccountRecords')
                     ->label(fn ($livewire): string => $livewire->activeTab === 'accounts' ? 'Back to Overview' : 'All student accounts')
                     ->color('gray')
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && ! self::hasSearchOrFilters($livewire))
                     ->url(fn ($livewire): string => $livewire->activeTab === 'accounts'
                         ? EnrollmentResource::getUrl('index')
                         : EnrollmentResource::getUrl('index', ['tab' => 'accounts'])),
@@ -147,10 +353,262 @@ class StudentAccountsTable
             ->all();
     }
 
+    public static function accountUrl(Enrollment $record, mixed $livewire = null): string
+    {
+        $activeTab = $livewire instanceof ListEnrollments && filled($livewire->activeTab)
+            ? $livewire->activeTab
+            : 'accounts';
+        if ($activeTab === 'overview') {
+            $activeTab = 'accounts';
+        }
+
+        $termId = $livewire instanceof ListEnrollments
+            ? data_get($livewire->tableFilters, 'term.value')
+            : null;
+        $programId = $livewire instanceof ListEnrollments
+            ? data_get($livewire->tableFilters, 'program.value')
+            : null;
+        $search = $livewire instanceof ListEnrollments
+            ? trim((string) $livewire->getTableSearch())
+            : '';
+
+        $fromTerm = filled($termId)
+            ? (string) $termId
+            : ($activeTab === 'accounts' ? 'all' : null);
+
+        return EnrollmentResource::getUrl('view', array_filter([
+            'record' => $record,
+            'from_tab' => $activeTab,
+            'from_term' => $fromTerm,
+            'from_program' => filled($programId) ? (string) $programId : null,
+            'from_search' => $search !== '' ? $search : null,
+        ], fn (mixed $value): bool => $value !== null && $value !== ''));
+    }
+
+    /** @return array{label: string, color: string, detail: ?string} */
+    public static function statusBadge(Enrollment $record, mixed $livewire = null): array
+    {
+        $context = $livewire instanceof ListEnrollments ? $livewire->activeTab : null;
+        $inList = $livewire instanceof ListEnrollments;
+
+        $hasLifecyclePending = $context === 'student_changes'
+            || ($inList && in_array((int) $record->id, $livewire->accountingCaseIds('student_changes'), true));
+        if ($hasLifecyclePending) {
+            return [
+                'label' => 'Status change',
+                'color' => 'warning',
+                'detail' => $record->termAccount === null ? 'Account unavailable' : null,
+            ];
+        }
+
+        $hasSubmittedProof = $context === 'payment_proof'
+            || ($inList
+                ? in_array((int) $record->id, $livewire->accountingCaseIds('proof'), true)
+                : (bool) $record->termAccount?->paymentEvidenceVersions->contains('state', PaymentEvidenceVersion::StateSubmitted));
+        if ($hasSubmittedProof) {
+            return [
+                'label' => 'Receipt to review',
+                'color' => 'warning',
+                'detail' => null,
+            ];
+        }
+
+        $assessment = $record->termAccount?->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
+        $position = $record->termAccount !== null
+            ? app(TermAccountProjection::class)->forAccount($record->termAccount, useLoadedRelations: true)
+            : null;
+        $sources = app(IndividualAssessmentSources::class)->forEnrollment($record, useLoadedRelations: true);
+
+        $inAssessmentQueue = $context === 'assessment_required'
+            || ($inList && in_array((int) $record->id, $livewire->accountingCaseIds('assessment'), true));
+        if ($inAssessmentQueue) {
+            $detail = match (true) {
+                $sources['course_drop'] !== null => 'Course drop',
+                (bool) ($position['reconciliation_required'] ?? false) => 'Payment matching',
+                $sources['adjustment'] && (int) $assessment?->source_proposal_version_id !== (int) $record->current_proposal_version_id => 'Subject change',
+                $record->selection_basis === Enrollment::SelectionIndividuallyAdvised => 'Individually advised',
+                default => null,
+            };
+
+            return [
+                'label' => 'Assessment review',
+                'color' => 'warning',
+                'detail' => $detail,
+            ];
+        }
+
+        $inPaymentQueue = $context === 'awaiting_payment'
+            || ($inList && in_array((int) $record->id, $livewire->accountingCaseIds('payment'), true));
+        if ($inPaymentQueue) {
+            return [
+                'label' => 'Waiting for payment',
+                'color' => 'warning',
+                'detail' => null,
+            ];
+        }
+
+        if ($record->termAccount === null) {
+            if ($record->canonical_outcome === Enrollment::OutcomeInProgress) {
+                return [
+                    'label' => 'Waiting for Registrar',
+                    'color' => 'gray',
+                    'detail' => null,
+                ];
+            }
+
+            return [
+                'label' => AccountingDisplay::enrollmentOutcomeLabel($record->canonical_outcome),
+                'color' => 'gray',
+                'detail' => 'No term account',
+            ];
+        }
+
+        if ($assessment === null) {
+            if ($record->canonical_outcome === Enrollment::OutcomeInProgress) {
+                return [
+                    'label' => 'Waiting for Registrar',
+                    'color' => 'gray',
+                    'detail' => null,
+                ];
+            }
+
+            return [
+                'label' => 'Assessment needed',
+                'color' => 'warning',
+                'detail' => null,
+            ];
+        }
+
+        if ($position === null || $position['state'] === 'Unavailable') {
+            return [
+                'label' => 'Assessment needs review',
+                'color' => 'danger',
+                'detail' => null,
+            ];
+        }
+
+        if ((float) ($position['remaining_balance'] ?? 0) === 0.0) {
+            return [
+                'label' => 'Cleared',
+                'color' => 'success',
+                'detail' => null,
+            ];
+        }
+
+        if ((float) ($position['current_due'] ?? 0) > 0) {
+            return [
+                'label' => 'Balance due',
+                'color' => 'gray',
+                'detail' => null,
+            ];
+        }
+
+        return [
+            'label' => 'No payment due now',
+            'color' => 'success',
+            'detail' => null,
+        ];
+    }
+
+    /** @return array{amount: string, detail: ?string, color: ?string} */
+    public static function balanceSummary(Enrollment $record): array
+    {
+        $assessment = $record->termAccount?->assessments
+            ->where('state', Assessment::StateActive)
+            ->sortByDesc('version')
+            ->first();
+
+        if ($record->termAccount === null || $assessment === null) {
+            return [
+                'amount' => 'Not assessed',
+                'detail' => null,
+                'color' => 'gray',
+            ];
+        }
+
+        $position = app(TermAccountProjection::class)->forAccount($record->termAccount, useLoadedRelations: true);
+        if (($position['state'] ?? 'Unavailable') === 'Unavailable') {
+            return [
+                'amount' => 'Unavailable',
+                'detail' => null,
+                'color' => 'danger',
+            ];
+        }
+
+        $due = (float) ($position['current_due'] ?? 0);
+        $remaining = (float) ($position['remaining_balance'] ?? 0);
+
+        if ($due > 0) {
+            return [
+                'amount' => AccountingDisplay::money($position['current_due']),
+                'detail' => $remaining > $due
+                    ? 'Total left: '.AccountingDisplay::money($position['remaining_balance'])
+                    : 'Due now',
+                'color' => null,
+            ];
+        }
+
+        if ($remaining > 0) {
+            return [
+                'amount' => AccountingDisplay::money($position['remaining_balance']),
+                'detail' => 'Later term fees',
+                'color' => null,
+            ];
+        }
+
+        return [
+            'amount' => 'Cleared',
+            'detail' => null,
+            'color' => 'success',
+        ];
+    }
+
+    private static function searchLearner(Builder $query, string $search): Builder
+    {
+        $tokens = preg_split('/\s+/', trim($search), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        return $query->where(function (Builder $query) use ($search, $tokens): void {
+            $query->where('case_reference', 'like', "%{$search}%")
+                ->orWhereHas('credentialUser', fn (Builder $person): Builder => $person
+                    ->where('name', 'like', "%{$search}%")
+                    ->orWhere('email', 'like', "%{$search}%"))
+                ->orWhereHas('studentProfile', function (Builder $profile) use ($search, $tokens): void {
+                    $profile->where('student_number', 'like', "%{$search}%");
+                    if ($tokens !== []) {
+                        $profile->orWhere(function (Builder $nameQuery) use ($tokens): void {
+                            foreach ($tokens as $part) {
+                                $nameQuery->where(fn (Builder $partQuery): Builder => $partQuery
+                                    ->where('first_name', 'like', "%{$part}%")
+                                    ->orWhere('middle_name', 'like', "%{$part}%")
+                                    ->orWhere('last_name', 'like', "%{$part}%"));
+                            }
+                        });
+                    }
+                })
+                ->orWhereHas('admissionApplication', function (Builder $application) use ($search, $tokens): void {
+                    $application->where('application_reference', 'like', "%{$search}%");
+                    if ($tokens !== []) {
+                        $application->orWhere(function (Builder $nameQuery) use ($tokens): void {
+                            foreach ($tokens as $part) {
+                                $nameQuery->where(fn (Builder $partQuery): Builder => $partQuery
+                                    ->where('first_name', 'like', "%{$part}%")
+                                    ->orWhere('middle_name', 'like', "%{$part}%")
+                                    ->orWhere('last_name', 'like', "%{$part}%"));
+                            }
+                        });
+                    }
+                });
+        });
+    }
+
+    private static function hasActiveFilters(ListEnrollments $livewire): bool
+    {
+        return collect(Arr::dot($livewire->tableFilters ?? []))->contains(fn ($value): bool => filled($value));
+    }
+
     private static function hasSearchOrFilters(ListEnrollments $livewire): bool
     {
-        return filled($livewire->getTableSearch())
-            || collect(Arr::dot($livewire->tableFilters ?? []))->contains(fn ($value): bool => filled($value));
+        return filled($livewire->getTableSearch()) || self::hasActiveFilters($livewire);
     }
 
     /** @return array{status:string,detail:?string,color:string,action:string,program:string} */

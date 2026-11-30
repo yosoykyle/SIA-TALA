@@ -60,7 +60,7 @@ final class TAL96D4CStudentHubReportOutputPresentationTest extends TestCase
         Livewire::test(Profile::class)
             ->assertSee('Your studies')
             ->assertSee('Current enrollment details become available after official enrollment.')
-            ->assertSee('View enrollment')
+            ->assertDontSee('View enrollment')
             ->assertDontSee('IRREGULAR');
     }
 

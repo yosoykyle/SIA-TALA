@@ -8,6 +8,7 @@ use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\EmailVerificationPrompt;
 use App\Filament\Pages\Auth\RequestPasswordReset;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Filament\Student\Pages\Academics;
 use App\Filament\Student\Pages\CorView;
@@ -33,6 +34,7 @@ use Filament\Navigation\NavigationBuilder;
 use Filament\Navigation\NavigationItem;
 use Filament\Panel;
 use Filament\PanelProvider;
+use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
 use Illuminate\Contracts\View\View;
@@ -67,7 +69,7 @@ class StudentPanelProvider extends PanelProvider
                     ->visible(fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute()),
                 'quick_tour' => Action::make('quick_tour')
                     ->label('Quick tour')
-                    ->icon('heroicon-o-map')
+                    ->icon(Heroicon::OutlinedSparkles)
                     ->sort(-1)
                     ->url(null)
                     ->postToUrl(false)
@@ -88,6 +90,7 @@ class StudentPanelProvider extends PanelProvider
             ])
             ->multiFactorAuthentication(
                 TalaAppAuthentication::make()->recoverable(),
+                setUpRequiredAction: RequiredMultiFactorSetup::class,
                 isRequired: true,
             )
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfaIsEnabled::class)
@@ -129,7 +132,7 @@ class StudentPanelProvider extends PanelProvider
             ->renderHook(
                 PanelsRenderHook::SCRIPTS_AFTER,
                 fn (): HtmlString => auth()->check() && ! TalaPanelTheme::isMandatoryMfaSetupRoute()
-                    ? app(Vite::class)(['resources/js/student-tour.js'])
+                    ? app(Vite::class)(['resources/js/tala-quick-tour.js'])
                     : new HtmlString(''),
             )
             ->discoverResources(in: app_path('Filament/Student/Resources'), for: 'App\Filament\Student\Resources')
@@ -191,77 +194,25 @@ class StudentPanelProvider extends PanelProvider
         $corRoute = CorView::getRouteName($panel);
         $inEnrollment = original_request()->routeIs($enrollmentRoute, $corRoute);
         $enrollmentBadge = fn (): ?string => ($count = $badgeCounts->studentEnrollmentActionCount($user)) > 0 ? (string) $count : null;
-        $item = NavigationItem::make('Enrollment')
+
+        return NavigationItem::make('Enrollment')
             ->key(Enrollment::class)
             ->icon(Enrollment::getNavigationIcon())
             ->url(fn (): string => Enrollment::getUrl(panel: 'student'))
             ->badge($enrollmentBadge, 'warning')
             ->isActiveWhen(fn (): bool => $inEnrollment);
-
-        if (! $inEnrollment) {
-            return $item;
-        }
-
-        return $item->childItems([
-            NavigationItem::make('Current registration')
-                ->icon('heroicon-o-clipboard-document-check')
-                ->url(fn (): string => Enrollment::getUrl(panel: 'student'))
-                ->badge($enrollmentBadge, 'warning')
-                ->isActiveWhen(fn (): bool => original_request()->routeIs($enrollmentRoute)),
-            NavigationItem::make('Certificate (COR)')
-                ->icon('heroicon-o-document-text')
-                ->url(fn (): string => CorView::getUrl(panel: 'student'))
-                ->isActiveWhen(fn (): bool => original_request()->routeIs($corRoute)),
-        ]);
     }
 
     private function financeNavigationItem(NavigationBadgeCounts $badgeCounts, ?User $user): NavigationItem
     {
         $financeBadge = fn (): ?string => ($count = $badgeCounts->studentFinanceActionCount($user)) > 0 ? (string) $count : null;
-        $item = $this->navigationItem(Finance::class, 'Fees and payments')
+
+        return $this->navigationItem(Finance::class, 'Fees and payments')
             ->badge($financeBadge, 'warning');
-        $inFinance = original_request()->routeIs(Finance::getRouteName(Filament::getPanel('student')));
-
-        if (! $inFinance) {
-            return $item;
-        }
-
-        $showingHistory = original_request()->query('view') === 'history';
-
-        return $item->childItems([
-            NavigationItem::make('This term')
-                ->icon('heroicon-o-banknotes')
-                ->url(fn (): string => Finance::getUrl(panel: 'student'))
-                ->badge($financeBadge, 'warning')
-                ->isActiveWhen(fn (): bool => ! $showingHistory),
-            NavigationItem::make('Past statements')
-                ->icon('heroicon-o-archive-box')
-                ->url(fn (): string => Finance::getUrl(['view' => 'history'], panel: 'student'))
-                ->isActiveWhen(fn (): bool => $showingHistory),
-        ]);
     }
 
     private function academicsNavigationItem(): NavigationItem
     {
-        $panel = Filament::getPanel('student');
-        $academicsRoute = Academics::getRouteName($panel);
-        $inAcademics = original_request()->routeIs($academicsRoute);
-        $item = $this->navigationItem(Academics::class, 'Grades');
-
-        if (! $inAcademics) {
-            return $item;
-        }
-
-        $activeView = (string) original_request()->query('view', 'record');
-        if (in_array($activeView, ['current', 'graduation'], true)) {
-            $activeView = 'record';
-        }
-
-        return $item->childItems([
-            NavigationItem::make('Study plan')
-                ->icon('heroicon-o-map')
-                ->url(fn (): string => Academics::getUrl(['view' => 'plan'], panel: 'student'))
-                ->isActiveWhen(fn (): bool => $inAcademics && $activeView === 'plan'),
-        ]);
+        return $this->navigationItem(Academics::class, 'Grades');
     }
 }

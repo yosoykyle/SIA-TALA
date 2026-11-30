@@ -195,31 +195,24 @@
                         <span class="tala-stage-bar__summary">{{ $lockedSummary }}</span>
                     </span>
                 @else
-                    <a @class([
-                        'tala-stage-bar__step',
-                        'is-active' => $isViewingStep,
-                        'is-viewing' => $isViewingStep,
-                        'is-locked' => $isLockedStep,
-                        'is-done' => $step['done'],
-                        'is-current' => $isCurrentStep,
-                        'is-attention' => $hasAttention,
-                        'is-pending' => ! $step['done'] && ! $isCurrentStep && ! $hasAttention && ! $isLiveOrClosed && ! $isLockedStep,
-                        'is-live' => $isLiveMode,
-                        'is-closed' => $isClosedMode,
-                    ])
-                       href="{{ $step['url'] }}"
-                       @if ($isViewingStep) aria-current="step" @endif>
-                        <span class="tala-stage-bar__top">
-                            <span class="tala-stage-bar__title">
-                                @if ($isLockedStep)
-                                    <x-filament::icon icon="heroicon-o-lock-closed" class="tala-stage-bar__lock-icon" aria-hidden="true" />
-                                @endif
-                                <span>{{ $step['number'] }}. {{ $step['label'] }}</span>
-                            </span>
-                            <x-filament::badge :color="$statusColor" size="sm">{{ $statusLabel }}</x-filament::badge>
-                        </span>
-                        <span class="tala-stage-bar__summary">{{ $isLockedStep ? $lockedSummary : $step['summary'] }}</span>
-                    </a>
+                    <x-tala-term-stage-link
+                        :number="$step['number']" :label="$step['label']" :href="$step['url']"
+                        :summary="$isLockedStep ? $lockedSummary : $step['summary']" :locked="$isLockedStep"
+                        :aria-current="$isViewingStep ? 'step' : null"
+                        :class="\Illuminate\Support\Arr::toCssClasses([
+                            'is-active' => $isViewingStep,
+                            'is-viewing' => $isViewingStep,
+                            'is-locked' => $isLockedStep,
+                            'is-done' => $step['done'],
+                            'is-current' => $isCurrentStep,
+                            'is-attention' => $hasAttention,
+                            'is-pending' => ! $step['done'] && ! $isCurrentStep && ! $hasAttention && ! $isLiveOrClosed && ! $isLockedStep,
+                            'is-live' => $isLiveMode,
+                            'is-closed' => $isClosedMode,
+                        ])"
+                    >
+                        <x-filament::badge :color="$statusColor" size="sm">{{ $statusLabel }}</x-filament::badge>
+                    </x-tala-term-stage-link>
                 @endif
             </li>
         @endforeach

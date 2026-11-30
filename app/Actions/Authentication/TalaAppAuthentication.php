@@ -3,6 +3,7 @@
 namespace App\Actions\Authentication;
 
 use App\Models\User;
+use App\Support\TalaPanelTheme;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -172,12 +173,24 @@ class TalaAppAuthentication extends AppAuthentication
         $components = parent::getManagementSchemaComponents();
         $user = Filament::auth()->user();
 
-        if (! $user instanceof User || ! $this->isEnabled($user)) {
+        if (! $user instanceof User) {
             return $components;
         }
 
+        $enabled = $this->isEnabled($user);
+        $requiredSetup = ! $enabled && TalaPanelTheme::isMandatoryMfaSetupRoute();
+
         foreach ($components as $component) {
-            if ($component instanceof Actions) {
+            if (! $component instanceof Actions) {
+                continue;
+            }
+
+            if ($requiredSetup) {
+                $component
+                    ->extraAttributes(['class' => 'tala-auth-mfa-setup-card'])
+                    ->aboveContent(__('filament-panels::auth/multi-factor/app/provider.management_schema.actions.below_content'))
+                    ->belowContent(null);
+            } elseif ($enabled) {
                 $component->belowContent(
                     $user->isStaffCapable()
                         ? 'Store recovery codes safely. Lost access? Ask a System Administrator to reset two-factor authentication.'
@@ -211,6 +224,17 @@ class TalaAppAuthentication extends AppAuthentication
             }
         }
         $user = Filament::auth()->user();
+
+        if ($user instanceof User && ! $this->isEnabled($user) && TalaPanelTheme::isMandatoryMfaSetupRoute()) {
+            $actions[] = Action::make('signOut')
+                ->label('Sign out')
+                ->button()
+                ->color('gray')
+                ->outlined()
+                ->icon('heroicon-o-arrow-right-on-rectangle')
+                ->extraAttributes(['aria-haspopup' => 'dialog'])
+                ->alpineClickHandler("\$dispatch('open-modal', { id: 'tala-sign-out' })");
+        }
 
         if (! ($user instanceof User) || ! $user->isStaffCapable()) {
             return $actions;

@@ -125,7 +125,8 @@ class AuthVerificationAndErrorPageTest extends TestCase
             ->assertOk()
             ->assertSee('Link expires in 60:00')
             ->assertSee('initialSeconds: 3600', false)
-            ->assertSee('startedAt: Date.now()', false)
+            ->assertSee('startedAt: performance.now()', false)
+            ->assertSee('tala-auth-countdown-progress', false)
             ->assertDontSee('expiresAt:', false);
 
         $this->actingAs($applicant)

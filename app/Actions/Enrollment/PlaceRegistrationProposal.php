@@ -3,6 +3,7 @@
 namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Finance\AccountingNotificationService;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
@@ -25,8 +26,12 @@ class PlaceRegistrationProposal
         private readonly StudentUnitLoadService $unitLoad,
     ) {}
 
-    public function execute(RegistrationProposalVersion $proposal, User $actor, ?\DateTimeInterface $expectedDeadline = null): RegistrationProposalVersion
-    {
+    public function execute(
+        RegistrationProposalVersion $proposal,
+        User $actor,
+        ?\DateTimeInterface $expectedDeadline = null,
+        bool $notifyAccounting = true,
+    ): RegistrationProposalVersion {
         if (! $actor->canAuthenticate()
             || (! $actor->hasRole(User::StaffRoleRegistrar)
                 && ! ((int) $proposal->enrollment?->credential_user_id === (int) $actor->id
@@ -35,7 +40,10 @@ class PlaceRegistrationProposal
             throw new AuthorizationException('Only authorized Registrar staff may place a Registration Proposal.');
         }
 
-        return DB::transaction(function () use ($proposal, $actor, $expectedDeadline): RegistrationProposalVersion {
+        $reservationsActivated = false;
+
+        $placed = DB::transaction(function () use ($proposal, $actor, $expectedDeadline, &$reservationsActivated): RegistrationProposalVersion {
+            $reservationsActivated = false;
             $locked = RegistrationProposalVersion::query()->with(['enrollment', 'items'])->whereKey($proposal->id)->lockForUpdate()->firstOrFail();
             $enrollment = $locked->enrollment()->lockForUpdate()->firstOrFail();
 
@@ -121,6 +129,7 @@ class PlaceRegistrationProposal
                         throw ValidationException::withMessages(['placement' => 'The existing reservation source does not match this proposal. Prepare a successor proposal.']);
                     }
                     if ($existing->status !== EnrollmentSeatReservation::StatusActive) {
+                        $reservationsActivated = true;
                         $existing->update([
                             'status' => EnrollmentSeatReservation::StatusActive,
                             'reserved_at' => now(),
@@ -131,6 +140,7 @@ class PlaceRegistrationProposal
                         ]);
                     }
                 } else {
+                    $reservationsActivated = true;
                     EnrollmentSeatReservation::query()->create([
                         'registration_proposal_item_id' => $item->id,
                         'enrollment_id' => $locked->enrollment_id,
@@ -151,5 +161,14 @@ class PlaceRegistrationProposal
 
             return $placed;
         }, attempts: 3);
+
+        if ($notifyAccounting && $reservationsActivated && $placed->purpose === RegistrationProposalVersion::PurposeInitial) {
+            $placed->loadMissing('enrollment');
+            if ($placed->enrollment instanceof Enrollment) {
+                app(AccountingNotificationService::class)->notifyEnrollmentNeedsAssessment($placed->enrollment);
+            }
+        }
+
+        return $placed;
     }
 }

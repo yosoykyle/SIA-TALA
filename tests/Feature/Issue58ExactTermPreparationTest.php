@@ -316,7 +316,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
         $page->call('selectTerm', $first->term_id)
             ->assertSet('termId', $first->term_id)->assertSee('Issue58 first source')
             ->assertSee(TermCalendar::getUrl(['termId' => $first->term_id]))
-            ->assertSeeHtml('id="oversight-authority-title">Curricula</h2>')->assertSee('Grades & Progress')->assertSee('Lifecycle & Completion')
+            ->assertSee('Curriculum readiness')->assertSee('Grades & Progress')->assertSee('Completion & TOR')
             ->assertDontSee('Choose an academic term')
             ->assertDontSee('Academic decisions requiring oversight')->assertDontSee('resolve their stated blockers')
             ->assertViewHas('timetable', null);
@@ -372,7 +372,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
         $document = new \DOMDocument;
         @$document->loadHTML($page->html());
         $xpath = new \DOMXPath($document);
-        $links = $xpath->query('//a[@href="'.TermCalendar::getUrl(['termId' => $package->term_id]).'"][normalize-space(.)="Calendar"]');
+        $links = $xpath->query('//nav[@aria-label="Term Planning"]//a[.//span[normalize-space()="1. Calendar"]]');
         $this->assertCount(1, $links);
         $link = $links->item(0);
         $this->assertSame(TermCalendar::getUrl(['termId' => $package->term_id]), $link->getAttribute('href'));
@@ -420,7 +420,11 @@ final class Issue58ExactTermPreparationTest extends TestCase
         PublishedTimetableMeeting::factory()->create(['published_timetable_version_id' => $version->id, 'section_id' => $meeting->section_id, 'meeting_sequence' => 2]);
         PublishedTimetableVersion::factory()->create(['term_id' => $otherTerm->id, 'version' => 7]);
 
-        $page = Livewire::actingAs($head)->test(AcademicApprovals::class, ['termId' => $term->id])->assertDontSee($case->case_reference);
+        $page = Livewire::actingAs($head)->test(AcademicApprovals::class, ['termId' => $term->id])
+            ->assertDontSee($case->case_reference)
+            ->assertSee('20%')
+            ->assertSee('17%')
+            ->assertSee('Unclassified');
         $page->assertViewHas('enrollmentSummary', function (array $summary) use ($term): bool {
             $this->assertSame(['total' => 5, 'official' => 1, 'in_progress' => 1, 'closed' => 2, 'unknown' => 1], array_diff_key($summary, ['url' => null]));
             parse_str(parse_url($summary['url'], PHP_URL_QUERY), $query);
@@ -429,7 +433,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
             return true;
         })->assertViewHas('gradeSummary', function (array $summary) use ($term): bool {
-            $this->assertSame(['total' => 6, 'released' => 1, 'submitted' => 1, 'in_progress' => 3, 'unknown' => 1], array_diff_key($summary, ['url' => null]));
+            $this->assertSame(['total' => 6, 'released' => 1, 'submitted' => 1, 'returned' => 1, 'overdue' => 1, 'draft' => 1, 'unknown' => 1], array_diff_key($summary, ['url' => null]));
             parse_str(parse_url($summary['url'], PHP_URL_QUERY), $query);
             $this->assertSame((string) $term->id, $query['filters']['term']['value']);
             $this->assertArrayNotHasKey('tableFilters', $query);
@@ -446,6 +450,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
         $package = $this->core();
         $package->update(['state' => TermCalendarPackage::StateActive, 'classes_start_on' => '2026-10-17', 'classes_end_on' => '2027-03-31']);
         $window = TermCalendarWindow::factory()->for($package, 'package')->create(['window_type' => TermCalendarWindow::TypeEnrollment, 'opens_on' => '2026-10-16', 'closes_on' => '2026-11-17']);
+        $gradeEntry = TermCalendarWindow::factory()->for($package, 'package')->create(['window_type' => TermCalendarWindow::TypeGradeEntry, 'opens_on' => '2027-03-15', 'closes_on' => '2027-03-30']);
 
         Livewire::actingAs($head)->test(AcademicApprovals::class, ['termId' => $package->term_id])
             ->assertViewHas('calendarTimeline', function (array $timeline): bool {
@@ -456,11 +461,15 @@ final class Issue58ExactTermPreparationTest extends TestCase
                 $this->assertSame(18.1319, $timeline['rows'][0]['width_percent']);
                 $this->assertFalse($timeline['rows'][2]['available']);
                 $this->assertNull($timeline['rows'][2]['left_percent']);
+                $this->assertSame('grade-entry', $timeline['rows'][3]['key']);
+                $this->assertSame('2027-03-15', $timeline['rows'][3]['opens_on']->toDateString());
+                $this->assertSame(8.7912, $timeline['rows'][3]['width_percent']);
                 $this->assertSame('Enrollment period open', $timeline['enrollment_status']);
 
                 return true;
             });
         $window->update(['closes_on' => '2026-10-15']);
+        $gradeEntry->update(['closes_on' => '2027-03-14']);
         $package->update(['classes_end_on' => '2026-10-16']);
 
         Livewire::actingAs($head)->test(AcademicApprovals::class, ['termId' => $package->term_id])
@@ -468,7 +477,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
                 $this->assertSame([], $timeline['months']);
                 $this->assertNull($timeline['starts_on']);
                 $this->assertNull($timeline['today_percent']);
-                $this->assertSame([false, false, false], array_column($timeline['rows'], 'available'));
+                $this->assertSame([false, false, false, false], array_column($timeline['rows'], 'available'));
 
                 return true;
             });
@@ -682,8 +691,17 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
     private function core(): TermCalendarPackage
     {
-        $term = Term::factory()->create(['state' => Term::StateDraft]);
-        $package = TermCalendarPackage::factory()->for($term)->create();
+        $academicYear = AcademicYear::factory()->create([
+            'starts_on' => '2026-08-01',
+            'ends_on' => '2027-05-31',
+        ]);
+        $term = Term::factory()->for($academicYear)->create(['state' => Term::StateDraft]);
+        $package = TermCalendarPackage::factory()->for($term)->create([
+            'administrative_starts_on' => '2026-08-10',
+            'administrative_ends_on' => '2026-12-20',
+            'classes_start_on' => '2026-08-17',
+            'classes_end_on' => '2026-12-12',
+        ]);
         TermTeachingGridRow::factory()->for($package, 'package')->create(['day_of_week' => 1, 'starts_at' => '08:00', 'ends_at' => '12:00', 'breaks' => []]);
 
         return $package;

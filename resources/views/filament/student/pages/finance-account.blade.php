@@ -1,8 +1,10 @@
 @php
     $available = ($accountData['available'] ?? false) && ($position['state'] ?? 'Unavailable') !== 'Unavailable';
-    $due = $available && (float) $position['current_due'] > 0;
-    $latestPending = $latestEvidence?->state === \App\Models\PaymentEvidenceVersion::StateSubmitted;
-    $latestRejected = $latestEvidence?->state === \App\Models\PaymentEvidenceVersion::StateRejected && $due;
+    $endedRegistration = (bool) ($isEndedRegistration ?? in_array(data_get($accountData, 'account.enrollment.canonical_outcome'), \App\Models\Enrollment::cancelledOutcomes(), true));
+    $completedStudent = (bool) ($isCompletedStudent ?? (data_get($accountData, 'account.enrollment.studentProfile.lifecycle_status') === \App\Models\StudentProfile::LifecycleCompleted));
+    $due = $available && ! $endedRegistration && ! $completedStudent && (float) $position['current_due'] > 0;
+    $latestPending = ! $endedRegistration && $latestEvidence?->state === \App\Models\PaymentEvidenceVersion::StateSubmitted;
+    $latestRejected = ! $endedRegistration && ! $completedStudent && $latestEvidence?->state === \App\Models\PaymentEvidenceVersion::StateRejected && $due;
     $later = $available ? collect($position['obligations'])->where('is_due', false)->sum('balance') : null;
     $resolvedHowToPayDisplay = is_array($howToPayDisplay ?? null)
         ? $howToPayDisplay
@@ -11,8 +13,7 @@
         ? $hasEnabledDigitalPaymentChannels
         : (bool) (data_get($accountData, 'has_enabled_digital_channels')
             ?? data_get($resolvedHowToPayDisplay, 'hasEnabledDigitalChannels', collect(data_get($resolvedHowToPayDisplay, 'electronicChannels', []))->isNotEmpty()));
-@endphp
-@php
+    $cashChannel = is_array($resolvedHowToPayDisplay['cashChannel'] ?? null) ? $resolvedHowToPayDisplay['cashChannel'] : null;
     $financialHolds = $activeFinancialHolds ?? collect();
     $hasFinancialHolds = $financialHolds->isNotEmpty();
 @endphp
@@ -56,10 +57,24 @@
     <p class="student-information-intro">{{ data_get($accountData, 'state.term') }}</p>
     @include('filament.student.pages.finance-student-changes')
     <div wire:loading.delay wire:target="refreshFinance" role="status">Refreshing your account…</div>
-    @if (! $available)
-        <section class="tala-task-surface student-card--two-tone student-finance-task" aria-labelledby="finance-unavailable">
+    @if (! $available && $endedRegistration)
+        <section class="tala-task-surface student-card--two-tone student-finance-ended" aria-labelledby="finance-ended-heading">
             <div class="student-card__body">
-                <h2 id="finance-unavailable">Account information unavailable</h2>
+                <h2 class="student-record-heading" id="finance-ended-heading">
+                    <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
+                    <span>Registration ended · Account summary</span>
+                </h2>
+                <p>Your registration for this term has ended, so online payments are closed. Any verified payments or retained credits remain recorded below.</p>
+                <p class="student-finance-secondary">Contact the Accounting Office if you need a reconciliation or refund review.</p>
+            </div>
+        </section>
+    @elseif (! $available)
+        <section class="tala-task-surface student-card--two-tone student-finance-unavailable" aria-labelledby="finance-unavailable">
+            <div class="student-card__body">
+                <h2 class="student-record-heading" id="finance-unavailable">
+                    <x-filament::icon icon="heroicon-o-exclamation-circle" aria-hidden="true" />
+                    <span>Account information unavailable</span>
+                </h2>
                 <p>Your fees or payment records need an Accounting review. Contact Accounting before making a payment.</p>
             </div>
             <div class="student-card__footer">
@@ -69,104 +84,183 @@
     @else
         @php
             $submitEvidenceAction = $this->getAction('submitEvidence', isMounting: false);
-            $canSubmitEvidence = $hasElectronicChannels && $submitEvidenceAction !== null && $submitEvidenceAction->isVisible();
+            $statementAction = $this->getAction('statement', isMounting: false);
+            $canSubmitEvidence = ! $endedRegistration
+                && ! $completedStudent
+                && $hasElectronicChannels
+                && $submitEvidenceAction !== null
+                && $submitEvidenceAction->isVisible();
+            $canViewStatement = $statementAction !== null && $statementAction->isVisible();
+            $assessedTotal = (float) data_get($accountData, 'assessment.total', 0);
+            $settled = max(0, $assessedTotal - (float) $position['remaining_balance']);
+            $settledPercent = $assessedTotal > 0 ? (int) round(min(1, $settled / $assessedTotal) * 100) : 0;
+            $hasRemainingBalance = (float) ($position['remaining_balance'] ?? 0) > 0;
+            $showPaymentChannels = ! $endedRegistration && ! $completedStudent && $hasRemainingBalance;
         @endphp
-        <div class="student-overview-priority-grid">
-            <section class="tala-task-surface student-card--two-tone student-finance-task {{ $latestRejected ? 'student-finance-task-review' : '' }} {{ $due && ! $latestPending && ! $latestRejected ? 'student-finance-task-due' : '' }}" aria-labelledby="finance-task-heading">
-                @if ($latestPending)
-                    <div class="student-card__body">
-                        <h2 id="finance-task-heading">Submitted receipt awaiting review</h2>
-                        <p>Accounting will review your {{ $money($latestEvidence->claimed_amount) }} submitted receipt before your balance changes.</p>
-                        <x-workflow-handoff current-owner="Accounting" current-task="Review submitted receipt" next-owner="You" next-task="View updated account" current-icon="heroicon-o-banknotes" next-icon="heroicon-o-document-text" />
-                        <p>{{ $latestEvidence->original_name }}<span class="student-finance-secondary">Submitted {{ $date($latestEvidence->submitted_at) }}</span></p>
-                    </div>
-                    <div class="student-card__footer">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <x-payment-proof-viewer :proof="$latestEvidence" label="View receipt" primary />
-                            <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-path">Refresh status</x-filament::button>
-                        </div>
-                    </div>
-                @elseif ($latestRejected)
-                    <div class="student-card__body">
-                        <h2 id="finance-task-heading">Submitted receipt needs correction</h2>
-                        <p>{{ $latestEvidence->review_note ?: 'Contact Accounting for the review reason, or upload a clearer receipt below.' }}</p>
-                        <p>{{ $latestEvidence->original_name }} · {{ $money($latestEvidence->claimed_amount) }} submitted<span class="student-finance-secondary">Reviewed {{ $date($latestEvidence->reviewed_at) }}</span></p>
-                        @if (! $hasElectronicChannels)
-                            <p class="student-finance-secondary">Electronic receipt uploads are currently turned off. Pay onsite at the Campus Cashier below; onsite payments are recorded directly without uploading a receipt.</p>
-                        @endif
-                    </div>
-                    <div class="student-card__footer">
-                        <div class="flex flex-wrap items-center gap-2">
-                            @if ($canSubmitEvidence)
-                                {{ $submitEvidenceAction }}
-                            @endif
-                            <x-payment-proof-viewer :proof="$latestEvidence" label="View receipt" />
-                        </div>
-                    </div>
-                @elseif ($due)
-                    <div class="student-card__body">
-                        <h2 id="finance-task-heading">Your next payment</h2>
-                        <p class="student-finance-next-amount">{{ $money($position['current_due']) }}</p>
-                        @if ($position['next_obligation'])
-                            <p class="student-finance-secondary">{{ $position['next_obligation']['label'] }} · Due {{ $dueDate($position['next_obligation']['due_at']) }}</p>
-                        @endif
-                        @if ($hasElectronicChannels)
-                            <p>Pay through a school payment channel below, or visit the Campus Cashier. If you paid by bank transfer or e-wallet, submit your receipt for Accounting to review.</p>
+        <section @class([
+            'tala-task-surface',
+            'student-card--two-tone',
+            'student-finance-hero',
+            'student-finance-hero--review' => $latestRejected,
+            'student-finance-hero--due' => $due && ! $latestPending && ! $latestRejected,
+            'student-finance-hero--ended' => $endedRegistration,
+        ]) aria-labelledby="finance-hero-heading">
+            <div class="student-card__body">
+                <div class="student-finance-hero__grid">
+                    <div class="student-finance-hero__status">
+                        <h2 class="student-record-heading" id="finance-hero-heading">
+                            <x-filament::icon icon="heroicon-o-scale" aria-hidden="true" />
+                            <span>Account balance</span>
+                        </h2>
+                        @if ($endedRegistration)
+                            <div class="student-finance-hero__state">
+                                <x-filament::badge color="gray" size="sm">Ended registration</x-filament::badge>
+                                <h3>Registration ended for this term</h3>
+                                <p>Online payments are closed because this registration has ended. Any verified payments or retained credits remain recorded below.</p>
+                                <p class="student-finance-secondary">Contact the Accounting Office for reconciliation or refund questions.</p>
+                            </div>
+                        @elseif ($completedStudent)
+                            <div class="student-finance-hero__state">
+                                <x-filament::badge color="gray" size="sm">Completed program</x-filament::badge>
+                                <h3>Read-only account summary</h3>
+                                <p>Your program requirements are completed. Contact the Accounting Office if you need an account clearance review.</p>
+                            </div>
+                        @elseif ($latestPending)
+                            <div class="student-finance-hero__state">
+                                <h3>Submitted receipt awaiting review</h3>
+                                <p>Accounting will review your {{ $money($latestEvidence->claimed_amount) }} submitted receipt before your balance changes.</p>
+                                <x-workflow-handoff current-owner="Accounting" current-task="Review submitted receipt" next-owner="You" next-task="View updated account" current-icon="heroicon-o-banknotes" next-icon="heroicon-o-document-text" />
+                                <article class="student-enrollment-receipt student-enrollment-receipt--submitted" aria-label="Submitted receipt details">
+                                    <div class="student-enrollment-receipt__top">
+                                        <div class="student-enrollment-receipt__identity">
+                                            <span class="student-enrollment-receipt__icon" aria-hidden="true">
+                                                <x-filament::icon icon="heroicon-o-document-text" />
+                                            </span>
+                                            <div class="student-enrollment-receipt__title-group">
+                                                <div class="student-enrollment-receipt__title-row">
+                                                    <h4 class="student-enrollment-receipt__filename">{{ $latestEvidence->original_name }}</h4>
+                                                    <x-filament::badge color="warning" size="sm">Under review</x-filament::badge>
+                                                </div>
+                                                <p class="student-enrollment-receipt__meta">Submitted {{ $date($latestEvidence->submitted_at) }}</p>
+                                            </div>
+                                        </div>
+                                        <p class="student-enrollment-receipt__amount tala-tabular-nums">{{ $money($latestEvidence->claimed_amount) }}</p>
+                                    </div>
+                                    <div class="student-enrollment-receipt__actions">
+                                        <x-payment-proof-viewer :proof="$latestEvidence" label="View receipt" />
+                                    </div>
+                                </article>
+                            </div>
+                        @elseif ($latestRejected)
+                            <div class="student-finance-hero__state">
+                                <div class="student-finance-hero__badge-row">
+                                    <x-filament::badge color="warning" size="sm">Needs correction</x-filament::badge>
+                                </div>
+                                <h3>Submitted receipt needs correction</h3>
+                                @if (blank($latestEvidence->review_note))
+                                    <p>{{ $hasElectronicChannels ? 'Contact Accounting for the review reason, or upload a clearer receipt.' : 'Contact Accounting for the review reason.' }}</p>
+                                @else
+                                    <p>{{ $hasElectronicChannels ? 'Review the Accounting note on your receipt below and upload a corrected receipt, or pay onsite at the Campus Cashier.' : 'Review the Accounting note on your receipt below.' }}</p>
+                                @endif
+                                <article class="student-enrollment-receipt student-enrollment-receipt--rejected" aria-label="Rejected receipt details">
+                                    <div class="student-enrollment-receipt__top">
+                                        <div class="student-enrollment-receipt__identity">
+                                            <span class="student-enrollment-receipt__icon" aria-hidden="true">
+                                                <x-filament::icon icon="heroicon-o-document-text" />
+                                            </span>
+                                            <div class="student-enrollment-receipt__title-group">
+                                                <div class="student-enrollment-receipt__title-row">
+                                                    <h4 class="student-enrollment-receipt__filename">{{ $latestEvidence->original_name }}</h4>
+                                                    <x-filament::badge color="danger" size="sm">Rejected</x-filament::badge>
+                                                </div>
+                                                <p class="student-enrollment-receipt__meta">
+                                                    Submitted {{ $date($latestEvidence->submitted_at) }}
+                                                    @if ($latestEvidence->reviewed_at)
+                                                        <span> · Reviewed {{ $date($latestEvidence->reviewed_at) }}</span>
+                                                    @endif
+                                                </p>
+                                            </div>
+                                        </div>
+                                        <p class="student-enrollment-receipt__amount tala-tabular-nums">{{ $money($latestEvidence->claimed_amount) }}</p>
+                                    </div>
+                                    @if (filled($latestEvidence->review_note))
+                                        <div class="student-enrollment-receipt__note">
+                                            <span class="student-enrollment-receipt__note-label">Reviewer note</span>
+                                            <p class="student-enrollment-receipt__note-text">{{ $latestEvidence->review_note }}</p>
+                                        </div>
+                                    @endif
+                                    <div class="student-enrollment-receipt__actions">
+                                        <x-payment-proof-viewer :proof="$latestEvidence" label="View receipt" />
+                                    </div>
+                                </article>
+                                @if (! $hasElectronicChannels)
+                                    <p class="student-finance-secondary">Electronic receipt uploads are currently turned off. Pay onsite at the Campus Cashier below; onsite payments are recorded directly without uploading a receipt.</p>
+                                @endif
+                            </div>
+                        @elseif ($due)
+                            <div class="student-finance-hero__state">
+                                <p class="student-finance-hero__kicker">Your next payment</p>
+                                <p class="student-finance-next-amount">{{ $money($position['current_due']) }}</p>
+                                @if ($position['next_obligation'])
+                                    <p class="student-finance-secondary">{{ $position['next_obligation']['label'] }} · Due {{ $dueDate($position['next_obligation']['due_at']) }}</p>
+                                @endif
+                                @if ($hasElectronicChannels)
+                                    <p>Pay through a school payment channel below, or visit the Campus Cashier. If you paid by bank transfer or e-wallet, submit your receipt for Accounting to review.</p>
+                                @else
+                                    <p>Electronic transfer channels are currently unavailable. Pay onsite at the Campus Cashier below; onsite payments are recorded directly without uploading a receipt.</p>
+                                @endif
+                            </div>
                         @else
-                            <p>Electronic transfer channels are currently unavailable. Pay onsite at the Campus Cashier below; onsite payments are recorded directly without uploading a receipt.</p>
+                            <div class="student-finance-hero__state">
+                                <h3 class="student-finance-hero__settled-title">
+                                    <x-filament::icon icon="heroicon-o-check-circle" aria-hidden="true" />
+                                    <span>No payment due today</span>
+                                </h3>
+                                @if ($position['next_obligation'])
+                                    <p class="student-finance-next-label">Next payment</p>
+                                    <p class="student-finance-next-amount">{{ $money($position['next_obligation']['balance']) }}</p>
+                                    <p class="student-finance-secondary">Due {{ $dueDate($position['next_obligation']['due_at']) }}</p>
+                                @else
+                                    <p>No payments remain for this term.</p>
+                                @endif
+                            </div>
                         @endif
                     </div>
-                    <div class="student-card__footer">
+                    <div class="student-finance-hero__summary">
+                        @if ($assessedTotal > 0)
+                            <div class="student-finance-hero__progress">
+                                <div class="student-tile-bar" role="progressbar" aria-valuenow="{{ $settledPercent }}" aria-valuemin="0" aria-valuemax="100" aria-label="{{ $settledPercent }} percent of this term's fees settled">
+                                    <span style="inline-size: {{ $settledPercent }}%"></span>
+                                </div>
+                                <p class="student-finance-secondary">{{ $money($settled) }} settled of {{ $money($assessedTotal) }}</p>
+                            </div>
+                        @endif
+                        <dl class="student-finance-hero__facts">
+                            <div><dt>Amount due now</dt><dd class="student-finance-number">{{ $money($position['current_due']) }}</dd></div>
+                            <div><dt>Later fees</dt><dd class="student-finance-number">{{ $money($later) }}</dd></div>
+                            <div class="student-finance-hero__facts-total"><dt>Remaining term balance</dt><dd class="student-finance-number">{{ $money($position['remaining_balance']) }}</dd></div>
+                        </dl>
+                    </div>
+                </div>
+            </div>
+            @if ($canSubmitEvidence || $latestPending || $canViewStatement)
+                <div class="student-card__footer student-finance-hero__footer">
+                    <div class="student-finance-actions">
                         @if ($canSubmitEvidence)
                             {{ $submitEvidenceAction->color('primary') }}
-                        @else
-                            <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-path">Refresh account</x-filament::button>
+                        @endif
+                        @if ($latestPending)
+                            <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-path">Refresh status</x-filament::button>
+                        @endif
+                        @if ($canViewStatement)
+                            {{ $statementAction }}
                         @endif
                     </div>
-                @else
-                    <div class="student-card__body">
-                        <h2 class="student-record-heading" id="finance-task-heading"><x-filament::icon icon="heroicon-o-check-circle" aria-hidden="true" />No payment due today</h2>
-                        @if ($position['next_obligation'])
-                            <p class="student-finance-next-label">Next payment</p>
-                            <p class="student-finance-next-amount">{{ $money($position['next_obligation']['balance']) }}</p>
-                            <p class="student-finance-secondary">Due {{ $dueDate($position['next_obligation']['due_at']) }}</p>
-                        @else
-                            <p>No payments remain for this term.</p>
-                        @endif
-                    </div>
-                    <div class="student-card__footer">
-                        <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-path">Refresh account</x-filament::button>
-                    </div>
-                @endif
-            </section>
-            <section class="tala-task-surface student-card--two-tone student-finance-position" aria-labelledby="finance-position-heading">
-                <div class="student-card__body">
-                    <h2 class="student-record-heading" id="finance-position-heading"><x-filament::icon icon="heroicon-o-scale" aria-hidden="true" />Account balance</h2>
-                    @php
-                        $assessedTotal = (float) data_get($accountData, 'assessment.total', 0);
-                        $settled = max(0, $assessedTotal - (float) $position['remaining_balance']);
-                        $settledPercent = $assessedTotal > 0 ? (int) round(min(1, $settled / $assessedTotal) * 100) : 0;
-                    @endphp
-                    @if ($assessedTotal > 0)
-                        <div class="student-tile-bar" role="img" aria-label="{{ $settledPercent }} percent of this term's fees settled"><span style="inline-size: {{ $settledPercent }}%"></span></div>
-                        <p class="student-finance-secondary">{{ $money($settled) }} settled of {{ $money($assessedTotal) }}</p>
-                    @endif
-                    <dl>
-                        <div><dt>Amount due now</dt><dd>{{ $money($position['current_due']) }}</dd></div>
-                        <div><dt>Later fees</dt><dd>{{ $money($later) }}</dd></div>
-                        <div class="border-b-0"><dt>Remaining term balance</dt><dd>{{ $money($position['remaining_balance']) }}</dd></div>
-                    </dl>
                 </div>
-                <div class="student-card__footer">
-                    {{ $this->getAction('statement', isMounting: false) }}
-                </div>
-            </section>
-        </div>
+            @endif
+        </section>
 
-        @php
-            $cashChannel = is_array($resolvedHowToPayDisplay['cashChannel'] ?? null) ? $resolvedHowToPayDisplay['cashChannel'] : null;
-        @endphp
-        @if (is_array($cashChannel) && ((float) ($position['remaining_balance'] ?? 0) > 0 || ! $hasElectronicChannels))
+        @if ($showPaymentChannels && is_array($cashChannel))
             @php
                 $cashToday = is_array($cashChannel['today_status'] ?? null) ? $cashChannel['today_status'] : null;
                 $cashTone = in_array($cashToday['tone'] ?? '', ['success', 'warning', 'gray'], true) ? $cashToday['tone'] : 'gray';
@@ -221,6 +315,33 @@
                 @endif
             </section>
         @endif
+
+        @if ($showPaymentChannels && ($hasElectronicChannels || is_array($cashChannel)))
+            @php
+                $electronicChannelCount = count(is_array($resolvedHowToPayDisplay['electronicChannels'] ?? null) ? $resolvedHowToPayDisplay['electronicChannels'] : []);
+                $howToPayBadge = $electronicChannelCount > 0
+                    ? $electronicChannelCount.' '.\Illuminate\Support\Str::plural('account', $electronicChannelCount)
+                    : 'Campus Cashier';
+                $howToPayDescription = $electronicChannelCount > 0
+                    ? 'View enabled bank transfer & e-wallet accounts and Campus Cashier hours'
+                    : 'View Campus Cashier location and payment hours';
+            @endphp
+            <x-supporting-details
+                prominent
+                icon="heroicon-o-credit-card"
+                summary="How to pay"
+                :description="$howToPayDescription"
+                :badge="$howToPayBadge"
+                class="student-finance-how-to-pay-disclosure"
+            >
+                @include('filament.student.pages.how-to-pay', [
+                    'display' => $resolvedHowToPayDisplay,
+                    'variant' => 'page',
+                    'surface' => 'finance',
+                    'hideHeader' => true,
+                ])
+            </x-supporting-details>
+        @endif
     @endif
 
     @if ($available)
@@ -230,7 +351,6 @@
             </h2>
             @if (empty($position['obligations']))
                 <x-servitech-empty-state
-                    illustrated
                     heading="No installments scheduled"
                     description="No installments are recorded for this term."
                     heading-tag="h3"
@@ -268,17 +388,20 @@
 
     <section class="student-finance-records tala-task-surface" aria-labelledby="payments-heading">
         <div class="student-finance-activity-head">
-            <h2 class="student-record-heading" id="payments-heading"><x-filament::icon icon="heroicon-o-banknotes" />Payments &amp; recent activity</h2>
+            <h2 class="student-record-heading" id="payments-heading"><x-filament::icon icon="heroicon-o-banknotes" aria-hidden="true" />Payments &amp; recent activity</h2>
         </div>
         @if ($payments->isEmpty())
             <x-servitech-empty-state
-                illustrated
                 heading="No verified payments recorded"
                 description="No verified payment is recorded for this term. Submitted receipts do not change your balance."
                 heading-tag="h3"
             />
         @else
-            @php($latestPayments = $payments->sortByDesc('paid_at')->take(3))
+            @php
+                $latestPayments = $payments
+                    ->sortByDesc(fn ($payment): int => ($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at)?->getTimestamp() ?? 0)
+                    ->take(3);
+            @endphp
             <ul class="student-finance-compact-activity" aria-label="Recent payment activity">
                 @foreach ($latestPayments as $payment)
                     <li wire:key="finance-payment-{{ $payment->id }}">
@@ -289,7 +412,7 @@
                         <div class="student-finance-compact-activity__end">
                             <strong class="student-finance-number">{{ $money($payment->amount) }}</strong>
                             @if ($payment->state === \App\Models\Payment::StatePosted)
-                                <x-filament::button tag="a" size="xs" color="gray" outlined :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Acknowledgment</x-filament::button>
+                                <x-filament::button tag="a" size="xs" color="gray" outlined :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::button>
                             @endif
                         </div>
                     </li>
@@ -299,10 +422,17 @@
                 <p class="student-finance-secondary">Showing latest 3 of {{ $payments->count() }} entries. Open Print / Export Statement for the full chronological record.</p>
             @endif
         @endif
-        @php($otherReceipts = $evidence->reject(fn ($item) => $available && $item->is($latestEvidence) && ($latestPending || $latestRejected)))
+        @php
+            $otherReceipts = $evidence->reject(fn ($item) => $available && ! $endedRegistration && $item->is($latestEvidence) && ($latestPending || $latestRejected));
+        @endphp
         @if ($otherReceipts->isNotEmpty())
-            <details class="learner-disclosure student-finance-receipts-disclosure">
-                <summary>Submitted receipts ({{ $otherReceipts->count() }})</summary>
+            <x-supporting-details
+                inset
+                icon="heroicon-o-document-text"
+                summary="Submitted receipts"
+                :badge="$otherReceipts->count().' '.\Illuminate\Support\Str::plural('file', $otherReceipts->count())"
+                class="student-finance-receipts-disclosure"
+            >
                 <div class="student-finance-receipts-list">
                     @foreach ($otherReceipts as $item)
                         <article class="student-receipt-row" wire:key="finance-evidence-{{ $item->id }}">
@@ -315,12 +445,24 @@
                         </article>
                     @endforeach
                 </div>
-            </details>
+            </x-supporting-details>
         @endif
     </section>
     @if (data_get($accountData, 'state.coverages', []) !== [])
-        <section class="student-finance-records tala-task-surface" aria-labelledby="finance-coverage-heading"><h2 id="finance-coverage-heading">Fee assistance</h2>
-            @foreach (data_get($accountData, 'state.coverages', []) as $coverage)<article class="student-receipt-row"><div><h3>{{ $coverage['source'] }}</h3><p>{{ str($coverage['state'])->headline() }}@if ($coverage['effective_date'] ?? null) · {{ $coverage['effective_date'] }}@endif</p></div><strong>{{ $coverage['amount'] }}</strong></article>@endforeach
+        <section class="student-finance-records tala-task-surface" aria-labelledby="finance-coverage-heading">
+            <h2 class="student-record-heading" id="finance-coverage-heading">
+                <x-filament::icon icon="heroicon-o-shield-check" aria-hidden="true" />
+                <span>Fee assistance</span>
+            </h2>
+            @foreach (data_get($accountData, 'state.coverages', []) as $coverage)
+                <article class="student-receipt-row">
+                    <div>
+                        <h3>{{ $coverage['source'] }}</h3>
+                        <p>{{ str($coverage['state'])->headline() }}@if ($coverage['effective_date'] ?? null) · {{ $dueDate($coverage['effective_date']) }}@endif</p>
+                    </div>
+                    <strong class="student-finance-number">{{ $coverage['amount'] }}</strong>
+                </article>
+            @endforeach
         </section>
     @endif
     <p class="student-finance-secondary">Updated {{ $date($position['as_of'] ?? null) }}</p>

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\StudentHub;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Finance\SchoolPaymentChannels;
 use App\Filament\Student\Pages\Dashboard as StudentDashboard;
 use App\Filament\Student\Pages\Finance as StudentFinance;
@@ -20,7 +21,9 @@ use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -32,9 +35,12 @@ final class Issue111OverviewFinanceAndTourTest extends TestCase
     {
         parent::setUp();
 
-        foreach (['student', User::StaffRoleAccounting] as $role) {
+        foreach (['applicant', 'student', ...User::staffRoleNames()] as $role) {
             Role::query()->firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         }
+
+        $registrarRole = Role::findByName(User::StaffRoleRegistrar, 'web');
+        $registrarRole->givePermissionTo(Permission::findOrCreate('approve-documents', 'web'));
     }
 
     #[Test]
@@ -188,6 +194,54 @@ final class Issue111OverviewFinanceAndTourTest extends TestCase
                 ->assertSee('Take a quick tour')
                 ->assertSee('Quick tour');
         }
+    }
+
+    #[Test]
+    #[DataProvider('sevenRoleQuickTourCases')]
+    public function system_wide_seven_role_quick_tour_renders_invite_role_attribute_and_vite_asset_across_panels(string $role): void
+    {
+        if ($role === 'applicant') {
+            $user = User::factory()->create(['status' => User::StatusActive]);
+            $user->assignRole('applicant');
+            $destination = '/applicant';
+        } elseif ($role === 'student') {
+            $studentFixture = $this->studentAccountFixture([
+                'student_number' => 'SIA-2026-8114',
+                'obligations' => [],
+            ]);
+            $user = $studentFixture['student'];
+            $destination = '/student';
+        } else {
+            $user = User::factory()->create(['status' => User::StatusActive]);
+            $user->assignRole($role);
+            $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+            $user->saveAppAuthenticationRecoveryCodes(['tour-recovery-code']);
+            $user->acknowledgeRecoveryCodeStorage();
+            $destination = app(WorkspaceContextResolver::class)->destinationFor($user, $role);
+            $this->assertNotNull($destination);
+        }
+
+        $this->actingAs($user)
+            ->withSession([WorkspaceContextResolver::SessionKey => $role])
+            ->get($destination)
+            ->assertOk()
+            ->assertSeeHtml('class="tala-quick-tour-invite"')
+            ->assertSeeHtml('data-tour-role="'.$role.'"')
+            ->assertSeeHtml('tala-quick-tour');
+    }
+
+    /** @return array<string, array{string}> */
+    public static function sevenRoleQuickTourCases(): array
+    {
+        return [
+            'applicant' => ['applicant'],
+            'student' => ['student'],
+            'registrar' => [User::StaffRoleRegistrar],
+            'accounting' => [User::StaffRoleAccounting],
+            'faculty' => [User::StaffRoleFaculty],
+            'academic-head' => [User::StaffRoleAcademicHead],
+            'system-super-admin' => [User::StaffRoleSystemSuperAdmin],
+        ];
     }
 
     /**

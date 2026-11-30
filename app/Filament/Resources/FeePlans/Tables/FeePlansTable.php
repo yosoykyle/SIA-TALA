@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\FeePlans\Tables;
 
 use App\Actions\Finance\AccountingDisplay;
+use App\Actions\Finance\FeePlanCalculator;
 use App\Actions\Finance\PublishFeePlan;
 use App\Filament\Resources\FeePlans\FeePlanResource;
 use App\Filament\Resources\FeePlans\Pages\ListFeePlans;
 use App\Models\FeePlan;
+use App\Models\FeePlanObligation;
 use App\Models\Program;
 use App\Models\Term;
 use Filament\Actions\Action;
@@ -49,14 +51,17 @@ class FeePlansTable
                     ->description(fn (FeePlan $record): string => $record->state === FeePlan::StateDraft
                         ? (self::draftReadiness($record) ?? 'Ready for approval')
                         : 'Updated '.($record->published_at ?? $record->updated_at)?->timezone(config('app.display_timezone'))->format('j M Y')),
-                TextColumn::make('charges_sum_amount')->label('Total charges')
+                TextColumn::make('charges_sum_amount')->label('Total charges')->wrap()
                     ->extraHeaderAttributes(['class' => 'fee-plans-col-money'])
                     ->extraCellAttributes(['class' => 'fee-plans-col-money'])
-                    ->formatStateUsing(fn ($state): string => AccountingDisplay::money($state, 'Not set'))->placeholder('Not set')->alignStart(),
-                TextColumn::make('enrollment_payment_amount')->label('Enrollment payment')
+                    ->formatStateUsing(fn ($state, FeePlan $record): string => self::formatChargesSummary($record, $state))
+                    ->description(fn (FeePlan $record): ?string => self::formatChargesBreakdownDescription($record))
+                    ->placeholder('Not set')->alignStart(),
+                TextColumn::make('enrollment_payment_amount')->label('Enrollment payment')->wrap()
                     ->extraHeaderAttributes(['class' => 'fee-plans-col-money'])
                     ->extraCellAttributes(['class' => 'fee-plans-col-money'])
-                    ->formatStateUsing(fn ($state): string => AccountingDisplay::money($state, 'Not set'))->placeholder('Not set')->alignStart(),
+                    ->formatStateUsing(fn ($state, FeePlan $record): string => self::formatEnrollmentPaymentSummary($record, $state))
+                    ->placeholder('Not set')->alignStart(),
             ])
             ->searchable([fn (Builder $query, string $search): Builder => $query->where(fn (Builder $scope): Builder => $scope
                 ->where('authority_reference', 'like', "%{$search}%")
@@ -104,7 +109,7 @@ class FeePlansTable
                     ->options([
                         FeePlan::StateDraft => 'Draft',
                         FeePlan::StatePublished => 'Current plan',
-                        FeePlan::StateSuperseded => 'Superseded plan',
+                        FeePlan::StateSuperseded => 'Past version',
                     ]),
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray')->labeledFrom(null))
@@ -118,19 +123,25 @@ class FeePlansTable
                     return new HtmlString('');
                 }
 
-                $hasFiltersOrSearch = filled($livewire->getTableSearch())
-                    || collect(Arr::dot($livewire->tableFilters ?? []))->contains(fn (mixed $value): bool => filled($value));
+                $activeFilters = collect(Arr::dot($livewire->tableFilters ?? []))
+                    ->filter(fn (mixed $value): bool => filled($value));
+                $hasNonTermFilters = filled($livewire->getTableSearch())
+                    || $activeFilters->keys()->contains(fn (string $key): bool => ! str_starts_with($key, 'term.'));
 
-                if ($hasFiltersOrSearch) {
+                if ($hasNonTermFilters) {
                     return null;
                 }
 
+                $hasTermFilter = filled(data_get($livewire->tableFilters, 'term.value'));
+                $termLabel = $hasTermFilter ? ($livewire->feePlanScopeDetails()['title'] ?? null) : null;
+
                 return view('filament.components.accounting-table-empty-state', [
                     'table' => $table,
-                    'heading' => 'No fee plans yet',
-                    'description' => 'Create a draft for an approved program and term. Published plans provide the source for student assessments.',
+                    'heading' => filled($termLabel) && $termLabel !== 'All terms' ? 'No fee plans for '.$termLabel.' yet' : 'No fee plans yet',
+                    'description' => 'Create a draft for a program and term. Published plans auto-fill standard student assessments.',
                 ]);
             })
+            ->emptyStateIcon(Heroicon::OutlinedMagnifyingGlass)
             ->emptyStateHeading('No matching fee plans')
             ->emptyStateDescription('Adjust the search or filters, or create a draft for an approved program and term.')
             ->emptyStateActions([
@@ -153,5 +164,68 @@ class FeePlansTable
     public static function draftReadiness(FeePlan $plan): ?string
     {
         return $plan->state === FeePlan::StateDraft ? app(PublishFeePlan::class)->readiness($plan) : null;
+    }
+
+    private static function formatChargesSummary(FeePlan $record, mixed $state): string
+    {
+        if (! $record->hasPerUnitCharges()) {
+            return AccountingDisplay::money($state, 'Not set');
+        }
+
+        $calculator = app(FeePlanCalculator::class);
+        $perUnitRate = $calculator->perUnitRateTotalCents($record->charges);
+        $fixedCents = $calculator->fixedChargesTotalCents($record->charges);
+
+        $rateText = AccountingDisplay::cents($perUnitRate).' / unit';
+
+        return $fixedCents > 0
+            ? $rateText.' + '.AccountingDisplay::cents($fixedCents).' fixed'
+            : $rateText;
+    }
+
+    private static function formatChargesBreakdownDescription(FeePlan $record): ?string
+    {
+        if (! $record->hasPerUnitCharges()) {
+            return null;
+        }
+
+        $breakdowns = collect(app(FeePlanCalculator::class)->yearLevelBreakdowns(
+            $record->program_id,
+            $record->term_id,
+            $record->charges,
+        ))->filter(fn (array $row): bool => ! $row['missing_curriculum'] && $row['units'] > 0)->values();
+
+        if ($breakdowns->isEmpty()) {
+            return null;
+        }
+
+        return $breakdowns
+            ->take(3)
+            ->map(fn (array $row): string => self::shortYearLabel($row['year_level']).': '.AccountingDisplay::cents($row['total_cents']))
+            ->implode(' · ');
+    }
+
+    private static function formatEnrollmentPaymentSummary(FeePlan $record, mixed $state): string
+    {
+        $enrollmentObligation = $record->obligations->firstWhere('required_for_enrollment', true);
+        if (! $enrollmentObligation instanceof FeePlanObligation) {
+            return AccountingDisplay::money($state, 'Not set');
+        }
+
+        return match ($enrollmentObligation->allocation_mode) {
+            FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($enrollmentObligation->percentage ?? 0), 2, '.', ''), '0'), '.').'% of total',
+            FeePlanObligation::AllocationBalance => $record->obligations->count() === 1 ? '100% of total' : 'Remaining balance',
+            default => AccountingDisplay::money($state, 'Not set'),
+        };
+    }
+
+    private static function shortYearLabel(int $yearLevel): string
+    {
+        return match ($yearLevel) {
+            1 => '1st Yr',
+            2 => '2nd Yr',
+            3 => '3rd Yr',
+            default => $yearLevel.'th Yr',
+        };
     }
 }

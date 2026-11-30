@@ -33,6 +33,7 @@ class CreateAssessmentFromPublishedFeePlan
         private readonly EnrollmentPaymentRequirementProjection $paymentRequirement,
         private readonly IssueRegistrationProposal $issuer,
         private readonly RegistrationReadinessQuery $readiness,
+        private readonly FeePlanCalculator $calculator,
     ) {}
 
     public const NotSentReasonPrefix = 'Subjects were not sent to the student after the assessment: ';
@@ -48,7 +49,7 @@ class CreateAssessmentFromPublishedFeePlan
         }
 
         return DB::transaction(function () use ($enrollment, $actor, $expectedProposalVersionId, $expectedFeePlanId): Assessment {
-            $locked = Enrollment::query()->with(['admissionApplication', 'studentProfile', 'currentProposalVersion', 'term'])->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
+            $locked = Enrollment::query()->with(['admissionApplication', 'studentProfile', 'currentProposalVersion.items', 'term'])->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
             $this->authorizePublishedAssessment($locked, $actor);
             if ($locked->term?->state === Term::StateClosed) {
                 throw ValidationException::withMessages([
@@ -93,18 +94,20 @@ class CreateAssessmentFromPublishedFeePlan
                 throw ValidationException::withMessages(['assessment' => 'Unavailable: the published Fee Plan lacks complete dated payment obligations; publish an updated fee plan.']);
             }
 
+            [$charges, $obligations] = $this->expectedPublishedRows($feePlan, $locked);
+
             return $this->create(
                 $locked, $actor, 'PublishedFeePlan', null, $feePlan->authority_reference,
                 $feePlan->authority_date !== null ? CarbonImmutable::parse($feePlan->authority_date) : null, $feePlan,
-                $feePlan->charges->map->only(['id', 'code', 'label', 'category', 'amount'])->all(),
-                $feePlan->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
+                $charges,
+                $obligations,
             );
         }, attempts: 3);
     }
 
     /**
-     * @param  list<array{id?:int,code:string,label:string,category?:string,amount:string}>  $charges
-     * @param  list<array{sequence?:int,code:string,label:string,purpose:string,amount:string,due_at:mixed,required_for_enrollment:bool}>  $obligations
+     * @param  list<array{id?:int|null,code:string,label:string,category?:?string,calculation_type?:string,quantity?:string,rate?:string,amount:string,line_type?:string}>  $charges
+     * @param  list<array{sequence?:int,code:string,label:string,purpose:string,allocation_mode?:string,percentage?:?string,amount:string,due_at:mixed,required_for_enrollment:bool}>  $obligations
      */
     public function create(Enrollment $enrollment, User $actor, string $basis, ?string $reasonCategory, ?string $authorityReference, ?CarbonImmutable $authorityDate, ?FeePlan $feePlan, array $charges, array $obligations, ?string $noPaymentRequiredAuthorityReference = null, ?CourseDropRecord $courseDrop = null): Assessment
     {
@@ -117,9 +120,16 @@ class CreateAssessmentFromPublishedFeePlan
         if ($basis === 'PublishedFeePlan') {
             $this->authorizePublishedAssessment($enrollment, $actor);
             if (! $feePlan instanceof FeePlan || $feePlan->state !== FeePlan::StatePublished
-                || (int) $feePlan->term_id !== (int) $enrollment->term_id
-                || json_encode($charges, JSON_THROW_ON_ERROR) !== json_encode($feePlan->charges->map->only(['id', 'code', 'label', 'category', 'amount'])->all(), JSON_THROW_ON_ERROR)
-                || json_encode($obligations, JSON_THROW_ON_ERROR) !== json_encode($feePlan->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(), JSON_THROW_ON_ERROR)) {
+                || (int) $feePlan->term_id !== (int) $enrollment->term_id) {
+                throw ValidationException::withMessages(['assessment' => 'Automatic assessment must reproduce the exact current published Fee Plan.']);
+            }
+
+            $feePlan->loadMissing(['charges', 'obligations']);
+            $enrollment->loadMissing('currentProposalVersion.items');
+            [$expectedCharges, $expectedObligations] = $this->expectedPublishedRows($feePlan, $enrollment);
+
+            if (json_encode($charges, JSON_THROW_ON_ERROR) !== json_encode($expectedCharges, JSON_THROW_ON_ERROR)
+                || json_encode($obligations, JSON_THROW_ON_ERROR) !== json_encode($expectedObligations, JSON_THROW_ON_ERROR)) {
                 throw ValidationException::withMessages(['assessment' => 'Automatic assessment must reproduce the exact current published Fee Plan.']);
             }
         } elseif (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
@@ -200,6 +210,16 @@ class CreateAssessmentFromPublishedFeePlan
         ]);
 
         foreach ($charges as $index => $charge) {
+            $quantity = (float) ($charge['quantity'] ?? 1);
+            $rate = $charge['rate'] ?? $charge['amount'];
+            $amount = $charge['amount'];
+            $lineType = $charge['line_type'] ?? 'fixed';
+
+            if ($quantity <= 0 && $this->money->toCents($amount) === 0) {
+                $quantity = 1.0;
+                $rate = '0.00';
+            }
+
             AssessmentLine::query()->create([
                 'assessment_id' => $assessment->id,
                 'fee_rule_id' => null,
@@ -208,14 +228,23 @@ class CreateAssessmentFromPublishedFeePlan
                 'source_line_key' => $charge['code'],
                 'obligation_code' => $charge['code'],
                 'description_snapshot' => $charge['label'],
-                'quantity' => '1.0000',
-                'rate' => $charge['amount'],
-                'amount' => $charge['amount'],
-                'line_type' => 'fixed',
+                'quantity' => number_format($quantity, 4, '.', ''),
+                'rate' => $rate,
+                'amount' => $amount,
+                'line_type' => $lineType,
             ]);
         }
         foreach ($obligations as $index => $obligation) {
-            AssessmentObligation::query()->create(['assessment_id' => $assessment->id, 'sequence' => $obligation['sequence'] ?? $index + 1, ...$obligation]);
+            AssessmentObligation::query()->create([
+                'assessment_id' => $assessment->id,
+                'sequence' => $obligation['sequence'] ?? $index + 1,
+                'code' => $obligation['code'],
+                'label' => $obligation['label'],
+                'purpose' => $obligation['purpose'],
+                'amount' => $obligation['amount'],
+                'due_at' => $obligation['due_at'],
+                'required_for_enrollment' => (bool) ($obligation['required_for_enrollment'] ?? false),
+            ]);
         }
 
         if ($existing instanceof Assessment) {
@@ -272,6 +301,30 @@ class CreateAssessmentFromPublishedFeePlan
             && $this->paymentRequirement->forEnrollment($assessment->enrollment)['state'] === 'ActionNeeded') {
             $this->notifications->recordPaymentActionRequired($assessment);
         }
+    }
+
+    /**
+     * @return array{0:list<array<string,mixed>>,1:list<array<string,mixed>>}
+     */
+    private function expectedPublishedRows(FeePlan $feePlan, Enrollment $enrollment): array
+    {
+        if (! $feePlan->hasPerUnitCharges() && ! $feePlan->usesVariableSchedule()) {
+            return [
+                $feePlan->charges->map->only(['id', 'code', 'label', 'category', 'amount'])->all(),
+                $feePlan->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
+            ];
+        }
+
+        $enrolledUnits = (float) ($enrollment->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+        $charges = $this->calculator->materializeChargesForUnits($feePlan->charges, $enrolledUnits);
+        $totalCents = array_reduce(
+            $charges,
+            fn (int $carry, array $row): int => $carry + $this->money->toCents($row['amount']),
+            0,
+        );
+        $obligations = $this->calculator->materializeObligationsForTotal($feePlan->obligations, $totalCents);
+
+        return [$charges, $obligations];
     }
 
     private function authorizePublishedAssessment(Enrollment $enrollment, User $actor): void

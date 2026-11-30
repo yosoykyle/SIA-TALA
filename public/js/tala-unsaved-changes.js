@@ -133,7 +133,7 @@ const renderClientFieldValidationError = (control, isAuthForm) => {
     errorParagraph.textContent = message;
 };
 
-// Dynamic auth header banner crossfade slideshow (`public/images/auth/*`):
+// Dynamic auth header banner crossfade slideshow (CampusGallery: managed photos, else `public/images/auth/*`):
 // mounts `.tala-auth-slideshow` inside `.fi-auth-media-wrapper` beneath `.fi-auth-media-overlay`,
 // preloads each photo before transitioning, pauses when tab is hidden, and disables motion under `prefers-reduced-motion: reduce`.
 let authSlideshowTimer = null;
@@ -181,7 +181,7 @@ const setUpAuthBannerSlideshow = () => {
         slides = [];
     }
 
-    if (slides.length <= 1) {
+    if (slides.length === 0) {
         return;
     }
 
@@ -209,7 +209,7 @@ const setUpAuthBannerSlideshow = () => {
 
     mountedSlideshowNode = slideshow;
 
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (slides.length === 1 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         return;
     }
 
