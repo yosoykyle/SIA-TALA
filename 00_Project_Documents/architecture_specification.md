@@ -593,7 +593,7 @@ This section owns dependency responsibilities. `composer.json`, `composer.lock`,
 | Filament | Role-oriented administrative workspaces built from server-defined resources and actions |
 | Livewire | Stateful, reactive server-driven interactions without a separate SPA/API application |
 | Laravel Fortify | Headless authentication actions including login, recovery, verification, and two-factor foundations |
-| Caresome Filament Auth Designer | Presentation layer for branded Filament authentication pages; it does not replace the authentication authority |
+| Caresome Filament Auth Designer | Shared presentation for Filament sign-in, verification, recovery, staff activation, workspace selection, and required MFA enrollment. Fortify handles auth-screen sign-out and Filament enforces the MFA gate. |
 | Spatie Laravel Permission | Persisted roles and permissions integrated with Laravel authorization |
 | Spatie Activitylog | Auditable model and workflow activity where explicitly configured |
 | Google Auth | Service-account credentials and identity-token creation for authenticated Cloud Run invocation |

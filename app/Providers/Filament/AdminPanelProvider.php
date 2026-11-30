@@ -16,6 +16,7 @@ use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\EmailVerificationPrompt;
 use App\Filament\Pages\Auth\RequestPasswordReset;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Pages\CompletionAndTor;
@@ -158,6 +159,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->multiFactorAuthentication(
                 TalaAppAuthentication::make()->recoverable(),
+                setUpRequiredAction: RequiredMultiFactorSetup::class,
                 isRequired: true,
             )
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfaIsEnabled::class)

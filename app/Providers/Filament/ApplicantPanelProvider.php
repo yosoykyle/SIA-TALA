@@ -13,6 +13,7 @@ use App\Filament\Components\LiveDatabaseNotifications;
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\RequestPasswordReset;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
@@ -84,6 +85,7 @@ class ApplicantPanelProvider extends PanelProvider
             ->profile(AccountSecurity::class, isSimple: false)
             ->multiFactorAuthentication(
                 TalaAppAuthentication::make()->recoverable(),
+                setUpRequiredAction: RequiredMultiFactorSetup::class,
                 isRequired: true,
             )
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfaIsEnabled::class)

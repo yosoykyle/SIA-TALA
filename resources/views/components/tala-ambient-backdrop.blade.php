@@ -54,6 +54,9 @@
     <div class="tala-ambient-wash"></div>
     <div class="tala-ambient-glow tala-ambient-glow--a"></div>
     <div class="tala-ambient-glow tala-ambient-glow--b"></div>
+    @if ($isAuthVariant)
+        <div class="tala-ambient-dot-matrix tala-dot-matrix"></div>
+    @endif
     <div class="tala-ambient-edge"></div>
     <div class="tala-ambient-field">
         @foreach ($trinkets as [$shape, $x, $y, $sizePx, $motion, $tone, $opacity, $duration, $delay, $band, $mx, $my, $tx, $ty])

@@ -3590,6 +3590,16 @@ html.has-program-filter-js .program-filters__submit {
     gap: 0.625rem;
 }
 
+@media (max-width: 36rem) {
+    .footer-top-actions {
+        gap: 0.5rem;
+    }
+
+    .footer-top-actions > .btn {
+        padding-inline: clamp(0.25rem, 10vw - 1.75rem, 1.25rem);
+    }
+}
+
 .footer-navigation {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

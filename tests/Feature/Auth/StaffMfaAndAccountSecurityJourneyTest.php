@@ -10,6 +10,7 @@ use App\Actions\SystemAdministration\GovernanceEvidenceProjection;
 use App\Filament\Applicant\Pages\Auth\RegisterApplicant;
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\FacultyOverview;
 use App\Filament\Resources\Users\Tables\UsersTable;
 use App\Filament\Student\Pages\Profile as StudentProfilePage;
@@ -22,7 +23,6 @@ use App\Models\Term;
 use App\Models\User;
 use App\Support\DisplayDateTime;
 use Filament\Actions\Testing\TestAction;
-use Filament\Auth\MultiFactor\Pages\SetUpRequiredMultiFactorAuthentication;
 use Filament\Auth\Notifications\NoticeOfEmailChangeRequest;
 use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Filament\Auth\Notifications\VerifyEmailChange;
@@ -112,7 +112,8 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
         }
     }
 
-    public function test_mandatory_mfa_setup_renders_ambient_backdrop_and_omits_unreachable_menu_links_across_panels(): void
+    #[DataProvider('mandatoryMfaPanels')]
+    public function test_mandatory_mfa_setup_uses_shared_auth_layout_and_omits_unreachable_menu_links(string $panelId, string $context): void
     {
         $multiRoleStaff = User::factory()->create();
         $multiRoleStaff->assignRole([User::StaffRoleFaculty, 'student', 'applicant']);
@@ -122,30 +123,42 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             'application_state' => AdmissionApplication::StateActionNeeded,
         ]);
 
-        foreach ([
-            'admin' => User::StaffRoleFaculty,
-            'student' => 'student',
-            'applicant' => 'applicant',
-        ] as $panelId => $context) {
-            Filament::setCurrentPanel(Filament::getPanel($panelId));
-            $this->actingAs($multiRoleStaff)
-                ->withSession([WorkspaceContextResolver::SessionKey => $context])
-                ->get('/'.$panelId.'/multi-factor-authentication/set-up')
-                ->assertOk()
-                ->assertSee('tala-ambient', false)
-                ->assertSee('tala-ambient-glow--a', false)
-                ->assertSee('tala-ambient-glow--b', false)
-                ->assertSee('tala-ambient-trinket', false)
-                ->assertSee('Set up authenticator app')
-                ->assertSee('Set up an authenticator app and save your recovery codes before continuing.')
-                ->assertDontSee('adds an extra layer')
-                ->assertSee('Contact support')
-                ->assertSee('Sign out')
-                ->assertDontSee('/'.$panelId.'/account-profile', false)
-                ->assertDontSee('database-notifications', false)
-                ->assertDontSee('fi-topbar-database-notifications-btn', false)
-                ->assertDontSee("Applicant's History");
-        }
+        $this->actingAs($multiRoleStaff)
+            ->withSession([WorkspaceContextResolver::SessionKey => $context])
+            ->get('/'.$panelId.'/multi-factor-authentication/set-up')
+            ->assertOk()
+            ->assertSee('fi-auth-layout has-media media-top', false)
+            ->assertSee('tala-ambient--auth', false)
+            ->assertSee('tala-ambient-glow--a', false)
+            ->assertSee('tala-ambient-glow--b', false)
+            ->assertSee('tala-ambient-trinket', false)
+            ->assertSee('tala-auth-mfa-setup-card', false)
+            ->assertSeeInOrder([
+                'Authenticator app',
+                'Use a secure app to generate a temporary code for login verification.',
+                'Set up authenticator app',
+                'Sign out',
+                'Contact support',
+            ])
+            ->assertSee('Set up an authenticator app and save your recovery codes before continuing.')
+            ->assertDontSee('adds an extra layer')
+            ->assertSee('Contact support')
+            ->assertSee('Sign out')
+            ->assertSee('Stay signed in')
+            ->assertSee('action="'.route('auth.sign-out').'"', false)
+            ->assertDontSee('/'.$panelId.'/account-profile', false)
+            ->assertDontSee('database-notifications', false)
+            ->assertDontSee('fi-topbar-database-notifications-btn', false)
+            ->assertDontSee("Applicant's History");
+    }
+
+    public static function mandatoryMfaPanels(): array
+    {
+        return [
+            'admin' => ['admin', User::StaffRoleFaculty],
+            'student' => ['student', 'student'],
+            'applicant' => ['applicant', 'applicant'],
+        ];
     }
 
     public function test_staff_can_open_the_two_step_authenticator_setup(): void
@@ -157,7 +170,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
 
         $action = TestAction::make('setUpAppAuthentication')->schemaComponent('app', 'content');
 
-        $livewire = Livewire::test(SetUpRequiredMultiFactorAuthentication::class)
+        $livewire = Livewire::test(RequiredMultiFactorSetup::class)
             ->mountAction($action)
             ->assertActionMounted($action);
 
@@ -1331,7 +1344,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
 
         $setUpAction = TestAction::make('setUpAppAuthentication')->schemaComponent('app', 'content');
 
-        Livewire::test(SetUpRequiredMultiFactorAuthentication::class)
+        Livewire::test(RequiredMultiFactorSetup::class)
             ->mountAction($setUpAction)
             ->assertActionVisible($modalForgotAction)
             ->callAction($modalForgotAction)

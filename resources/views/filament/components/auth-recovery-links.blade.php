@@ -1,6 +1,6 @@
 <x-content-progress label="Processing your request" wire:loading.delay.short.block />
 
-@if ($usesAuthDesigner && $showRecoveryLinks)
+@if ($usesAuthDesigner && $showRecoveryLinks && ! $isMandatoryMfaSetup)
     @php
         $showRegisterRecoveryLink = false;
         $isLoginRoute = request()->routeIs('public.sign-in', 'filament.applicant.auth.login')
@@ -30,6 +30,9 @@
     <nav class="tala-auth-recovery tala-mfa-setup-support" aria-label="Account setup support">
         <x-filament::link :href="route('home', ['modal' => 'support'])" data-tala-open-auth-modal="support" aria-haspopup="dialog" aria-controls="tala-auth-support-dialog" icon="heroicon-m-arrow-right" icon-position="after" icon-size="sm">Contact support</x-filament::link>
     </nav>
+    @if ($usesAuthDesigner)
+        @include('filament.components.sign-out-confirmation', ['logoutUrl' => route('auth.sign-out')])
+    @endif
 @endif
 
 @if (($usesAuthDesigner ?? false) || ($isMandatoryMfaSetup ?? false))

@@ -15,7 +15,7 @@ use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\TermAccountProjection;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\StudentLifecycle\ShiftProgramAndStartEnrollment;
-use App\Filament\Pages\AcademicApprovals;
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Schemas\ProgramShiftEnrollmentForm;
 use App\Filament\Resources\Enrollments\Tables\EnrollmentsTable;
@@ -68,6 +68,8 @@ use Throwable;
 
 class ListEnrollments extends ListRecords
 {
+    use HasAcademicOversightReturn;
+
     public const ACCOUNTING_TAB_KEYS = [
         'overview',
         'accounts',
@@ -464,9 +466,6 @@ class ListEnrollments extends ListRecords
     public ?int $readyApplicantStartId = null;
 
     public string $readyApplicantSearch = '';
-
-    #[Url]
-    public ?int $oversightTermId = null;
 
     private function isHeadReader(): bool
     {
@@ -962,9 +961,13 @@ class ListEnrollments extends ListRecords
         };
     }
 
-    /** @return array<string, string> */
+    /** @return array<string|int, string> */
     public function getBreadcrumbs(): array
     {
+        if ($this->isHeadReader()) {
+            return [...$this->academicOversightBreadcrumb(), $this->getTitle()];
+        }
+
         if ($this->isAccounting()) {
             return $this->activeTab === 'overview' ? [] : [
                 EnrollmentResource::getUrl('index') => 'Overview',
@@ -1039,7 +1042,7 @@ class ListEnrollments extends ListRecords
     {
         if ($this->isHeadReader()) {
             return [Action::make('returnToOversight')->label('Academic Oversight')->color('gray')
-                ->url(AcademicApprovals::getUrl(['termId' => $this->oversightTermId]))];
+                ->url($this->oversightReturnUrl())];
         }
         if ($this->isAccounting()) {
             return [

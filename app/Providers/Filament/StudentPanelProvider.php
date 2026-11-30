@@ -8,6 +8,7 @@ use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\EmailVerificationPrompt;
 use App\Filament\Pages\Auth\RequestPasswordReset;
+use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Filament\Student\Pages\Academics;
 use App\Filament\Student\Pages\CorView;
@@ -89,6 +90,7 @@ class StudentPanelProvider extends PanelProvider
             ])
             ->multiFactorAuthentication(
                 TalaAppAuthentication::make()->recoverable(),
+                setUpRequiredAction: RequiredMultiFactorSetup::class,
                 isRequired: true,
             )
             ->multiFactorAuthenticationRequiredMiddlewareName(EnsureStaffMfaIsEnabled::class)

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Models\PendingEmailChange;
 use App\Models\StaffInvitation;
 use App\Models\StudentProfile;
@@ -13,7 +14,6 @@ use Filament\Support\View\ViewManager;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\ViewErrorBag;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -114,19 +114,34 @@ class SharedAccessPresentationTest extends TestCase
             'email' => 'elena.reyes@example.test',
         ]));
 
-        $this->view('auth.workspace-chooser', ['contexts' => [], 'errors' => new ViewErrorBag])
-            ->assertSee('data-tala-system-appearance', false)
-            ->assertSee('css/tala-foundation.css', false)
+        $this->get(route('workspace-chooser'))
+            ->assertOk()
+            ->assertSee('fi-auth-layout has-media media-top', false)
             ->assertSee('tala-ambient', false)
             ->assertSee('tala-record-identity', false)
             ->assertSee('tala-identity-surface', false)
             ->assertSee('student-identity-art', false)
             ->assertSee('Elena Reyes')
+            ->assertSee("open-modal', { id: 'tala-sign-out' }", false)
+            ->assertSee('Stay signed in')
+            ->assertSee('action="'.route('auth.sign-out').'"', false)
             ->assertSee('Skip to main content')
             ->assertSee('No workspace is currently authorized')
             ->assertSee('System Administrator')
-            ->assertSee('Contact support')
-            ->assertDontSee('—');
+            ->assertSee('Contact support');
+    }
+
+    public function test_auth_screen_sign_out_ends_the_session_and_returns_to_unified_sign_in(): void
+    {
+        $user = User::factory()->create();
+
+        $this->actingAs($user)
+            ->withSession([WorkspaceContextResolver::SessionKey => 'student'])
+            ->post(route('auth.sign-out'))
+            ->assertRedirectToRoute('public.sign-in')
+            ->assertSessionMissing(WorkspaceContextResolver::SessionKey);
+
+        $this->assertGuest();
     }
 
     public function test_staff_activation_uses_auth_designer_with_native_password_fields_and_guidance(): void
@@ -259,15 +274,16 @@ class SharedAccessPresentationTest extends TestCase
             ->assertSee('tala-access-alert--info', false);
     }
 
-    public function test_applicant_verification_countdown_uses_accessible_light_and_dark_contrast_classes(): void
+    public function test_applicant_verification_countdown_uses_the_shared_auth_countdown_styles(): void
     {
         $this->view('filament.applicant.components.verification-countdown', [
             'expiresAtMilliseconds' => now()->addMinutes(30)->getTimestampMs(),
             'initialClock' => '30:00',
-        ])->assertDontSee(' text-gray-300', false)
-            ->assertDontSee(' text-gray-400', false)
-            ->assertSee('text-gray-700 dark:text-gray-200', false)
-            ->assertSee('text-gray-600 dark:text-gray-300', false);
+        ])->assertSee('css/tala-auth-countdown.css', false)
+            ->assertSee('tala-idle-numeral', false)
+            ->assertSee('tala-auth-countdown-progress', false)
+            ->assertSee('role="timer"', false)
+            ->assertSee('Link expires in 30:00');
     }
 
     private function bootPanel(string $panelId): Panel

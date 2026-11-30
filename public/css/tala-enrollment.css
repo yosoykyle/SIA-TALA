@@ -748,108 +748,235 @@
 .faculty-membership-message{padding:1.5rem;border:1px solid var(--tala-edge);border-radius:.75rem;}
 .faculty-membership-message p{max-inline-size:65ch;line-height:1.6;}
 .academic-head-membership{display:grid;gap:2rem;color:var(--tala-text);}
-.oversight-header{display:grid;grid-template-columns:minmax(0,1fr) minmax(18rem,24rem);align-items:center;gap:1.5rem;color:var(--tala-text);}
-.oversight-header h1{font-size:2.25rem;line-height:1.15;letter-spacing:-.03em;font-weight:var(--tala-weight-heading);margin:0;text-wrap:balance;}
-.oversight-term-picker{min-inline-size:0;}
-.oversight-readonly{display:flex;align-items:center;gap:.5rem;margin-block-start:.75rem;font-size:.8125rem;line-height:1.5;color:var(--tala-muted);}
-.oversight-readonly>svg{inline-size:1.25rem;block-size:1.25rem;flex-shrink:0;}
-.oversight-readonly small{display:block;font-size:.75rem;}
-.oversight-welcome{display:grid;align-content:center;justify-items:center;gap:3rem;min-block-size:28rem;padding:2.5rem 1rem;color:var(--tala-text);text-align:center;}
-.oversight-welcome-main{display:grid;justify-items:center;gap:.75rem;inline-size:100%;}
-.oversight-welcome-main>svg{inline-size:3rem;block-size:3rem;color:var(--tala-muted);margin-block-end:.5rem;}
-.oversight-welcome h2{font-size:1.5rem;line-height:1.3;font-weight:var(--tala-weight-emphasis);letter-spacing:-.02em;text-wrap:balance;}
-.oversight-welcome-main>p{max-inline-size:52ch;color:var(--tala-muted);font-size:.9375rem;line-height:1.6;}
-.oversight-welcome-picker{inline-size:min(100%,24rem);margin-block-start:.75rem;text-align:start;}
-.oversight-welcome-records{display:grid;justify-items:center;gap:1rem;}
-.oversight-welcome-records h3{font-size:.875rem;line-height:1.5;font-weight:var(--tala-weight-emphasis);}
-.oversight-welcome-records nav{display:flex;justify-content:center;flex-wrap:wrap;gap:.75rem;}
-.oversight-board{--oversight-official:var(--tala-brand-foreground);--oversight-in-progress:#b9e8d4;--oversight-pending:var(--tala-border, #d4d4d8);display:grid;grid-template-columns:repeat(2,minmax(0,1fr)) minmax(17rem,.75fr);grid-template-areas:"calendar calendar attention" "enrollment grades attention" "authority authority authority" "lifecycle lifecycle lifecycle";gap:1rem;color:var(--tala-text);}
-.oversight-panel{min-inline-size:0;border:1px solid var(--tala-edge);border-radius:.75rem;padding:1.5rem;background:var(--tala-surface);}
-.oversight-panel h2{font-size:1.1875rem;line-height:1.3;font-weight:var(--tala-weight-emphasis);letter-spacing:-.015em;margin:0;}
-.oversight-panel-heading{display:flex;justify-content:space-between;align-items:start;gap:1rem;flex-wrap:wrap;}
-.oversight-calendar{grid-area:calendar;}
-.oversight-calendar h2,.oversight-attention h2{font-size:1.5rem;}
-.oversight-calendar-state{display:flex;align-items:center;flex-wrap:wrap;justify-content:flex-end;gap:.75rem;font-size:.8125rem;line-height:1.5;}
-.oversight-calendar-state>a,.oversight-panel-heading>a,.oversight-attention li>a{display:inline-flex;align-items:center;gap:.5rem;min-block-size:2.5rem;font-weight:var(--tala-weight-emphasis);}
-.oversight-period-state{display:inline-block;padding:.25rem .5rem;background:var(--tala-surface-sunken);border-radius:.375rem;color:var(--tala-text);font-size:.75rem;}
-.oversight-period-state.is-open{background:#e1f2e7;color:#14532d;}
-.oversight-timeline{--label-width:5.5rem;position:relative;padding-block-start:4.5rem;margin-block:1.5rem .75rem;}
-.oversight-timeline-grid{position:absolute;inset-block:0 1.5rem;inset-inline:var(--label-width) 0;pointer-events:none;}
-.oversight-month{position:absolute;inset-block:0;inline-size:1px;border-inline-start:1px solid var(--tala-edge);}
-.oversight-month>span{position:absolute;inset-block-start:-.125rem;inset-inline-start:.25rem;white-space:nowrap;font-size:.6875rem;color:var(--tala-muted);}
-.oversight-today{position:absolute;inset-block:1.75rem 0;border-inline-start:1px dashed #168252;z-index:1;}
-.oversight-today>span{position:absolute;inset-block-start:0;inset-inline-start:.375rem;white-space:nowrap;font-size:.6875rem;font-weight:600;color:var(--tala-text);line-height:1.3;background:var(--tala-surface);}
-.oversight-today small{display:block;font-size:.6875rem;font-weight:400;}
-.oversight-timeline dl{position:relative;z-index:2;}
-.oversight-timeline-row{display:grid;grid-template-columns:var(--label-width) minmax(0,1fr);min-block-size:4.75rem;align-items:start;}
-.oversight-timeline-row dt{font-size:.8125rem;line-height:1.5;font-weight:600;padding-block-start:.55rem;}
-.oversight-timeline-row dd{position:relative;min-inline-size:0;min-block-size:4rem;margin:0;}
-.oversight-date-bar{position:absolute;inset-block-start:.7rem;block-size:.875rem;min-inline-size:2px;border:1px solid #4d7d65;border-radius:1rem;background:#b9e8d4;}
-.oversight-date-bar::before,.oversight-date-bar::after{content:"";position:absolute;inset-block-start:-2px;inline-size:.875rem;block-size:.875rem;border-radius:50%;border:2px solid var(--tala-surface);background:#168252;}
-.oversight-date-bar::before{inset-inline-start:-.25rem;}.oversight-date-bar::after{inset-inline-end:-.25rem;}
-.oversight-date-bar-teaching{background:#e4e4e7;border-color:#52525c;}.oversight-date-bar-teaching::before,.oversight-date-bar-teaching::after{background:#52525c;}
-.oversight-date-bar-exams{background:#e9d8ad;border-color:#805f18;}.oversight-date-bar-exams::before,.oversight-date-bar-exams::after{background:#805f18;}
-.oversight-date-missing{position:absolute;inset-inline:0;inset-block-start:1.1rem;border-block-start:1px dashed var(--tala-control-border, #71717b);}
-.oversight-date-label{position:relative;display:block;padding-block-start:2rem;font-size:.75rem;color:var(--tala-muted);line-height:1.5;font-variant-numeric:tabular-nums;}
-.oversight-source-details{border-block-start:1px solid var(--tala-edge);padding-block-start:.625rem;font-size:.8125rem;line-height:1.6;}
-.oversight-planning-entry{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;border-block-start:1px solid var(--tala-edge);padding-block:1.25rem;}
-.oversight-planning-entry h3{font-size:.9375rem;font-weight:600;}
-.oversight-planning-entry p{max-inline-size:40ch;color:var(--tala-muted);font-size:.875rem;margin-block-start:.25rem;}
-.oversight-source-details summary{cursor:pointer;min-block-size:2.75rem;padding-block:.625rem;font-weight:600;}
-.oversight-source-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-block:1rem;}
-.oversight-source-grid dt{font-size:.75rem;color:var(--tala-muted);}.oversight-source-grid dd{margin:.25rem 0 0;overflow-wrap:anywhere;}
-.oversight-source-details>p{max-inline-size:65ch;}
-.oversight-source-links{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin-block-start:1rem;}
-.oversight-source-links>a{display:inline-flex;align-items:center;min-block-size:2.75rem;}
-.oversight-calendar-empty{display:grid;justify-items:center;align-content:center;text-align:center;gap:.75rem;min-block-size:17.5rem;padding:1.5rem 0;}
-.oversight-calendar-empty>svg{inline-size:3rem;block-size:3rem;stroke-width:1.2;color:var(--tala-muted);margin-block-end:.75rem;}
-.oversight-calendar-empty h3{font-size:1.25rem;font-weight:var(--tala-weight-emphasis);}.oversight-calendar-empty p{font-size:.875rem;line-height:1.6;color:var(--tala-muted);max-inline-size:50ch;}
-.oversight-attention{grid-area:attention;}
-.oversight-count{display:inline-flex;align-items:center;justify-content:center;min-inline-size:2rem;block-size:2rem;border-radius:.375rem;background:var(--tala-surface-sunken);font-size:1rem;font-variant-numeric:tabular-nums;}
-.oversight-panel-intro{font-size:.875rem;line-height:1.5;margin-block-start:.5rem;color:var(--tala-muted);}
-.oversight-attention ul{list-style:none;margin:1rem 0 0;padding:0;}
-.oversight-attention li{padding-block:1rem;border-block-start:1px solid var(--tala-edge);}
-.oversight-attention li:first-child{padding-block-start:.5rem;border:0;}
-.oversight-scope{display:inline-block;justify-self:start;padding:.2rem .45rem;border-radius:.3125rem;background:var(--tala-surface-sunken, #f4f4f5);color:var(--tala-muted, #52525c);font-size:.6875rem;line-height:1.5;}
-.oversight-scope-institution{background:#fff3d9;color:#704808;}
-.oversight-attention h3{font-size:.9375rem;font-weight:var(--tala-weight-emphasis);line-height:1.4;margin-block:.5rem .375rem;overflow-wrap:anywhere;}
-.oversight-attention h3>a{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-block-size:2.75rem;}
-.oversight-attention h3>a>span{flex-shrink:0;}
-.oversight-attention li p{font-size:.8125rem;line-height:1.55;max-inline-size:45ch;}
-.oversight-attention .oversight-finding-owner{font-size:.75rem;color:var(--tala-muted);margin-block-start:.5rem;}
-.oversight-attention li>a{font-size:.8125rem;margin-block-start:.25rem;}
-.oversight-no-findings{margin-block-start:2rem;}.oversight-no-findings>svg{inline-size:2rem;block-size:2rem;color:var(--tala-muted);}.oversight-no-findings p{font-size:.875rem;line-height:1.6;color:var(--tala-muted);}
-.oversight-enrollment{grid-area:enrollment;}.oversight-grades{grid-area:grades;}
-.oversight-figure{display:flex;align-items:baseline;flex-wrap:wrap;gap:.5rem;margin-block:1rem .75rem;font-variant-numeric:tabular-nums;}
-.oversight-figure>strong{font-size:2.5rem;line-height:1.1;letter-spacing:-.035em;font-weight:var(--tala-weight-heading);}.oversight-figure>span{font-size:.875rem;color:var(--tala-muted);}
-.student-tile-bar,.oversight-distribution{box-sizing:border-box;display:flex;inline-size:100%;block-size:.75rem;border:1px solid var(--tala-edge-strong);border-radius:99px;overflow:hidden;background:var(--tala-surface-sunken);box-shadow:var(--tala-inset-well);}
-.student-tile-bar>span,.oversight-distribution>span{display:block;block-size:100%;}
+.student-tile-bar{box-sizing:border-box;display:flex;inline-size:100%;block-size:.75rem;border:1px solid var(--tala-edge-strong);border-radius:99px;overflow:hidden;background:var(--tala-surface-sunken);box-shadow:var(--tala-inset-well);}
+.student-tile-bar>span{display:block;block-size:100%;}
 .student-tile-bar>span{background:var(--tala-brand-foreground);}
-.oversight-distribution>span{flex-basis:0;min-inline-size:0;}
-.oversight-distribution>span+span{border-inline-start:1px solid var(--tala-surface);}
-.oversight-segment-official,.oversight-grade-released{background:var(--oversight-official);}
-.oversight-segment-in_progress{background:var(--oversight-in-progress);}
-.oversight-segment-closed,.oversight-grade-in_progress{background:var(--oversight-pending);}
-.oversight-segment-unknown,.oversight-grade-unknown{background:repeating-linear-gradient(135deg,#e4e4e7 0 4px,#71717b 4px 6px);}
-.oversight-grade-submitted{background:#c9972c;}
-.oversight-legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.5rem 1rem;margin-block:1rem 1.25rem;font-size:.8125rem;line-height:1.5;}
-.oversight-legend>div{display:flex;align-items:center;gap:.375rem;}.oversight-legend dt{display:flex;align-items:center;gap:.375rem;}.oversight-legend dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;}
-.oversight-legend i{display:inline-block;inline-size:.625rem;block-size:.625rem;border-radius:50%;border:1px solid #60746a;flex-shrink:0;}
-.oversight-enrollment>.fi-btn,.oversight-grades>.fi-btn{margin-block-start:.5rem;}
-.oversight-unavailable{min-block-size:8.5rem;display:grid;align-content:center;gap:.75rem;line-height:1.5;color:var(--tala-muted);font-size:.875rem;}.oversight-unavailable>strong{font-size:2rem;line-height:1;}
-.oversight-summary-note{font-size:.875rem;color:var(--tala-muted);line-height:1.6;margin-block:1rem 1.25rem;}
-.oversight-authority{grid-area:authority;}.oversight-heading-scope{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem;}
-.oversight-program-summary{display:grid;grid-template-columns:auto minmax(0,1fr);gap:1.5rem;align-items:center;margin-block:1rem;font-size:.8125rem;}.oversight-program-summary strong{font-weight:var(--tala-weight-emphasis);font-variant-numeric:tabular-nums;}
-.oversight-programs{list-style:none;margin:0;padding:0;}.oversight-programs li{display:flex;align-items:center;justify-content:space-between;gap:1rem;padding-block:.75rem;border-block-start:1px solid var(--tala-edge);}.oversight-programs a{font-size:.875rem;font-weight:var(--tala-weight-emphasis);line-height:1.6;}.oversight-programs small{display:block;font-size:.75rem;line-height:1.5;color:var(--tala-muted);margin-block-start:.25rem;}
-.oversight-lifecycle{grid-area:lifecycle;display:flex;align-items:center;justify-content:space-between;gap:1.5rem;}.oversight-lifecycle p{font-size:.75rem;color:var(--tala-muted);line-height:1.5;margin-block-start:.5rem;}.oversight-lifecycle nav{display:flex;flex-wrap:wrap;gap:.75rem;}.oversight-lifecycle nav>a{min-inline-size:13rem;}
-.oversight-checked{font-size:.75rem;color:var(--tala-muted);line-height:1.6;margin:0;}
-.oversight-board :is(.oversight-calendar-state,.oversight-panel-heading,.oversight-source-links,.oversight-attention h3,.oversight-programs) a:not(.fi-btn){text-decoration:none;}
-.oversight-board :is(.oversight-calendar-state,.oversight-panel-heading,.oversight-source-links,.oversight-attention h3,.oversight-programs) a:not(.fi-btn):is(:hover,:focus-visible){text-decoration:underline;text-underline-offset:.2em;}
-.oversight-board :is(a,summary):focus-visible{outline:3px solid var(--tala-focus);outline-offset:3px;border-radius:.25rem;}
-.oversight-board ::selection{background:#c2e5ce;color:#153f26;}
-@media(max-width:80rem){.oversight-header{grid-template-columns:minmax(0,1fr) minmax(16rem,22rem);}.oversight-board{grid-template-columns:repeat(2,minmax(0,1fr)) minmax(15rem,.8fr);}.oversight-panel{padding:1.25rem;}.oversight-calendar-state{justify-content:flex-start;}.oversight-lifecycle{align-items:start;flex-direction:column;}}
-@media(max-width:65rem){.oversight-board{grid-template-columns:repeat(2,minmax(0,1fr));grid-template-areas:"calendar calendar" "enrollment grades" "attention attention" "authority authority" "lifecycle lifecycle";}.oversight-attention ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.5rem;}.oversight-attention li,.oversight-attention li:first-child{padding-block:.5rem;border:0;}.oversight-header h1{font-size:2rem;}}
-@media(max-width:40rem){.oversight-header{grid-template-columns:minmax(0,1fr);gap:1rem;}.oversight-header h1{font-size:1.875rem;}.oversight-readonly{grid-column:auto;margin:0;}.oversight-readonly small{display:inline;margin-inline-start:.5rem;}.oversight-welcome{min-block-size:20rem;padding:2rem .5rem;gap:2rem;}.oversight-welcome-records nav{flex-direction:column;align-items:stretch;inline-size:min(100%,24rem);}.oversight-board{grid-template-columns:minmax(0,1fr);grid-template-areas:"calendar" "enrollment" "grades" "attention" "authority" "lifecycle";}.oversight-panel{padding:1.25rem;}.oversight-calendar h2,.oversight-attention h2{font-size:1.375rem;}.oversight-timeline{--label-width:4.25rem;margin-block-start:1.25rem;padding-block-start:3.5rem;}.oversight-month:nth-child(even)>span{display:none;}.oversight-month>span{font-size:.625rem;}.oversight-timeline-row{min-block-size:4.5rem;}.oversight-timeline-row dt{font-size:.75rem;}.oversight-date-label{font-size:.6875rem;}.oversight-attention ul{grid-template-columns:minmax(0,1fr);gap:0;}.oversight-attention li{border-block-start:1px solid var(--tala-edge);padding-block:1rem;}.oversight-source-grid{grid-template-columns:minmax(0,1fr);}.oversight-program-summary{grid-template-columns:minmax(0,1fr);gap:.625rem;}.oversight-programs li{align-items:start;flex-direction:column;}.oversight-lifecycle nav,.oversight-lifecycle nav>a{inline-size:100%;min-inline-size:0;}.oversight-figure>strong{font-size:2.25rem;}.oversight-calendar-empty{min-block-size:14rem;}}
+
+.oversight-header {
+    display: grid;
+    gap: .375rem;
+    color: var(--tala-text);
+}
+.oversight-header h1 {
+    font-size: clamp(1.625rem, 1.375rem + 1vw, 2rem);
+    font-weight: var(--tala-weight-heading);
+    line-height: 1.2;
+    letter-spacing: -.025em;
+}
+.oversight-readonly {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+}
+.oversight-readonly { font-size: .8125rem; color: var(--tala-muted); }
+.oversight-readonly > svg { inline-size: 1rem; block-size: 1rem; flex: none; }
+
+.oversight-welcome { display: grid; justify-items: center; gap: 2rem; padding: 2rem 1rem; color: var(--tala-text); text-align: center; }
+.oversight-welcome-main, .oversight-welcome-records { display: grid; justify-items: center; gap: .75rem; }
+.oversight-welcome h2 { font-size: 1.375rem; font-weight: var(--tala-weight-emphasis); text-wrap: balance; }
+.oversight-welcome-main p { max-inline-size: 52ch; color: var(--tala-muted); font-size: .875rem; }
+.oversight-welcome-records h3 { font-weight: var(--tala-weight-emphasis); }
+.oversight-welcome-records nav { display: flex; justify-content: center; flex-wrap: wrap; gap: .5rem; }
+
+.oversight-board {
+    --oversight-chart-green: color-mix(in oklab, var(--tala-brand-fill) 78%, var(--tala-surface));
+    --oversight-chart-gold: color-mix(in oklab, var(--warning-500, #b7791f) 86%, var(--tala-surface));
+    --oversight-chart-neutral: color-mix(in oklab, var(--tala-muted) 72%, var(--tala-surface));
+    --oversight-enrollment-official: var(--oversight-chart-green);
+    --oversight-enrollment-in_progress: var(--oversight-chart-gold);
+    --oversight-enrollment-closed: var(--oversight-chart-neutral);
+    --oversight-enrollment-unknown: var(--tala-status-danger-fg);
+    --oversight-grade-released: var(--oversight-chart-green);
+    --oversight-grade-submitted: var(--tala-status-success-border);
+    --oversight-grade-returned: var(--oversight-chart-gold);
+    --oversight-grade-overdue: color-mix(in oklab, var(--danger-600, #dc2626) 76%, var(--tala-surface));
+    --oversight-grade-draft: var(--oversight-chart-neutral);
+    --oversight-grade-unknown: var(--tala-control-border);
+    display: grid;
+    gap: 1rem;
+    color: var(--tala-text);
+    container: oversight / inline-size;
+}
+.dark .oversight-board {
+    --oversight-chart-green: var(--tala-brand-foreground);
+    --oversight-chart-gold: var(--tala-status-warning-fg);
+    --oversight-chart-neutral: var(--tala-muted);
+    --oversight-grade-overdue: var(--tala-status-danger-fg);
+}
+.oversight-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
+.oversight-panel {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+}
+.oversight-panel-heading,
+.oversight-panel-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem .75rem;
+    padding: .625rem 1rem;
+}
+.oversight-panel-heading { justify-content: space-between; min-block-size: 2.875rem; border-block-end: 1px solid var(--tala-edge); }
+.oversight-panel-heading h2 { display: flex; align-items: center; gap: .5rem; font-size: 1rem; font-weight: var(--tala-weight-emphasis); line-height: 1.3; }
+.oversight-panel-heading svg { inline-size: 1.125rem; block-size: 1.125rem; flex: none; color: var(--tala-status-warning-fg); }
+.oversight-panel-body { padding: .875rem 1rem; font-size: .8125rem; }
+.oversight-panel-actions {
+    margin-block-start: auto;
+    border-block-start: 1px solid var(--tala-edge);
+    border-end-start-radius: inherit;
+    border-end-end-radius: inherit;
+    background: var(--tala-surface-sunken);
+}
+.oversight-board a.fi-btn, .oversight-welcome a.fi-btn { min-block-size: 2.5rem; text-decoration: none; }
+.oversight-muted, .oversight-checked { color: var(--tala-muted); }
+.oversight-checked { font-size: .75rem; }
+
+.oversight-finding {
+    display: grid;
+    align-items: center;
+    gap: .375rem .75rem;
+    padding: .625rem 1rem;
+}
+.oversight-finding + .oversight-finding { border-block-start: 1px solid var(--tala-edge); }
+.oversight-finding { grid-template-columns: minmax(0, 1fr) auto; }
+.oversight-finding > :first-child { grid-column: 1 / -1; }
+.oversight-finding h3, .oversight-records h3 {
+    font-size: .875rem;
+    font-weight: var(--tala-weight-emphasis);
+    overflow-wrap: anywhere;
+}
+.oversight-finding :is(p, small) { color: var(--tala-muted); font-size: .8125rem; line-height: 1.45; overflow-wrap: anywhere; }
+.oversight-finding p { margin-block-start: .125rem; }
+.oversight-finding small { display: inline-block; font-size: .75rem; }
+.oversight-finding strong { font-size: .8125rem; }
+.oversight-finding > a { justify-self: end; white-space: nowrap; }
+
+.oversight-records { display: grid; grid-template-columns: minmax(0, 1fr); }
+.oversight-record-links { border-block-start: 1px solid var(--tala-edge); }
+.oversight-panel-actions.tala-stage-bar { container-type: inline-size; }
+.oversight-panel-actions > .tala-stage-bar__list { inline-size: 100%; }
+
+.oversight-calendar-body { display: grid; align-content: center; gap: .625rem; }
+.oversight-calendar-authority { color: var(--tala-muted); font-size: .75rem; overflow-wrap: anywhere; }
+.oversight-timeline { position: relative; --oversight-date-label: 7.25rem; padding-block-start: 1.25rem; }
+.oversight-timeline-grid { position: absolute; inset-block: 0; inset-inline: var(--oversight-date-label) 0; pointer-events: none; }
+.oversight-month, .oversight-today { position: absolute; inset-block: 0; border-inline-start: 1px solid var(--tala-edge); }
+.oversight-month > span { position: absolute; inset-inline-start: .1875rem; white-space: nowrap; font-size: .6875rem; color: var(--tala-muted); }
+.oversight-today { inset-block-start: 1.125rem; border-inline-start: 1px dashed var(--tala-brand-foreground); z-index: 1; }
+.oversight-timeline-row { position: relative; display: grid; grid-template-columns: var(--oversight-date-label) minmax(0, 1fr); min-block-size: 2.75rem; align-content: center; font-variant-numeric: tabular-nums; }
+.oversight-timeline-row dt { font-size: .8125rem; font-weight: var(--tala-weight-emphasis); }
+.oversight-timeline-row dd { display: contents; }
+.oversight-date-label { grid-column: 1; color: var(--tala-muted); font-size: .6875rem; line-height: 1.35; padding-inline-end: .375rem; }
+.oversight-date-track { grid-column: 2; grid-row: 1 / span 2; align-self: center; position: relative; block-size: .625rem; border-radius: 99px; background: var(--tala-surface-sunken); }
+.oversight-date-bar { position: absolute; inset-block: 0; min-inline-size: 2px; border-radius: inherit; background: var(--oversight-chart-green); }
+.oversight-timeline-row--teaching dt { color: var(--tala-on-brand-tint); }
+.oversight-timeline-row--teaching .oversight-date-track { block-size: .875rem; background: var(--tala-brand-tint); }
+.oversight-date-bar-teaching { background: var(--oversight-chart-green); }
+.oversight-date-bar-exams { background: var(--oversight-chart-gold); }
+.oversight-timeline-reference { display: flex; align-items: center; gap: .375rem; color: var(--tala-muted); font-size: .75rem; }
+.oversight-timeline-reference > span { inline-size: .875rem; border-block-start: 1px dashed var(--tala-brand-foreground); }
+
+.oversight-figure-body { display: grid; align-content: space-between; flex: 1; gap: .5rem; }
+.oversight-figure, .oversight-enrollment-ring p { color: var(--tala-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+.oversight-figure strong, .oversight-enrollment-ring strong {
+    color: var(--tala-text);
+    font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+    font-weight: var(--tala-weight-heading);
+    line-height: 1.1;
+    letter-spacing: -.035em;
+}
+.oversight-enrollment-figure { display: grid; grid-template-columns: minmax(5rem, 8.5rem) minmax(0, 1fr); align-items: center; gap: .875rem; }
+.oversight-enrollment-ring {
+    display: grid;
+    place-items: center;
+    position: relative;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: var(--oversight-ring);
+}
+.oversight-enrollment-ring::before { content: ""; position: absolute; inset: 15%; border-radius: inherit; background: var(--tala-surface); }
+.oversight-enrollment-ring p { position: relative; display: grid; justify-items: center; }
+.oversight-legend { display: grid; gap: .375rem; margin-block-start: .5rem; }
+.oversight-legend > div { display: flex; justify-content: space-between; align-items: baseline; gap: .375rem; }
+.oversight-legend dt { display: flex; gap: .375rem; align-items: baseline; color: var(--tala-muted); }
+.oversight-legend dt > span { inline-size: .5rem; block-size: .5rem; flex: none; border-radius: .125rem; background: var(--oversight-swatch); }
+.oversight-legend dd { font-weight: var(--tala-weight-emphasis); font-variant-numeric: tabular-nums; }
+.oversight-grade-figure { display: grid; grid-template-columns: repeat(var(--oversight-series-count), minmax(0, 1fr)); gap: .375rem; margin-block-start: .5rem; }
+.oversight-grade-figure > div { display: grid; grid-template-rows: 5.25rem auto; gap: .25rem; min-inline-size: 0; text-align: center; }
+.oversight-grade-figure dt { grid-row: 2; overflow-wrap: anywhere; color: var(--tala-muted); font-size: .75rem; line-height: 1.25; }
+.oversight-grade-figure dd {
+    grid-row: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: end;
+    gap: .125rem;
+    border-block-end: 1px solid var(--tala-edge);
+    font-size: .75rem;
+    font-variant-numeric: tabular-nums;
+}
+.oversight-grade-figure dd > span {
+    inline-size: min(2.75rem, 70%);
+    block-size: calc(3.5rem * var(--oversight-height));
+    border-radius: .25rem .25rem 0 0;
+    background: var(--oversight-swatch);
+}
+.oversight-curriculum-track {
+    block-size: .625rem;
+    margin-block-start: .5rem;
+    overflow: hidden;
+    border-radius: 99px;
+    background: var(--tala-surface-sunken);
+}
+.oversight-curriculum-track > span {
+    display: block;
+    block-size: 100%;
+    border-radius: inherit;
+    background: var(--oversight-chart-green);
+}
+
+.oversight-curriculum-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: center;
+    gap: .5rem .75rem;
+}
+.oversight-curriculum-summary .fi-btn { justify-self: start; }
+.oversight-record-links { display: grid; align-content: center; gap: .5rem; }
+.oversight-record-links > div { display: flex; flex-wrap: wrap; gap: .375rem; }
+.oversight-record-links .fi-btn { white-space: nowrap; }
+
+@container oversight (min-width: 45rem) {
+    .oversight-columns { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .oversight-records { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .oversight-record-links { border-block-start: 0; border-inline-start: 1px solid var(--tala-edge); }
+    .oversight-finding { grid-template-columns: minmax(0, 1fr) minmax(0, .68fr) 11rem; }
+    .oversight-finding > :first-child { grid-column: auto; }
+    .oversight-finding > a { justify-self: stretch; }
+}
+@container oversight (min-width: 59rem) {
+    .oversight-curriculum-summary { grid-template-columns: minmax(0, 1fr) auto; }
+}
+@container oversight (max-width: 25rem) {
+    .oversight-timeline { --oversight-date-label: 6.75rem; }
+    .oversight-month:nth-child(even) > span { display: none; }
+    .oversight-enrollment-figure { grid-template-columns: minmax(5rem, 7rem) minmax(0, 1fr); }
+}
+@container oversight (max-width: 21rem) {
+    .oversight-finding { grid-template-columns: minmax(0, 1fr); }
+    .oversight-finding > a { justify-self: start; }
+}
+@media (forced-colors: active) {
+    .oversight-date-bar,
+    .oversight-grade-figure dd > span,
+    .oversight-curriculum-track > span {
+        border: 1px solid CanvasText;
+    }
+}
+@media (pointer: coarse) {
+    .oversight-board a.fi-btn, .oversight-welcome a.fi-btn { min-block-size: 2.75rem; }
+}
 .tala-head-rosters-page .fi-header-heading{font-size:2rem;line-height:1.2;letter-spacing:-.025em;font-weight:700;}
 .tala-head-rosters-page .fi-header-subheading{max-inline-size:70ch;}
 .academic-roster-row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1.15fr) auto auto;align-items:center;gap:1.5rem;padding:1.5rem;white-space:normal;color:var(--tala-text);}

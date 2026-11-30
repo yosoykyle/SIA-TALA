@@ -35,6 +35,7 @@ use App\Models\TermAccount;
 use App\Models\TermCohort;
 use App\Models\User;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\Select;
@@ -404,6 +405,12 @@ class StudentProfileResource extends Resource
 
     public static function table(Table $table): Table
     {
+        $page = $table->getLivewire();
+
+        if ($page instanceof ListStudentProfiles && $page->usesAcademicOversightTable()) {
+            return self::academicOversightTable($table);
+        }
+
         return $table
             ->extraAttributes(['class' => 'tala-data-table tala-profile-directory-table'])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
@@ -578,6 +585,48 @@ class StudentProfileResource extends Resource
             ->emptyStateHeading('No student profiles found')
             ->emptyStateDescription('Use Import continuing students or Add continuing student to onboard existing students, or clear your search and filters.')
             ->emptyState(view('filament.partials.collection-empty-state'));
+    }
+
+    private static function academicOversightTable(Table $table): Table
+    {
+        return $table
+            ->extraAttributes(['class' => 'tala-data-table'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['user', 'program']))
+            ->columns([
+                ViewColumn::make('last_name')
+                    ->label('Student')
+                    ->view('filament.components.student-record-label')
+                    ->searchable(['last_name', 'first_name', 'student_number'])
+                    ->sortable(),
+                TextColumn::make('program.code')
+                    ->label('Program')
+                    ->tooltip(fn (StudentProfile $record): ?string => $record->program?->name)
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas(
+                        'program',
+                        fn (Builder $programs): Builder => $programs
+                            ->where('code', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%"),
+                    ))
+                    ->sortable(),
+                TextColumn::make('lifecycle_status')
+                    ->label('Lifecycle')
+                    ->badge()
+                    ->color(fn (?string $state): string => StudentProfile::lifecycleStatusColor($state))
+                    ->formatStateUsing(fn (?string $state): string => StudentProfile::lifecycleStatusLabel((string) $state))
+                    ->sortable(),
+            ])
+            ->filters(self::academicBrowsingFilters())
+            ->filtersTriggerAction(fn (Action $action): Action => $action->label('Filters')->button()->color('gray')->outlined()->size('sm'))
+            ->columnManager(false)
+            ->recordActions([
+                ViewAction::make()
+                    ->label('View record')
+                    ->url(fn (StudentProfile $record, HasTable $livewire): string => self::academicRecordUrl($record, $livewire)),
+            ])
+            ->defaultSort('student_number')
+            ->stackedOnMobile()
+            ->emptyStateHeading('No student records found')
+            ->emptyStateDescription('Try clearing your search or filters.');
     }
 
     public static function academicRecordUrl(StudentProfile $record, HasTable $livewire): string

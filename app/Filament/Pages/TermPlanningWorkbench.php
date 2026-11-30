@@ -338,15 +338,7 @@ class TermPlanningWorkbench extends Page
 
         return $terms
             ->sortBy(fn (Term $term): string => sprintf('%d-%s', $stateOrder[$term->state] ?? 9, str_pad((string) (99999999 - (int) $term->starts_on->format('Ymd')), 8, '0', STR_PAD_LEFT)))
-            ->mapWithKeys(function (Term $term): array {
-                $parts = array_filter([
-                    $term->typeLabel(),
-                    $term->academicYear?->label,
-                ]);
-                $stateLabel = Term::stateOptions()[$term->state] ?? $term->state;
-
-                return [(int) $term->id => implode(' · ', $parts).' ['.$stateLabel.']'];
-            })
+            ->mapWithKeys(fn (Term $term): array => [(int) $term->id => $term->switcherLabel()])
             ->all();
     }
 

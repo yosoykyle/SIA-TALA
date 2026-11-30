@@ -8,6 +8,7 @@ use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\StudentProfiles\StudentOnboardingActions;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use Filament\Resources\Pages\ListRecords;
+use Illuminate\Contracts\Support\Htmlable;
 use Livewire\Attributes\Url;
 
 class ListStudentProfiles extends ListRecords
@@ -19,13 +20,23 @@ class ListStudentProfiles extends ListRecords
     #[Url]
     public string $viewTab = 'academic-progress';
 
+    public function usesAcademicOversightTable(): bool
+    {
+        return $this->isAcademicHeadReader();
+    }
+
+    public function getTitle(): string|Htmlable
+    {
+        return $this->usesAcademicOversightTable() ? 'Student Academic Records' : parent::getTitle();
+    }
+
     /** @return array<string|int, string> */
     public function getBreadcrumbs(): array
     {
         if ($this->isAcademicHeadReader()) {
             return [
-                $this->oversightReturnUrl() => 'Academic Oversight',
-                'Student Profiles',
+                ...$this->academicOversightBreadcrumb(),
+                $this->getTitle(),
             ];
         }
 

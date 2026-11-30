@@ -193,7 +193,7 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
      */
     public function getBreadcrumbs(): array
     {
-        return [];
+        return $this->isAcademicHeadReader() ? [...$this->academicOversightBreadcrumb(), 'Programs & Curricula'] : [];
     }
 
     public function table(Table $table): Table

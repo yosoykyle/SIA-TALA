@@ -36,11 +36,17 @@ trait HasAcademicOversightReturn
         return $termId !== null ? ['oversightTermId' => $termId] : [];
     }
 
-    protected function oversightReturnUrl(): string
+    protected function oversightReturnUrl(?int $fallbackTermId = null): string
     {
-        $termId = $this->resolvedOversightTermId();
+        $termId = $this->resolvedOversightTermId() ?? $fallbackTermId;
 
         return AcademicApprovals::getUrl($termId !== null ? ['termId' => $termId] : []);
+    }
+
+    /** @return array<string, string> */
+    protected function academicOversightBreadcrumb(?int $fallbackTermId = null): array
+    {
+        return [$this->oversightReturnUrl($fallbackTermId) => 'Academic Oversight'];
     }
 
     protected function isAcademicHead(): bool

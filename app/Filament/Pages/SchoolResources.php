@@ -133,6 +133,11 @@ final class SchoolResources extends Page implements HasTable
         return 'Set up approved faculty subjects and campus rooms once. Every semester\'s Term Planning and timetable generator reuses them automatically.';
     }
 
+    public function getBreadcrumbs(): array
+    {
+        return $this->isAcademicHeadReader() ? [...$this->academicOversightBreadcrumb($this->termId), 'School Resources'] : parent::getBreadcrumbs();
+    }
+
     /**
      * @return list<Action>
      */
@@ -140,6 +145,7 @@ final class SchoolResources extends Page implements HasTable
     {
         return [
             $this->returnToOversightAction('Academic Oversight')
+                ->url(fn (): string => $this->oversightReturnUrl($this->termId))
                 ->visible(fn (): bool => $this->isReadOnly()),
             Action::make('returnToTermResources')
                 ->label('Back to Term Planning')

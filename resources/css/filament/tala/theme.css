@@ -311,6 +311,10 @@
     --ambient-glow-high: .36;
     display: none;
 }
+.tala-ambient-dot-matrix {
+    position: absolute;
+    inset: 0;
+}
 .dark .tala-ambient {
     --ambient-green: var(--tala-brand-foreground, #6bc47c);
     --ambient-gold: #ebca90;
@@ -344,15 +348,25 @@
     --ambient-glow-mid: .42;
     --ambient-glow-high: .52;
 }
-.tala-ambient--auth[data-auth-error-pulse="settle"] {
+.tala-ambient--auth[data-auth-error-pulse="settle"],
+.tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
     --ambient-glow-low: .23;
     --ambient-glow-mid: .31;
     --ambient-glow-high: .39;
 }
-.dark .tala-ambient--auth[data-auth-error-pulse="settle"] {
+.dark .tala-ambient--auth[data-auth-error-pulse="settle"],
+.dark .tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
     --ambient-glow-low: .25;
     --ambient-glow-mid: .33;
     --ambient-glow-high: .41;
+}
+.tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
+    --ambient-green: var(--danger-700, #b91c1c);
+    --ambient-gold: var(--danger-300, #fca5a5);
+}
+.dark .tala-auth-main:has(.tala-staff-activation-invalid) > .tala-ambient--auth {
+    --ambient-green: var(--danger-400, #f87171);
+    --ambient-gold: var(--danger-700, #b91c1c);
 }
 /* 2. Active full-card processing / loading sweep (`[data-auth-state='loading']`). */
 .tala-ambient--auth[data-auth-state="loading"] {
@@ -1052,6 +1066,10 @@
     inset-inline-end: var(--ad-theme-switcher-right) !important;
 }
 
+.fi-body:has(.tala-auth-main):has(.fi-modal-open) .fi-auth-theme-switcher-wrapper {
+    visibility: hidden;
+}
+
 @media (forced-colors: none) {
     .tala-auth-main:has(.media-top.has-media) > .tala-auth-school {
         display: flex;
@@ -1202,6 +1220,48 @@
 @media (max-width: 28rem) {
     .tala-auth-mfa-card .fi-sc-actions .fi-ac { grid-template-columns: minmax(0, 1fr); }
 }
+
+.fi-section.fi-compact.fi-secondary:has(.tala-auth-mfa-setup-card) {
+    background: var(--tala-surface);
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius);
+    box-shadow: none;
+}
+.fi-section.fi-compact.fi-divided > .fi-section-content-ctn > .fi-section-content > .fi-grid-col:has(.tala-auth-mfa-setup-card) {
+    padding: 0;
+}
+.tala-auth-mfa-setup-card.fi-sc-actions {
+    gap: 0;
+    border-radius: calc(var(--tala-card-radius) - 1px);
+    background: var(--tala-surface);
+}
+.tala-auth-mfa-setup-card > .fi-sc-actions-label-ctn {
+    padding: var(--tala-card-pad, 1.25rem) var(--tala-card-pad, 1.25rem) 0;
+}
+.tala-auth-mfa-setup-card > .fi-sc {
+    padding: 0.375rem var(--tala-card-pad, 1.25rem) var(--tala-card-pad, 1.25rem);
+}
+.tala-auth-main .fi-auth-form-container:has(.tala-auth-mfa-setup-card) {
+    max-inline-size: 30rem;
+}
+:is(.tala-auth-mfa-setup-card > .fi-ac, .tala-workspace-account > .tala-record-actions) {
+    padding: var(--tala-card-pad-compact, 1rem) var(--tala-card-pad, 1.25rem);
+    border-block-start: 1px solid var(--tala-edge);
+    border-end-start-radius: calc(var(--tala-card-radius) - 1px);
+    border-end-end-radius: calc(var(--tala-card-radius) - 1px);
+    background: var(--tala-surface-sunken);
+}
+.tala-auth-mfa-setup-card > .fi-ac {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    align-items: stretch;
+}
+.tala-auth-mfa-setup-card > .fi-ac .fi-btn {
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+}
+
 .fi-auth-layout.no-media { background: var(--tala-brand-strong); }
 .fi-auth-layout.no-media .fi-auth-form-container {
     background: var(--tala-surface);
@@ -1882,6 +1942,8 @@
     .tala-planning-tasks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .tala-term-planning-page .fi-breadcrumbs-item:not(:nth-last-child(2)):not(:last-child) { display: none; }
     .tala-term-planning-page .fi-breadcrumbs-item:nth-last-child(2) .fi-breadcrumbs-item-separator { display: none; }
+    .tala-term-planning-page .tala-planning-heading--oversight .fi-breadcrumbs-item:first-child { display: flex; }
+    .tala-term-planning-page .tala-planning-heading--oversight .fi-breadcrumbs-item:not(:first-child):not(:last-child) { display: none; }
 }
 @media (forced-colors: active) {
     .tala-planning-tasks .fi-tabs-item[aria-current='step'] { border: 2px solid Highlight; }
@@ -3535,6 +3597,116 @@ dialog::backdrop,
 }
 .tala-record-identity--access .tala-access-invite-context__roles {
     margin-top: 0.5rem;
+}
+.tala-workspace-chooser .tala-record-identity.tala-workspace-account {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto;
+    gap: 0;
+    margin-block-start: 0;
+    padding: 0;
+}
+.tala-workspace-account > .tala-record-identity-art-clip {
+    grid-area: 1 / 1 / 2 / 2;
+}
+.tala-workspace-account .tala-record-identity-person {
+    min-inline-size: 0;
+    gap: 0.625rem;
+    padding: 0.75rem var(--tala-card-pad, 1.25rem);
+}
+.tala-workspace-account .tala-record-identity-person > div:last-child {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+.tala-workspace-account :is(h2, p) {
+    line-height: 1.3;
+}
+.tala-workspace-account h2 {
+    font-size: 0.9375rem;
+}
+.tala-workspace-account .student-profile-avatar {
+    inline-size: 2.5rem;
+    block-size: 2.5rem;
+    font-size: 0.875rem;
+}
+.tala-workspace-account > .tala-record-actions > .fi-btn {
+    inline-size: 100%;
+    justify-content: center;
+}
+.tala-auth-main:has(.tala-workspace-chooser) {
+    --tala-auth-media-height: clamp(7.5rem, 20svh, 13rem);
+}
+.tala-auth-main .fi-auth-form-container:has(.tala-workspace-chooser) {
+    inline-size: 100%;
+    max-inline-size: 32rem;
+}
+.tala-workspace-grid--scrollable {
+    --tala-workspace-row-size: 5rem;
+    --tala-workspace-row-gap: 0.625rem;
+    grid-auto-rows: minmax(var(--tala-workspace-row-size), max-content);
+    gap: var(--tala-workspace-row-gap);
+    max-block-size: calc(2 * var(--tala-workspace-row-size) + var(--tala-workspace-row-gap) + 6px);
+    padding: 3px;
+    overflow-y: auto;
+    scroll-padding-block: 3px;
+    scrollbar-gutter: stable;
+}
+.tala-workspace-grid--scrollable :is(form, .tala-workspace-choice) {
+    block-size: 100%;
+}
+@property --tala-workspace-fade-start {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@property --tala-workspace-fade-end {
+    syntax: "<length>";
+    inherits: false;
+    initial-value: 0px;
+}
+@supports (animation-timeline: scroll(self block)) {
+    @media (forced-colors: none) {
+        .tala-workspace-grid--scrollable {
+            --tala-workspace-fade-size: 0.875rem;
+            scroll-padding-block: var(--tala-workspace-fade-size);
+            mask:
+                linear-gradient(black, black) no-clip subtract,
+                linear-gradient(black, transparent) top / 100% var(--tala-workspace-fade-start) no-repeat no-clip,
+                linear-gradient(transparent, black) bottom / 100% var(--tala-workspace-fade-end) no-repeat no-clip;
+            animation: tala-workspace-fade-start linear both, tala-workspace-fade-end linear both;
+            animation-duration: auto;
+            animation-timeline: scroll(self block);
+            animation-range: 0 var(--tala-workspace-fade-size), calc(100% - var(--tala-workspace-fade-size)) 100%;
+        }
+    }
+}
+@keyframes tala-workspace-fade-start {
+    to { --tala-workspace-fade-start: var(--tala-workspace-fade-size); }
+}
+@keyframes tala-workspace-fade-end {
+    from { --tala-workspace-fade-end: var(--tala-workspace-fade-size); }
+}
+.tala-workspace-scroll-hint {
+    margin: 0;
+    text-align: center;
+    color: var(--tala-muted);
+    font-size: 0.8125rem;
+}
+@media (max-width: 29.999rem) {
+    .tala-workspace-grid--scrollable {
+        --tala-workspace-row-size: 5.75rem;
+    }
+}
+@media (max-width: 22rem) {
+    .tala-workspace-grid--scrollable {
+        --tala-workspace-row-size: 6.75rem;
+    }
+}
+@media (forced-colors: none) {
+    .tala-workspace-account .student-identity-art,
+    .dark .tala-workspace-account .student-identity-art {
+        opacity: 0.16;
+    }
 }
 @media (max-width: 39.999rem) {
     .tala-home-greeting { padding: 1.25rem 1.25rem 1.5rem; }

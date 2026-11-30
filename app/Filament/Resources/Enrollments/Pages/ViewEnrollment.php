@@ -48,6 +48,7 @@ use App\Actions\Finance\TermAccountProjection;
 use App\Actions\Scheduling\ResolveTimetableRevisionRegistrationImpact;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\StudentLifecycle\RecordLifecycleAccountingReview;
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Schemas\TransferCreditingForm;
@@ -129,6 +130,7 @@ use Throwable;
 
 class ViewEnrollment extends ViewRecord
 {
+    use HasAcademicOversightReturn;
     use WithPagination;
 
     protected static string $resource = EnrollmentResource::class;
@@ -217,9 +219,6 @@ class ViewEnrollment extends ViewRecord
     /** @var array{change_type:string,current_course_enrollment_id:?int,cor_id:int,lock_version:int,pending_adjustment_id:?int,revise_proposal_id:?int}|null */
     #[Locked]
     public ?array $reviewedAdjustmentRequest = null;
-
-    #[Url]
-    public ?int $oversightTermId = null;
 
     /** @var array<string, mixed> */
     #[Url]
@@ -656,7 +655,11 @@ class ViewEnrollment extends ViewRecord
     public function getBreadcrumbs(): array
     {
         if ($this->isHeadReader()) {
-            return [];
+            return [
+                ...$this->academicOversightBreadcrumb(),
+                $this->enrollmentOversightReturnUrl() => 'Enrollment oversight',
+                $this->getTitle(),
+            ];
         }
 
         if ($this->focusedAccountingView() !== null) {
@@ -939,15 +942,20 @@ class ViewEnrollment extends ViewRecord
         ]);
     }
 
+    private function enrollmentOversightReturnUrl(): string
+    {
+        return EnrollmentResource::getUrl('index', [
+            ...$this->oversightQueryParameters(),
+            'filters' => $this->returnFilters,
+            'search' => $this->returnSearch,
+        ]);
+    }
+
     protected function enrollmentHeaderActions(): array
     {
         if ($this->isHeadReader()) {
             return [Action::make('backToEnrollmentOversight')->label('Back to enrollment oversight')->color('gray')
-                ->url(EnrollmentResource::getUrl('index', [
-                    'oversightTermId' => $this->oversightTermId,
-                    'filters' => $this->returnFilters,
-                    'search' => $this->returnSearch,
-                ]))];
+                ->url($this->enrollmentOversightReturnUrl())];
         }
         if ($this->focusedAccountingView() !== null) {
             if ($this->isAccountingWorkspace()) {

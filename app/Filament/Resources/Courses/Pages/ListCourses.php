@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\Courses\CourseResource;
@@ -17,15 +18,13 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Livewire\Attributes\Url;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ListCourses extends ListRecords
 {
-    protected static string $resource = CourseResource::class;
+    use HasAcademicOversightReturn;
 
-    #[Url]
-    public ?int $oversightTermId = null;
+    protected static string $resource = CourseResource::class;
 
     #[Locked]
     public ?string $lastSkippedImportCsvPath = null;
@@ -43,9 +42,8 @@ class ListCourses extends ListRecords
     public function getBreadcrumbs(): array
     {
         return [
-            CatalogCurriculaWorkbench::getUrl(array_filter([
-                'oversightTermId' => $this->oversightTermId,
-            ], fn (mixed $value): bool => $value !== null)) => 'Programs & Curricula',
+            ...($this->isAcademicHeadReader() ? $this->academicOversightBreadcrumb() : []),
+            CatalogCurriculaWorkbench::getUrl($this->oversightQueryParameters()) => 'Programs & Curricula',
             'Subject catalog',
         ];
     }

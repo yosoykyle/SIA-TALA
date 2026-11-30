@@ -9,31 +9,31 @@
         ?? ($resolvedRemainingSeconds !== null
             ? sprintf('%02d:%02d', intdiv($resolvedRemainingSeconds, 60), $resolvedRemainingSeconds % 60)
             : null);
+    $expirationMinutes = (int) config('auth.verification.expire', 60);
+    $totalSeconds = max(1, $expirationMinutes * 60);
+    $cssVersion = filemtime(public_path('css/tala-auth-countdown.css'));
 @endphp
 
-<div class="tala-auth-verify-card tala-verification-card">
-    <div class="tala-auth-verify-card__body space-y-2">
-        <p class="tala-auth-verify-card__lead tala-verification-card__lead text-sm text-gray-700 dark:text-gray-200">
-            A verification link was sent to your email address.
-        </p>
-
+<link rel="stylesheet" href="{{ asset('css/tala-auth-countdown.css').'?v='.$cssVersion }}">
+<div class="tala-auth-verify-card tala-verification-card tala-auth-countdown">
+    <div class="tala-auth-countdown__body">
+        <p class="tala-idle-summary">A verification link was sent to your email address.</p>
         @if ($resolvedRemainingSeconds === null)
-            <p class="tala-auth-verify-card__timer tala-verification-card__timer text-base font-semibold tabular-nums text-warning-700 dark:text-warning-300">
-                Link expires 60 minutes after it was sent.
+            <p class="tala-idle-mood">
+                Link expires {{ $expirationMinutes }} minutes after it was sent.
             </p>
         @else
-            <p
-                role="timer"
+            <div
                 wire:key="verification-countdown-{{ $sentAtKey ?? 'active' }}"
-                class="tala-auth-verify-card__timer tala-verification-card__timer text-base font-semibold tabular-nums text-warning-700 dark:text-warning-300"
+                class="tala-verification-clock"
                 x-data="{
                     initialSeconds: {{ $resolvedRemainingSeconds }},
-                    startedAt: Date.now(),
+                    startedAt: performance.now(),
                     elapsedSeconds: 0,
                     timerId: null,
                     init() {
                         this.timerId = setInterval(() => {
-                            this.elapsedSeconds = Math.max(0, Math.floor((Date.now() - this.startedAt) / 1000));
+                            this.elapsedSeconds = Math.floor((performance.now() - this.startedAt) / 1000);
                         }, 1000);
                     },
                     destroy() {
@@ -51,13 +51,31 @@
                         return String(minutes).padStart(2, '0') + ':' + String(seconds).padStart(2, '0');
                     },
                 }"
-                x-text="remainingSeconds > 0 ? 'Link expires in ' + clock : 'This link has expired. Resend a new verification link.'"
             >
-                Link expires in {{ $resolvedClock }}
-            </p>
+                <div x-show="remainingSeconds > 0" @if ($resolvedRemainingSeconds === 0) style="display: none" @endif>
+                    <p class="tala-idle-mood" aria-hidden="true">Link expires in</p>
+                    <x-tala-auth-countdown-dial>
+                        <div class="tala-idle-count">
+                            <div class="tala-idle-numeral" x-text="clock">{{ $resolvedClock }}</div>
+                            <span class="tala-idle-unit">Minutes : seconds</span>
+                        </div>
+                    </x-tala-auth-countdown-dial>
+                    <p class="sr-only" role="timer" x-text="'Link expires in ' + clock">Link expires in {{ $resolvedClock }}</p>
+                    <div class="tala-auth-countdown-progress" aria-hidden="true">
+                        <div
+                            class="tala-auth-countdown-progress-fill"
+                            style="transform: scaleX({{ min(1, $resolvedRemainingSeconds / $totalSeconds) }})"
+                            x-bind:style="{ transform: 'scaleX(' + Math.min(1, remainingSeconds / {{ $totalSeconds }}) + ')' }"
+                        ></div>
+                    </div>
+                </div>
+                <p class="tala-idle-mood" role="status" x-show="remainingSeconds === 0" @if ($resolvedRemainingSeconds > 0) style="display: none" @endif>
+                    This link has expired. Resend a new verification link.
+                </p>
+            </div>
         @endif
 
-        <p class="tala-auth-verify-card__note tala-verification-card__note text-sm text-gray-600 dark:text-gray-300">
+        <p class="tala-idle-summary">
             Only the most recent verification link can be used.
         </p>
     </div>

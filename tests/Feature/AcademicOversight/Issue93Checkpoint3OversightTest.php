@@ -251,15 +251,19 @@ class Issue93Checkpoint3OversightTest extends TestCase
         $page = Livewire::actingAs($head)->test(AcademicApprovals::class, ['termId' => $term->id])
             ->assertOk()
             ->assertSee('Calendar')
-            ->assertSee('Classes & sections')
+            ->assertSee('2. Sections & classes')
             ->assertSee('Faculty & rooms')
             ->assertSee('Timetable')
+            ->assertSee('Teaching period')
             ->assertSee('Programs & Curricula')
-            ->assertSee('Lifecycle & Completion')
+            ->assertSee(CatalogCurriculaWorkbench::getUrl(['oversightTermId' => $term->id]), false)
+            ->assertSee('Academic progress')
+            ->assertSee('Lifecycle')
             ->assertSee('Completion & TOR')
-            ->assertSee('Class rosters')
+            ->assertDontSee('Program curriculum status')
+            ->assertDontSee('Calendar source details')
+            ->assertSee('View class rosters')
             ->assertSee(CompletionAndTor::getUrl(['oversightTermId' => $term->id]), false)
-            ->assertSee('BSIT Active 2025')
             ->assertSee('BSIT Successor 2027')
             ->assertViewHas('curriculumSummary', fn (array $summary): bool => $summary['ready'] >= 1 && $summary['successor_drafts'] >= 1)
             ->assertViewHas('attention', function (array $findings) use ($term, $successorDraft, $publishedVersion): bool {
@@ -305,17 +309,17 @@ class Issue93Checkpoint3OversightTest extends TestCase
                     && ! $marksProgramInactive;
             });
 
-        // Attention MUST appear before Calendar, Enrollment, Grades, Curricula, and Lifecycle in DOM order
+        // Attention leads the calendar and the academic records summary in DOM order.
         $html = $page->html();
         $attentionPos = strpos($html, 'id="oversight-attention-title"');
         $calendarPos = strpos($html, 'id="oversight-calendar-title"');
-        $lifecyclePos = strpos($html, 'id="oversight-lifecycle-title"');
+        $recordsPos = strpos($html, 'id="oversight-records-title"');
 
         $this->assertIsInt($attentionPos);
         $this->assertIsInt($calendarPos);
-        $this->assertIsInt($lifecyclePos);
+        $this->assertIsInt($recordsPos);
         $this->assertLessThan($calendarPos, $attentionPos);
-        $this->assertLessThan($lifecyclePos, $calendarPos);
+        $this->assertLessThan($recordsPos, $calendarPos);
     }
 
     #[Test]
@@ -341,7 +345,13 @@ class Issue93Checkpoint3OversightTest extends TestCase
         $studentList = Livewire::actingAs($head)
             ->test(ListStudentProfiles::class, ['oversightTermId' => $term->id, 'viewTab' => 'academic-progress'])
             ->filterTable('program', $program->id)
-            ->searchTable('Elena');
+            ->searchTable('Elena')
+            ->assertCanSeeTableRecords([$student]);
+
+        $table = $studentList->instance()->getTable();
+        $this->assertSame(['last_name', 'program.code', 'lifecycle_status'], array_keys($table->getColumns()));
+        $this->assertFalse($table->hasColumnManager());
+        $this->assertSame('Filters', $table->getFiltersTriggerAction()->getLabel());
 
         $recordUrl = StudentProfileResource::academicRecordUrl($student, $studentList->instance());
         parse_str((string) parse_url($recordUrl, PHP_URL_QUERY), $studentQuery);
@@ -370,7 +380,7 @@ class Issue93Checkpoint3OversightTest extends TestCase
             'filters' => ['program' => ['value' => $program->id]],
             'search' => 'Elena',
         ]);
-        $this->assertSame('Student records', $studentBreadcrumbs[$expectedListUrl] ?? null);
+        $this->assertSame('Student Academic Records', $studentBreadcrumbs[$expectedListUrl] ?? null);
 
         // 2. ListGradeRosters + ViewGradeRoster (oversightTermId + returnFilters + returnSearch)
         $rosterList = Livewire::actingAs($head)

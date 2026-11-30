@@ -161,6 +161,13 @@
     font-variant-numeric: tabular-nums;
     transition: color 1.2s ease;
 }
+.tala-verification-clock {
+    inline-size: 100%;
+}
+.tala-auth-countdown .tala-verification-clock .tala-idle-numeral {
+    inline-size: auto;
+    font-size: clamp(2.25rem, 8vw, 3.25rem);
+}
 .tala-auth-countdown .tala-auth-countdown-progress {
     inline-size: 100%;
     block-size: 0.25rem;

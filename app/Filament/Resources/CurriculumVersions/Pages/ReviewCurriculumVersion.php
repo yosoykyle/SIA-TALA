@@ -7,6 +7,7 @@ use App\Actions\AcademicSetup\CourseSpecificationLifecycleService;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
 use App\Actions\AcademicSetup\CurriculumVersionLifecycleService;
 use App\Actions\AcademicSetup\CurriculumWorkbenchService;
+use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\Courses\CourseResource;
@@ -73,13 +74,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class ReviewCurriculumVersion extends Page
 {
+    use HasAcademicOversightReturn;
     use InteractsWithRecord;
 
     #[Url]
     public ?int $programId = null;
-
-    #[Url]
-    public ?int $oversightTermId = null;
 
     #[Url(as: 'year')]
     public ?int $activeYear = null;
@@ -1007,11 +1006,10 @@ class ReviewCurriculumVersion extends Page
     public function getBreadcrumbs(): array
     {
         $curriculum = $this->loadedCurriculum();
-        $params = array_filter([
-            'oversightTermId' => $this->oversightTermId,
-        ], fn (mixed $value): bool => $value !== null);
+        $params = $this->oversightQueryParameters();
 
         $breadcrumbs = [
+            ...($this->isAcademicHeadReader() ? $this->academicOversightBreadcrumb() : []),
             CatalogCurriculaWorkbench::getUrl($params) => 'Programs & Curricula',
             CurriculumVersionResource::getUrl('index', $params) => 'Curricula',
         ];

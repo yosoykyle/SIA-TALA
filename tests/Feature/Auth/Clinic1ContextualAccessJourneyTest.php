@@ -189,8 +189,15 @@ class Clinic1ContextualAccessJourneyTest extends TestCase
 
         $this->get(route('workspace-chooser'))->assertOk()
             ->assertSee('The selected entry is unavailable for this account.')
+            ->assertSee('fi-auth-layout has-media media-top', false)
+            ->assertSee('id="workspace-title-accounting"', false)
+            ->assertSee('id="workspace-title-registrar"', false)
             ->assertSessionMissing(WorkspaceContextResolver::EntryNoticeSessionKey);
         $this->assertNull(session(WorkspaceContextResolver::SessionKey));
+
+        $this->post(route('workspace-chooser.select'), ['context' => User::StaffRoleAccounting])
+            ->assertRedirect()
+            ->assertSessionHas(WorkspaceContextResolver::SessionKey, User::StaffRoleAccounting);
     }
 
     public function test_fortify_login_explains_an_unavailable_entry_after_authentication(): void

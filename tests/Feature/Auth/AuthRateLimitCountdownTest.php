@@ -491,6 +491,7 @@ class AuthRateLimitCountdownTest extends TestCase
                 ->test(EmailVerificationPrompt::class)
                 ->assertSee('Resend verification email')
                 ->assertSee('Sign out')
+                ->assertSee('action="'.route('auth.sign-out').'"', false)
                 ->assertDontSee('tala-auth-countdown', false);
 
             $prompt->callAction('resendNotification')->assertNotified();
@@ -507,6 +508,7 @@ class AuthRateLimitCountdownTest extends TestCase
                 ->assertSee('Please wait until the timer finishes before requesting another verification email. You can still open the newest link already sent to your inbox.')
                 ->assertDontSee('Too many attempts')
                 ->assertSee('Sign out')
+                ->assertSee('action="'.route('auth.sign-out').'"', false)
                 ->assertDontSee('Resend verification email');
 
             $this->assertTrue($prompt->instance()->isAuthRateLimited());

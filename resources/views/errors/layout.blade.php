@@ -24,7 +24,7 @@
 </head>
 <body class="admission-recovery" data-recovery-code="{{ $statusCode }}">
     <div class="error-ambient-stage" aria-hidden="true">
-        <div class="error-dot-matrix"></div>
+        <div class="error-dot-matrix tala-dot-matrix"></div>
         <span class="error-aurora-ribbon error-aurora-ribbon--a"></span>
         <span class="error-aurora-ribbon error-aurora-ribbon--b"></span>
         <span class="error-aurora-ribbon error-aurora-ribbon--c"></span>

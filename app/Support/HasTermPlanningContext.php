@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\TermOverview;
@@ -85,13 +86,23 @@ trait HasTermPlanningContext
         }
 
         return [
-            ...(auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? [AcademicApprovals::getUrl(['termId' => $this->termPlanningContextTermId()]) => 'Academic oversight'] : []),
+            ...(auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? [AcademicApprovals::getUrl(['termId' => $this->termPlanningContextTermId()]) => 'Academic Oversight'] : []),
             TermOverview::getUrl(['chooseTerm' => true]) => 'Term planning',
             TermOverview::getUrl(['termId' => $this->termPlanningContextTermId()]) => Term::query()->find($this->termPlanningContextTermId())?->typeLabel() ?? 'Overview',
             ...($this instanceof ListRecords && $this->termPlanningResourceLabel() === $this->termPlanningTaskLabel() ? [] : [$this->termPlanningReturnUrl() => $this->termPlanningTaskLabel()]),
             ...($this instanceof ListRecords || $this->termPlanningResourceLabel() === $this->termPlanningTaskLabel() ? [] : [$this->getResourceUrl('index') => $this->termPlanningResourceLabel()]),
             $this instanceof ListRecords ? $this->termPlanningResourceLabel() : $this->getBreadcrumb(),
         ];
+    }
+
+    protected function isAcademicHeadPlanningReader(): bool
+    {
+        $user = auth()->user();
+
+        return $user instanceof User
+            && $user->hasRole(User::StaffRoleAcademicHead)
+            && (! $user->hasRole(User::StaffRoleRegistrar)
+                || app(WorkspaceContextResolver::class)->isSelected($user, User::StaffRoleAcademicHead));
     }
 
     public function getSubheading(): string|Htmlable|null

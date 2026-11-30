@@ -165,13 +165,13 @@ class ViewStudentProfile extends ViewRecord
     {
         if ($this->isAcademicHeadReader()) {
             return [
-                $this->oversightReturnUrl() => 'Academic Oversight',
+                ...$this->academicOversightBreadcrumb(),
                 StudentProfileResource::getUrl('index', [
                     ...$this->oversightQueryParameters(),
                     ...($this->openedFromGradesWorkspace
                         ? ['viewTab' => 'academic-progress', ...StudentProfileResource::academicQueueParameters($this->queue)]
                         : []),
-                ]) => $this->openedFromGradesWorkspace ? 'Student records' : 'Student Profiles',
+                ]) => 'Student Academic Records',
                 $this->getTitle(),
             ];
         }
