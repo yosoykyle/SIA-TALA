@@ -431,7 +431,7 @@ The same account state, verified email, role assignment, effective time, and nex
 - Text and controls meet WCAG AA contrast, remain meaningful in high-contrast mode, and never rely on color or icons alone.
 - Content remains usable at 200% zoom, preserves logical focus/reading order after responsive reflow, and respects reduced-motion preferences.
 - Any drag-based ordering has Move up/Move down actions usable by keyboard and a single pointer.
-- Before an idle session ends, TALA gives a clear warning and a **Continue session** action when the security policy permits. Continuing records renewed activity; it does not disable the accepted idle-timeout policy.
+- Before an idle session ends, TALA shows a warning with **Stay signed in** when the security policy permits. Continuing records renewed activity. Once the countdown or server-side check ends the session, Applicant, Student, and Staff go straight to shared **Sign in**, where the existing Filament inactivity toast explains what happened.
 
 ### System-wide failure and workspace identity
 

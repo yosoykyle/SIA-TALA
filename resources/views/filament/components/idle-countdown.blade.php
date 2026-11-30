@@ -5,7 +5,7 @@
     <link rel="stylesheet" href="{{ asset('css/tala-idle.css').'?v='.filemtime(public_path('css/tala-idle.css')) }}">
     <section class="tala-idle" id="tala-idle" hidden role="alertdialog" aria-modal="true" aria-labelledby="tala-idle-title" aria-describedby="tala-idle-summary" data-phase="calm"
         data-idle-seconds="{{ $idleSeconds }}" data-warning-seconds="60" data-continue-url="{{ route('session.continue') }}"
-        data-login-url="{{ \Filament\Facades\Filament::getPanel($panelId)->getLoginUrl() }}"
+        data-login-url="{{ route('public.sign-in') }}"
         data-activity-key="tala.idle.{{ hash('sha256', session()->getId()) }}"
         data-idle-age="{{ max(0, now()->timestamp - (int) session('tala.last_activity_at', now()->timestamp)) }}"
         x-data="{ showing: false }" x-on:tala-idle-open="showing = true" x-on:tala-idle-close="showing = false"
@@ -48,7 +48,6 @@
                     <x-filament::button type="button" data-idle-stay>Stay signed in</x-filament::button>
                     <form method="POST" action="{{ route('session.expire') }}" data-idle-expire>
                         @csrf
-                        <input type="hidden" name="panel" value="{{ $panelId }}">
                         <x-filament::button type="submit" color="gray">Sign out now</x-filament::button>
                     </form>
                 </div>

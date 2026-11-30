@@ -38,7 +38,7 @@ function countdown() {
     };
     const overlay = new Element();
     overlay.hidden = true;
-    overlay.dataset = { idleSeconds: '120', warningSeconds: '60', continueUrl: '/session/continue', loginUrl: '/student/login', activityKey: 'session-current', idleAge: '0' };
+    overlay.dataset = { idleSeconds: '120', warningSeconds: '60', continueUrl: '/session/continue', loginUrl: '/sign-in', activityKey: 'session-current', idleAge: '0' };
     overlay.querySelector = find;
     overlay.querySelectorAll = () => [new Element(), new Element()];
     overlay.addEventListener('tala-idle-open', () => events.push('open'));
@@ -109,7 +109,7 @@ for (const response of [{ status: 401 }, { status: 419 }, { status: 0, type: 'op
         state.advance(61_000);
         state.dispatch('click', state.find('[data-idle-stay]'));
         await state.settle(response);
-        assert.deepEqual(state.destinations, ['/student/login']);
+        assert.deepEqual(state.destinations, ['/sign-in']);
         assert.equal(state.requests.length, 1);
     });
 }
@@ -121,7 +121,7 @@ test('the countdown keeps running during a pending renewal and signs out at zero
     state.advance(60_000);
     assert.equal(state.requests[1].url, '/session/expire');
     await state.settle({ status: 419 });
-    assert.deepEqual(state.destinations, ['/student/login']);
+    assert.deepEqual(state.destinations, ['/sign-in']);
 });
 
 test('Sign out now uses the protected form action and recovers when the token expired', async () => {
@@ -131,7 +131,7 @@ test('Sign out now uses the protected form action and recovers when the token ex
     assert.equal(event.defaultPrevented, true);
     assert.equal(state.requests[0].url, '/session/expire');
     await state.settle({ status: 419 });
-    assert.deepEqual(state.destinations, ['/student/login']);
+    assert.deepEqual(state.destinations, ['/sign-in']);
 });
 
 test('unrelated sessions cannot postpone the countdown through cross-tab storage', () => {

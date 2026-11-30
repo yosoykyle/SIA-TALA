@@ -42,10 +42,10 @@ final class SessionInactivityCountdownTest extends TestCase
             ->assertDontSee('id="tala-idle"', false);
     }
 
-    #[TestWith(['student', 'student', 7200])]
-    #[TestWith(['applicant', 'applicant', 7200])]
-    #[TestWith([User::StaffRoleRegistrar, 'admin', 1800])]
-    public function test_shared_warning_uses_the_role_limit_and_workspace_recovery(string $role, string $panel, int $seconds): void
+    #[TestWith(['student', 7200])]
+    #[TestWith(['applicant', 7200])]
+    #[TestWith([User::StaffRoleRegistrar, 1800])]
+    public function test_shared_warning_uses_the_role_limit_and_shared_sign_in(string $role, int $seconds): void
     {
         Role::query()->firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         $user = User::factory()->create(['status' => User::StatusActive]);
@@ -54,11 +54,11 @@ final class SessionInactivityCountdownTest extends TestCase
         $this->travelTo(now()->startOfMinute());
         session()->put('tala.last_activity_at', now()->subSeconds(40)->timestamp);
 
-        $markup = Blade::render('@include("filament.components.idle-countdown", ["panelId" => $panel])', ['panel' => $panel]);
+        $markup = Blade::render('@include("filament.components.idle-countdown")');
 
         $this->assertStringContainsString('data-idle-seconds="'.$seconds.'"', $markup);
         $this->assertStringContainsString('data-idle-age="40"', $markup);
-        $this->assertStringContainsString('data-login-url="'.e(Filament::getPanel($panel)->getLoginUrl()).'"', $markup);
+        $this->assertStringContainsString('data-login-url="'.e(route('public.sign-in')).'"', $markup);
     }
 
     public function test_continuing_records_renewed_activity(): void
@@ -74,13 +74,34 @@ final class SessionInactivityCountdownTest extends TestCase
         $this->assertAuthenticated();
     }
 
-    public function test_continuing_cannot_revive_a_session_past_its_idle_limit(): void
+    #[TestWith(['student', 121])]
+    #[TestWith(['applicant', 121])]
+    #[TestWith([User::StaffRoleRegistrar, 31])]
+    public function test_continuing_cannot_revive_a_session_past_its_idle_limit(string $role, int $idleMinutes): void
+    {
+        Role::query()->firstOrCreate(['name' => $role, 'guard_name' => 'web']);
+        $user = User::factory()->create(['status' => User::StatusActive]);
+        $user->assignRole($role);
+
+        $this->actingAs($user)
+            ->withSession(['tala.last_activity_at' => now()->subMinutes($idleMinutes)->timestamp])
+            ->post(route('session.continue'))
+            ->assertRedirect(route('public.sign-in'))
+            ->assertSessionMissing('tala.last_activity_at')
+            ->assertSessionHas('filament.notifications.0.title', 'Your session ended due to inactivity');
+        $this->assertGuest();
+    }
+
+    public function test_opening_a_workspace_after_expiry_shows_the_toast_on_shared_sign_in_once(): void
     {
         $this->actingAs($this->student())
             ->withSession(['tala.last_activity_at' => now()->subMinutes(121)->timestamp])
-            ->post(route('session.continue'))
-            ->assertRedirect(route('home'));
+            ->get(Filament::getPanel('student')->getUrl())
+            ->assertRedirect(route('public.sign-in'));
+
         $this->assertGuest();
+        $this->get(route('public.sign-in'))->assertOk()->assertSee('Your session ended due to inactivity');
+        $this->get(route('public.sign-in'))->assertOk()->assertDontSee('Your session ended due to inactivity');
     }
 
     public function test_continuing_requires_a_signed_in_person(): void
@@ -89,21 +110,20 @@ final class SessionInactivityCountdownTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_countdown_end_signs_out_and_returns_to_the_workspace_sign_in_page(): void
+    public function test_countdown_end_signs_out_and_returns_to_shared_sign_in(): void
     {
         $this->actingAs($this->student())
-            ->post(route('session.expire'), ['panel' => 'student'])
-            ->assertRedirect(Filament::getPanel('student')->getLoginUrl())
-            ->assertSessionHas('filament.notifications', fn (array $notifications): bool => collect($notifications)
-                ->contains(fn (array $notification): bool => $notification['title'] === 'Your session ended due to inactivity'));
+            ->post(route('session.expire'))
+            ->assertRedirect(route('public.sign-in'))
+            ->assertSessionHas('filament.notifications.0.title', 'Your session ended due to inactivity');
         $this->assertGuest();
     }
 
-    public function test_countdown_end_with_an_unknown_workspace_returns_to_the_public_home(): void
+    public function test_countdown_end_ignores_a_client_supplied_destination(): void
     {
         $this->actingAs($this->student())
             ->post(route('session.expire'), ['panel' => 'https://example.test/elsewhere'])
-            ->assertRedirect(route('home'));
+            ->assertRedirect(route('public.sign-in'));
         $this->assertGuest();
     }
 
