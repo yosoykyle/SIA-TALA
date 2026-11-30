@@ -22,7 +22,7 @@ final class SchemaConformanceTest extends TestCase
         'admission_requirement_sets', 'admission_requirements', 'applicant_intakes', 'application_correction_items',
         'application_correction_requests', 'application_submission_versions', 'approved_coverages',
         'assessment_effect_revalidations', 'assessment_lines', 'assessment_obligations', 'assessments',
-        'calendar_events', 'candidate_schedule_rows', 'class_offering_teaching_assignments',
+        'calendar_events', 'campus_photos', 'candidate_schedule_rows', 'class_offering_teaching_assignments',
         'checklist_items', 'completion_readiness_versions', 'cor_versions', 'course_components', 'course_drop_records', 'course_enrollments', 'course_requirements',
         'course_specifications', 'courses', 'curriculum_entries', 'curriculum_version_batches', 'curriculum_versions',
         'degree_conferrals', 'document_evidence', 'duplicate_profile_resolutions', 'enrollment_adjustments', 'enrollment_exceptions',
@@ -69,9 +69,9 @@ final class SchemaConformanceTest extends TestCase
         $expected = [...self::APPLICATION_TABLES, ...self::PLATFORM_TABLES];
         sort($expected);
 
-        $this->assertCount(129, self::APPLICATION_TABLES);
+        $this->assertCount(130, self::APPLICATION_TABLES);
         $this->assertCount(17, self::PLATFORM_TABLES);
-        $this->assertCount(146, $actual);
+        $this->assertCount(147, $actual);
         $this->assertSame($expected, $actual);
     }
 

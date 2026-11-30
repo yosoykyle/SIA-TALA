@@ -10,6 +10,7 @@
 <section aria-label="{{ $ariaLabel }}" {{ $attributes->class(['tala-kpi-strip']) }}>
     <div @class([
         'tala-kpi-strip__grid',
+        'tala-kpi-strip__grid--3' => $itemCount === 3,
         'tala-kpi-strip__grid--5' => $itemCount === 5,
     ])>
         @foreach ($items as $item)
@@ -48,6 +49,14 @@
                     @endif
                 </div>
                 <p class="tala-kpi-tile__value">{{ $item['value'] }}</p>
+                @if (isset($item['used'], $item['capacity']) && $item['capacity'] > 0)
+                    <div class="tala-capacity-meter tala-kpi-tile__meter" role="meter" aria-label="{{ $item['label'] }}" aria-valuemin="0" aria-valuemax="{{ $item['capacity'] }}" aria-valuenow="{{ $item['used'] }}" aria-valuetext="{{ $item['used'] }} of {{ $item['capacity'] }} used">
+                        <div
+                            @class(['tala-capacity-meter__fill', 'is-high' => $item['used'] >= $item['capacity'] * 0.8 && $item['used'] < $item['capacity'], 'is-full' => $item['used'] >= $item['capacity']])
+                            style="inline-size: {{ min(100, round($item['used'] / $item['capacity'] * 100)) }}%"
+                        ></div>
+                    </div>
+                @endif
                 @if (filled($meta))
                     <p class="tala-kpi-tile__meta">{{ $meta }}</p>
                 @endif

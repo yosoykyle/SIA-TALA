@@ -2742,6 +2742,17 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     }
 }
 
+/* Three tiles share the full row at every width that fits them. */
+.tala-kpi-strip__grid--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+@media (max-width: 48rem) {
+    .tala-kpi-strip__grid--3 {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 @media (max-width: 48rem) {
     .tala-kpi-strip__grid--5 {
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -2755,136 +2766,7 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     }
 }
 
-/* 1:1 Public Landing Page Preview (Announcements Bento Card & Interactive FAQ Accordion) */
-.tala-lp-bento {
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    background: var(--tala-surface);
-    border: 1px solid var(--tala-edge);
-    border-radius: 1rem;
-    box-shadow: var(--tala-material-raised);
-    color: var(--tala-text);
-}
-
-.tala-lp-bento__body {
-    display: flex;
-    flex-direction: column;
-    gap: 0.875rem;
-    padding: 1.25rem 1.375rem;
-}
-
-.tala-lp-bento__header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.625rem 0.75rem;
-}
-
-.tala-lp-bento__title {
-    margin: 0;
-    font-size: 1.125rem;
-    font-weight: 700;
-    line-height: 1.3;
-    letter-spacing: -0.015em;
-    color: var(--tala-text);
-}
-
-.tala-lp-status-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.45rem;
-    padding: 0.25rem 0.75rem;
-    border-radius: 999px;
-    font-size: 0.8125rem;
-    font-weight: 600;
-    line-height: 1.3;
-    white-space: nowrap;
-    background: var(--tala-status-warning-bg);
-    color: var(--tala-status-warning-fg);
-}
-
-.tala-lp-status-pill__dot {
-    inline-size: 0.45rem;
-    block-size: 0.45rem;
-    border-radius: 999px;
-    background: currentColor;
-    flex: none;
-}
-
-.tala-lp-notice-row {
-    display: flex;
-    flex-direction: column;
-    gap: 0.375rem;
-    min-inline-size: 0;
-    padding-block-start: 0.875rem;
-    border-block-start: 1px solid var(--tala-edge);
-}
-
-.tala-lp-notice-row__head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 0.25rem 0.75rem;
-}
-
-.tala-lp-notice-row__title {
-    margin: 0;
-    min-inline-size: 0;
-    font-size: 1rem;
-    font-weight: 600;
-    line-height: 1.35;
-    color: var(--tala-text);
-}
-
-.tala-lp-notice-row__date {
-    font-size: 0.8125rem;
-    font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    color: var(--tala-status-warning-fg);
-}
-
-.tala-lp-notice-row__message {
-    margin: 0;
-    font-size: 0.9375rem;
-    line-height: 1.58;
-    color: var(--tala-muted);
-    white-space: pre-line;
-}
-
-.tala-lp-notice-row__actions {
-    margin-block-start: 0.25rem;
-}
-
-.tala-lp-notice-row__link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.375rem;
-    font-size: 0.875rem;
-    font-weight: 600;
-    color: var(--tala-link);
-    text-decoration: none;
-}
-
-.tala-lp-notice-row__link:hover {
-    text-decoration: underline;
-}
-
-.tala-lp-bento__footer {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.875rem 1.375rem;
-    border-block-start: 1px solid var(--tala-edge);
-    background: var(--tala-surface-sunken);
-    font-size: 0.8125rem;
-    font-weight: 500;
-    color: var(--tala-muted);
-}
-
+/* Public landing FAQ preview. The announcement preview uses the shared card in tala-foundation.css. */
 .tala-lp-faq-item {
     background: var(--tala-surface);
     border: 1px solid var(--tala-edge);
@@ -3385,5 +3267,376 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     .fi-body .student-schedule-calendar .tala-calendar-activity.is-highlighted {
         background: Canvas;
         border-color: CanvasText;
+    }
+}
+
+/* Campus photos: photo with a blurred caption, and a standard card footer for the native Filament actions. */
+.fi-body .tala-photo-table .fi-ta-content-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr));
+}
+
+.fi-body .tala-photo-table .fi-ta-record {
+    display: block;
+    padding: 0;
+    border-radius: var(--tala-card-radius);
+}
+
+/* The shared clickable-row hover swaps in the table-row radius; a photo card keeps its own corners and surface. */
+.fi-body .tala-photo-table .fi-ta-record.fi-clickable:is(:hover, :focus-within):not(.fi-selected, [aria-disabled='true']) {
+    border-radius: var(--tala-card-radius);
+    background-color: var(--tala-surface);
+}
+
+.fi-body .tala-photo-table :is(.fi-ta-record-content-ctn, .fi-ta-record-content, .fi-ta-record-content-ctn > div:first-child, .fi-ta-stack, .fi-grid-col, .fi-ta-col) {
+    display: block;
+    inline-size: 100%;
+    margin: 0;
+    padding: 0;
+}
+
+.fi-body .tala-photo-table .fi-ta-record-content:focus-visible {
+    outline: .1875rem solid var(--tala-focus);
+    outline-offset: .125rem;
+    border-radius: var(--tala-card-radius) var(--tala-card-radius) 0 0;
+}
+
+.tala-photo-card {
+    --blur-direction: 180deg;
+    --blur-step: .875rem;
+    --blur-scale: .5;
+    position: relative;
+    aspect-ratio: 4 / 3;
+    /* clip-path, unlike overflow, also rounds the backdrop blur; the menu stays outside it. */
+    clip-path: inset(0 round var(--tala-card-radius) var(--tala-card-radius) 0 0);
+    background-color: #18181b;
+    text-align: start;
+}
+
+.tala-photo-card > img {
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+
+.tala-photo-card--hidden > img {
+    filter: grayscale(1);
+    opacity: .55;
+}
+
+.tala-photo-card > .tala-progressive-blur {
+    inset-block-start: 40%;
+    background-image: var(--tala-photo-scrim);
+}
+
+.tala-photo-card__copy {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .75rem;
+    padding: 1rem;
+    color: #fff;
+}
+
+.tala-photo-card__title {
+    margin: 0;
+    font-size: 1.0625rem;
+    font-weight: 600;
+    letter-spacing: -.01em;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+}
+
+.tala-photo-card__state {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    padding: .1875rem .625rem;
+    border-radius: 999px;
+    background-color: rgb(255 255 255 / 20%);
+    font-size: .75rem;
+    font-weight: 600;
+}
+
+.tala-photo-card__state svg {
+    inline-size: .9375rem;
+    block-size: .9375rem;
+}
+
+.fi-body .tala-photo-table .fi-ta-record .fi-ta-actions {
+    flex-wrap: nowrap;
+    gap: .5rem;
+    padding: .75rem 1rem;
+    border-block-start: 1px solid var(--tala-edge);
+    border-radius: 0 0 var(--tala-card-radius) var(--tala-card-radius);
+    background-color: var(--tala-surface-sunken);
+}
+
+.fi-body .tala-photo-table .fi-ta-record .fi-ta-actions > .fi-dropdown {
+    margin-inline-start: auto;
+}
+
+.fi-body .tala-photo-table .fi-ta-record .fi-ta-actions > .fi-btn:not(.fi-color) > .fi-icon {
+    color: var(--tala-control-icon);
+}
+
+/* Arrange mode: small tiles so the whole set fits on screen, and the entire tile drags. */
+.fi-body .tala-photo-table .fi-ta-content-grid:has(.fi-ta-reorder-handle) {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 10rem), 1fr));
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle) {
+    position: relative;
+    cursor: grab;
+    touch-action: none;
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle):active {
+    cursor: grabbing;
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle) :is(.fi-ta-record-content, .tala-photo-card) {
+    pointer-events: none;
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle) .tala-photo-card {
+    clip-path: inset(0 round var(--tala-card-radius));
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle) .tala-photo-card__copy {
+    grid-template-columns: minmax(0, 1fr);
+    padding: .75rem;
+}
+
+.fi-body .tala-photo-table .fi-ta-record:has(> .fi-ta-reorder-handle) .tala-photo-card__state {
+    display: none;
+}
+
+.fi-body .tala-photo-table .fi-ta-record .fi-ta-reorder-handle {
+    position: absolute;
+    inset-block-start: .5rem;
+    inset-inline-start: .5rem;
+    z-index: 2;
+    inline-size: 2rem;
+    block-size: 2rem;
+    margin: 0;
+    border-radius: var(--tala-control-radius);
+    background-color: rgb(9 9 11 / 72%);
+    color: #fff;
+}
+
+.tala-kpi-tile__meter {
+    inline-size: 100%;
+    margin-block: .125rem;
+}
+
+@media (forced-colors: active) {
+    .tala-photo-card__copy {
+        background: Canvas;
+        color: CanvasText;
+    }
+}
+
+/* Topbar academic calendar panel. */
+.tala-calendar-panel {
+    display: grid;
+    gap: .75rem;
+    padding: 1rem;
+    color: var(--tala-text);
+}
+
+.tala-calendar-panel__status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: .625rem;
+    min-block-size: 10rem;
+    color: var(--tala-muted);
+    font-size: .875rem;
+}
+
+.tala-calendar-panel__nav {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr) 2.75rem;
+    align-items: center;
+    text-align: center;
+}
+
+.tala-calendar-panel__nav .fi-icon-btn {
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    margin: 0;
+}
+
+.tala-calendar-panel__nav .fi-icon-btn:disabled {
+    opacity: .45;
+}
+
+.tala-calendar-panel__nav h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+.tala-calendar-panel__grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+}
+
+.tala-calendar-panel__weekday {
+    padding-block-end: .25rem;
+    color: var(--tala-muted);
+    font-size: .75rem;
+    font-weight: 600;
+}
+
+.tala-calendar-panel__day {
+    display: grid;
+    grid-template-rows: 1.75rem .5rem;
+    justify-items: center;
+    font-size: .875rem;
+}
+
+.tala-calendar-panel__day > span:first-child {
+    display: grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    border-radius: 50%;
+}
+
+.tala-calendar-panel__day.is-today > span:first-child {
+    background-color: var(--tala-brand-foreground);
+    color: var(--tala-surface);
+    font-weight: 700;
+}
+
+.tala-calendar-panel__dots {
+    display: flex;
+    gap: .125rem;
+}
+
+.tala-calendar-panel__dots i {
+    inline-size: .3125rem;
+    block-size: .3125rem;
+    border-radius: 50%;
+    background-color: var(--kind);
+}
+
+/* Dots are small: a brighter gold keeps enrollment apart from the red no-class dots. */
+.tala-calendar-panel__dots .calendar-kind--enrollment {
+    background-color: #d9982a;
+}
+
+.tala-calendar-panel__dots .calendar-kind--exam {
+    background-color: var(--kind-soft);
+}
+
+.tala-calendar-panel__heading {
+    margin: .75rem 0 .5rem;
+    padding-block-start: .75rem;
+    border-block-start: 1px solid var(--tala-edge);
+    font-size: .875rem;
+    font-weight: 700;
+}
+
+.tala-calendar-panel__none {
+    margin: 0;
+    color: var(--tala-muted);
+    font-size: .875rem;
+}
+
+.tala-calendar-panel__list {
+    display: grid;
+    gap: .625rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.tala-calendar-panel__list li {
+    display: grid;
+    grid-template-columns: 2rem minmax(0, 1fr);
+    gap: .75rem;
+}
+
+.tala-calendar-panel__list li.is-ended .tala-calendar-panel__title {
+    color: var(--tala-muted);
+}
+
+.tala-calendar-panel__icon {
+    display: grid;
+    place-items: center;
+    inline-size: 2rem;
+    block-size: 2rem;
+    border-radius: var(--tala-control-radius);
+    background-color: var(--kind-soft);
+    color: var(--kind);
+}
+
+.tala-calendar-panel__icon svg,
+.tala-calendar-panel__link svg {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+}
+
+.tala-calendar-panel__title,
+.tala-calendar-panel__date {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.tala-calendar-panel__title {
+    font-size: .875rem;
+    font-weight: 600;
+    line-height: 1.35;
+}
+
+.tala-calendar-panel__date {
+    color: var(--tala-muted);
+    font-size: .8125rem;
+    line-height: 1.45;
+}
+
+.tala-calendar-panel__link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-block-size: 2.75rem;
+    margin: 0 -1rem -1rem;
+    padding: .5rem 1rem;
+    border-block-start: 1px solid var(--tala-edge);
+    background-color: var(--tala-surface-sunken);
+    color: var(--tala-link);
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+.tala-calendar-panel__link:is(:hover, :focus-visible) {
+    text-decoration: underline;
+}
+
+.tala-calendar-panel__link:focus-visible {
+    outline: 2px solid var(--tala-focus);
+    outline-offset: -2px;
+}
+
+@media (forced-colors: active) {
+    .tala-calendar-panel__dots i {
+        forced-color-adjust: none;
+        background-color: CanvasText;
+    }
+
+    .tala-calendar-panel__day.is-today > span:first-child {
+        outline: 2px solid CanvasText;
     }
 }

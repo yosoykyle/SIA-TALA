@@ -17,6 +17,5 @@
 
     <div class="tala-applicant-topbar__end">
         @include('filament.components.applicant-clock')
-        @include('filament.components.applicant-clock', ['variant' => 'compact'])
     </div>
 </header>

@@ -67,8 +67,8 @@ trait CreatesPublicContent
                     'category' => $raw['category'] ?? null,
                     'link_url' => $raw['link_url'] ?? null,
                     'link_label' => $raw['link_label'] ?? null,
-                    'visible_from' => $raw['visible_from'] ?? null,
-                    'visible_until' => $raw['visible_until'] ?? null,
+                    'visible_from' => PublicContentActions::previewDate($raw['visible_from'] ?? null),
+                    'visible_until' => PublicContentActions::previewDate($raw['visible_until'] ?? null),
                     'state' => 'Draft',
                     'is_published' => false,
                 ]);

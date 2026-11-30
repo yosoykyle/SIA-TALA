@@ -202,6 +202,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         $this->signIn(User::StaffRoleSystemSuperAdmin, ['manage-faqs', 'manage-public-notices']);
 
         $this->assertContains('FAQs', $this->titles('FAQs'));
+        $this->assertContains('Campus photos', $this->titles('Campus photos'));
 
         $publicContent = collect(Filament::getNavigation())
             ->flatMap(fn ($group) => $group->getItems())
@@ -209,7 +210,7 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->assertNotNull($publicContent);
         $this->assertSame(
-            ['Announcements', 'FAQs'],
+            ['Announcements', 'FAQs', 'Campus photos'],
             collect($publicContent->getChildItems())->map->getLabel()->values()->all(),
         );
     }

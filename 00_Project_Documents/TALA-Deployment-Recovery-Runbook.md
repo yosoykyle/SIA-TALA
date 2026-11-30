@@ -25,7 +25,7 @@ Use one scheduled runner with a non-overlap lock. A second run must stop while t
 
 1. Record the application revision and migration state.
 2. Produce a transaction-consistent database export.
-3. Capture required private documents and reproducible official-output source files from the same bounded generation window.
+3. Capture required private documents, the System Administrator Campus photos (`campus-photos/` on the private disk), and reproducible official-output source files from the same bounded generation window.
 4. Exclude sessions, caches, temporary exports, replaceable builds, Git-held source, and recovery secrets.
 5. Build a manifest containing opaque generation reference, timestamps, application revision, migration result, component inventory, and integrity digests.
 6. Encrypt client-side with institution-controlled recovery material.

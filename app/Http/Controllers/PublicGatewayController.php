@@ -15,7 +15,8 @@ use App\Models\Program;
 use App\Models\PublicNotice;
 use App\Models\Term;
 use App\Models\User;
-use App\Support\AuthBannerMedia;
+use App\Queries\PublicAcademicCalendarQuery;
+use App\Support\CampusGallery;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -31,6 +32,7 @@ class PublicGatewayController extends Controller
         AdmissionWindowService $windows,
         SchoolPaymentChannels $paymentChannels,
         WorkspaceContextResolver $workspaces,
+        PublicAcademicCalendarQuery $academicCalendar,
     ): View {
         $data = [
             'officialReferences' => $entry->officialReferences(),
@@ -43,6 +45,7 @@ class PublicGatewayController extends Controller
             'programs' => collect(),
             'notices' => collect(),
             'faqEntries' => collect(),
+            'calendarTerms' => [],
             'cashChannel' => null,
             'registrarHours' => [
                 'label' => 'Registrar Office',
@@ -51,7 +54,7 @@ class PublicGatewayController extends Controller
                 'note' => 'Closed on holidays',
             ],
             'workspaceAction' => $this->resolveWorkspaceAction($request->user(), $workspaces),
-            'campusSlides' => AuthBannerMedia::slides('applicant.webp'),
+            'campusSlides' => CampusGallery::slides('applicant.webp'),
             'unavailable' => [],
             'asOf' => now()->timezone('Asia/Manila')->format('M j, Y, g:i A'),
         ];
@@ -86,6 +89,7 @@ class PublicGatewayController extends Controller
         foreach ([
             'programs' => fn () => Program::query()->where('is_active', true)->orderBy('code')->get(),
             'notices' => fn () => PublicNotice::query()->effective()->orderBy('display_order')->orderBy('id')->get(),
+            'calendarTerms' => fn () => $academicCalendar->get(),
             'faqEntries' => fn () => FaqEntry::query()->publishedOrdered()->get(),
         ] as $key => $project) {
             try {

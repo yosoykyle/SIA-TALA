@@ -3,9 +3,11 @@
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\StaffActivation;
 use App\Filament\Pages\Auth\WorkspaceChooser;
+use App\Http\Controllers\AcademicCalendarPanelController;
 use App\Http\Controllers\AdmissionApplicationAcknowledgmentController;
 use App\Http\Controllers\AdmissionEvidenceDownloadController;
 use App\Http\Controllers\ApplicantEmailVerificationController;
+use App\Http\Controllers\CampusPhotoController;
 use App\Http\Controllers\CorPrintController;
 use App\Http\Controllers\FacultySchedulePrintController;
 use App\Http\Controllers\FinanceExportDownloadController;
@@ -31,6 +33,7 @@ use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 
 Route::get('/', PublicGatewayController::class)->name('home');
+Route::get('/campus-photos/{campusPhoto}', CampusPhotoController::class)->whereNumber('campusPhoto')->name('campus-photos.show');
 $signInPanel = Filament::getPanel('admin');
 Route::get('/sign-in', $signInPanel->getLoginRouteAction())
     ->middleware($signInPanel->getMiddleware())
@@ -83,6 +86,10 @@ foreach (['admin', 'student', 'applicant'] as $panelId) {
         return redirect(AccountSecurity::getUrl(panel: $panelId).($query ? '?'.$query : ''));
     })->name("legacy.{$panelId}.account-security");
 }
+
+Route::get('/academic-calendar-panel', AcademicCalendarPanelController::class)
+    ->middleware(['auth', EnforceCanonicalSessionPolicy::class])
+    ->name('academic-calendar.panel');
 
 Route::post('/session/continue', [SessionActivityController::class, 'continue'])
     ->middleware(['auth', EnforceCanonicalSessionPolicy::class])

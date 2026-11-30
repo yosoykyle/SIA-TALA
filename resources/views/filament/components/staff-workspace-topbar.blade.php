@@ -36,6 +36,7 @@
             $topbarLogoutIcon = \Filament\Support\Facades\FilamentIcon::resolve(\Filament\View\PanelsIconAlias::USER_MENU_LOGOUT_BUTTON) ?? \Filament\Support\Icons\Heroicon::ArrowLeftEndOnRectangle;
         @endphp
         <div class="tala-student-topbar-utilities lg:hidden" data-tala-student-topbar-utilities>
+            @include('filament.components.applicant-clock')
             <button
                 type="button"
                 class="tala-student-topbar-utility-btn"
@@ -172,6 +173,5 @@
 
     <div class="tala-staff-topbar__end">
         @include('filament.components.applicant-clock')
-        @include('filament.components.applicant-clock', ['variant' => 'compact'])
     </div>
 </header>

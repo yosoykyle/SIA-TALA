@@ -10,6 +10,7 @@ use App\Filament\Resources\FaqEntries\FaqEntryResource;
 use App\Filament\Resources\FaqEntries\Pages\EditFaqEntry;
 use App\Filament\Resources\FaqEntries\Pages\ListFaqEntries;
 use App\Filament\Resources\PublicNotices\Pages\CreatePublicNotice;
+use App\Filament\Resources\PublicNotices\Pages\EditPublicNotice;
 use App\Filament\Resources\PublicNotices\Pages\ListPublicNotices;
 use App\Filament\Resources\PublicNotices\PublicNoticeResource;
 use App\Models\FaqEntry;
@@ -232,6 +233,25 @@ class PublicContentWorkbenchTest extends TestCase
 
         $this->expectException(\LogicException::class);
         $firstFaq->fresh()->update(['question' => 'Attempted direct edit']);
+    }
+
+    public function test_edit_form_preview_uses_the_philippine_schedule_and_honors_cleared_dates(): void
+    {
+        $this->travelTo('2026-11-30 02:00:00 UTC');
+        $draft = PublicNotice::factory()->create(['visible_from' => '2026-12-04 22:00:00']);
+
+        $preview = Livewire::test(EditPublicNotice::class, ['record' => $draft->getRouteKey()])
+            ->mountAction('preview')
+            ->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('Dec 5, 2026, 6:00 AM', $preview);
+        $this->assertMatchesRegularExpression('/Posted <time[^>]*>Dec 5, 2026</', $preview);
+
+        $cleared = Livewire::test(EditPublicNotice::class, ['record' => $draft->getRouteKey()])
+            ->fillForm(['visible_from' => null])
+            ->mountAction('preview')
+            ->instance()->getMountedAction()->getModalContent()->render();
+        $this->assertStringContainsString('On publication', $cleared);
+        $this->assertMatchesRegularExpression('/Posted <time[^>]*>Nov 30, 2026</', $cleared);
     }
 
     public function test_edit_faq_save_as_draft_redirects_back_to_index_table(): void

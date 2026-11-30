@@ -912,13 +912,13 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     :is(.fi-modal-close-btn, .modal .btn-close):focus-visible { outline:2px solid var(--tala-focus-ring); outline-offset:2px; }
     /* Navigation shares the skeuomorphic Aqua-like button family at lower elevation. */
     :is(.fi-tabs-item, .fi-pagination-item-btn, .fi-auth-theme-switcher-wrapper .fi-theme-switcher-btn,
-        .fi-layout-sidebar-toggle-btn, .fi-sidebar-open-collapse-sidebar-btn, .fi-sidebar-close-collapse-sidebar-btn) {
+        .fi-layout-sidebar-toggle-btn, .fi-sidebar-open-collapse-sidebar-btn, .fi-sidebar-close-collapse-sidebar-btn, .tala-calendar-panel__nav .fi-icon-btn) {
         background-image: var(--tala-control-gloss);
         box-shadow: var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tala-navigation-depth);
     }
     :is(.fi-tabs-item, .fi-pagination-item-btn) { background-color: var(--tala-surface); }
     :is(.fi-tabs-item, .fi-pagination-item-btn, .fi-auth-theme-switcher-wrapper .fi-theme-switcher-btn,
-        .fi-layout-sidebar-toggle-btn, .fi-sidebar-open-collapse-sidebar-btn, .fi-sidebar-close-collapse-sidebar-btn):active:not(:disabled):not([aria-disabled='true']),
+        .fi-layout-sidebar-toggle-btn, .fi-sidebar-open-collapse-sidebar-btn, .fi-sidebar-close-collapse-sidebar-btn, .tala-calendar-panel__nav .fi-icon-btn):active:not(:disabled):not([aria-disabled='true']),
     :is(.fi-tabs-item.fi-active, .fi-pagination-item-btn[aria-current='page'], .fi-auth-theme-switcher-wrapper .fi-theme-switcher-btn[aria-pressed='true']) {
         box-shadow: var(--tw-inset-ring-shadow, 0 0 #0000), var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tala-control-pressed);
     }
@@ -2220,3 +2220,245 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 .tala-crediting-preview__empty{display:grid;justify-items:center;gap:.5rem;padding:2rem 1rem;text-align:center;color:var(--tala-muted);font-size:.875rem;}
 /* Crediting source fields: one-line labels in the narrow 3/5 column. */
 .tala-crediting-source .fi-fo-field-label-content{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+
+/* Announcements card: one source for the public landing page and the System Administrator preview. */
+.tala-public-announcements {
+    container: tala-public-announcements / inline-size;
+    overflow: clip;
+    background-color: var(--tala-surface);
+    border: 1px solid var(--tala-edge);
+    border-radius: 1rem;
+    color: var(--tala-text);
+    overflow-wrap: anywhere;
+}
+
+.tala-public-announcements__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    padding: 1.25rem clamp(1rem, 4cqi, 1.75rem);
+    background-color: var(--tala-surface-sunken);
+    border-block-end: 1px solid var(--tala-edge);
+}
+
+.tala-public-announcements__mark {
+    display: grid;
+    flex: none;
+    place-items: center;
+    inline-size: 3.25rem;
+    block-size: 3.25rem;
+    border-radius: .75rem;
+    background-color: var(--tala-status-warning-bg);
+    color: var(--tala-status-warning-fg);
+    rotate: -6deg;
+}
+
+.tala-public-announcements__mark svg {
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+}
+
+.tala-public-announcements__intro {
+    flex: 1 1 10rem;
+    min-inline-size: 0;
+}
+
+.tala-public-announcements__title {
+    margin: 0;
+    color: var(--tala-text);
+    font-size: 1.375rem;
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.25;
+}
+
+.tala-public-announcements__note {
+    margin: .125rem 0 0;
+    color: var(--tala-muted);
+    font-size: .875rem;
+}
+
+.tala-public-announcements__status {
+    padding: .25rem .75rem;
+    border-radius: 999px;
+    background-color: var(--tala-surface);
+    box-shadow: inset 0 0 0 1px var(--tala-edge);
+    color: var(--tala-muted);
+    font-size: .8125rem;
+    font-weight: 600;
+}
+
+.tala-public-announcements__status.is-active {
+    background-color: var(--tala-status-warning-bg);
+    box-shadow: none;
+    color: var(--tala-status-warning-fg);
+}
+
+.tala-public-announcements__list {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.tala-public-announcements__list > .servitech-empty-state {
+    padding: 1.25rem clamp(1rem, 4cqi, 1.75rem);
+}
+
+.tala-public-announcement {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: 1.125rem;
+    padding: 1.25rem clamp(1rem, 4cqi, 1.75rem);
+}
+
+.tala-public-announcement + .tala-public-announcement {
+    border-block-start: 1px solid var(--tala-edge);
+}
+
+.tala-public-announcement__mark {
+    display: grid;
+    place-items: center;
+    inline-size: 2.75rem;
+    block-size: 2.75rem;
+    border-radius: .75rem;
+    background-color: var(--tala-status-warning-bg);
+    color: var(--tala-status-warning-fg);
+}
+
+.tala-public-announcement__mark svg {
+    inline-size: 1.375rem;
+    block-size: 1.375rem;
+}
+
+.tala-public-announcement__date {
+    margin: .125rem 0 0;
+    color: var(--tala-muted);
+    font-size: .875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.tala-public-announcement__copy {
+    min-inline-size: 0;
+}
+
+.tala-public-announcement__title {
+    margin: 0;
+    color: var(--tala-text);
+    font-size: 1.125rem;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.tala-public-announcement__message {
+    max-inline-size: 65ch;
+    margin: .25rem 0 0;
+    color: var(--tala-muted);
+    font-size: .9375rem;
+    line-height: 1.58;
+    white-space: pre-line;
+}
+
+.tala-public-announcement__link {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    min-block-size: 2.75rem;
+    color: var(--tala-link);
+    font-size: .9375rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: .22em;
+}
+
+.tala-public-announcement__link svg {
+    inline-size: 1rem;
+    block-size: 1rem;
+}
+
+@container tala-public-announcements (max-width: 28rem) {
+    .tala-public-announcements__mark {
+        inline-size: 2.75rem;
+        block-size: 2.75rem;
+    }
+
+    .tala-public-announcements__intro {
+        flex-basis: 8.5rem;
+        overflow-wrap: normal;
+    }
+
+    .tala-public-announcements__title {
+        font-size: 1.125rem;
+    }
+}
+
+@container tala-public-announcements (min-width: 48rem) {
+    .tala-public-announcements__list--multiple {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .tala-public-announcements__list--multiple .tala-public-announcement:nth-child(2) {
+        border-block-start: 0;
+    }
+
+    .tala-public-announcements__list--multiple .tala-public-announcement:nth-child(even) {
+        border-inline-start: 1px solid var(--tala-edge);
+    }
+
+    .tala-public-announcements__list--multiple .tala-public-announcement:last-child:nth-child(odd) {
+        grid-column: 1 / -1;
+    }
+}
+
+@media (forced-colors: active) {
+    .tala-public-announcements,
+    .tala-public-announcement__mark {
+        border: 1px solid CanvasText;
+    }
+}
+
+/* Progressive blur, shared by the landing navbar, the landing gallery and the staff photo cards.
+   --blur-direction points from clear to fully blurred, --blur-step sizes each of the six layers and
+   --blur-scale sets the strength. */
+:root {
+    /* Eased stops: an even two-stop gradient shows a visible band on photos. */
+    --tala-photo-scrim: linear-gradient(180deg, rgb(9 9 11 / 0%), rgb(9 9 11 / 4%) 16%, rgb(9 9 11 / 14%) 32%, rgb(9 9 11 / 30%) 48%, rgb(9 9 11 / 48%) 64%, rgb(9 9 11 / 64%) 82%, rgb(9 9 11 / 74%));
+}
+
+.tala-progressive-blur {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    pointer-events: none;
+}
+
+.tala-progressive-blur > span {
+    grid-area: 1 / 1;
+    transition: opacity 200ms linear;
+    -webkit-mask: linear-gradient(var(--blur-direction, 0deg), transparent var(--blur-from), #000 var(--blur-to));
+    mask: linear-gradient(var(--blur-direction, 0deg), transparent var(--blur-from), #000 var(--blur-to));
+}
+
+.tala-progressive-blur > :nth-child(1) { --blur-from: 0rem; --blur-to: var(--blur-step, .75rem); -webkit-backdrop-filter: blur(calc(1px * var(--blur-scale, 1))); backdrop-filter: blur(calc(1px * var(--blur-scale, 1))); }
+.tala-progressive-blur > :nth-child(2) { --blur-from: var(--blur-step, .75rem); --blur-to: calc(var(--blur-step, .75rem) * 2); -webkit-backdrop-filter: blur(calc(3px * var(--blur-scale, 1))); backdrop-filter: blur(calc(3px * var(--blur-scale, 1))); }
+.tala-progressive-blur > :nth-child(3) { --blur-from: calc(var(--blur-step, .75rem) * 2); --blur-to: calc(var(--blur-step, .75rem) * 3); -webkit-backdrop-filter: blur(calc(6px * var(--blur-scale, 1))); backdrop-filter: blur(calc(6px * var(--blur-scale, 1))); }
+.tala-progressive-blur > :nth-child(4) { --blur-from: calc(var(--blur-step, .75rem) * 3); --blur-to: calc(var(--blur-step, .75rem) * 4); -webkit-backdrop-filter: blur(calc(12px * var(--blur-scale, 1))); backdrop-filter: blur(calc(12px * var(--blur-scale, 1))); }
+.tala-progressive-blur > :nth-child(5) { --blur-from: calc(var(--blur-step, .75rem) * 4); --blur-to: calc(var(--blur-step, .75rem) * 5); -webkit-backdrop-filter: blur(calc(20px * var(--blur-scale, 1))); backdrop-filter: blur(calc(20px * var(--blur-scale, 1))); }
+.tala-progressive-blur > :nth-child(6) { --blur-from: calc(var(--blur-step, .75rem) * 5); --blur-to: calc(var(--blur-step, .75rem) * 19 / 3); -webkit-backdrop-filter: blur(calc(32px * var(--blur-scale, 1))); backdrop-filter: blur(calc(32px * var(--blur-scale, 1))); }
+
+@media (prefers-reduced-transparency: reduce) {
+    .tala-progressive-blur > span {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+}
+
+/* Academic calendar event types, shared by the public calendar and the workspace calendar panel.
+   Each owns one hue from the 4-role palette; icons and labels carry the same meaning without color. */
+.calendar-kind--classes { --kind: var(--landing-accent, var(--tala-brand-foreground)); --kind-soft: var(--landing-accent-soft, var(--tala-status-success-bg)); }
+.calendar-kind--enrollment { --kind: var(--landing-gold, var(--tala-status-warning-fg)); --kind-soft: var(--landing-gold-soft, var(--tala-status-warning-bg)); }
+.calendar-kind--exam { --kind: var(--tala-surface); --kind-soft: var(--tala-text); }
+.calendar-kind--event { --kind: var(--tala-text); --kind-soft: color-mix(in srgb, var(--tala-text) 12%, var(--tala-surface)); }
+.calendar-kind--make-up { --kind: var(--landing-accent, var(--tala-brand-foreground)); --kind-soft: color-mix(in srgb, var(--landing-accent, var(--tala-brand-foreground)) 24%, var(--tala-surface)); }
+.calendar-kind--no-class { --kind: #b91c1c; --kind-soft: #fbe4e4; }
+:is(.dark, [data-bs-theme='dark']) .calendar-kind--no-class { --kind: #fca5a5; --kind-soft: #48201f; }

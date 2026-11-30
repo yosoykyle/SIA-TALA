@@ -4,6 +4,7 @@
     @php
         $noticesUnavailable = in_array('notices', $unavailable, true);
         $hasNoticesRegion = $notices->isNotEmpty() || $noticesUnavailable;
+        $calendarUnavailable = in_array('calendarTerms', $unavailable, true);
         $cashUnavailable = in_array('cashChannel', $unavailable, true);
         $cashChannelData = isset($cashChannel) && is_array($cashChannel) ? $cashChannel : null;
         $workspaceActionData = isset($workspaceAction) && is_array($workspaceAction) && filled($workspaceAction['url'] ?? null)
@@ -134,14 +135,7 @@
     </div>
 
     <nav class="navbar navbar-expand-lg fixed-top bg-transparent" aria-label="Primary navigation">
-        <div class="backdrop-blur" aria-hidden="true">
-            <span></span>
-            <span></span>
-            <span></span>
-            <span></span>
-            <span></span>
-            <span></span>
-        </div>
+        <x-tala-progressive-blur class="landing-navbar-blur" />
 
         <div class="container landing-navbar__bar" data-navbar-bar>
             <a class="navbar-brand landing-brand" href="{{ url('/') }}" aria-label="Servitech Institute Asia Inc. home">
@@ -165,6 +159,12 @@
                             <a class="nav-link" data-navbar-contrast-target href="#notices">
                                 <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon nav-link__icon" aria-hidden="true" />
                                 <span>Announcements</span>
+                            </a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" data-navbar-contrast-target href="#calendar">
+                                <x-filament::icon icon="heroicon-o-calendar-days" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                <span>Calendar</span>
                             </a>
                         </li>
                         <li class="nav-item">
@@ -305,10 +305,15 @@
             <div class="container">
                 <div class="updates-bento">
                     <article class="bento-card bento-card--admissions" data-spotlight data-reveal>
-                        <div class="bento-card__body admission-card__body">
-                            <div class="admission-row">
-                                <div class="admission-heading-group">
-                                    <h2 class="bento-card__title" id="admission-status-title">
+                        @php
+                            $admissionDate = $admissionCycle && $openIntakeCount <= 1
+                                ? \Carbon\CarbonImmutable::parse($admissionCycle['is_open'] ? $admissionCycle['closes_at'] : $admissionCycle['opens_at'], config('app.display_timezone'))
+                                : null;
+                        @endphp
+                        <div class="admission-main">
+                            <x-public-date-leaf :date="$admissionDate" :icon="$admissionsOpen ? 'heroicon-o-clipboard-document-check' : 'heroicon-o-clipboard-document-list'" />
+                            <div class="admission-copy">
+                                <h2 class="admission-title" id="admission-status-title">
                                         @if ($admissionsOpen)
                                             {{ $applicantEntryReady ? 'Applications are open' : 'Registration is temporarily unavailable' }}
                                         @elseif ($admissionState === 'Closed')
@@ -320,13 +325,14 @@
                                         @else
                                             Ask Admissions about applying
                                         @endif
-                                    </h2>
-
-                                    <div class="admission-intake">
-                                        @if ($admissionCycle && $openIntakeCount <= 1)
-                                            <p class="admission-paths">{{ implode(' and ', $admissionCycle['paths']) }}</p>
-                                        @endif
-
+                                </h2>
+                                <span class="status-pill status-pill--{{ $admissionBadgeTone }}">
+                                    <span class="status-pill__dot" aria-hidden="true"></span>
+                                    <span>{{ $admissionBadgeLabel }}</span>
+                                </span>
+                                @if ($admissionDate)
+                                    <p class="admission-date">{{ $admissionCycle['is_open'] ? 'Applications close' : 'Applications open' }} <strong>{{ $admissionCycle['is_open'] ? $admissionCycle['closes_at'] : $admissionCycle['opens_at'] }}</strong></p>
+                                @endif
                                         @if ($openIntakeCount > 1)
                                             <p class="admission-note">Choose a Program and Student type to see your intake and deadline.</p>
                                         @elseif ($admissionState === 'Unavailable')
@@ -340,125 +346,131 @@
                                         @elseif ($applicantEntryReady)
                                             <p class="admission-note">Create an Applicant account first to submit your application online.</p>
                                         @endif
-                                    </div>
-                                </div>
-
-                                <div class="admission-aside">
-                                    @if ($admissionCycle && $openIntakeCount <= 1)
-                                        <dl class="admission-deadline">
-                                            <dt>
-                                                <x-filament::icon icon="heroicon-o-calendar-days" class="tala-public-icon" aria-hidden="true" />
-                                                <span>{{ $admissionCycle['is_open'] ? 'Applications close' : 'Applications open' }}</span>
-                                            </dt>
-                                            <dd>
-                                                <strong>{{ $admissionCycle['is_open'] ? $admissionCycle['closes_at'] : $admissionCycle['opens_at'] }}</strong>
-                                            </dd>
-                                        </dl>
-                                    @endif
-
-                                    <span class="status-pill status-pill--{{ $admissionBadgeTone }}">
-                                        <span class="status-pill__dot" aria-hidden="true"></span>
-                                        <span>{{ $admissionBadgeLabel }}</span>
-                                    </span>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="bento-card__footer admission-footer">
+                                <div class="admission-actions">
                             @if ($workspaceActionData !== null)
                                 <a class="btn btn-secondary-custom btn-pill-action" href="{{ $workspaceActionData['url'] }}">
                                     <x-filament::icon icon="heroicon-o-squares-2x2" class="tala-public-icon" aria-hidden="true" />
                                     <span>{{ $workspaceActionData['label'] }}</span>
                                 </a>
                             @else
+                                @if ($applicantEntryReady)
+                                    <a class="btn btn-primary-custom btn-pill-action" href="{{ route('public.apply') }}">
+                                        <span>Create Applicant account</span>
+                                        <x-filament::icon icon="heroicon-o-arrow-right" class="tala-public-icon" aria-hidden="true" />
+                                    </a>
+                                @endif
                                 <a class="btn btn-secondary-custom btn-pill-action" href="{{ route('public.sign-in') }}">
                                     <x-filament::icon icon="heroicon-o-arrow-right-end-on-rectangle" class="tala-public-icon" aria-hidden="true" />
                                     <span>Sign in for application updates</span>
                                 </a>
                             @endif
-                        </div>
-                    </article>
-
-                    <article class="bento-card bento-card--announcements" data-spotlight data-reveal aria-labelledby="announcements-heading">
-                        <div class="bento-card__body">
-                            <div class="bento-card__header">
-                                <h2 class="bento-card__title" id="announcements-heading">School announcements</h2>
-                                @if ($notices->isNotEmpty())
-                                    <span class="status-pill status-pill--upcoming">
-                                        <span class="status-pill__dot" aria-hidden="true"></span>
-                                        <span>{{ $notices->count() }} {{ Str::plural('active', $notices->count()) }}</span>
-                                    </span>
-                                @elseif ($noticesUnavailable)
-                                    <span class="status-pill status-pill--neutral">
-                                        <span class="status-pill__dot" aria-hidden="true"></span>
-                                        <span>Unavailable</span>
-                                    </span>
-                                @else
-                                    <span class="status-pill status-pill--neutral">
-                                        <span class="status-pill__dot" aria-hidden="true"></span>
-                                        <span>Up to date</span>
-                                    </span>
-                                @endif
-                            </div>
-
-                            <div class="announcements-body">
-                                @if ($notices->isNotEmpty())
-                                    <div @class(['notices-list', 'notices-list--grid' => $notices->count() > 1])>
-                                        @foreach ($notices as $notice)
-                                            <div class="notice-row">
-                                                <div class="notice-row__head">
-                                                    <h3 class="notice-row__title">{{ $notice->title }}</h3>
-                                                    @if ($notice->published_at)
-                                                        <time class="notice-row__date" datetime="{{ $notice->published_at->timezone('Asia/Manila')->toIso8601String() }}">
-                                                            {{ $notice->published_at->timezone('Asia/Manila')->format('M j, Y') }}
-                                                        </time>
-                                                    @endif
-                                                </div>
-                                                <p class="notice-row__message">{{ $notice->message }}</p>
-                                                @if ($notice->link_url)
-                                                    <div class="notice-row__actions">
-                                                        <a class="text-link notice-row__link" href="{{ $notice->link_url }}" target="_blank" rel="noopener noreferrer">
-                                                            <span>{{ $notice->link_label }}</span>
-                                                            <x-filament::icon icon="heroicon-o-arrow-top-right-on-square" class="tala-public-icon" aria-hidden="true" />
-                                                            <span class="visually-hidden">(opens in a new tab)</span>
-                                                        </a>
-                                                    </div>
-                                                @endif
-                                            </div>
-                                        @endforeach
-                                    </div>
-                                @elseif ($noticesUnavailable)
-                                    <div class="notices-empty-inset" role="status">
-                                        <div class="notices-empty-inset__head">
-                                            <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon notices-empty-inset__icon" aria-hidden="true" />
-                                            <h3 class="notice-row__title">Announcements are temporarily unavailable.</h3>
-                                        </div>
-                                        <p class="notice-row__message mb-0">Use the school support channels below for current guidance.</p>
-                                    </div>
-                                @else
-                                    <div class="notices-empty-inset">
-                                        <div class="notices-empty-inset__head">
-                                            <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon notices-empty-inset__icon" aria-hidden="true" />
-                                            <h3 class="notice-row__title">No active school announcements right now.</h3>
-                                        </div>
-                                        <p class="notice-row__message mb-0">Published school advisories and calendar notices appear here automatically.</p>
-                                    </div>
-                                @endif
+                                </div>
                             </div>
                         </div>
-
-                        <div class="bento-card__footer announcements-footer">
-                            <p class="announcements-footer__note mb-0">
-                                <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon" aria-hidden="true" />
-                                <span>Official advisories from Servitech</span>
-                            </p>
-                        </div>
+                        <ul class="admission-facts" role="list">
+                            @if ($admissionDate && $admissionCycle['paths'] !== [])
+                                <li>
+                                    <span class="admission-facts__icon" aria-hidden="true"><x-filament::icon icon="heroicon-o-user-group" class="tala-public-icon" /></span>
+                                    <div>
+                                        <p class="admission-facts__title">{{ implode(' and ', $admissionCycle['paths']) }}</p>
+                                        <p class="admission-facts__note">Who can apply</p>
+                                    </div>
+                                </li>
+                            @endif
+                            <li>
+                                <span class="admission-facts__icon" aria-hidden="true"><x-filament::icon icon="heroicon-o-academic-cap" class="tala-public-icon" /></span>
+                                <div>
+                                    <p class="admission-facts__title"><a href="#programs">{{ $openProgramCount > 0 ? $openProgramCount.' '.Str::plural('program', $openProgramCount).' accepting' : 'Explore programs' }}</a></p>
+                                    <p class="admission-facts__note">{{ $openProgramCount > 0 ? 'See which are open' : 'See what Servitech offers' }}</p>
+                                </div>
+                            </li>
+                            <li>
+                                <span class="admission-facts__icon" aria-hidden="true"><x-filament::icon icon="heroicon-o-chat-bubble-left-right" class="tala-public-icon" /></span>
+                                <div>
+                                    <p class="admission-facts__title"><button type="button" data-bs-toggle="modal" data-bs-target="#supportModal">Contact support</button></p>
+                                    <p class="admission-facts__note">Questions about applying</p>
+                                </div>
+                            </li>
+                        </ul>
                     </article>
+
+                    <x-public-announcements-card
+                        class="bento-card"
+                        :count="$notices->count()"
+                        :unavailable="$noticesUnavailable"
+                        heading-id="announcements-heading"
+                        aria-labelledby="announcements-heading"
+                        data-spotlight
+                        data-reveal
+                    >
+                                @if ($notices->isNotEmpty())
+                                    @foreach ($notices as $notice)
+                                        <x-public-announcement
+                                            :title="$notice->title"
+                                            :message="$notice->message"
+                                            :date="$notice->postedAt()"
+                                            :link-url="$notice->link_url"
+                                            :link-label="$notice->link_label"
+                                        />
+                                    @endforeach
+                                @elseif ($noticesUnavailable)
+                                    <x-servitech-empty-state
+                                        role="status"
+                                        heading-tag="h3"
+                                        icon="heroicon-o-megaphone"
+                                        heading="Announcements are temporarily unavailable."
+                                        description="Use the school support channels below for current guidance."
+                                    />
+                                @else
+                                    <x-servitech-empty-state
+                                        heading-tag="h3"
+                                        icon="heroicon-o-megaphone"
+                                        heading="No active school announcements right now."
+                                        description="School advisories appear here once they are published."
+                                    />
+                                @endif
+                    </x-public-announcements-card>
                 </div>
             </div>
         </section>
 
-        {{-- About SIA (#61 F100): overview and objectives supplied by the owner (Oct 17); campus slides shared with AuthBannerMedia. --}}
+        {{-- Academic calendar (#94): date-only projection of the Registrar's active Term Calendars. --}}
+        <section class="section-block calendar-section" id="calendar" data-navbar-contrast-surface="theme" aria-labelledby="calendar-title">
+            <div class="container">
+                <div class="calendar-heading" data-reveal>
+                    <h2 class="section-title" id="calendar-title">Academic calendar</h2>
+                    <p class="section-lead">Class dates, enrollment periods, examinations, holidays and school events.</p>
+                </div>
+
+                @if ($calendarUnavailable)
+                    <div class="bento-card calendar-empty" role="status" data-spotlight data-reveal>
+                        <x-servitech-empty-state
+                            illustrated
+                            heading-tag="h3"
+                            heading="The academic calendar is temporarily unavailable"
+                            description="Please try again later, or contact the Registrar for current dates."
+                        />
+                    </div>
+                @elseif ($calendarTerms === [])
+                    <div class="bento-card calendar-empty" data-spotlight data-reveal>
+                        <x-servitech-empty-state
+                            illustrated
+                            heading-tag="h3"
+                            heading="No academic calendar yet"
+                            description="Class dates, holidays and school events appear here once the Registrar activates the term calendar."
+                        />
+                    </div>
+                @else
+                    <div class="calendar-terms">
+                        @foreach ($calendarTerms as $calendarTerm)
+                            <x-public-academic-calendar :term="$calendarTerm" />
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+        </section>
+
+        {{-- About SIA (#61 F100): overview and objectives supplied by the owner (Oct 17); campus photos shared with sign-in through CampusGallery (#94). --}}
         <section class="section-block about-section" id="about" data-navbar-contrast-surface="theme" aria-labelledby="about-title">
             <div class="container">
                 <div class="about-bento">
@@ -481,55 +493,89 @@
 
                     <div class="about-deck-panel" data-reveal>
                         @if ($campusSlideCount > 0)
-                            <div class="campus-deck" data-campus-deck role="region" aria-label="Servitech campus photos">
+                            @php
+                                $slideText = static fn (array $slide, int $number): string => filled($slide['description'] ?? null)
+                                    ? (string) $slide['description']
+                                    : "Servitech Institute Asia campus, photo {$number}";
+                            @endphp
+                            <div class="campus-deck" data-campus-deck role="region" aria-roledescription="carousel" aria-label="Servitech campus photos">
                                 <div class="campus-deck__stage">
                                     @foreach ($campusSlideList as $slide)
-                                        @php
-                                            $deckState = match (true) {
-                                                $loop->index === 0 => 'is-active',
-                                                $loop->index === 1 => 'is-next',
-                                                default => 'is-back',
-                                            };
-                                            $slideLabel = ucfirst(str_replace(['-', '_'], ' ', pathinfo((string) ($slide['filename'] ?? ''), PATHINFO_FILENAME)));
-                                            $slideAlt = filled($slideLabel)
-                                                ? "Servitech Institute Asia campus — {$slideLabel}"
-                                                : "Servitech Institute Asia campus photo {$loop->iteration}";
-                                        @endphp
                                         <figure
-                                            class="campus-deck__card {{ $deckState }}"
+                                            @class(['campus-deck__card', 'is-active' => $loop->index === 0, 'is-next' => $loop->index === 1, 'is-back' => $loop->index > 1])
                                             data-deck-card
                                             aria-hidden="{{ $loop->index === 0 ? 'false' : 'true' }}"
                                         >
-                                            <img
-                                                src="{{ $slide['url'] }}"
-                                                alt="{{ $slideAlt }}"
-                                                loading="{{ $loop->index === 0 ? 'eager' : 'lazy' }}"
-                                                decoding="async"
-                                            >
+                                            <div class="campus-deck__media">
+                                                <img
+                                                    src="{{ $slide['url'] }}"
+                                                    alt="{{ $slideText($slide, $loop->iteration) }}"
+                                                    loading="{{ $loop->index === 0 ? 'eager' : 'lazy' }}"
+                                                    decoding="async"
+                                                    draggable="false"
+                                                >
+                                                @if (filled($slide['description'] ?? null))
+                                                    <x-tala-progressive-blur />
+                                                    <figcaption class="campus-deck__caption">{{ $slide['description'] }}</figcaption>
+                                                @endif
+                                            </div>
                                         </figure>
                                     @endforeach
                                 </div>
 
+                                <div class="campus-deck__controls">
+                                    @if ($campusSlideCount > 1)
+                                        <button type="button" class="btn btn-secondary-custom btn-icon-action" data-deck-prev aria-label="Previous campus photo">
+                                            <x-filament::icon icon="heroicon-o-chevron-left" class="tala-public-icon" aria-hidden="true" />
+                                        </button>
+                                        <button type="button" class="btn btn-secondary-custom btn-icon-action" data-deck-next aria-label="Next campus photo">
+                                            <x-filament::icon icon="heroicon-o-chevron-right" class="tala-public-icon" aria-hidden="true" />
+                                        </button>
+                                        <button type="button" class="btn btn-secondary-custom btn-icon-action campus-deck__toggle" data-deck-toggle aria-label="Pause campus photos">
+                                            <x-filament::icon icon="heroicon-o-pause" class="tala-public-icon campus-deck__pause" aria-hidden="true" />
+                                            <x-filament::icon icon="heroicon-o-play" class="tala-public-icon campus-deck__play" aria-hidden="true" />
+                                        </button>
+                                    @endif
+                                    <button type="button" class="btn btn-secondary-custom btn-icon-action" data-deck-expand aria-haspopup="dialog" aria-label="View campus photo full screen">
+                                        <x-filament::icon icon="heroicon-o-arrows-pointing-out" class="tala-public-icon" aria-hidden="true" />
+                                    </button>
+                                    @if ($campusSlideCount > 1)
+                                        <span class="campus-deck__counter" data-deck-counter>1 / {{ $campusSlideCount }}</span>
+                                    @endif
+                                </div>
+
                                 @if ($campusSlideCount > 1)
-                                    <div class="campus-deck__controls">
-                                        <span class="campus-deck__meta">
-                                            <x-filament::icon icon="heroicon-o-photo" class="tala-public-icon" aria-hidden="true" />
-                                            <span>Campus gallery</span>
-                                            <span class="campus-deck__counter" data-deck-counter aria-live="polite">1 / {{ $campusSlideCount }}</span>
-                                        </span>
-                                        <div class="campus-deck__nav">
-                                            <button type="button" class="btn btn-secondary-custom campus-deck__btn" data-deck-prev aria-label="Previous campus photo">
-                                                <x-filament::icon icon="heroicon-o-chevron-left" class="tala-public-icon" aria-hidden="true" />
+                                    <div class="campus-deck__thumbs" role="group" aria-label="Choose a campus photo">
+                                        @foreach ($campusSlideList as $slide)
+                                            <button type="button" class="campus-deck__thumb" data-deck-thumb @if ($loop->first) aria-current="true" @endif aria-label="Show photo {{ $loop->iteration }}: {{ $slideText($slide, $loop->iteration) }}">
+                                                <img src="{{ $slide['url'] }}" alt="" loading="lazy" decoding="async" draggable="false">
                                             </button>
-                                            <button type="button" class="btn btn-secondary-custom campus-deck__btn" data-deck-next aria-label="Next campus photo">
-                                                <x-filament::icon icon="heroicon-o-chevron-right" class="tala-public-icon" aria-hidden="true" />
+                                        @endforeach
+                                    </div>
+                                @endif
+
+                                <dialog class="campus-viewer" data-deck-viewer closedby="any" aria-label="Campus photo">
+                                    <div class="campus-viewer__frame">
+                                        <img data-viewer-image src="data:," alt="">
+                                        <div class="campus-viewer__bar">
+                                            <p class="campus-viewer__caption" data-viewer-caption aria-live="polite"></p>
+                                            @if ($campusSlideCount > 1)
+                                                <button type="button" class="btn btn-secondary-custom btn-icon-action" data-viewer-prev aria-label="Previous campus photo">
+                                                    <x-filament::icon icon="heroicon-o-chevron-left" class="tala-public-icon" aria-hidden="true" />
+                                                </button>
+                                                <button type="button" class="btn btn-secondary-custom btn-icon-action" data-viewer-next aria-label="Next campus photo">
+                                                    <x-filament::icon icon="heroicon-o-chevron-right" class="tala-public-icon" aria-hidden="true" />
+                                                </button>
+                                            @endif
+                                            <button type="button" class="btn btn-secondary-custom btn-icon-action" data-viewer-close aria-label="Close photo">
+                                                <x-filament::icon icon="heroicon-o-x-mark" class="tala-public-icon" aria-hidden="true" />
                                             </button>
                                         </div>
                                     </div>
-                                @endif
+                                </dialog>
                             </div>
                         @else
-                            <div class="bento-card campus-deck__empty">
+                            <div class="bento-card campus-deck__empty" data-spotlight>
                                 <img
                                     src="{{ asset('images/brand/servitech-crest-outlined-320.webp') }}"
                                     alt="Servitech Institute Asia emblem"
@@ -597,7 +643,7 @@
                 <div class="catalog-heading" data-reveal>
                     <div>
                         <h2 class="section-title" id="programs-title">Explore programs</h2>
-                        <p class="section-lead">See program lengths and which programs are currently accepting applications.</p>
+                        <p class="section-lead">{{ $totalPrograms > 0 ? 'See program lengths and which programs are currently accepting applications.' : 'Programs offered by Servitech Institute Asia.' }}</p>
                     </div>
                 </div>
 
@@ -738,15 +784,19 @@
                             data-duration="{{ $program->duration_years }}"
                             data-availability="{{ $isAccepting ? 'open' : 'enquire' }}"
                         >
-                            <div class="program-row__header">
-                                <span class="program-duration">
-                                    <x-filament::icon icon="heroicon-o-clock" class="tala-public-icon" aria-hidden="true" />
-                                    <span>{{ $program->duration_years }} {{ Str::plural('year', $program->duration_years) }}</span>
-                                </span>
+                            <div class="program-row__banner">
                                 <span class="program-availability {{ $isAccepting ? 'is-open' : '' }}">
                                     <x-filament::icon :icon="$isAccepting ? 'heroicon-o-check-circle' : 'heroicon-o-calendar-days'" class="tala-public-icon" aria-hidden="true" />
                                     <span>{{ $isAccepting ? 'Applications open' : 'Not currently open' }}</span>
                                 </span>
+                                <x-filament::icon icon="heroicon-o-academic-cap" class="program-row__mark" aria-hidden="true" />
+                                <p class="program-duration">{{ $program->duration_years }} {{ Str::plural('year', $program->duration_years) }}</p>
+                                <ol class="program-path" aria-hidden="true">
+                                    @for ($year = 1; $year <= $program->duration_years; $year++)
+                                        <li><span>{{ $year }}</span></li>
+                                    @endfor
+                                    <li class="program-path__end"><span><x-filament::icon icon="heroicon-m-check" class="tala-public-icon" /></span></li>
+                                </ol>
                             </div>
 
                             <div class="program-row__body">
@@ -759,7 +809,7 @@
 
                             <div class="program-row__footer">
                                 <a
-                                    class="text-link program-read-more"
+                                    class="btn btn-secondary-custom btn-pill-action program-read-more"
                                     href="{{ route('home', [...$programFilters, 'program' => $program->id]) }}#programs"
                                     data-bs-toggle="modal"
                                     data-bs-target="#programDetailModal-{{ $program->id }}"
@@ -772,24 +822,30 @@
                         </li>
                     @endforeach
 
+                    @php
+                        $programEmptyMessage = match (true) {
+                            $programsUnavailable => 'Contact Admissions for guidance.',
+                            $totalPrograms > 0 => 'No programs match these filters. Clear filters to view all offered programs.',
+                            default => 'Contact Admissions for program information.',
+                        };
+                    @endphp
                     <li
-                        class="program-empty bento-card"
+                        class="program-empty bento-card" data-spotlight
                         data-program-empty
                         @if ($programs->isNotEmpty()) hidden @endif
                     >
-                        <div class="program-empty__copy">
-                            <x-filament::icon icon="heroicon-o-information-circle" class="tala-public-icon" aria-hidden="true" />
-                            <span data-program-empty-message>{{ $programsUnavailable ? 'Program information is temporarily unavailable. Contact Admissions for guidance.' : ($hasActiveProgramFilters || $totalPrograms > 0 ? 'No programs match these filters. Clear filters to view all offered programs.' : 'Contact Admissions for program information.') }}</span>
-                        </div>
-                        @if ($totalPrograms > 0 && ! $programsUnavailable)
-                            <a
-                                class="btn btn-secondary-custom btn-pill-action program-empty__reset"
-                                href="{{ route('home') }}#programs"
-                                data-program-filter-clear
-                            >
-                                <span>Clear filters</span>
-                            </a>
-                        @endif
+                        <x-servitech-empty-state
+                            heading-tag="h3"
+                            icon="heroicon-o-academic-cap"
+                            :heading="$programsUnavailable ? 'Programs are temporarily unavailable' : ($totalPrograms > 0 ? 'No matching programs' : 'No programs listed yet')"
+                            :description="$programEmptyMessage"
+                        >
+                            @if ($totalPrograms > 0 && ! $programsUnavailable)
+                                <a class="btn btn-secondary-custom btn-pill-action" href="{{ route('home') }}#programs" data-program-filter-clear>
+                                    <span>Clear filters</span>
+                                </a>
+                            @endif
+                        </x-servitech-empty-state>
                     </li>
                 </ul>
             </div>
@@ -806,7 +862,7 @@
                         <div class="discovery-content" data-reveal>
                             <div class="accordion accordion-custom" id="faqAccordion">
                                 @foreach ($faqEntries as $entry)
-                                    <div class="accordion-item">
+                                    <div class="accordion-item" data-spotlight>
                                         <h3 class="accordion-header" id="headingFaq{{ $entry->id }}">
                                             <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseFaq{{ $entry->id }}" aria-expanded="false" aria-controls="collapseFaq{{ $entry->id }}">
                                                 <span class="faq-question">
@@ -824,12 +880,14 @@
                         </div>
                     </div>
                 @else
-                    <div class="faq-help bento-card" data-reveal>
-                        <x-filament::icon icon="heroicon-o-question-mark-circle" class="faq-help__mark" aria-hidden="true" />
-                        <div class="faq-help__copy">
-                            <h2 class="faq-help__title" id="faq-title">Frequently Asked Questions</h2>
-                            <p class="mb-0" role="status">{{ in_array('faqEntries', $unavailable, true) ? 'FAQs are temporarily unavailable.' : 'No public FAQs are available yet.' }} Admissions can answer questions about programs, requirements and applying.</p>
-                        </div>
+                    <h2 class="section-title" id="faq-title" data-reveal>Frequently Asked Questions</h2>
+                    <div class="bento-card landing-empty" role="status" data-spotlight data-reveal>
+                        <x-servitech-empty-state
+                            heading-tag="h3"
+                            icon="heroicon-o-question-mark-circle"
+                            :heading="in_array('faqEntries', $unavailable, true) ? 'FAQs are temporarily unavailable.' : 'No public FAQs are available yet.'"
+                            description="Admissions can answer questions about programs, requirements and applying."
+                        />
                     </div>
                 @endif
             </div>
@@ -969,7 +1027,7 @@
                             </div>
                         </div>
 
-                        <section class="visit-guidelines-strip" aria-labelledby="visit-rules-title" data-reveal>
+                        <section class="visit-guidelines-strip" aria-labelledby="visit-rules-title" data-spotlight data-reveal>
                             <h3 class="visit-guidelines-strip__title" id="visit-rules-title">Visitor guidelines</h3>
                             <ul class="visit-guidelines-strip__grid">
                                 <li>
@@ -999,7 +1057,7 @@
                             </div>
                             <p class="visit-map__caption">Map provided by Google.@if ($officialReferences['map']) Use Get directions for a route to campus.@endif</p>
                         @else
-                            <div class="location-guidance bento-card">
+                            <div class="location-guidance bento-card" data-spotlight>
                                 <x-filament::icon icon="heroicon-o-map-pin" class="tala-public-icon" aria-hidden="true" />
                                 <p class="mb-0">Contact the school for directions and visiting guidance.</p>
                             </div>
@@ -1086,6 +1144,7 @@
                             <ul class="list-unstyled">
                                 <li><a class="footer-link" href="#top">Home</a></li>
                                 <li><a class="footer-link" href="#notices">Announcements</a></li>
+                                <li><a class="footer-link" href="#calendar">Calendar</a></li>
                                 <li><a class="footer-link" href="#about">About</a></li>
                                 <li><a class="footer-link" href="#programs">Programs</a></li>
                                 <li><a class="footer-link" href="#faq">FAQ</a></li>

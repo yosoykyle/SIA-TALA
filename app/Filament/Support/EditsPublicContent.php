@@ -106,8 +106,9 @@ trait EditsPublicContent
                     'category' => $raw['category'] ?? $record->category ?? null,
                     'link_url' => $raw['link_url'] ?? $record->link_url ?? null,
                     'link_label' => $raw['link_label'] ?? $record->link_label ?? null,
-                    'visible_from' => $raw['visible_from'] ?? $record->visible_from,
-                    'visible_until' => $raw['visible_until'] ?? $record->visible_until,
+                    'visible_from' => PublicContentActions::previewDate($raw['visible_from'] ?? null),
+                    'visible_until' => PublicContentActions::previewDate($raw['visible_until'] ?? null),
+                    'published_at' => null,
                 ]);
                 $preview->updated_at = $record->updated_at ?? now();
 

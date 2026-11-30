@@ -43,6 +43,7 @@ use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
+use App\Filament\Resources\CampusPhotos\CampusPhotoResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
 use App\Filament\Resources\DuplicateProfileResolutionResource;
@@ -226,6 +227,7 @@ class AdminPanelProvider extends PanelProvider
             )
             ->resources([
                 PublicNoticeResource::class,
+                CampusPhotoResource::class,
                 UserResource::class,
                 FaqEntryResource::class,
                 AdmissionApplicationResource::class,
@@ -1213,6 +1215,13 @@ class AdminPanelProvider extends PanelProvider
                 ->badgeTooltip('Draft FAQs');
         }
 
+        if (CampusPhotoResource::canAccess()) {
+            $children[] = NavigationItem::make('Campus photos')
+                ->icon(Heroicon::OutlinedPhoto)
+                ->url(CampusPhotoResource::getUrl('index'))
+                ->isActiveWhen(fn (): bool => $request->routeIs('filament.admin.public-content.resources.campus-photos.*'));
+        }
+
         return array_map(
             fn (NavigationItem $item): NavigationItem => $item->getLabel() === 'Public Content'
                 ? $this->expandableNavigationItem(
@@ -1222,6 +1231,7 @@ class AdminPanelProvider extends PanelProvider
                         'filament.admin.public-content',
                         'filament.admin.public-content.resources.public-notices.*',
                         'filament.admin.public-content.resources.faq-entries.*',
+                        'filament.admin.public-content.resources.campus-photos.*',
                     ),
                 )
                 : $item,
