@@ -1,31 +1,36 @@
-<x-filament::callout color="warning" icon="heroicon-m-exclamation-triangle">
-    <x-slot name="heading">{{ $activeCorrection->isOverdue() ? 'Corrections are still open' : 'Corrections requested' }}</x-slot>
-    <x-slot name="description">
-        <p>Update the marked items, then review and resubmit.</p>
-        @if ($activeCorrection->changesStudentType())
-            <p class="mt-2"><strong>Requested Student type:</strong> {{ \App\Models\AdmissionCycle::studentTypeLabel($activeCorrection->target_application_path) }}. Your changes are submitted together at the final step.</p>
+@php
+    $tz = config('app.display_timezone');
+    $dueText = 'Resubmit by '.$activeCorrection->due_at->timezone($tz)->format('F j, Y, g:i A').'.'.($activeCorrection->isOverdue() ? ' You can still resubmit.' : '');
+    $description = 'Update the marked items, then review and resubmit.'
+        .($activeCorrection->changesStudentType() ? ' Requested Student type: '.\App\Models\AdmissionCycle::studentTypeLabel($activeCorrection->target_application_path).'. Your changes are submitted together at the final step.' : '');
+@endphp
+<x-servitech-task-state
+    :heading="$activeCorrection->isOverdue() ? 'Corrections are still open' : 'Corrections requested'"
+    :description="$description"
+    icon="heroicon-o-exclamation-triangle"
+    attention
+    eyebrow=""
+    badge="Action needed"
+    badge-color="warning"
+    note-label="Registrar's instructions"
+    :note="$activeCorrection->applicant_instruction"
+>
+    <x-slot:details>
+        <p class="student-tile-meta tabular-nums">{{ $dueText }}</p>
+        @if ($correctionSteps ?? [])
+            <ul class="servitech-task-state__list" aria-label="Requested corrections">
+                @foreach ($correctionSteps as $scope)
+                    <li><strong>{{ $scope['label'] }}:</strong> {{ implode(', ', $scope['items']) }}</li>
+                @endforeach
+            </ul>
+        @elseif ($activeCorrection->items->isNotEmpty())
+            <ul class="servitech-task-state__list" aria-label="Requested corrections">
+                @foreach ($activeCorrection->items as $item)
+                    <li>{{ $item->scope_type === \App\Models\ApplicationCorrectionItem::ScopeEvidence
+                        ? ($item->admissionRequirement?->label ?? 'Requested copy')
+                        : (\App\Models\ApplicationCorrectionItem::fieldOptions()[$item->scope_key] ?? str($item->scope_key)->headline()) }}</li>
+                @endforeach
+            </ul>
         @endif
-        <p class="mt-2"><strong>Registrar's instructions</strong></p>
-        <p class="whitespace-pre-line">{{ $activeCorrection->applicant_instruction }}</p>
-        <p class="mt-2">Resubmit by {{ $activeCorrection->due_at->timezone(config('app.display_timezone'))->format('F j, Y, g:i A') }}.@if ($activeCorrection->isOverdue()) You can still resubmit.@endif</p>
-        <x-supporting-details summary="View requested fields and copies" class="mt-3" inset>
-            <div class="space-y-3">
-                @if ($correctionSteps ?? [])
-                    <ul class="space-y-2" aria-label="Requested corrections">
-                        @foreach ($correctionSteps as $scope)
-                            <li><strong>{{ $scope['label'] }}:</strong> {{ implode(', ', $scope['items']) }}</li>
-                        @endforeach
-                    </ul>
-                @else
-                    <ul class="space-y-2" aria-label="Requested corrections">
-                        @foreach ($activeCorrection->items as $item)
-                            <li>{{ $item->scope_type === \App\Models\ApplicationCorrectionItem::ScopeEvidence
-                                ? ($item->admissionRequirement?->label ?? 'Requested copy')
-                                : (\App\Models\ApplicationCorrectionItem::fieldOptions()[$item->scope_key] ?? str($item->scope_key)->headline()) }}</li>
-                        @endforeach
-                    </ul>
-                @endif
-            </div>
-        </x-supporting-details>
-    </x-slot>
-</x-filament::callout>
+    </x-slot:details>
+</x-servitech-task-state>

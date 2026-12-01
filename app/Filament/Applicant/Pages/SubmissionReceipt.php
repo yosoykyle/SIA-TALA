@@ -6,7 +6,6 @@ use App\Models\AdmissionApplication;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\User;
 use Filament\Pages\Page;
-use Filament\Support\Enums\Width;
 use Livewire\Attributes\Url;
 
 class SubmissionReceipt extends Page
@@ -14,8 +13,6 @@ class SubmissionReceipt extends Page
     protected static bool $shouldRegisterNavigation = false;
 
     protected string $view = 'filament.applicant.pages.submission-receipt';
-
-    protected Width|string|null $maxContentWidth = Width::FourExtraLarge;
 
     #[Url(as: 'application')]
     public ?int $sourceApplicationId = null;
@@ -37,19 +34,18 @@ class SubmissionReceipt extends Page
 
     public function getTitle(): string
     {
-        return 'Application receipt';
+        return 'What you submitted';
     }
 
     public function receipt(): ApplicationSubmissionVersion
     {
-        $application = AdmissionApplication::query()->canonical()->where('user_id', auth()->id())->findOrFail($this->sourceApplicationId);
+        $application = AdmissionApplication::query()->canonical()->with('admissionCycle')->where('user_id', auth()->id())->findOrFail($this->sourceApplicationId);
 
-        return $application->submissionVersions()->with('application')->findOrFail($this->submissionVersionId ?? $application->current_submission_version_id);
+        return $application->submissionVersions()->with('application.admissionCycle')->findOrFail($this->submissionVersionId ?? $application->current_submission_version_id);
     }
 
     public function getBreadcrumbs(): array
     {
-        return [Dashboard::getUrl(['application' => $this->sourceApplicationId]) => 'Home',
-            Requirements::getUrl(['application' => $this->sourceApplicationId]) => 'Application status', 'Application receipt'];
+        return [Dashboard::getUrl(['application' => $this->sourceApplicationId]) => 'Application status', 'What you submitted'];
     }
 }

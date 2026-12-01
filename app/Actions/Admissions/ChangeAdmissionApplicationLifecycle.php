@@ -7,6 +7,7 @@ use App\Models\AdmissionApplicationEvent;
 use App\Models\AdmissionCycle;
 use App\Models\OperationalEvent;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -113,6 +114,14 @@ class ChangeAdmissionApplicationLifecycle
 
         return DB::transaction(function () use ($application, $actor, $validated, $selfService): AdmissionApplication {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            $locked->loadMissing('admissionCycle');
+            $deadline = app(AdmissionDeadlineStatus::class)->for($locked);
+            if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
+                throw ValidationException::withMessages([
+                    'application_state' => $deadline['reason'] ?? 'The admission period has ended. This application is closed and can no longer be withdrawn.',
+                ]);
+            }
+
             $this->assertRegistrationNotStarted($locked);
 
             if (! in_array($locked->application_state, [

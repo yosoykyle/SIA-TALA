@@ -10,6 +10,12 @@
         $workspaceActionData = isset($workspaceAction) && is_array($workspaceAction) && filled($workspaceAction['url'] ?? null)
             ? $workspaceAction
             : null;
+        $applyEntryData = isset($applyEntry) && is_array($applyEntry) ? $applyEntry : ['mode' => 'guest', 'label' => 'Apply', 'url' => route('public.apply'), 'notice' => null];
+        // Apply follows the account (#94): Students and Staff never see it; an existing application is continued or viewed.
+        $applyMode = $applyEntryData['mode'];
+        $showApply = $applyMode !== 'hidden' && ($applicantEntryReady || in_array($applyMode, ['continue', 'view'], true));
+        $applyLabel = $applyEntryData['label'] ?: 'Apply';
+        $applyUrl = $applyEntryData['url'] ?? route('public.apply');
         $campusSlideList = isset($campusSlides) && is_array($campusSlides)
             ? array_values(array_filter($campusSlides, static fn (mixed $slide): bool => is_array($slide) && filled($slide['url'] ?? null)))
             : [];
@@ -244,9 +250,9 @@
                     <p class="hero-lead">Explore the school’s programs, find live admission schedules, and plan your visit to Servitech.</p>
 
                     <div class="hero-actions">
-                        @if ($applicantEntryReady)
-                            <a class="btn btn-primary-custom btn-hero-primary" href="{{ route('public.apply') }}">
-                                <span>Apply</span>
+                        @if ($showApply)
+                            <a class="btn btn-primary-custom btn-hero-primary" href="{{ $applyUrl }}">
+                                <span>{{ $applyLabel }}</span>
                                 <x-filament::icon icon="heroicon-o-arrow-right" class="tala-public-icon" aria-hidden="true" />
                             </a>
                         @else
@@ -461,9 +467,43 @@
                         />
                     </div>
                 @else
-                    <div class="calendar-terms">
+                    @php
+                        // One calendar at a time (#94): open on the current term (the first with dates still ahead); others sit behind the switch.
+                        $currentCalendarTermId = (collect($calendarTerms)->first(fn (array $term): bool => $term['upcoming'] !== []) ?? end($calendarTerms))['id'];
+                        // Pills drop the shared school year ("First Semester") when every term is in the same one; each calendar heading keeps it.
+                        $calendarYears = collect($calendarTerms)->map(fn (array $term): string => \Illuminate\Support\Str::after($term['title'], ' · '))->unique();
+                        $shortTermLabels = $calendarYears->count() === 1 && collect($calendarTerms)->every(fn (array $term): bool => str_contains($term['title'], ' · '));
+                    @endphp
+                    <div class="calendar-terms" data-calendar-terms>
+                        @if (count($calendarTerms) > 1)
+                            <fieldset class="calendar-term-switch" data-calendar-term-switch hidden>
+                                <legend class="visually-hidden">Choose a term{{ $shortTermLabels ? ' for '.$calendarYears->first() : '' }}</legend>
+                                <div class="program-segmented">
+                                    @foreach ($calendarTerms as $calendarTerm)
+                                        <div class="program-segmented__option">
+                                            <input
+                                                class="visually-hidden program-segmented__input"
+                                                type="radio"
+                                                id="calendar-term-option-{{ $calendarTerm['id'] }}"
+                                                name="calendar_term"
+                                                value="{{ $calendarTerm['id'] }}"
+                                                @checked($calendarTerm['id'] === $currentCalendarTermId)
+                                            >
+                                            <label class="program-segmented__pill" for="calendar-term-option-{{ $calendarTerm['id'] }}">
+                                                @if ($calendarTerm['id'] === $currentCalendarTermId)
+                                                    <span class="program-segmented__dot program-segmented__dot--open" aria-hidden="true"></span>
+                                                @endif
+                                                <span>{{ $shortTermLabels ? \Illuminate\Support\Str::before($calendarTerm['title'], ' · ') : $calendarTerm['title'] }}</span>
+                                            </label>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </fieldset>
+                        @endif
                         @foreach ($calendarTerms as $calendarTerm)
-                            <x-public-academic-calendar :term="$calendarTerm" />
+                            <div class="calendar-term-panel" data-calendar-term-panel="{{ $calendarTerm['id'] }}">
+                                <x-public-academic-calendar :term="$calendarTerm" />
+                            </div>
                         @endforeach
                     </div>
                 @endif
@@ -1121,9 +1161,9 @@
                         </div>
 
                         <div class="footer-top-actions">
-                            @if ($applicantEntryReady)
-                                <a class="btn btn-primary-custom" href="{{ route('public.apply') }}">
-                                    <span>Apply</span>
+                            @if ($showApply)
+                                <a class="btn btn-primary-custom" href="{{ $applyUrl }}">
+                                    <span>{{ $applyLabel }}</span>
                                     <x-filament::icon icon="heroicon-o-arrow-right" class="tala-public-icon" aria-hidden="true" />
                                 </a>
                                 <a class="btn btn-secondary-custom" href="#programs">
@@ -1159,7 +1199,7 @@
                                 @else
                                     <li><a class="footer-link" href="{{ route('public.sign-in') }}">Sign in</a></li>
                                 @endif
-                                @if ($applicantEntryReady)
+                                @if ($applicantEntryReady && $applyMode === 'guest')
                                     <li><a class="footer-link" href="{{ route('public.apply') }}">Create Applicant account</a></li>
                                 @endif
                             </ul>
@@ -1210,8 +1250,11 @@
                         @endif
                         <p>Contact Admissions for course and qualification details and the requirements for your Student type.</p>
                         <div class="modal-action-list">
-                            @if ($isAccepting && $applicantEntryReady)
+                            @if ($isAccepting && $applicantEntryReady && in_array($applyMode, ['guest', 'start'], true))
                                 <a class="btn btn-primary-custom" href="{{ route('public.apply', ['program' => $program->id]) }}">Apply for {{ $program->name }}</a>
+                            @elseif (in_array($applyMode, ['continue', 'view'], true))
+                                <a class="btn btn-primary-custom" href="{{ $applyUrl }}">{{ $applyLabel }}</a>
+                                <p class="program-modal-description">{{ $applyEntryData['notice'] }}</p>
                             @else
                                 <a class="btn btn-secondary-custom" href="{{ route('home', ['modal' => 'support']) }}">Contact Admissions</a>
                             @endif

@@ -8,6 +8,7 @@ use App\Actions\Admissions\ResolveAdmissionEntryCycle;
 use App\Actions\Admissions\ResolveAdmissionRequirementSet;
 use App\Actions\Admissions\SaveAdmissionApplication;
 use App\Actions\Admissions\SubmitAdmissionApplication;
+use App\Actions\Applicants\ApplicantEntryGate;
 use App\Actions\Applicants\ApplicantEntryReadinessService;
 use App\Filament\Components\ResumableWizard;
 use App\Models\AdmissionApplication;
@@ -21,11 +22,15 @@ use App\Models\CurriculumVersionBatch;
 use App\Models\DocumentEvidence;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\Program;
+use App\Models\PsgcLocation;
 use App\Models\Term;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
+use App\Support\AdmissionEvidenceViewer;
 use App\Support\SafeUserNotification;
 use BackedEnum;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
@@ -44,9 +49,11 @@ use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Concerns\RestrictsFileUploadsToSchemaComponents;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Support\Icons\Heroicon;
@@ -72,8 +79,6 @@ class Application extends Page
     protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.applicant.pages.application';
-
-    protected Width|string|null $maxContentWidth = Width::SevenExtraLarge;
 
     /** @var array<string, mixed> | null */
     public ?array $data = [];
@@ -118,6 +123,21 @@ class Application extends Page
 
         $this->entryProgramId ??= session('public_entry.program_id');
 
+        // One application per account and Admission Cycle (#94): never open a blank form beside an existing one.
+        $owner = $this->applicationOwner();
+        // Only for an Applicant opening their own form; assisted staff entry keeps its own eligibility rules.
+        if ($this->sourceApplicationId === null && $owner instanceof User && $owner->is($this->actingUser())) {
+            $existing = app(ApplicantEntryGate::class)->openCycleApplication($owner);
+            if ($existing instanceof AdmissionApplication) {
+                if (! in_array($existing->application_state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true)) {
+                    $this->redirect($this->nonDraftRedirectUrl($existing));
+
+                    return;
+                }
+                $this->sourceApplicationId = $existing->id;
+            }
+        }
+
         $application = $this->currentApplication();
         $this->mountedSubmissionVersionId = $application?->current_submission_version_id;
         $this->saveStatus = $application instanceof AdmissionApplication ? 'saved' : 'not-saved';
@@ -156,7 +176,9 @@ class Application extends Page
             AdmissionApplication::StateActionNeeded,
         ], true) || $application->allowsSubmittedEdit()
             ? static::getUrl(['application' => $application->id], panel: 'applicant')
-            : Requirements::getUrl(['application' => $application->id], panel: 'applicant');
+            : ($application->current_submission_version_id !== null
+                ? SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id], panel: 'applicant')
+                : Dashboard::getUrl(panel: 'applicant'));
     }
 
     protected function getHeaderActions(): array
@@ -178,6 +200,8 @@ class Application extends Page
                 ->label('Discard draft')
                 ->icon('heroicon-o-trash')
                 ->color('danger')
+                ->outlined()
+                ->size(Size::Small)
                 ->requiresConfirmation()
                 ->modalWidth(Width::Large)
                 ->stickyModalHeader()
@@ -199,6 +223,9 @@ class Application extends Page
                         && $actor instanceof User, 404);
 
                     app(DiscardAdmissionApplication::class)->execute($application, $applicant, $actor);
+                    if ($actor->is($applicant)) {
+                        session()->forget('public_entry.program_id');
+                    }
                     $this->dispatch('draft-saved');
                     Notification::make()->title('Draft discarded')->success()->send();
                     $this->redirect($this->afterDiscardUrl(), navigate: true);
@@ -206,9 +233,21 @@ class Application extends Page
         ];
     }
 
+    /** A heading that says what this visit is for (#94): start, change, fix or just look. */
+    public function getTitle(): string
+    {
+        return match (true) {
+            $this->preparesDraftForApplicant() => 'Prepare a draft application',
+            $this->isCorrectionMode() => 'Fix your application',
+            $this->isSubmittedEdit() => 'Change your application',
+            $this->isReadOnlyDraftInspection() => 'Your saved draft',
+            default => 'Your application',
+        };
+    }
+
     public function getBreadcrumbs(): array
     {
-        return [Dashboard::getUrl(['application' => $this->sourceApplicationId ?? $this->currentApplication()?->id]) => 'Home', 'Application'];
+        return [Dashboard::getUrl(['application' => $this->sourceApplicationId ?? $this->currentApplication()?->id]) => 'Application status', 'Application form'];
     }
 
     public function form(Schema $schema): Schema
@@ -225,11 +264,13 @@ class Application extends Page
                         ->icon(Heroicon::OutlinedAcademicCap)
                         ->schema([
                             Section::make(fn (): string => $this->isStudentTypeCorrection() ? 'Confirm the requested Student type' : "Let's get your application started.")
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->schema([
                                     Hidden::make('admission_cycle_id'),
                                     Radio::make('application_path')
                                         ->label('Student type')
                                         ->options(AdmissionCycle::studentTypeOptions())
+                                        ->extraAttributes(['class' => 'tala-choice-options tala-choice-options--cards'])
                                         ->descriptions([
                                             AdmissionApplication::PathFirstYear => 'Applying to college for the first time.',
                                             AdmissionApplication::PathTransferee => 'Previously attended another college and applying to transfer here.',
@@ -279,13 +320,15 @@ class Application extends Page
                         ->icon(Heroicon::OutlinedIdentification)
                         ->schema([
                             Section::make('Personal information')
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->schema([
-                                    TextInput::make('first_name')->label('First name')->disabled(fn (): bool => ! $this->fieldIsEditable('first_name'))->required(fn (): bool => ! $this->savingDraft)->maxLength(100),
-                                    TextInput::make('last_name')->label('Last name')->disabled(fn (): bool => ! $this->fieldIsEditable('last_name'))->required(fn (): bool => ! $this->savingDraft)->maxLength(100),
-                                    TextInput::make('middle_name')->label('Middle name (optional)')->disabled(fn (): bool => ! $this->fieldIsEditable('middle_name'))->maxLength(100),
-                                    TextInput::make('extension_name')->label('Suffix (optional)')->disabled(fn (): bool => ! $this->fieldIsEditable('extension_name'))->maxLength(30),
+                                    TextInput::make('first_name')->label('First name')->autocomplete('given-name')->disabled(fn (): bool => ! $this->fieldIsEditable('first_name'))->required(fn (): bool => ! $this->savingDraft)->maxLength(100),
+                                    TextInput::make('last_name')->label('Last name')->autocomplete('family-name')->disabled(fn (): bool => ! $this->fieldIsEditable('last_name'))->required(fn (): bool => ! $this->savingDraft)->maxLength(100),
+                                    TextInput::make('middle_name')->label('Middle name (optional)')->autocomplete('additional-name')->disabled(fn (): bool => ! $this->fieldIsEditable('middle_name'))->maxLength(100),
+                                    TextInput::make('extension_name')->label('Suffix (optional)')->autocomplete('honorific-suffix')->placeholder('e.g. Jr., III')->disabled(fn (): bool => ! $this->fieldIsEditable('extension_name'))->maxLength(30),
                                     DatePicker::make('birth_date')->label('Birth date')
                                         ->native()->maxDate(now('Asia/Manila'))->live()
+                                        ->extraInputAttributes(['autocomplete' => 'bday'])
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('birth_date'))
                                         ->required(fn (): bool => ! $this->savingDraft),
                                     Select::make('citizenship_country_code')->label('Citizenship')
@@ -296,28 +339,30 @@ class Application extends Page
                                 ])
                                 ->columns(['default' => 1, 'md' => 2])->columnSpanFull(),
                             Section::make('Contact and address')
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->schema([
-                                    TextInput::make('email')->label('Email address (verified)')->email()->disabled()->dehydrated(),
-                                    TextInput::make('phone')->label('Mobile number')->tel()->regex('/^09\\d{9}$/')
+                                    TextInput::make('email')->label('Email address (verified)')->email()->autocomplete('email')->disabled()->dehydrated(),
+                                    TextInput::make('phone')->label('Mobile number')->tel()->autocomplete('tel')->placeholder('09171234567')->regex('/^09\\d{9}$/')
                                         ->validationMessages(['regex' => 'Enter an 11-digit Philippine mobile number beginning with 09.'])
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('phone'))->required(fn (): bool => ! $this->savingDraft)->maxLength(11),
-                                    TextInput::make('current_city_municipality')->label('City or municipality')
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('current_city_municipality'))->required(fn (): bool => ! $this->savingDraft)->maxLength(120),
-                                    TextInput::make('current_province')->label('Province')
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('current_province'))->required(fn (): bool => ! $this->savingDraft)->maxLength(120),
-                                    TextInput::make('current_barangay')->label('Barangay (optional)')->maxLength(120)->disabled(fn (): bool => ! $this->fieldIsEditable('current_barangay')),
-                                    TextInput::make('current_street_address')->label('House/unit and street (optional)')->maxLength(160)->disabled(fn (): bool => ! $this->fieldIsEditable('current_street_address')),
-                                    TextInput::make('current_postal_code')->label('Postal code (optional)')->inputMode('numeric')->regex('/^\\d{4}$/')->maxLength(4)
+                                    ...$this->addressAreaFields(),
+                                    TextInput::make('current_postal_code')->label('Postal code (optional)')->autocomplete('postal-code')->placeholder('e.g. 4023')->inputMode('numeric')->regex('/^\\d{4}$/')->maxLength(4)
                                         ->validationMessages(['regex' => 'Enter exactly four digits, including any leading zeroes.'])
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('current_postal_code')),
+                                    TextInput::make('current_street_address')->label('House/unit and street (optional)')->autocomplete('street-address')->placeholder('e.g. 123 Mabini St., Phase 2')->maxLength(160)->disabled(fn (): bool => ! $this->fieldIsEditable('current_street_address'))->columnSpanFull(),
                                 ])
                                 ->columns(['default' => 1, 'md' => 2])->columnSpanFull(),
                             Section::make('Parent, guardian or emergency contact')
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->description(fn (Get $get): string => $this->isMinor($get('birth_date'))
                                     ? 'You are under 18. Complete all three fields for a parent or guardian.'
-                                    : 'Optional for adults. If you add a contact, complete all three fields.')
+                                    : 'Optional for adults. If you add an emergency contact, complete all three fields.')
                                 ->schema([
                                     TextInput::make('guardian_full_name')
+                                        ->label(fn (Get $get): string => $this->isMinor($get('birth_date'))
+                                            ? 'Parent or guardian full name'
+                                            : 'Emergency contact name (optional)')
+                                        ->placeholder('e.g. Maria Santos')
                                         ->live(onBlur: true)
                                         ->rules([
                                             fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
@@ -335,14 +380,23 @@ class Application extends Page
                                         ->afterStateUpdated(fn (TextInput $component, ?string $state) => $this->revalidateFieldOnBlur($component, $state))
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('guardian_full_name'))
                                         ->required(fn (Get $get): bool => $this->guardianContactIsRequired($get))
-                                        ->maxLength(160),
+                                        ->maxLength(160)
+                                        ->columnSpanFull(),
                                     TextInput::make('guardian_relationship')
+                                        ->label(fn (Get $get): string => $this->isMinor($get('birth_date'))
+                                            ? 'Relationship'
+                                            : 'Relationship (optional)')
+                                        ->placeholder('e.g. Mother, Father, Spouse')
                                         ->live(onBlur: true)
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('guardian_relationship'))
                                         ->required(fn (Get $get): bool => $this->guardianContactIsRequired($get))
                                         ->minLength(1)
                                         ->maxLength(60),
                                     TextInput::make('guardian_mobile')
+                                        ->label(fn (Get $get): string => $this->isMinor($get('birth_date'))
+                                            ? 'Parent or guardian mobile'
+                                            : 'Emergency contact mobile (optional)')
+                                        ->placeholder('09171234567')
                                         ->tel()
                                         ->live(onBlur: true)
                                         ->regex('/^09\d{9}$/')
@@ -352,10 +406,10 @@ class Application extends Page
                                         ->required(fn (Get $get): bool => $this->guardianContactIsRequired($get))
                                         ->maxLength(11),
                                 ])
-                                ->columns(1)
+                                ->columns(['default' => 1, 'md' => 2])
                                 ->columnSpanFull(),
                             Section::make('Optional identity details')
-                                ->extraAttributes(['class' => 'tala-section--heading-only'])
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->schema([
                                     Checkbox::make('optional_identity_consent')
                                         ->label('I agree to the use of my optional sex and civil-status details for identity-record comparison')
@@ -371,9 +425,20 @@ class Application extends Page
                                                 $set('gender', null);
                                                 $set('civil_status', null);
                                                 $application = $this->currentApplication();
-                                                if ($application?->application_state === AdmissionApplication::StateDraft) {
-                                                    $this->saveApplication(['admission_cycle_id' => $application->admission_cycle_id, 'optional_identity_consent' => false]);
-                                                    $this->saveStatusMessage = 'Optional identity details were cleared from this Draft.';
+                                                if ($application?->application_state === AdmissionApplication::StateDraft && $this->draftWorkIsAvailable()) {
+                                                    try {
+                                                        $saved = $this->saveApplication(['admission_cycle_id' => $application->admission_cycle_id, 'optional_identity_consent' => false]);
+                                                        $this->resolvedApplication = $saved->refresh()->load(['correctionRequests.items', 'evidenceVersions']);
+                                                        $this->applicationResolved = true;
+                                                        $this->saveStatus = 'saved';
+                                                        $this->saveStatusMessage = 'Optional identity details were cleared from this Draft.';
+                                                        $this->dispatch('draft-saved');
+                                                    } catch (ValidationException $exception) {
+                                                        $this->showValidationErrors($exception);
+                                                        $this->saveStatus = 'failed';
+                                                        $this->saveStatusMessage = $this->firstValidationProblem($exception);
+                                                        SafeUserNotification::sendValidationError(body: $this->saveStatusMessage);
+                                                    }
                                                 }
                                             }
                                         })->columnSpanFull(),
@@ -399,25 +464,12 @@ class Application extends Page
                         ->icon(Heroicon::OutlinedBuildingLibrary)
                         ->schema([
                             Section::make('Previous school and qualification')
+                                ->extraAttributes(['class' => 'tala-form-card'])
                                 ->schema([
-                                    TextInput::make('prior_school_name')
-                                        ->label('Previous school attended')
-                                        ->helperText('Enter the official name of your previous school.')
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_name'))
-                                        ->required(fn (): bool => ! $this->savingDraft)
-                                        ->maxLength(160),
-                                    Select::make('prior_school_country_code')
-                                        ->label('Previous school country')
-                                        ->options([
-                                            'PH' => 'Philippines',
-                                            'ZZ' => 'Outside the supported Philippine Applicant path',
-                                        ])
-                                        ->helperText(fn (): HtmlString => $this->contactSupportLink('School or qualification not listed?'))
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_country_code'))
-                                        ->required(fn (): bool => ! $this->savingDraft),
                                     Select::make('credential_basis')
                                         ->label('Admission qualification')
                                         ->helperText('Choose the qualification supporting your application for first-time college entry.')
+                                        ->live()
                                         ->hidden(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee)
                                         ->dehydratedWhenHidden()
                                         ->options(fn (Get $get): array => $this->credentialBasisOptions((string) $get('application_path')))
@@ -428,11 +480,30 @@ class Application extends Page
                                         ->state(AdmissionApplication::admissionQualificationOptions(AdmissionApplication::PathTransferee)[AdmissionApplication::CredentialTransfer])
                                         ->helperText('Transfer credentials are documents from your previous college supporting your transfer application.')
                                         ->visible(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee),
-                                    TextInput::make('prior_school_address')
-                                        ->label('School location/address (optional)')->maxLength(160)
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_address')),
+                                    Select::make('prior_school_country_code')
+                                        ->label('Previous school country')
+                                        ->options([
+                                            'PH' => 'Philippines',
+                                            'ZZ' => 'Outside the supported Philippine Applicant path',
+                                        ])
+                                        ->helperText(fn (): HtmlString => $this->contactSupportLink('School or qualification not listed?'))
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_country_code'))
+                                        ->required(fn (): bool => ! $this->savingDraft),
+                                    TextInput::make('prior_school_name')
+                                        ->label(fn (Get $get): string => $this->isAlsOrPeptQualification($get)
+                                            ? 'Learning center or school'
+                                            : ($get('application_path') === AdmissionApplication::PathTransferee ? 'Previous college or school attended' : 'Previous school attended'))
+                                        ->helperText(fn (Get $get): string => $this->isAlsOrPeptQualification($get)
+                                            ? 'Enter your ALS Community Learning Center, testing center, or last school attended.'
+                                            : 'Enter the official name of your previous school.')
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_name'))
+                                        ->required(fn (): bool => ! $this->savingDraft)
+                                        ->maxLength(160),
                                     TextInput::make('prior_school_completion_year')
-                                        ->label(fn (Get $get): string => $get('application_path') === AdmissionApplication::PathTransferee ? 'Graduation year (optional)' : 'Graduation year')
+                                        ->label(fn (Get $get): string => $get('application_path') === AdmissionApplication::PathTransferee
+                                            ? 'Graduation year (optional)'
+                                            : ($this->isAlsOrPeptQualification($get) ? 'Completion or certification year' : 'Graduation year'))
+                                        ->placeholder('e.g. '.now('Asia/Manila')->year)
                                         ->inputMode('numeric')->extraInputAttributes(['maxlength' => 4])
                                         ->rules(['integer', 'regex:/^\\d{4}$/', 'max:'.now('Asia/Manila')->year])
                                         ->validationMessages([
@@ -442,11 +513,19 @@ class Application extends Page
                                         ])
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_completion_year'))
                                         ->required(fn (Get $get): bool => ! $this->savingDraft && $get('application_path') !== AdmissionApplication::PathTransferee),
+                                    TextInput::make('prior_school_address')
+                                        ->label('School location/address (optional)')->maxLength(160)
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_school_address'))
+                                        ->columnSpanFull(),
                                     Hidden::make('lrn_availability')
                                         ->dehydrateStateUsing(fn (Get $get, ?string $state): ?string => filled($get('lrn')) ? 'Provided' : $state)
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('lrn_availability')),
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('lrn_availability') && ! $this->fieldIsEditable('lrn'))
+                                        ->dehydrated(fn (): bool => $this->fieldIsEditable('lrn_availability') || $this->fieldIsEditable('lrn')),
                                     TextInput::make('lrn')->label('Learner Reference Number (LRN)')->inputMode('numeric')
-                                        ->helperText('12 digits, including leading zeroes. It appears on your Form 137/138 or senior high school records.')
+                                        ->placeholder('12 digits, e.g. 109876543210')
+                                        ->helperText(fn (Get $get): string => $this->isAlsOrPeptQualification($get)
+                                            ? '12 digits, including leading zeroes. Check your ALS Certificate of Rating, PEPT result, or DepEd learner record.'
+                                            : '12 digits, including leading zeroes. Check your Form 137/138, SHS records, or ALS/PEPT certificate.')
                                         ->regex('/^\\d{12}$/')->maxLength(12)
                                         ->validationMessages(['regex' => 'Enter exactly 12 digits, including leading zeroes.', 'required' => 'Enter your 12-digit LRN.'])
                                         ->live(onBlur: true)
@@ -457,6 +536,12 @@ class Application extends Page
                                         ->hidden(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee
                                             && $get('lrn_availability') === 'NotIssued')
                                         ->disabled(fn (): bool => ! $this->fieldIsEditable('lrn')),
+                                    TextInput::make('prior_college_identifier')
+                                        ->label('Previous college ID (optional)')
+                                        ->helperText('Student number or ID from your previous college, if you have it.')
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_college_identifier'))
+                                        ->maxLength(64)
+                                        ->visible(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee),
                                     Checkbox::make('lrn_not_issued')
                                         ->label('I was never issued an LRN')
                                         ->helperText('LRNs were issued starting 2012. If you finished high school before then, the Registrar will confirm your identity another way.')
@@ -468,14 +553,10 @@ class Application extends Page
                                             $set('lrn_availability', $state ? 'NotIssued' : null);
                                         })
                                         ->visible(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee)
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('lrn_availability') || ! $this->fieldIsEditable('lrn')),
-                                    TextInput::make('prior_college_identifier')
-                                        ->label('Prior-college identifier (when available)')
-                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('prior_college_identifier'))
-                                        ->maxLength(64)
-                                        ->visible(fn (Get $get): bool => $get('application_path') === AdmissionApplication::PathTransferee),
+                                        ->disabled(fn (): bool => ! $this->fieldIsEditable('lrn') && ! $this->fieldIsEditable('lrn_availability'))
+                                        ->columnSpanFull(),
                                 ])
-                                ->columns(1)
+                                ->columns(['default' => 1, 'md' => 2])
                                 ->columnSpanFull(),
                         ]),
                     Step::make('Review copies')
@@ -485,6 +566,7 @@ class Application extends Page
                         ->icon(Heroicon::OutlinedPaperClip)
                         ->schema(fn (Get $get): array => [
                             Section::make('Upload review copies')
+                                ->contained(false)
                                 ->extraAttributes(['class' => 'tala-evidence-list'])
                                 ->description(fn (): ?string => $this->isCorrectionMode()
                                     ? 'Review the marked copies and replace those requested by the Registrar. Other submitted copies stay unchanged.'
@@ -494,7 +576,7 @@ class Application extends Page
                                         ->extraAttributes(['class' => 'tala-privacy-acknowledgement'])
                                         ->schema([
                                             Checkbox::make('privacy_acknowledged')
-                                                ->label(new HtmlString('I acknowledge the current <a class="underline" href="'.e(app(ApplicantEntryReadinessService::class)->officialReferences()['privacy']).'" target="_blank" rel="noopener noreferrer">Privacy Notice</a> for this application.'))
+                                                ->label(new HtmlString('I acknowledge the current <a class="underline" href="'.e(app(ApplicantEntryReadinessService::class)->officialReferences()['privacy']).'" data-tala-open-auth-modal="privacy" aria-haspopup="dialog" aria-controls="tala-auth-privacy-dialog">Privacy Notice</a> for this application.'))
                                                 ->helperText('Required before you continue. The school uses these details and private copies to review your application and check your identity records.')
                                                 ->live()->accepted(fn (): bool => ! $this->savingDraft)->required(fn (): bool => ! $this->savingDraft),
                                         ]),
@@ -510,58 +592,18 @@ class Application extends Page
                         ->description(fn (): string => $this->stepDescription(5))
                         ->icon(Heroicon::OutlinedCheckCircle)
                         ->schema([
-                            Section::make($this->preparesDraftForApplicant() ? 'Check the Applicant draft' : 'Check your application before submitting')
-                                ->description(fn (): string => $this->preparesDraftForApplicant()
+                            Section::make($this->preparesDraftForApplicant() ? 'Check the Applicant draft' : 'Here is what you are sending')
+                                ->contained(false)
+                                ->description(fn (): ?string => $this->preparesDraftForApplicant()
                                     ? 'Check the answers and copies, then save the draft. The Applicant reviews the declarations and submits from their own account.'
-                                    : ($this->isStudentTypeCorrection()
-                                    ? 'Check the marked changes and selected files. Resubmit them together; your previous submission stays unchanged until the update succeeds.'
-                                    : ($this->isCorrectionMode()
-                                    ? 'Check the requested changes, then resubmit. Your application reference stays the same; your previous submission stays unchanged until the correction succeeds.'
-                                    : ($this->isSubmittedEdit()
-                                    ? 'Check your answers and files. Submit the complete update before Registrar review starts; your previous submission stays unchanged until it succeeds.'
-                                    : 'Check your answers and files, then confirm that they are accurate. You will receive a reference after submission.'))))
+                                    : ($this->isCorrectionMode() || $this->isSubmittedEdit()
+                                    ? null
+                                    : 'Check everything once more, then confirm it is accurate. You get your application number as soon as you submit.'))
                                 ->extraAttributes(['class' => 'tala-review-summary'])
                                 ->schema([
-                                    $this->reviewCard('Personal information', Heroicon::OutlinedUser, TextEntry::make('review_identity')
-                                        ->state(fn (Get $get): array => [
-                                            'Full name: '.collect([$get('first_name'), $get('middle_name'), $get('last_name'), $get('extension_name')])->filter()->implode(' '),
-                                            'Date of birth: '.$get('birth_date'),
-                                            'Citizenship: '.($get('citizenship_country_code') === 'PH' ? 'Philippines' : $get('citizenship_country_code')),
-                                        ])),
-                                    $this->reviewCard('Application choice', Heroicon::OutlinedAcademicCap, TextEntry::make('review_choice')
-                                        ->state(fn (Get $get): array => [
-                                            'Program: '.($this->programOptions((int) $get('admission_cycle_id'), (string) $get('application_path'))[(int) $get('program_id')] ?? 'Not selected'),
-                                            'Student type: '.AdmissionCycle::studentTypeLabel((string) $get('application_path')),
-                                        ])),
-                                    $this->reviewCard('Contact and address', Heroicon::OutlinedPhone, TextEntry::make('review_contact')
-                                        ->state(fn (Get $get): array => array_values(array_filter([
-                                            filled($get('email')) ? 'Email: '.$get('email') : null,
-                                            filled($get('phone')) ? 'Mobile: '.$get('phone') : null,
-                                            'Current address: '.collect([$get('current_street_address'), $get('current_barangay'), $get('current_city_municipality'), $get('current_province'), $get('current_postal_code')])->filter()->implode(', '),
-                                        ])))),
-                                    $this->reviewCard('Prior education', Heroicon::OutlinedBookOpen, TextEntry::make('review_education')
-                                        ->state(fn (Get $get): array => array_values(array_filter([
-                                            filled($get('prior_school_name')) ? 'School: '.$get('prior_school_name') : null,
-                                            filled($get('prior_school_address')) ? 'School address: '.$get('prior_school_address') : null,
-                                            'Admission qualification: '.($this->credentialBasisOptions((string) $get('application_path'))[$get('credential_basis')] ?? 'Not selected'),
-                                            filled($get('prior_school_completion_year')) ? 'Graduation year: '.$get('prior_school_completion_year') : null,
-                                            'LRN: '.(filled($get('lrn')) ? $get('lrn') : str((string) $get('lrn_availability'))->headline()->whenEmpty(fn () => 'Not entered')),
-                                        ])))),
-                                    $this->reviewCard('Parent, guardian or emergency contact', Heroicon::OutlinedUsers, TextEntry::make('review_guardian')
-                                        ->state(fn (Get $get): array => array_values(array_filter([
-                                            filled($get('guardian_full_name')) ? 'Name: '.$get('guardian_full_name') : null,
-                                            filled($get('guardian_relationship')) ? 'Relationship: '.$get('guardian_relationship') : null,
-                                            filled($get('guardian_mobile')) ? 'Mobile: '.$get('guardian_mobile') : null,
-                                        ])) ?: ['Not provided'])),
-                                    $this->reviewCard('Optional identity details', Heroicon::OutlinedIdentification, TextEntry::make('review_optional_identity')
-                                        ->state(fn (Get $get): array => $get('optional_identity_consent') === true
-                                            ? (array_values(array_filter([
-                                                filled($get('gender')) ? 'Sex: '.$get('gender') : null,
-                                                filled($get('civil_status')) ? 'Civil status: '.$get('civil_status') : null,
-                                            ])) ?: ['Consent given; no optional values provided'])
-                                            : ['Not provided; consent declined'])),
-                                    $this->reviewCard('Review copies', Heroicon::OutlinedPaperClip, TextEntry::make('review_copies')
-                                        ->state(fn (Get $get): array => $this->reviewCopySummary($get)), fullWidth: true, labelledLines: false),
+                                    SchemaView::make('filament.applicant.components.application-review')
+                                        ->viewData(fn (Get $get): array => $this->reviewSummary($get))
+                                        ->columnSpanFull(),
                                     Section::make('Declaration')
                                         ->icon(Heroicon::OutlinedCheckBadge)
                                         ->compact()
@@ -576,13 +618,14 @@ class Application extends Page
                                                 ->required(fn (): bool => ! $this->savingDraft),
                                         ]),
                                 ])
-                                ->columns(['default' => 1, 'md' => 2])
+                                ->columns(1)
                                 ->columnSpanFull(),
                         ]),
                 ])
+                    ->contained(false)
                     ->visible(fn (): bool => $this->isWizardVisible())
-                    ->nextAction(fn (Action $action): Action => $action->label($this->isReadOnlyDraftInspection() || $this->requiresCompleteSubmission() ? 'Continue' : 'Save and continue')->icon($this->isReadOnlyDraftInspection() || $this->requiresCompleteSubmission() ? Heroicon::OutlinedArrowRight : Heroicon::OutlinedDocumentCheck)->color('primary'))
-                    ->previousAction(fn (Action $action): Action => $action->label('Previous step')->icon(Heroicon::OutlinedArrowLeft)->button()->color('gray')->outlined())
+                    ->nextAction(fn (Action $action): Action => $action->labeledFrom(null)->label($this->isReadOnlyDraftInspection() || $this->requiresCompleteSubmission() ? 'Continue' : 'Save and continue')->icon($this->isReadOnlyDraftInspection() || $this->requiresCompleteSubmission() ? Heroicon::OutlinedArrowRight : Heroicon::OutlinedDocumentCheck)->color('primary'))
+                    ->previousAction(fn (Action $action): Action => $action->labeledFrom(null)->label('Previous step')->icon(Heroicon::OutlinedArrowLeft)->button()->color('gray')->outlined())
                     ->skippable(fn (): bool => $this->isReadOnlyDraftInspection())
                     ->startOnStep(fn (): int => $this->resumeStep())
                     ->reachedStep(fn (): int => $this->resumeStep())
@@ -610,7 +653,13 @@ class Application extends Page
                     continue;
                 }
 
-                $name = $component->getName();
+                // Address dropdowns stand in for the saved name fields a correction names.
+                $name = match ($component->getName()) {
+                    'address_province_code' => 'current_province',
+                    'address_city_code' => 'current_city_municipality',
+                    'address_barangay_code' => 'current_barangay',
+                    default => $component->getName(),
+                };
                 if (in_array($name, $fieldKeys, true)
                     || (str_starts_with($name, 'evidence.') && in_array((int) substr($name, 9), $evidenceIds, true))) {
                     $component->hint($name === 'application_path' && $this->isStudentTypeCorrection() ? 'Requested type' : 'Correction requested')
@@ -646,9 +695,12 @@ class Application extends Page
         return 'Home';
     }
 
+    /** A locked application opens what was submitted (the receipt), the same destination as the Application form link (#94). */
     protected function nonDraftRedirectUrl(AdmissionApplication $source): string
     {
-        return Requirements::getUrl(['application' => $source->id]);
+        return $source->current_submission_version_id !== null
+            ? SubmissionReceipt::getUrl(['application' => $source->id, 'version' => $source->current_submission_version_id], panel: 'applicant')
+            : Dashboard::getUrl(['application' => $source->id], panel: 'applicant');
     }
 
     public function saveDraft(): void
@@ -807,6 +859,7 @@ class Application extends Page
                 );
                 $this->submissionCommitted = true;
             }
+            session()->forget('public_entry.program_id');
             Notification::make()
                 ->title('Application submitted')
                 ->body('Your Application reference and submission receipt are now available.')
@@ -878,6 +931,7 @@ class Application extends Page
             $notification->title('Application submission recorded')->success();
         }
         $notification->send();
+        session()->forget('public_entry.program_id');
         $this->dispatch('draft-saved');
         $this->redirect(SubmissionReceipt::getUrl(['application' => $submitted->id, 'version' => $ownSubmission !== null ? $ownSubmission->source_id : $submitted->current_submission_version_id]), navigate: true);
 
@@ -899,18 +953,35 @@ class Application extends Page
         $this->applicationResolved = true;
         $this->resolvedApplication = AdmissionApplication::query()
             ->canonical()
-            ->with(['correctionRequests.items', 'evidenceVersions'])
+            ->with(['admissionCycle', 'correctionRequests.items', 'evidenceVersions'])
             ->whereBelongsTo($applicant, 'user')
             ->when($this->sourceApplicationId !== null, fn (Builder $query): Builder => $query->whereKey($this->sourceApplicationId))
             ->when($this->sourceApplicationId === null && $this->entryProgramId !== null, fn (Builder $query): Builder => $query
                 ->where('program_id', $this->entryProgramId)
                 ->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle->where('state', AdmissionCycle::StatePublished)
                     ->where('opens_at', '<=', now())->where('closes_at', '>', now())))
-            ->whereIn('application_state', $this->sourceApplicationId !== null ? [
-                AdmissionApplication::StateDraft,
-                AdmissionApplication::StateActionNeeded,
-                AdmissionApplication::StateSubmitted,
-            ] : [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded])
+            ->when(
+                $this->sourceApplicationId !== null,
+                fn (Builder $query): Builder => $query->whereIn('application_state', [
+                    AdmissionApplication::StateDraft,
+                    AdmissionApplication::StateActionNeeded,
+                    AdmissionApplication::StateSubmitted,
+                ]),
+                fn (Builder $query): Builder => $query->where(function (Builder $open): void {
+                    $open->where(function (Builder $draft): void {
+                        $draft->where('application_state', AdmissionApplication::StateDraft)
+                            ->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle
+                                ->where('state', AdmissionCycle::StatePublished)
+                                ->where('opens_at', '<=', now())
+                                ->where('closes_at', '>', now())
+                                ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now())));
+                    })->orWhere(function (Builder $correction): void {
+                        $correction->where('application_state', AdmissionApplication::StateActionNeeded)
+                            ->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle
+                                ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now())));
+                    });
+                }),
+            )
             ->latest('id')
             ->first();
 
@@ -1037,27 +1108,45 @@ class Application extends Page
         $fields = $requirements
             ->map(fn (AdmissionRequirement $requirement): Section => Section::make($requirement->label)
                 ->icon(str_contains(strtolower($requirement->label), 'photo') ? Heroicon::OutlinedPhoto : Heroicon::OutlinedDocumentText)
-                ->description($requirement->purpose)
+                ->description(filled($requirement->applicant_instructions) ? $requirement->applicant_instructions : $requirement->purpose)
                 ->compact()
                 ->extraAttributes(['class' => 'tala-evidence-card'])
                 ->schema([
                     TextEntry::make('retained_copy_'.$requirement->id)->label('Current copy')
+                        ->badge()
+                        ->color(function () use ($requirement): string {
+                            $copy = $this->currentEvidence($requirement);
+                            if ($copy === null) {
+                                return 'gray';
+                            }
+                            if ($this->isStudentTypeCorrection()) {
+                                return 'info';
+                            }
+                            $review = $copy->preliminaryReviews()->whereDoesntHave('successor')->first();
+
+                            return match ($review?->result) {
+                                PreliminaryEvidenceReview::ResultAccepted => 'success',
+                                PreliminaryEvidenceReview::ResultActionNeeded => 'warning',
+                                default => 'gray',
+                            };
+                        })
                         ->extraEntryWrapperAttributes(['class' => 'tala-evidence-status-row'])
                         ->state(function () use ($requirement): string {
                             $copy = $this->currentEvidence($requirement);
                             if ($copy !== null && $this->isStudentTypeCorrection()) {
-                                return 'Retained private copy. Registrar will review it against the corrected application.';
+                                return 'Retained private copy — Registrar will review against the updated type';
                             }
                             $review = $copy?->preliminaryReviews()->whereDoesntHave('successor')->first();
 
-                            return $copy === null ? 'No copy saved yet.'
-                                : ($review === null ? 'Retained — awaiting Registrar review' : ($review->result === PreliminaryEvidenceReview::ResultAccepted ? 'Retained — review copy accepted' : ucfirst(str($review->result)->headline()->lower()->toString())));
+                            return $copy === null ? 'No copy saved yet'
+                                : ($review === null ? 'Retained — awaiting Registrar review' : ($review->result === PreliminaryEvidenceReview::ResultAccepted ? 'Accepted' : ucfirst(str($review->result)->headline()->lower()->toString())));
                         }),
                     Actions::make([
-                        Action::make('viewCurrentCopy'.$requirement->id)->label('View current copy')->icon(Heroicon::OutlinedEye)
+                        AdmissionEvidenceViewer::configure(Action::make('viewCurrentCopy'.$requirement->id)->label('View current copy')->icon(Heroicon::OutlinedEye)
                             ->color('gray')->outlined()->size('sm')
                             ->extraAttributes(['aria-label' => 'View '.$requirement->label.' current private copy'])
-                            ->url(fn (): ?string => ($copy = $this->currentEvidence($requirement)) ? route('admissions.evidence.view', $copy) : null)->openUrlInNewTab(),
+                            ->visible(fn (): bool => AdmissionEvidenceViewer::canView($this->currentEvidence($requirement))),
+                            fn (): ?DocumentEvidence => $this->currentEvidence($requirement)),
                         Action::make('downloadCurrentCopy'.$requirement->id)->label('Download')->icon(Heroicon::OutlinedArrowDownTray)
                             ->color('gray')->outlined()->size('sm')
                             ->extraAttributes(['aria-label' => 'Download '.$requirement->label.' current private copy'])
@@ -1067,8 +1156,10 @@ class Application extends Page
                         ->label(fn (): string => $this->hasEvidence($requirement) ? 'Replacement copy' : 'Upload copy')
                         ->hint(fn (): ?string => $this->isCorrectionMode() ? 'Correction requested' : ($this->hasEvidence($requirement) ? 'Keep the current copy, or choose a replacement.' : null))
                         ->hintColor(fn (): string => $this->isCorrectionMode() ? 'warning' : 'gray')
-                        ->placeholder('Drop a file or <span class="filepond--label-action">Choose '.e($requirement->label).'</span>')
-                        ->helperText((str_contains(strtolower($requirement->label), 'photo') ? 'JPEG or PNG' : 'PDF, JPEG, or PNG').'; maximum 10 MiB.')
+                        ->placeholder(fn (): string => ($this->data['privacy_acknowledged'] ?? false) !== true
+                            ? 'Acknowledge the Privacy Notice above to upload files.'
+                            : 'Drop a file or <span class="filepond--label-action">Choose '.e($requirement->label).'</span>')
+                        ->helperText(fn (): string => (($this->data['privacy_acknowledged'] ?? false) !== true ? 'Acknowledge the Privacy Notice above to upload files. ' : '').(str_contains(strtolower($requirement->label), 'photo') ? 'JPEG or PNG' : 'PDF, JPEG, or PNG').', up to 10 MB.')
                         ->acceptedFileTypes(str_contains(strtolower($requirement->label), 'photo')
                             ? ['image/jpeg', 'image/png']
                             : ['application/pdf', 'image/jpeg', 'image/png'])
@@ -1109,35 +1200,236 @@ class Application extends Page
     /**
      * One Review-step card per answer category; "Label: value" lines render the label as a term.
      */
-    protected function reviewCard(string $heading, Heroicon $icon, TextEntry $entry, bool $fullWidth = false, bool $labelledLines = true): Section
+    /**
+     * Province, city or municipality, and barangay (#94).
+     *
+     * With the PSA PSGC list imported these are linked searchable dropdowns that fill the saved name columns;
+     * without it they stay plain text fields, so the form never depends on the list being loaded.
+     *
+     * @return list<Field>
+     */
+    protected function addressAreaFields(): array
     {
-        return Section::make($heading)
-            ->icon($icon)
-            ->compact()
-            ->extraAttributes(['class' => 'tala-review-card'])
-            ->columnSpan($fullWidth ? 'full' : 1)
-            ->schema([
-                $entry->hiddenLabel()
-                    ->listWithLineBreaks()
-                    ->html()
-                    ->formatStateUsing(function (?string $state) use ($labelledLines): string {
-                        $line = (string) $state;
-                        $separator = $labelledLines ? strpos($line, ': ') : false;
+        if (! PsgcLocation::isAvailable()) {
+            return [
+                TextInput::make('current_province')->label('Province')
+                    ->disabled(fn (): bool => ! $this->fieldIsEditable('current_province'))->required(fn (): bool => ! $this->savingDraft)->maxLength(120),
+                TextInput::make('current_city_municipality')->label('City or municipality')
+                    ->disabled(fn (): bool => ! $this->fieldIsEditable('current_city_municipality'))->required(fn (): bool => ! $this->savingDraft)->maxLength(120),
+                TextInput::make('current_barangay')->label('Barangay (optional)')->maxLength(120)->disabled(fn (): bool => ! $this->fieldIsEditable('current_barangay')),
+            ];
+        }
 
-                        return $separator === false
-                            ? e($line)
-                            : '<span class="tala-review-term">'.e(substr($line, 0, $separator)).'</span> '.e(substr($line, $separator + 2));
-                    }),
-            ]);
+        $application = $this->currentApplication();
+        $savedCodes = $application instanceof AdmissionApplication
+            ? PsgcLocation::codesForNames($application->current_province, $application->current_city_municipality, $application->current_barangay)
+            : ['province' => null, 'city' => null, 'barangay' => null];
+
+        $cityNeedsPlainFallback = $this->isCorrectionMode()
+            && $this->fieldIsEditable('current_city_municipality')
+            && ! $this->fieldIsEditable('current_province')
+            && $savedCodes['province'] === null;
+        $barangayNeedsPlainFallback = $this->isCorrectionMode()
+            && $this->fieldIsEditable('current_barangay')
+            && ! $this->fieldIsEditable('current_city_municipality')
+            && $savedCodes['city'] === null;
+
+        $fields = [
+            Select::make('address_province_code')->label('Province')
+                ->placeholder('Select a province or Metro Manila')
+                ->helperText(function () use ($application, $savedCodes): string {
+                    if ($application instanceof AdmissionApplication && filled($application->current_province) && $savedCodes['province'] === null) {
+                        return "Saved province: {$application->current_province}. Choose the matching province from the list to update it. Living in Metro Manila? Choose Metro Manila.";
+                    }
+
+                    return 'Living in Metro Manila? Choose Metro Manila.';
+                })
+                ->options(fn (): array => PsgcLocation::provinceOptions())
+                ->searchable()
+                ->live()
+                ->afterStateUpdated(function (Set $set, ?string $state): void {
+                    if ($this->fieldIsEditable('current_province')) {
+                        $set('current_province', PsgcLocation::provinceOptions()[$state] ?? null);
+                    }
+                    if ($this->fieldIsEditable('current_city_municipality')) {
+                        $set('address_city_code', null);
+                        $set('current_city_municipality', null);
+                    }
+                    if ($this->fieldIsEditable('current_barangay')) {
+                        $set('address_barangay_code', null);
+                        $set('current_barangay', null);
+                    }
+                })
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_province'))
+                ->dehydrated(false)
+                ->required(fn (Get $get): bool => ! $this->savingDraft && blank($get('current_province'))),
+            Hidden::make('current_province')
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_province'))
+                ->dehydrated(fn (): bool => $this->fieldIsEditable('current_province')),
+        ];
+
+        if ($cityNeedsPlainFallback) {
+            $fields[] = TextInput::make('current_city_municipality')
+                ->label('City or municipality')
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_city_municipality'))
+                ->required(fn (): bool => ! $this->savingDraft)
+                ->maxLength(120);
+        } else {
+            $fields[] = Select::make('address_city_code')->label('City or municipality')
+                ->placeholder(fn (Get $get): string => blank($get('address_province_code'))
+                    ? 'Select a province first'
+                    : 'Select a city or municipality')
+                ->helperText(function () use ($application, $savedCodes): ?string {
+                    if ($application instanceof AdmissionApplication && filled($application->current_city_municipality) && $savedCodes['city'] === null) {
+                        return "Saved city or municipality: {$application->current_city_municipality}. Choose from the list to update it.";
+                    }
+
+                    return null;
+                })
+                ->options(fn (Get $get): array => PsgcLocation::cityMunicipalityOptions($get('address_province_code')))
+                ->searchable()
+                ->live()
+                ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
+                    if ($this->fieldIsEditable('current_city_municipality')) {
+                        $set('current_city_municipality', PsgcLocation::cityMunicipalityOptions($get('address_province_code'))[$state] ?? null);
+                    }
+                    if ($this->fieldIsEditable('current_barangay')) {
+                        $set('address_barangay_code', null);
+                        $set('current_barangay', null);
+                    }
+                })
+                ->disabled(fn (Get $get): bool => blank($get('address_province_code')) || ! $this->fieldIsEditable('current_city_municipality'))
+                ->dehydrated(false)
+                ->required(fn (Get $get): bool => ! $this->savingDraft && blank($get('current_city_municipality')));
+            $fields[] = Hidden::make('current_city_municipality')
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_city_municipality'))
+                ->dehydrated(fn (): bool => $this->fieldIsEditable('current_city_municipality'));
+        }
+
+        if ($barangayNeedsPlainFallback) {
+            $fields[] = TextInput::make('current_barangay')
+                ->label('Barangay (optional)')
+                ->maxLength(120)
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_barangay'));
+        } else {
+            $fields[] = Select::make('address_barangay_code')->label('Barangay (optional)')
+                ->placeholder(fn (Get $get): string => blank($get('address_city_code'))
+                    ? 'Select a city or municipality first'
+                    : 'Select a barangay')
+                ->helperText(function () use ($application, $savedCodes): ?string {
+                    if ($application instanceof AdmissionApplication && filled($application->current_barangay) && $savedCodes['barangay'] === null) {
+                        return "Saved barangay: {$application->current_barangay}. Choose from the list to update it.";
+                    }
+
+                    return null;
+                })
+                ->options(fn (Get $get): array => PsgcLocation::barangayOptions($get('address_city_code')))
+                ->searchable()
+                ->live()
+                ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
+                    if ($this->fieldIsEditable('current_barangay')) {
+                        $set('current_barangay', PsgcLocation::barangayOptions($get('address_city_code'))[$state] ?? null);
+                    }
+                })
+                ->disabled(fn (Get $get): bool => blank($get('address_city_code')) || ! $this->fieldIsEditable('current_barangay'))
+                ->dehydrated(false);
+            $fields[] = Hidden::make('current_barangay')
+                ->disabled(fn (): bool => ! $this->fieldIsEditable('current_barangay'))
+                ->dehydrated(fn (): bool => $this->fieldIsEditable('current_barangay'));
+        }
+
+        return $fields;
     }
 
-    /** @return list<string> */
-    protected function reviewCopySummary(Get $get): array
+    /**
+     * Everything the Review step shows, grouped by the wizard step that collects it (#94).
+     *
+     * @return array{choice: array{program: string, studentType: string, studentTypeIcon: string, term: ?string, step: int, canEdit: bool}, sections: list<array{title: string, icon: string, step: int, canEdit: bool, facts: array<string, ?string>}>, copies: list<array{label: string, state: string, tone: string, icon: string}>, copiesNote: ?string, canEditCopies: bool}
+     */
+    protected function reviewSummary(Get $get): array
+    {
+        $path = (string) $get('application_path');
+        $cycleId = (int) $get('admission_cycle_id');
+        $birthDate = filled($get('birth_date')) ? rescue(fn (): string => CarbonImmutable::parse((string) $get('birth_date'))->format('F j, Y'), (string) $get('birth_date'), false) : null;
+        $lrn = filled($get('lrn'))
+            ? (string) $get('lrn')
+            : match ($get('lrn_availability')) {
+                'NotIssued' => 'Never issued an LRN',
+                'NotAvailable' => 'Not available',
+                default => filled($get('lrn_availability')) ? (string) str((string) $get('lrn_availability'))->headline() : null,
+            };
+        $citizenship = match ($get('citizenship_country_code')) {
+            'PH' => 'Philippines',
+            'ZZ' => 'Foreign or another citizenship',
+            default => $get('citizenship_country_code'),
+        };
+        $priorSchoolCountry = match ($get('prior_school_country_code')) {
+            'PH' => 'Philippines',
+            'ZZ' => 'Outside the supported Philippine Applicant path',
+            default => $get('prior_school_country_code'),
+        };
+        $guardian = array_filter([
+            'Name' => $get('guardian_full_name'),
+            'Relationship' => $get('guardian_relationship'),
+            'Mobile' => $get('guardian_mobile'),
+        ], fn (mixed $value): bool => filled($value));
+        $optionalIdentity = $get('optional_identity_consent') === true
+            ? (array_filter(['Sex' => $get('gender'), 'Civil status' => $get('civil_status')], fn (mixed $value): bool => filled($value)) ?: ['Optional details' => 'Consent given, nothing added'])
+            : ['Optional details' => 'Not shared'];
+        [$copies, $copiesNote] = $this->reviewCopyTiles($get);
+
+        return [
+            'choice' => [
+                'program' => $this->programOptions($cycleId, $path)[(int) $get('program_id')] ?? 'No Program selected',
+                'studentType' => AdmissionCycle::studentTypeLabel($path) ?: 'No Student type selected',
+                'studentTypeIcon' => AdmissionCycle::studentTypeIcon($path),
+                'term' => $cycleId > 0 ? AdmissionCycle::query()->with('term')->find($cycleId)?->term?->label : null,
+                'step' => 0,
+                'canEdit' => $this->stepIsEditable(1),
+            ],
+            'sections' => [
+                ['title' => 'About you', 'icon' => 'heroicon-o-user', 'step' => 1, 'canEdit' => $this->stepIsEditable(2), 'facts' => [
+                    'Full name' => collect([$get('first_name'), $get('middle_name'), $get('last_name'), $get('extension_name')])->filter()->implode(' ') ?: null,
+                    'Date of birth' => $birthDate,
+                    'Citizenship' => $citizenship,
+                    ...$optionalIdentity,
+                ]],
+                ['title' => 'Contact and address', 'icon' => 'heroicon-o-map-pin', 'step' => 1, 'canEdit' => $this->stepIsEditable(2), 'facts' => [
+                    'Email' => $get('email'),
+                    'Mobile' => $get('phone'),
+                    'Current address' => collect([$get('current_street_address'), $get('current_barangay'), $get('current_city_municipality'), $get('current_province'), $get('current_postal_code')])->filter()->implode(', ') ?: null,
+                ]],
+                ['title' => 'Parent, guardian or emergency contact', 'icon' => 'heroicon-o-users', 'step' => 1, 'canEdit' => $this->stepIsEditable(2), 'facts' => $guardian ?: ['Contact' => 'Not added']],
+                // School and qualification always show (blank reads "Not entered"); the rest only when answered.
+                ['title' => 'Previous school', 'icon' => 'heroicon-o-book-open', 'step' => 2, 'canEdit' => $this->stepIsEditable(3), 'facts' => [
+                    'School' => $get('prior_school_name'),
+                    'Previous school country' => $priorSchoolCountry,
+                    'Admission qualification' => $this->credentialBasisOptions($path)[$get('credential_basis')] ?? null,
+                    ...array_filter([
+                        'School address' => $get('prior_school_address'),
+                        'Graduation year' => $get('prior_school_completion_year'),
+                        'LRN' => $lrn,
+                        'Previous college ID' => $path === AdmissionApplication::PathTransferee ? $get('prior_college_identifier') : null,
+                    ], fn (mixed $value): bool => filled($value)),
+                ]],
+            ],
+            'copies' => $copies,
+            'copiesNote' => $copiesNote,
+            'canEditCopies' => $this->stepIsEditable(4),
+        ];
+    }
+
+    /**
+     * One tile per required review copy: what will be sent for it.
+     *
+     * @return array{0: list<array{label: string, state: string, tone: string, icon: string}>, 1: ?string}
+     */
+    protected function reviewCopyTiles(Get $get): array
     {
         try {
             $set = $this->requirementSetForFormScope((int) $get('admission_cycle_id'), (string) $get('application_path'));
         } catch (ValidationException) {
-            return ['The published Requirement Set is unavailable. Ask the Registrar to correct the cycle.'];
+            return [[], 'The list of required copies is unavailable right now. Ask the Registrar for help.'];
         }
 
         $requirements = $set->requirements->where('requires_preliminary_evidence', true)->sortBy('display_order');
@@ -1147,21 +1439,25 @@ class Application extends Page
         }
 
         $application = $this->currentApplication();
-
-        return $requirements->map(function (AdmissionRequirement $requirement) use ($get, $application): string {
+        $tiles = $requirements->map(function (AdmissionRequirement $requirement) use ($get, $application): array {
             $selection = $get("evidence.{$requirement->id}");
             $file = collect(is_array($selection) ? $selection : [$selection])
                 ->first(fn (mixed $candidate): bool => $candidate instanceof UploadedFile);
             $saved = $application?->evidenceVersions->sortByDesc('id')->firstWhere('admission_requirement_id', $requirement->id);
+            $icon = str_contains(strtolower($requirement->label), 'photo') ? 'heroicon-o-photo' : 'heroicon-o-document-text';
 
-            if ($file instanceof UploadedFile) {
-                return $requirement->label.': '.($saved ? 'Replacement selected' : 'New file selected').' — '.$file->getClientOriginalName();
-            }
+            return match (true) {
+                $file instanceof UploadedFile => ['label' => $requirement->label, 'state' => ($saved ? 'Replacing with ' : 'New file: ').$file->getClientOriginalName(), 'tone' => 'success', 'icon' => $icon],
+                $saved !== null => ['label' => $requirement->label, 'state' => 'Uploaded', 'tone' => 'success', 'icon' => $icon],
+                default => ['label' => $requirement->label, 'state' => 'Not uploaded yet', 'tone' => 'warning', 'icon' => $icon],
+            };
+        })->values()->all();
 
-            return $requirement->label.': '.($saved ? 'Saved review copy' : 'Not provided');
-        })->values()->all() ?: [$this->isCorrectionMode()
-            ? 'No review-copy replacement was requested. Previously submitted copies remain unchanged.'
-            : 'This Requirement Set has no preliminary digital upload. Official credential instructions remain visible after submission.'];
+        $note = $tiles !== [] ? null : ($this->isCorrectionMode()
+            ? 'The Registrar did not ask you to replace any copy. Your earlier copies stay as they are.'
+            : 'No uploads are needed for this application. The papers to bring in person appear after you submit.');
+
+        return [$tiles, $note];
     }
 
     public function isCorrectionMode(): bool
@@ -1241,7 +1537,28 @@ class Application extends Page
 
     private function contactSupportLink(string $context): HtmlString
     {
-        return new HtmlString(e($context).' <a class="fi-link fi-size-sm fi-color-primary" href="'.e(route('home').'#support').'" target="_blank" rel="noopener">Contact support<span class="fi-sr-only"> (opens in a new tab)</span></a>');
+        return new HtmlString(e($context).' <a class="fi-link fi-size-sm fi-color-primary" href="'.e(route('home', ['modal' => 'support'])).'" data-tala-open-auth-modal="support" aria-haspopup="dialog" aria-controls="tala-auth-support-dialog">Contact support</a>');
+    }
+
+    private function isAlsOrPeptQualification(Get $get): bool
+    {
+        return in_array($get('credential_basis'), [
+            AdmissionApplication::CredentialAlsAe,
+            AdmissionApplication::CredentialPept,
+        ], true);
+    }
+
+    private function stepIsEditable(int $step): bool
+    {
+        if ($this->isReadOnlyDraftInspection() || ! $this->draftWorkIsAvailable()) {
+            return false;
+        }
+
+        if ($this->isCorrectionMode()) {
+            return array_key_exists($step, $this->correctionSteps());
+        }
+
+        return true;
     }
 
     private function guardianContactIsRequired(Get $get): bool
@@ -1429,7 +1746,9 @@ class Application extends Page
         }
 
         try {
-            return CarbonImmutable::parse((string) $birthDate, config('app.display_timezone'))
+            $date = $birthDate instanceof CarbonInterface ? $birthDate->toDateString() : (string) $birthDate;
+
+            return CarbonImmutable::parse($date, config('app.display_timezone'))
                 ->diffInYears(CarbonImmutable::today(config('app.display_timezone'))) < 18;
         } catch (\Exception) {
             return false;
@@ -1494,6 +1813,7 @@ class Application extends Page
             'gender' => $application->optional_identity_consented_at !== null ? $application->gender : null,
             'civil_status' => $application->optional_identity_consented_at !== null ? $application->civil_status : null,
             'accuracy_declared' => false,
+            ...$this->addressCodesState($application),
             ...($this->isStudentTypeCorrection() ? [
                 'application_path' => $this->activeCorrectionRequest()->target_application_path,
                 'credential_basis' => $this->activeCorrectionRequest()->target_application_path === AdmissionApplication::PathTransferee
@@ -1504,6 +1824,22 @@ class Application extends Page
                 (string) $application->application_path,
             ),
         ])->all();
+    }
+
+    /**
+     * Reopens a saved address in the dropdowns by matching its names to PSGC codes.
+     *
+     * @return array<string, ?string>
+     */
+    private function addressCodesState(AdmissionApplication $application): array
+    {
+        if (! PsgcLocation::isAvailable()) {
+            return [];
+        }
+
+        $codes = PsgcLocation::codesForNames($application->current_province, $application->current_city_municipality, $application->current_barangay);
+
+        return ['address_province_code' => $codes['province'], 'address_city_code' => $codes['city'], 'address_barangay_code' => $codes['barangay']];
     }
 
     protected function applicationOwner(): ?User
@@ -1548,13 +1884,18 @@ class Application extends Page
 
     public function draftWorkIsAvailable(): bool
     {
-        if ($this->currentApplication()?->application_state === AdmissionApplication::StateSubmitted) {
+        $application = $this->currentApplication();
+        if ($application instanceof AdmissionApplication
+            && app(AdmissionDeadlineStatus::class)->for($application)['status'] === AdmissionDeadlineStatus::Closed) {
+            return false;
+        }
+        if ($application?->application_state === AdmissionApplication::StateSubmitted) {
             return $this->isSubmittedEdit();
         }
         if ($this->isCorrectionMode()) {
             return $this->activeCorrectionRequest() !== null;
         }
-        $cycleId = ($this->currentApplication() instanceof AdmissionApplication ? $this->currentApplication()->admission_cycle_id : ($this->data['admission_cycle_id'] ?? null));
+        $cycleId = ($application instanceof AdmissionApplication ? $application->admission_cycle_id : ($this->data['admission_cycle_id'] ?? null));
         if ($cycleId === null) {
             return $this->admissionsAreOpen();
         }
@@ -1568,7 +1909,8 @@ class Application extends Page
     public function isSubmittedEdit(): bool
     {
         return $this->submittedEditAllowed ??= $this->actingUser()?->id === $this->applicationOwner()?->id
-            && ($this->currentApplication()?->allowsSubmittedEdit() ?? false);
+            && ($this->currentApplication()?->allowsSubmittedEdit() ?? false)
+            && app(AdmissionDeadlineStatus::class)->for($this->currentApplication())['status'] !== AdmissionDeadlineStatus::Closed;
     }
 
     private function resolveEntryContext(Set $set, Get $get): void
@@ -1693,6 +2035,11 @@ class Application extends Page
             $application->phone,
             $application->current_city_municipality,
             $application->current_province,
+            ...($this->isMinor($application->birth_date) ? [
+                $application->guardian_full_name,
+                $application->guardian_relationship,
+                $application->guardian_mobile,
+            ] : []),
         ])->contains(fn (mixed $value): bool => blank($value))) {
             return 2;
         }
@@ -1703,6 +2050,7 @@ class Application extends Page
             $application->credential_basis,
             ...($application->application_path === AdmissionApplication::PathTransferee ? [] : [$application->prior_school_completion_year]),
             $application->getAttribute('lrn_availability'),
+            ...($application->getAttribute('lrn_availability') === 'NotIssued' ? [] : [$application->lrn]),
         ])->contains(fn (mixed $value): bool => blank($value))) {
             return 3;
         }

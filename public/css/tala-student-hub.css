@@ -578,6 +578,26 @@
     color: var(--tala-muted);
 }
 
+@media (max-width: 40rem) {
+    .student-overview-card .student-card__footer,
+    .student-profile-card .student-card__footer,
+    .tala-support-modal__actions {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        inline-size: 100%;
+        gap: 0.5rem;
+    }
+
+    .student-overview-card .student-card__footer .fi-btn:not(.fi-icon-btn),
+    .student-profile-card .student-card__footer .fi-btn:not(.fi-icon-btn),
+    .tala-support-modal__actions .fi-btn:not(.fi-icon-btn) {
+        inline-size: 100%;
+        justify-content: center;
+        min-block-size: 2.75rem;
+    }
+}
+
 @media (pointer: coarse) {
     .student-overview-card .fi-btn,
     .student-profile-card .fi-btn {

@@ -3,7 +3,7 @@
 namespace Tests\Feature;
 
 use App\Filament\Applicant\Pages\Application;
-use App\Filament\Applicant\Pages\Requirements;
+use App\Filament\Applicant\Pages\Dashboard;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionRequirement;
 use App\Models\AdmissionRequirementSet;
@@ -58,14 +58,14 @@ class ApplicantWorkspaceTest extends TestCase
             ->assertSee('Servitech Institute Asia')
             ->assertDontSee('Applicant Workspace')
             ->assertDontSee('Powered by TALA')
-            ->assertDontSee('Current and earlier applications');
+            ->assertDontSee('All your applications');
 
         $this->actingAs($user)
             ->get('/applicant/history')
             ->assertOk()
-            ->assertSee("Applicant's History")
-            ->assertSee('Current and earlier applications')
-            ->assertSee('No application yet');
+            ->assertSee('Receipts &amp; activity', false)
+            ->assertDontSee('All your applications')
+            ->assertSee('No receipts or activity yet');
     }
 
     public function test_requirements_empty_state_explains_its_version_boundary_and_links_to_application(): void
@@ -75,8 +75,8 @@ class ApplicantWorkspaceTest extends TestCase
         $this->actingAs($user)
             ->get('/applicant/requirements')
             ->assertOk()
-            ->assertSee('Requirements are not available yet')
-            ->assertSee('Open application')
+            ->assertSee('Your documents appear after you submit')
+            ->assertSee('Open my application')
             ->assertSee(Application::getUrl(), false);
     }
 
@@ -88,8 +88,8 @@ class ApplicantWorkspaceTest extends TestCase
         $this->actingAs($user)
             ->get('/applicant/requirements')
             ->assertOk()
-            ->assertSee('Requirements are not available yet')
-            ->assertSee('Open application');
+            ->assertSee('Your documents appear after you submit')
+            ->assertSee('Open my application');
     }
 
     public function test_application_navigation_follows_the_owned_current_case_without_opening_an_empty_form(): void
@@ -119,7 +119,7 @@ class ApplicantWorkspaceTest extends TestCase
             $application->forceFill(['application_state' => $state])->save();
             $expected = in_array($state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true)
                 ? Application::getUrl(['application' => $application->id])
-                : Requirements::getUrl(['application' => $application->id]);
+                : Dashboard::getUrl();
             $this->assertSame($expected, Application::getNavigationUrl());
             $this->get('/applicant')->assertOk()->assertSee('href="'.$expected.'"', false);
         }
@@ -159,7 +159,7 @@ class ApplicantWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('APP-2026-TEST-001')
             ->assertSee('Submitted')
-            ->assertSee('Requirements')
+            ->assertSee('Documents')
             ->assertSee('Enrollment clearance')
             ->assertDontSee('Preliminary copies')
             ->assertDontSee('Student Record Created');
@@ -167,9 +167,9 @@ class ApplicantWorkspaceTest extends TestCase
         $this->actingAs($user)
             ->get('/applicant/requirements')
             ->assertOk()
-            ->assertSee('Review copies')
-            ->assertSee('Physical credentials are checked after admission.')
-            ->assertDontSee('Registrar enrollment clearance')
+            ->assertSee('Copies you uploaded')
+            ->assertSee('After admission')
+            ->assertSee('Your receipt keeps the instructions you were given when you submitted.')
             ->assertSee('Form 138 or equivalent')
             ->assertDontSee('Blocks Handover');
 
@@ -177,10 +177,10 @@ class ApplicantWorkspaceTest extends TestCase
 
         $this->get('/applicant/requirements')
             ->assertOk()
-            ->assertSee('Review copies')
+            ->assertSee('Copies you uploaded')
             ->assertSee('Registrar enrollment clearance')
-            ->assertSee('The Registrar checks your physical credentials')
-            ->assertSee('Awaiting current Registrar clearance');
+            ->assertSee('The Registrar is reviewing your papers for enrollment clearance.')
+            ->assertSee('Pending');
     }
 
     private function applicant(): User

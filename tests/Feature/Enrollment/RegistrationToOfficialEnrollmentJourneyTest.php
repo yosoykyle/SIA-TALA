@@ -1457,7 +1457,8 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
 
         Livewire::actingAs($application->user->fresh())
             ->test(ApplicantDashboard::class)
-            ->assertActionVisible('openEnrollment');
+            ->assertSee('Open enrollment')
+            ->assertSee(ApplicantEnrollment::getUrl(panel: 'applicant'));
 
         Livewire::actingAs($application->user->fresh())
             ->test(ApplicantEnrollment::class)

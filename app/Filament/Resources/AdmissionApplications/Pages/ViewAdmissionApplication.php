@@ -39,6 +39,7 @@ use App\Models\Term;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\AdmissionEvidenceViewer;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
@@ -759,14 +760,13 @@ class ViewAdmissionApplication extends ViewRecord
                                 ->placeholder('Not reviewed yet')
                                 ->live(),
                             Actions::make([
-                                Action::make('viewCopy'.$evidence->id)
+                                AdmissionEvidenceViewer::configure(Action::make('viewCopy'.$evidence->id)
                                     ->label('View copy')->icon('heroicon-o-eye')->color('gray')->link()
-                                    ->url(route('admissions.evidence.view', ['evidence' => $evidence->id]))
-                                    ->openUrlInNewTab(),
+                                    ->visible(AdmissionEvidenceViewer::canView($evidence)),
+                                    fn (): DocumentEvidence => $evidence, 'Private applicant evidence for authorized Registrar review. If your browser cannot display the file, download it below.'),
                                 Action::make('downloadCopy'.$evidence->id)
                                     ->label('Download')->icon('heroicon-o-arrow-down-tray')->color('gray')->link()
-                                    ->url(route('admissions.evidence.download', ['evidence' => $evidence->id]))
-                                    ->openUrlInNewTab(),
+                                    ->url(route('admissions.evidence.download', ['evidence' => $evidence->id])),
                             ])->verticalAlignment('center')->columnSpan(['default' => 1, 'md' => 4]),
                             Textarea::make('reason')
                                 ->label('Remarks')
@@ -923,15 +923,23 @@ class ViewAdmissionApplication extends ViewRecord
                             ->visible(fn (Get $get): bool => (bool) $get('for_correction'))
                             ->grow(false),
                         Actions::make([
-                            Action::make('openCopy'.$evidence->id)
-                                ->label('Open')
+                            AdmissionEvidenceViewer::configure(Action::make('openCopy'.$evidence->id)
+                                ->label('View')
                                 ->button()
                                 ->size(Size::Medium)
                                 ->color('gray')
-                                ->icon('heroicon-o-arrow-top-right-on-square')
+                                ->icon('heroicon-o-eye')
                                 ->extraAttributes(['class' => 'justify-center whitespace-nowrap'])
-                                ->url(route('admissions.evidence.view', ['evidence' => $evidence->id]))
-                                ->openUrlInNewTab(),
+                                ->visible(AdmissionEvidenceViewer::canView($evidence)),
+                                fn (): DocumentEvidence => $evidence, 'Private applicant evidence for authorized Registrar review. If your browser cannot display the file, download it below.'),
+                            Action::make('downloadCopy'.$evidence->id)
+                                ->label('Download')
+                                ->button()
+                                ->size(Size::Medium)
+                                ->color('gray')
+                                ->icon('heroicon-o-arrow-down-tray')
+                                ->url(route('admissions.evidence.download', ['evidence' => $evidence->id]))
+                                ->visible(! AdmissionEvidenceViewer::canView($evidence)),
                             Action::make('markForCorrection'.$evidence->id)
                                 ->label('For correction')
                                 ->color('warning')
@@ -1694,7 +1702,7 @@ class ViewAdmissionApplication extends ViewRecord
         if ($requirements === null) {
             $blockers[] = 'Submitted requirement version unavailable: restore the source before recording Admitted.';
         } else {
-            foreach ($requirements->where('due_stage', AdmissionRequirement::DuePreliminaryReview) as $requirement) {
+            foreach ($requirements->filter(fn (AdmissionRequirement $requirement): bool => $requirement->requiresPreliminaryUpload()) as $requirement) {
                 $evidence = $application->evidenceVersions->where('admission_requirement_id', $requirement->id)->sortByDesc('id')->first();
                 $review = $evidence?->preliminaryReviews->first(fn (PreliminaryEvidenceReview $review): bool => $review->successor === null);
                 if ($review?->result !== PreliminaryEvidenceReview::ResultAccepted) {

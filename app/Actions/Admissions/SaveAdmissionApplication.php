@@ -11,6 +11,7 @@ use App\Models\ApplicationCorrectionRequest;
 use App\Models\DocumentEvidence;
 use App\Models\Program;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\AssistedDraftApplicantQuery;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -97,6 +98,15 @@ class SaveAdmissionApplication
 
                 if ($lockedApplication instanceof AdmissionApplication && $lockedApplication->current_submission_version_id !== $expectedSubmissionVersionId) {
                     throw ValidationException::withMessages(['application_state' => 'The submitted source changed. Reload the current application before saving changes.']);
+                }
+                if ($lockedApplication instanceof AdmissionApplication) {
+                    $lockedApplication->setRelation('admissionCycle', $lockedCycle);
+                    $deadline = app(AdmissionDeadlineStatus::class)->for($lockedApplication);
+                    if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
+                        throw ValidationException::withMessages([
+                            'application_state' => $deadline['reason'] ?? 'The admission period has ended. This application is closed and can no longer be edited.',
+                        ]);
+                    }
                 }
                 if ($typeCorrectionCommit && (! $lockedApplication instanceof AdmissionApplication
                     || $lockedApplication->application_state !== AdmissionApplication::StateActionNeeded)) {
@@ -329,6 +339,9 @@ class SaveAdmissionApplication
         $submissionDeclarations = ['privacy_acknowledged', 'accuracy_declared'];
         if (array_intersect($allowedFields, ['gender', 'civil_status']) !== []) {
             $submissionDeclarations[] = 'optional_identity_consent';
+        }
+        if (in_array('lrn', $allowedFields, true)) {
+            $submissionDeclarations[] = 'lrn_availability';
         }
         $unscoped = array_values(array_diff($keys, $allowedFields, $submissionDeclarations));
 

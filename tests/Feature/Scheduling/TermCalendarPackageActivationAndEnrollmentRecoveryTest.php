@@ -364,10 +364,10 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
         // Case A: No calendar package exists yet
         Livewire::actingAs($application->user)
             ->test(ApplicantDashboard::class)
-            ->assertSee('You are admitted and cleared by the Registrar for enrollment.')
+            ->assertSee('You are ready for enrollment')
             ->assertSee('Enrollment has not opened yet. The official academic calendar package is being prepared by the Registrar.')
             ->assertSee('Enrollment has not opened yet.')
-            ->assertActionDoesNotExist('startRegistration')->assertActionVisible('openEnrollment')
+            ->assertActionDoesNotExist('startRegistration')->assertSee('See enrollment details')
             ->assertDontSee('Click Start enrollment to begin your Registration Case.');
 
         // Case B: Active package exists with upcoming enrollment window
@@ -384,7 +384,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
         Livewire::actingAs($application->user)
             ->test(ApplicantDashboard::class)
             ->assertSee('Enrollment will open on')
-            ->assertActionDoesNotExist('startRegistration')->assertActionVisible('openEnrollment')
+            ->assertActionDoesNotExist('startRegistration')->assertSee('See enrollment details')
             ->assertDontSee('Click Start enrollment to begin your Registration Case.');
 
         // Case C: Enrollment window is closed
@@ -397,7 +397,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
             ->test(ApplicantDashboard::class)
             ->assertSee('Ordinary enrollment for this Term closed on')
             ->assertSee('Contact the Registrar if you require late-enrollment assistance.')
-            ->assertActionDoesNotExist('startRegistration')->assertActionVisible('openEnrollment')
+            ->assertActionDoesNotExist('startRegistration')->assertSee('See enrollment details')
             ->assertDontSee('Click Start enrollment to begin your Registration Case.');
 
         // Case D: Enrollment window is currently open
@@ -410,7 +410,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
             ->test(ApplicantDashboard::class)
             ->assertSee('Enrollment is open.')
             ->assertSee('Enrollment is open. Open Enrollment to prepare your subjects.')
-            ->assertActionVisible('openEnrollment');
+            ->assertSee('You can now enroll')->assertSee('Open enrollment');
 
         Livewire::actingAs($application->user)->test(ApplicantEnrollment::class)->assertActionVisible('startRegistration');
     }

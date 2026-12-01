@@ -270,7 +270,7 @@ class RegistrationNotificationLedger
                 actionLabel: $content['action_label'],
                 actionUrl: $recipient->hasRole('student')
                     ? route('filament.student.pages.enrollment')
-                    : route('filament.applicant.pages.dashboard'),
+                    : route('filament.applicant.pages.enrollment'),
             ));
         } catch (Throwable $exception) {
             $event->update([

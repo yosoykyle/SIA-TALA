@@ -217,9 +217,9 @@ class AssistedAdmissionApplication extends ApplicantApplication
                     Textarea::make('assistance_reason')
                         ->label('Reason for assistance')
                         ->placeholder('e.g. In-person desk intake at Admissions Office due to lack of stable home internet.')
-                        ->helperText('Explain why Registrar assistance is needed to prepare this Draft. Required before application sections can be edited or saved.')
+                        ->helperText('Explain why Registrar assistance is needed to prepare this Draft. The application steps unlock automatically once a reason is entered.')
                         ->required()
-                        ->live(onBlur: true)
+                        ->live(debounce: 300)
                         ->maxLength(1000),
                     Section::make('Supporting references (optional)')
                         ->description('Existing office or authority references may be recorded here as optional supporting details.')
@@ -233,7 +233,7 @@ class AssistedAdmissionApplication extends ApplicantApplication
                                 ->helperText('Optional reference to an existing office directive, ticket, or authorization.')
                                 ->maxLength(255),
                             TextInput::make('assistance_evidence_reference')
-                                ->label('Office evidence reference')
+                                ->label('Office evidence reference (optional)')
                                 ->placeholder('e.g. Physical intake form #2026-A12')
                                 ->helperText('Optional reference to retained office-held documents. Do not enter private document content.')
                                 ->maxLength(255),
@@ -264,6 +264,7 @@ class AssistedAdmissionApplication extends ApplicantApplication
     {
         return [
             ...parent::initialState(),
+            'program_id' => null,
             'email' => $this->applicationOwner()?->email,
             'assistance_reason' => null,
             'assistance_authority_reference' => null,

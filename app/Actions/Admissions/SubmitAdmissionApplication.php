@@ -13,6 +13,7 @@ use App\Models\ApplicationSubmissionVersion;
 use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Support\AdmissionApplicationReference;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -77,6 +78,14 @@ class SubmitAdmissionApplication
             }
 
             $cycle = AdmissionCycle::query()->lockForUpdate()->findOrFail($locked->admission_cycle_id);
+            $locked->setRelation('admissionCycle', $cycle);
+            $deadline = app(AdmissionDeadlineStatus::class)->for($locked);
+            if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
+                throw ValidationException::withMessages([
+                    'application_state' => $deadline['reason'] ?? 'The admission period has ended. This application is closed and can no longer be submitted.',
+                ]);
+            }
+
             $firstSubmission = $locked->current_submission_version_id === null;
             $submittedEdit = $locked->allowsSubmittedEdit();
 

@@ -36,7 +36,7 @@ function receiptPreview(host) {
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         request = loadingTask = renderTask = objectUrl = observer = null;
         pages.replaceChildren();
-        message('Loading receipt…');
+        message(host.dataset.proofLoading || 'Loading document…');
         openPreviews.delete(api);
     }
 
@@ -47,7 +47,7 @@ function receiptPreview(host) {
         const current = ++generation;
         const isCurrent = () => active && generation === current;
         request = new AbortController();
-        message('Loading receipt…');
+        message(host.dataset.proofLoading || 'Loading document…');
 
         try {
             const response = await fetch(host.dataset.proofUrl, {
@@ -62,10 +62,10 @@ function receiptPreview(host) {
 
             if (['image/jpeg', 'image/png'].includes(mime)) {
                 const image = document.createElement('img');
-                image.alt = 'Submitted payment receipt';
+                image.alt = host.dataset.proofTitle || 'Document preview';
                 objectUrl = URL.createObjectURL(file);
                 image.onload = () => { if (isCurrent()) message(''); };
-                image.onerror = () => { if (isCurrent()) message('Unable to display this receipt. Download it below.'); };
+                image.onerror = () => { if (isCurrent()) message('Unable to display this file. Download it below.'); };
                 image.src = objectUrl;
                 pages.append(image);
                 return;
@@ -149,14 +149,14 @@ function receiptPreview(host) {
                 clearTimeout(resizeTimer);
                 resizeTimer = setTimeout(() => {
                     render().catch(() => {
-                        if (isCurrent()) message('Unable to display this receipt. Download it below.');
+                        if (isCurrent()) message('Unable to display this file. Download it below.');
                     });
                 }, 150);
             });
             observer.observe(pages);
         } catch (error) {
             if (isCurrent() && error.name !== 'AbortError') {
-                message('Unable to display this receipt. Download it below.');
+                message('Unable to display this file. Download it below.');
             }
         }
     }

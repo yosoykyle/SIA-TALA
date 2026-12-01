@@ -2,7 +2,10 @@
 
 namespace App\Filament\Applicant\Pages;
 
+use App\Models\AdmissionApplication;
+use App\Models\AdmissionApplicationEvent;
 use Illuminate\Contracts\View\View;
+use Illuminate\Support\Facades\Auth;
 
 /**
  * Applicant's own application details, receipts and history, reached from the account menu (#61 F97).
@@ -16,7 +19,7 @@ class ApplicationHistory extends Dashboard
     public function getBreadcrumbs(): array
     {
         return [
-            Dashboard::getUrl(panel: 'applicant') => 'Home',
+            Dashboard::getUrl(panel: 'applicant') => 'Application status',
             $this->getTitle(),
         ];
     }
@@ -31,27 +34,57 @@ class ApplicationHistory extends Dashboard
 
     public static function getNavigationLabel(): string
     {
-        return "Applicant's History";
+        return 'Receipts & activity';
     }
 
     public function getTitle(): string
     {
-        return "Applicant's History";
+        return 'Receipts & activity';
     }
 
     public function getHeading(): string
     {
-        return "Applicant's History";
+        return 'Receipts & activity';
     }
 
     public function getSubheading(): string
     {
-        return 'Your application details, receipts and what has happened so far.';
+        return 'Proof of what you submitted, and everything that has happened since.';
     }
 
     public function getHeader(): ?View
     {
         return null;
+    }
+
+    /** Plain-language label for a recorded application event; unknown types fall back to their headline. */
+    public function eventLabel(string $eventType): string
+    {
+        return match ($eventType) {
+            AdmissionApplicationEvent::TypeSubmitted => 'Application submitted',
+            AdmissionApplicationEvent::TypeSubmittedEdited => 'Submitted application updated',
+            AdmissionApplicationEvent::TypeReviewStarted => 'Registrar started the review',
+            AdmissionApplicationEvent::TypeCorrectionRequested => 'Registrar requested a correction',
+            AdmissionApplicationEvent::TypeResubmitted => 'Correction resubmitted',
+            AdmissionApplicationEvent::TypeWithdrawn => 'Application withdrawn',
+            AdmissionApplicationEvent::TypeReopened => 'Application reopened',
+            AdmissionApplicationEvent::TypeDecisionRecorded => 'Admission decision recorded',
+            AdmissionApplicationEvent::TypeCredentialResultRecorded => 'School paper checked',
+            AdmissionApplicationEvent::TypeEnrollmentClearanceRecorded => 'Enrollment clearance recorded',
+            AdmissionApplicationEvent::TypeReadinessBecameTrue => 'Ready for enrollment',
+            AdmissionApplicationEvent::TypeReadinessBecameFalse => 'No longer ready for enrollment',
+            AdmissionApplicationEvent::TypeProcessRemarkSent => 'Message from the Registrar',
+            AdmissionApplicationEvent::TypeDeadlineExtended => 'Deadline extended',
+            default => str($eventType)->headline()->toString(),
+        };
+    }
+
+    public function applicationCount(): int
+    {
+        return $this->requestCache['applicationCount'] ??= AdmissionApplication::query()
+            ->canonical()
+            ->where('user_id', Auth::id())
+            ->count();
     }
 
     /**

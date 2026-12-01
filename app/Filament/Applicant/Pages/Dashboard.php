@@ -12,6 +12,7 @@ use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionRequirement;
 use App\Models\ApplicationCorrectionRequest;
+use App\Models\DocumentEvidence;
 use App\Models\Enrollment;
 use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
@@ -21,6 +22,7 @@ use App\Models\RegistrationProposalVersion;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\AdmissionEvidenceViewer;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -31,7 +33,6 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Table;
-use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -50,30 +51,13 @@ class Dashboard extends BaseDashboard implements HasTable
 
     public function getTitle(): string
     {
-        return 'Applicant Home';
-    }
-
-    public function mount(): void
-    {
-        if ($this->shouldShowHomeNoticeModal()) {
-            $this->dispatch('open-modal', id: 'applicant-home-notice');
-        }
+        return 'Application status';
     }
 
     protected function getHeaderActions(): array
     {
-        return [
-            Action::make('openEnrollment')
-                ->label('Open enrollment')
-                ->icon('heroicon-o-academic-cap')
-                ->url(fn (): string => \App\Filament\Applicant\Pages\Enrollment::getUrl())
-                ->visible(function (): bool {
-                    $application = $this->currentApplication();
-
-                    return $this->registrationCase() instanceof Enrollment
-                        || ($application instanceof AdmissionApplication && app(ReadyApplicantProjectionQuery::class)->forApplication($application)['ready']);
-                }),
-        ];
+        // #94: Open enrollment now lives in the Home task card as its single primary action.
+        return [];
     }
 
     public function resendFailedNotificationAction(): Action
@@ -86,7 +70,7 @@ class Dashboard extends BaseDashboard implements HasTable
             ->modalWidth(Width::Large)
             ->stickyModalHeader()
             ->stickyModalFooter()
-            ->modalDescription('This retries only the latest failed admissions email. Your authoritative Application state will not change.')
+            ->modalDescription('This sends the latest admissions email again. Your application status will not change.')
             ->visible(fn (): bool => $this->failedNotification() instanceof OperationalEvent)
             ->action(function (): void {
                 $actor = Auth::user();
@@ -99,7 +83,7 @@ class Dashboard extends BaseDashboard implements HasTable
                     ->body('Your Application state was unchanged. Check your email or return here if delivery fails again.')
                     ->success()
                     ->send();
-                $this->redirect(self::getUrl());
+                $this->redirect(self::getUrl($this->sourceApplicationId !== null ? ['application' => $this->sourceApplicationId] : []));
             });
     }
 
@@ -109,7 +93,7 @@ class Dashboard extends BaseDashboard implements HasTable
             ->label('Withdraw application')
             ->icon('heroicon-o-archive-box-x-mark')
             ->color('danger')
-            ->outlined()
+            ->link()
             ->requiresConfirmation()
             ->modalWidth(Width::TwoExtraLarge)
             ->stickyModalHeader()
@@ -133,7 +117,7 @@ class Dashboard extends BaseDashboard implements HasTable
                         filled($data['reason'] ?? null) ? (string) $data['reason'] : null,
                     );
                     Notification::make()->title('Application withdrawn')->success()->send();
-                    $this->redirect(self::getUrl());
+                    $this->redirect(self::getUrl($this->sourceApplicationId !== null ? ['application' => $this->sourceApplicationId] : []));
                 } catch (ValidationException $exception) {
                     Notification::make()
                         ->title('Application cannot be withdrawn')
@@ -172,9 +156,9 @@ class Dashboard extends BaseDashboard implements HasTable
                 TextColumn::make('application_state')
                     ->label('State')
                     ->badge()
-                    ->formatStateUsing(fn (string $state): string => str($state)->headline()->toString())
+                    ->formatStateUsing(fn (string $state, AdmissionApplication $record): string => $this->homeStatusLabel($record))
                     ->color(fn (AdmissionApplication $record): string|array => $this->homeStatusColor($record)),
-                TextColumn::make('updated_at')->label('Last activity')->dateTime()->sortable(),
+                TextColumn::make('updated_at')->label('Last activity')->dateTime('M j, Y, g:i A', config('app.display_timezone'))->sortable(),
             ])
             ->stackedOnMobile()
             ->extraAttributes(['class' => 'tala-applicant-history-table'])
@@ -189,7 +173,16 @@ class Dashboard extends BaseDashboard implements HasTable
                     ->visible(fn (AdmissionApplication $record): bool => in_array($record->application_state, [
                         AdmissionApplication::StateDraft,
                         AdmissionApplication::StateActionNeeded,
-                    ], true)),
+                    ], true) && $this->deadlineStatus($record)['status'] !== AdmissionDeadlineStatus::Closed),
+                Action::make('receipt')
+                    ->label('View receipt')
+                    ->icon('heroicon-o-document-text')
+                    ->color('gray')
+                    ->url(fn (AdmissionApplication $record): string => SubmissionReceipt::getUrl([
+                        'application' => $record->id,
+                        'version' => $record->current_submission_version_id,
+                    ], panel: 'applicant'))
+                    ->visible(fn (AdmissionApplication $record): bool => $record->current_submission_version_id !== null),
                 Action::make('acknowledgment')
                     ->label('Acknowledgment')
                     ->icon('heroicon-o-printer')
@@ -206,15 +199,27 @@ class Dashboard extends BaseDashboard implements HasTable
             ->emptyStateDescription(fn (): string => filled($this->getTableSearch()) ? 'Try another reference or clear the search.' : 'Start one application while a published Admission Cycle is open.');
     }
 
+    /**
+     * Per-request memo for the heavy lookups Home reads many times in one render (#94 bug hunt); never serialized by Livewire.
+     *
+     * @var array<string, mixed>
+     */
+    protected array $requestCache = [];
+
     public function currentApplication(): ?AdmissionApplication
     {
+        if (array_key_exists('currentApplication', $this->requestCache)) {
+            return $this->requestCache['currentApplication'];
+        }
+
         $query = AdmissionApplication::query()
             ->canonical()
             ->with([
-                'admissionCycle',
+                'admissionCycle.term',
                 'program',
                 'currentSubmissionVersion.requirementSet.requirements',
                 'submissionVersions.requirementSet',
+                'evidenceVersions.admissionRequirement',
                 'evidenceVersions.preliminaryReviews',
                 'credentialResults.requirement',
                 'correctionRequests.items',
@@ -223,7 +228,7 @@ class Dashboard extends BaseDashboard implements HasTable
             ])
             ->where('user_id', Auth::id());
 
-        return $this->sourceApplicationId !== null
+        return $this->requestCache['currentApplication'] = $this->sourceApplicationId !== null
             ? $query->findOrFail($this->sourceApplicationId)
             : $query->latest('updated_at')->first();
     }
@@ -235,11 +240,18 @@ class Dashboard extends BaseDashboard implements HasTable
             return null;
         }
 
-        return Enrollment::query()
+        if (array_key_exists('registrationCase', $this->requestCache)) {
+            return $this->requestCache['registrationCase'];
+        }
+
+        return $this->requestCache['registrationCase'] = Enrollment::query()
             ->with(['currentProposalVersion.items.section', 'currentProposalVersion.confirmation', 'termAccount'])
             ->where('admission_application_id', $application->id)
             ->where('credential_user_id', $application->user_id)
             ->where('term_id', $application->term_id)
+            ->whereNull('cancelled_at')
+            ->whereIn('canonical_outcome', [Enrollment::OutcomeInProgress, Enrollment::OutcomeOfficiallyEnrolled])
+            ->latest('id')
             ->first();
     }
 
@@ -270,7 +282,286 @@ class Dashboard extends BaseDashboard implements HasTable
     /** @return array<string, mixed> */
     public function readinessProjection(AdmissionApplication $application): array
     {
-        return app(ReadyApplicantProjectionQuery::class)->forApplication($application);
+        return $this->requestCache['readiness.'.$application->id] ??= app(ReadyApplicantProjectionQuery::class)->forApplication($application);
+    }
+
+    /**
+     * The status banner's headline, sentence, badge and single permitted action (or waiting reason) for the current state.
+     *
+     * @return array{title: string, body: string, tone: string, badge: string, badgeColor: string, action: ?array{label: string, url: string}, open: bool}
+     */
+    public function nextPrompt(?AdmissionApplication $application): array
+    {
+        if (! $application instanceof AdmissionApplication) {
+            return $this->admissionsAreOpen()
+                ? ['title' => 'Start your application', 'body' => 'It takes about 15 minutes. Your answers are saved after each step, so you can finish later.', 'tone' => 'neutral', 'badge' => 'Your turn', 'badgeColor' => 'warning', 'action' => ['label' => 'Start my application', 'url' => Application::getUrl(panel: 'applicant')], 'open' => true]
+                : ['title' => 'Applications are closed right now', 'body' => 'Check the school home page for the next admission period. Your account stays ready.', 'tone' => 'neutral', 'badge' => 'Closed', 'badgeColor' => 'gray', 'action' => null, 'open' => false];
+        }
+
+        $deadline = $this->deadlineStatus($application);
+        $finalNotice = $this->finalNotice($application);
+        if ($finalNotice !== null) {
+            if ($deadline['status'] === AdmissionDeadlineStatus::Expired
+                && $deadline['kind'] === AdmissionDeadlineStatus::KindPayment
+                && $this->registrationCase()?->canonical_outcome === Enrollment::OutcomeInProgress) {
+                return [
+                    'title' => $finalNotice['title'],
+                    'body' => $finalNotice['body'].' Your open enrollment stays accessible to view your assessment or submit late payment proof.',
+                    'tone' => 'warning',
+                    'badge' => 'Expired',
+                    'badgeColor' => 'warning',
+                    'action' => ['label' => 'Open enrollment', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')],
+                    'open' => true,
+                ];
+            }
+
+            return match (true) {
+                $finalNotice['tone'] === 'danger' => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'danger', 'badge' => 'Final', 'badgeColor' => 'danger', 'action' => null, 'open' => false],
+                $deadline['status'] === AdmissionDeadlineStatus::Expired => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'warning', 'badge' => 'Expired', 'badgeColor' => 'warning', 'action' => null, 'open' => false],
+                default => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'warning', 'badge' => 'Closed', 'badgeColor' => 'gray', 'action' => null, 'open' => false],
+            };
+        }
+
+        if ($application->application_state === AdmissionApplication::StateWithdrawn) {
+            return ['title' => 'Application withdrawn', 'body' => $this->statusExplanation($application), 'tone' => 'neutral', 'badge' => 'Withdrawn', 'badgeColor' => 'gray', 'action' => null, 'open' => false];
+        }
+
+        if ($application->application_state === AdmissionApplication::StateAdmitted) {
+            $clearance = $this->readinessProjection($application)['clearance_result'] ?? null;
+
+            if ($clearance === 'ActionNeeded') {
+                return ['title' => 'The Registrar needs something before enrollment', 'body' => $this->statusExplanation($application), 'tone' => 'warning', 'badge' => 'Action needed', 'badgeColor' => 'warning', 'action' => null, 'open' => false];
+            }
+
+            if ($this->canOpenEnrollment($application)) {
+                $windowOpen = $this->registrationCase() instanceof Enrollment || (bool) ($this->enrollmentAvailability($application)['available'] ?? false);
+
+                return $windowOpen
+                    ? ['title' => 'You can now enroll', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'Your turn', 'badgeColor' => 'success', 'action' => ['label' => 'Open enrollment', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => true]
+                    : ['title' => 'You are ready for enrollment', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'On track', 'badgeColor' => 'success', 'action' => ['label' => 'See enrollment details', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => false];
+            }
+
+            return [
+                'title' => 'Bring your papers to the Registrar',
+                'body' => "You are admitted. Bring the papers listed below to the Registrar's office so your enrollment clearance can be completed.",
+                'tone' => 'warning',
+                'badge' => 'In person',
+                'badgeColor' => 'warning',
+                'action' => ['label' => 'Open documents', 'url' => Requirements::getUrl(['application' => $application->id], panel: 'applicant')],
+                'open' => false,
+            ];
+        }
+
+        $formUrl = Application::getUrl(['application' => $application->id], panel: 'applicant');
+        $flaggedCopies = $application->application_state === AdmissionApplication::StateSubmitted
+            ? $this->copiesNeedingAction($application)
+            : [];
+
+        return match (true) {
+            $application->application_state === AdmissionApplication::StateDraft && app(ReadyApplicantProjectionQuery::class)->draftCycleIsOpen($application) => ['title' => 'Finish your application', 'body' => 'Your answers are saved. Complete the remaining steps and submit before applications close.', 'tone' => 'neutral', 'badge' => 'Your turn', 'badgeColor' => 'warning', 'action' => ['label' => 'Continue my application', 'url' => $formUrl], 'open' => true],
+            $application->application_state === AdmissionApplication::StateDraft => ['title' => 'This admission period has closed', 'body' => $this->nextAction($application), 'tone' => 'neutral', 'badge' => 'Closed', 'badgeColor' => 'gray', 'action' => ['label' => 'Look at my draft', 'url' => $formUrl], 'open' => false],
+            $application->application_state === AdmissionApplication::StateActionNeeded => ['title' => 'Your application needs a correction', 'body' => 'Open your application, change only the marked parts, and send it back to the Registrar.', 'tone' => 'warning', 'badge' => 'Your turn', 'badgeColor' => 'warning', 'action' => ['label' => 'Fix my application', 'url' => $formUrl], 'open' => true],
+            $application->allowsSubmittedEdit() && ! in_array($deadline['status'], [AdmissionDeadlineStatus::Closed, AdmissionDeadlineStatus::Expired], true) => ['title' => 'Your application is with the Registrar', 'body' => 'Review has not started yet, so you can still change your answers or copies.', 'tone' => 'neutral', 'badge' => 'Submitted', 'badgeColor' => 'gray', 'action' => ['label' => 'Change my answers', 'url' => $formUrl], 'open' => false],
+            $flaggedCopies !== [] => ['title' => 'A copy needs attention', 'body' => 'The Registrar marked '.implode(', ', $flaggedCopies).' for correction. You can upload a replacement once the Registrar sends the correction request.', 'tone' => 'warning', 'badge' => 'Under review', 'badgeColor' => 'warning', 'action' => null, 'open' => false],
+            default => ['title' => 'The Registrar is reviewing your application', 'body' => $this->statusExplanation($application), 'tone' => 'neutral', 'badge' => 'Under review', 'badgeColor' => 'gray', 'action' => null, 'open' => false],
+        };
+    }
+
+    public function todoCount(?AdmissionApplication $application): int
+    {
+        return (int) ($this->nextPrompt($application)['open'] && $this->nextPrompt($application)['action'] !== null);
+    }
+
+    /** Opens an Applicant-owned copy in the shared document viewer sheet. */
+    public function viewEvidenceAction(): Action
+    {
+        $resolveEvidence = function (array $arguments): ?DocumentEvidence {
+            $evidenceId = (int) ($arguments['evidence'] ?? 0);
+            $loaded = $this->currentApplication()?->evidenceVersions->firstWhere('id', $evidenceId);
+
+            if ($loaded instanceof DocumentEvidence) {
+                return $loaded;
+            }
+
+            return DocumentEvidence::query()
+                ->with('admissionRequirement')
+                ->whereKey($evidenceId)
+                ->whereHas('admissionApplication', fn (Builder $query): Builder => $query->where('user_id', Auth::id()))
+                ->first();
+        };
+
+        return AdmissionEvidenceViewer::privateCopyName(
+            AdmissionEvidenceViewer::configure(Action::make('viewEvidence')->label('View')->link()->size('sm')->icon('heroicon-m-eye'), $resolveEvidence),
+            $resolveEvidence,
+        );
+    }
+
+    /**
+     * Who is applying, as the Registrar will see it: admission qualification and, for minors, the guardian on file.
+     *
+     * @return array{qualification: ?string, isMinor: bool, guardian: ?string, priorCollege: ?string}
+     */
+    public function applicantProfileFacts(?AdmissionApplication $application): array
+    {
+        if (! $application instanceof AdmissionApplication) {
+            return ['qualification' => null, 'isMinor' => false, 'guardian' => null, 'priorCollege' => null];
+        }
+
+        $qualification = filled($application->credential_basis) && filled($application->application_path)
+            ? (AdmissionApplication::admissionQualificationOptions($application->application_path)[$application->credential_basis] ?? null)
+            : null;
+        $tz = (string) config('app.display_timezone');
+        $isMinor = $application->birth_date !== null
+            && Carbon::parse($application->birth_date->toDateString(), $tz)->diffInYears(Carbon::today($tz)) < 18;
+
+        return [
+            'qualification' => $qualification,
+            'isMinor' => $isMinor,
+            'guardian' => filled($application->guardian_full_name)
+                ? trim($application->guardian_full_name.(filled($application->guardian_relationship) ? ' ('.$application->guardian_relationship.')' : ''))
+                : null,
+            'priorCollege' => $application->application_path === AdmissionApplication::PathTransferee && filled($application->prior_school_name)
+                ? $application->prior_school_name
+                : null,
+        ];
+    }
+
+    /**
+     * Real dates for the calendar leaves: upcoming first (nearest first), then past ones, at most four.
+     *
+     * @return list<array{label: string, at: CarbonInterface, past: bool}>
+     */
+    public function dateLeaves(?AdmissionApplication $application): array
+    {
+        $cycle = $application?->admissionCycle;
+        if (! $application instanceof AdmissionApplication || $cycle === null) {
+            return [];
+        }
+
+        $correction = $application->correctionRequests->where('state', ApplicationCorrectionRequest::StateActive)->sortByDesc('sequence')->first();
+        $deadlines = app(AdmissionDeadlineStatus::class);
+
+        $dates = collect([
+            $correction?->due_at ? ['label' => 'Correction due', 'at' => $correction->due_at] : null,
+            $cycle->opens_at ? ['label' => 'Applications open', 'at' => $cycle->opens_at] : null,
+            $cycle->closes_at ? ['label' => 'Applications close', 'at' => $cycle->closes_at] : null,
+            ($papers = $deadlines->requirementsDeadline($application)) ? ['label' => 'Bring your papers by', 'at' => $papers] : null,
+            ($payment = $deadlines->paymentDeadline($application)) ? ['label' => 'Enrollment payment due', 'at' => $payment] : null,
+            $cycle->period_ends_at ? ['label' => 'Admission period ends', 'at' => $cycle->period_ends_at] : null,
+        ])->filter()->map(fn (array $date): array => [...$date, 'past' => $date['at']->isPast()]);
+
+        return $dates->where('past', false)->sortBy(fn (array $date): int => $date['at']->getTimestamp())
+            ->concat($dates->where('past', true)->sortByDesc(fn (array $date): int => $date['at']->getTimestamp()))
+            ->take(4)
+            ->values()
+            ->all();
+    }
+
+    /**
+     * One illustration icon and tone per application state for the status banner.
+     *
+     * @return array{icon: string, tone: string}
+     */
+    public function statusVisual(?AdmissionApplication $application): array
+    {
+        if (! $application instanceof AdmissionApplication) {
+            return $this->admissionsAreOpen()
+                ? ['icon' => 'heroicon-o-sparkles', 'tone' => 'brand']
+                : ['icon' => 'heroicon-o-lock-closed', 'tone' => 'neutral'];
+        }
+
+        $deadline = $this->deadlineStatus($application)['status'];
+
+        return match (true) {
+            $application->application_state === AdmissionApplication::StateNotAdmitted => ['icon' => 'heroicon-o-x-circle', 'tone' => 'danger'],
+            $deadline === AdmissionDeadlineStatus::Closed => ['icon' => 'heroicon-o-lock-closed', 'tone' => 'warning'],
+            $deadline === AdmissionDeadlineStatus::Expired => ['icon' => 'heroicon-o-clock', 'tone' => 'warning'],
+            $application->application_state === AdmissionApplication::StateWithdrawn => ['icon' => 'heroicon-o-archive-box', 'tone' => 'neutral'],
+            $application->application_state === AdmissionApplication::StateActionNeeded => ['icon' => 'heroicon-o-exclamation-triangle', 'tone' => 'warning'],
+            $this->canOpenEnrollment($application) => ['icon' => 'heroicon-o-academic-cap', 'tone' => 'success'],
+            $application->application_state === AdmissionApplication::StateAdmitted => ['icon' => 'heroicon-o-clipboard-document-check', 'tone' => 'warning'],
+            $application->application_state === AdmissionApplication::StateSubmitted && $this->copiesNeedingAction($application) !== [] => ['icon' => 'heroicon-o-magnifying-glass', 'tone' => 'warning'],
+            $application->application_state === AdmissionApplication::StateSubmitted => ['icon' => $application->reviewHasStarted() ? 'heroicon-o-magnifying-glass' : 'heroicon-o-paper-airplane', 'tone' => 'brand'],
+            $application->application_state === AdmissionApplication::StateDraft && ! app(ReadyApplicantProjectionQuery::class)->draftCycleIsOpen($application) => ['icon' => 'heroicon-o-clock', 'tone' => 'neutral'],
+            default => ['icon' => 'heroicon-o-pencil-square', 'tone' => 'brand'],
+        };
+    }
+
+    /**
+     * Document tiles: uploaded copies with their current result and viewable copy, then papers to bring in person.
+     *
+     * @return list<array{label: string, state: string, tone: string, evidence: ?DocumentEvidence, note: ?string, onsite: bool}>
+     */
+    public function documentTiles(?AdmissionApplication $application): array
+    {
+        if (! $application instanceof AdmissionApplication) {
+            return [];
+        }
+
+        $tone = fn (string $color): string => match ($color) {
+            'success' => 'success', 'warning' => 'warning', default => 'neutral'
+        };
+
+        if ($application->currentSubmissionVersion === null) {
+            return collect($this->requirementChecklist($application)['items'])->map(fn (array $item): array => [
+                'label' => $item['label'],
+                'state' => $item['badges'][0]['state'] ?? '',
+                'tone' => $tone($item['color']),
+                'evidence' => null,
+                'note' => null,
+                'onsite' => (bool) $item['onsite'],
+            ])->values()->all();
+        }
+
+        $documents = app(Requirements::class);
+        $inPerson = collect($this->cachedOnSiteItems($application))->keyBy('requirement_id');
+        $uploads = collect($this->cachedPreliminaryRows($application));
+        $uploadedIds = $uploads->map(fn (array $row): int => (int) $row['requirement']->id);
+
+        // One tile per document: a paper that has an uploaded copy and an in-person original keeps one tile with an in-person note.
+        return $uploads->map(fn (array $row): array => [
+            'label' => $row['requirement']->label,
+            'state' => $documents->resultLabel($row['result']),
+            'tone' => $documents->resultTone($row['result']),
+            'evidence' => $row['evidence'],
+            'note' => collect([
+                $row['result'] === PreliminaryEvidenceReview::ResultActionNeeded ? ($row['instruction'] ?: null) : null,
+                $inPerson->has($row['requirement']->id) ? 'Also bring the original in person: '.mb_strtolower($inPerson->get($row['requirement']->id)['state']).'.' : null,
+            ])->filter()->implode(' ') ?: null,
+            'onsite' => false,
+        ])->concat($inPerson->reject(fn (array $item): bool => $uploadedIds->contains((int) $item['requirement_id']))->map(fn (array $item): array => [
+            'label' => $item['label'],
+            'state' => $item['state'],
+            'tone' => $tone($item['color']),
+            'evidence' => null,
+            'note' => null,
+            'onsite' => true,
+        ]))->values()->all();
+    }
+
+    /** True when the Applicant may open Enrollment now: an active registration case exists (not Closed) or admission is ready with no active expiry/closure. */
+    public function canOpenEnrollment(AdmissionApplication $application): bool
+    {
+        $deadline = $this->deadlineStatus($application);
+
+        if ($this->registrationCase() instanceof Enrollment) {
+            return $deadline['status'] !== AdmissionDeadlineStatus::Closed;
+        }
+
+        return $deadline['status'] === null
+            && (bool) ($this->readinessProjection($application)['ready'] ?? false);
+    }
+
+    /** @return array<int, array{requirement: AdmissionRequirement, evidence: ?DocumentEvidence, result: string, instruction: string, updated_at: mixed, action: string}> */
+    private function cachedPreliminaryRows(AdmissionApplication $application): array
+    {
+        return $this->requestCache['preliminaryRows.'.$application->id] ??= app(Requirements::class)->preliminaryRows($application);
+    }
+
+    /** @return list<array{requirement_id: int, label: string, state: string, color: string, onsite: bool, due: string, instructions: ?string}> */
+    private function cachedOnSiteItems(AdmissionApplication $application): array
+    {
+        return $this->requestCache['onSiteItems.'.$application->id] ??= app(Requirements::class)->onSiteItems($application);
     }
 
     public function admissionsAreOpen(): bool
@@ -289,7 +580,7 @@ class Dashboard extends BaseDashboard implements HasTable
      */
     public function deadlineStatus(AdmissionApplication $application): array
     {
-        return app(AdmissionDeadlineStatus::class)->for($application);
+        return $this->requestCache['deadline.'.$application->id] ??= app(AdmissionDeadlineStatus::class)->for($application);
     }
 
     public function homeStatusLabel(AdmissionApplication $application): string
@@ -366,7 +657,7 @@ class Dashboard extends BaseDashboard implements HasTable
      */
     public function journeyStages(?AdmissionApplication $application): array
     {
-        $labels = ['Application', 'Requirements', 'Registrar review', 'Admission decision', 'Enrollment clearance'];
+        $labels = ['Application', 'Documents', 'Registrar review', 'Admission decision', 'Enrollment clearance'];
 
         if (! $application instanceof AdmissionApplication) {
             return collect($labels)->map(fn (string $label, int $index): array => $index === 0
@@ -521,15 +812,8 @@ class Dashboard extends BaseDashboard implements HasTable
             ->first();
 
         return $cycle?->opens_at !== null || $cycle?->closes_at !== null || $correction?->due_at !== null
-            || $cycle?->requirements_due_at !== null || $cycle?->payment_due_at !== null || $cycle?->period_ends_at !== null;
-    }
-
-    /**
-     * The login notice opens only when there is something to say: a real date, or an announcement.
-     */
-    public function shouldShowHomeNoticeModal(): bool
-    {
-        return $this->hasImportantDates($this->currentApplication()) || $this->schoolAnnouncements()->isNotEmpty();
+            || $cycle?->requirements_due_at !== null || $cycle?->payment_due_at !== null || $cycle?->period_ends_at !== null
+            || $application->requirements_due_at !== null || $application->payment_due_at !== null;
     }
 
     public function getHeading(): string
@@ -539,22 +823,34 @@ class Dashboard extends BaseDashboard implements HasTable
         return filled($firstName) ? "Hi, {$firstName}!" : 'Hi there!';
     }
 
-    public function getSubheading(): string
+    /** The conversation header below already says what is happening; the greeting stands alone (#94). */
+    public function getSubheading(): ?string
     {
-        return "Here's what's happening with your application.";
+        return null;
     }
 
     /**
-     * Places the greeting and any header actions in a decorated card on Home only.
+     * Name, initials, photo, Program and Term for the Home identity card; works before any application exists.
+     *
+     * @return array{name: string, initials: string, photoUrl: ?string, program: ?string, term: ?string}
      */
-    public function getHeader(): ?View
+    public function applicantIdentity(?AdmissionApplication $application): array
     {
-        return view('filament.applicant.components.home-greeting', [
-            'heading' => $this->getHeading(),
-            'subheading' => $this->getSubheading(),
-            'actions' => $this->getCachedHeaderActions(),
-            'actionsAlignment' => $this->getHeaderActionsAlignment(),
-        ]);
+        $user = Auth::user();
+        $firstName = trim((string) ($user?->first_name ?: $application?->first_name));
+        $lastName = trim((string) ($user?->last_name ?: $application?->last_name));
+        $name = trim($firstName.' '.$lastName) ?: (string) ($user?->name ?: 'Applicant');
+        $initials = mb_strtoupper(mb_substr($firstName ?: $name, 0, 1).mb_substr($lastName, 0, 1)) ?: 'AP';
+        $program = $application?->program ? Program::applicantName($application->program->name) : ($application ? 'Program not selected' : null);
+        $cycle = $application?->admissionCycle;
+
+        return [
+            'name' => $name,
+            'initials' => $initials,
+            'photoUrl' => $user instanceof User && filled($user->avatar_path) ? $user->getFilamentAvatarUrl() : null,
+            'program' => $program,
+            'term' => $cycle?->term?->label ?? $cycle?->label,
+        ];
     }
 
     /**
@@ -613,7 +909,7 @@ class Dashboard extends BaseDashboard implements HasTable
         }
 
         if ($application->application_state === AdmissionApplication::StateAdmitted) {
-            $projection = app(ReadyApplicantProjectionQuery::class)->forApplication($application);
+            $projection = $this->readinessProjection($application);
             $deadlines = app(AdmissionDeadlineStatus::class);
             $papersDue = $deadlines->requirementsDeadline($application);
             $paymentDue = $deadlines->paymentDeadline($application);
@@ -643,7 +939,7 @@ class Dashboard extends BaseDashboard implements HasTable
         }
 
         if ($application->currentSubmissionVersion !== null) {
-            $items = collect(app(Requirements::class)->preliminaryRows($application))
+            $items = collect($this->cachedPreliminaryRows($application))
                 ->map(fn (array $row): array => [
                     'requirement_id' => (int) $row['requirement']->id,
                     'label' => $row['requirement']->label,
@@ -661,9 +957,9 @@ class Dashboard extends BaseDashboard implements HasTable
                 ])->all();
 
             return [
-                'items' => self::mergedChecklistItems([...$items, ...app(Requirements::class)->onSiteItems($application)]),
+                'items' => self::mergedChecklistItems([...$items, ...$this->cachedOnSiteItems($application)]),
                 'url' => Requirements::getUrl(['application' => $application->id]),
-                'linkLabel' => 'View requirements',
+                'linkLabel' => 'Open documents',
             ];
         }
 
@@ -787,7 +1083,7 @@ class Dashboard extends BaseDashboard implements HasTable
     /** @return list<string> Labels of current copies whose latest review is Action needed. */
     private function copiesNeedingAction(AdmissionApplication $application): array
     {
-        return collect(app(Requirements::class)->preliminaryRows($application))
+        return collect($this->cachedPreliminaryRows($application))
             ->filter(fn (array $row): bool => $row['result'] === PreliminaryEvidenceReview::ResultActionNeeded)
             ->map(fn (array $row): string => (string) $row['requirement']->label)
             ->values()
@@ -805,19 +1101,19 @@ class Dashboard extends BaseDashboard implements HasTable
         }
 
         if ($application->application_state === AdmissionApplication::StateAdmitted) {
-            $projection = app(ReadyApplicantProjectionQuery::class)->forApplication($application);
+            $projection = $this->readinessProjection($application);
             if ($projection['ready'] ?? false) {
                 return app(ReadyApplicantProjectionQuery::class)->applicantEnrollmentNextAction($application);
             }
 
-            return 'Follow the Registrar instructions for external school checks and enrollment clearance.';
+            return "Follow the Registrar's instructions for your school papers. The Registrar then records your enrollment clearance.";
         }
 
         return match ($application->application_state) {
             AdmissionApplication::StateDraft => app(ReadyApplicantProjectionQuery::class)->draftNextAction($application),
             AdmissionApplication::StateActionNeeded => $this->correctionNextAction($application),
             AdmissionApplication::StateSubmitted => match (true) {
-                $application->allowsSubmittedEdit() => 'Awaiting Registrar review. Open Application to commit a complete update before review starts.',
+                $application->allowsSubmittedEdit() => 'Use Update application to change your answers or copies before review starts.',
                 $this->copiesNeedingAction($application) !== [] => 'The Registrar marked '.implode(', ', $this->copiesNeedingAction($application)).' for correction. You can upload a new copy once the Registrar sends the correction.',
                 default => 'The Registrar is reviewing your application.',
             },

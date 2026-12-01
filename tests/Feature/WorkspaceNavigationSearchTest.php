@@ -270,8 +270,8 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->assertNull(Filament::getCurrentPanel()->getGlobalSearchProvider());
         Livewire::test(AccessibleSidebar::class)
-            ->assertSee('Home')
-            ->assertSee('Application')
+            ->assertSee('Application status')
+            ->assertSee('My application')
             ->assertDontSee('Find a page')
             ->assertDontSee('Find a workspace page');
     }
@@ -459,8 +459,8 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->signIn('applicant', panel: 'applicant');
         $this->assertSame([
-            ApplicantDashboard::getUrl(panel: 'applicant') => 'Home',
-            "Applicant's History",
+            ApplicantDashboard::getUrl(panel: 'applicant') => 'Application status',
+            'Receipts & activity',
         ], Livewire::test(ApplicationHistory::class)->instance()->getBreadcrumbs());
     }
 

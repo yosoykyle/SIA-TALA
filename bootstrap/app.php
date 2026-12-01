@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Middleware\EnsureEnrollmentEditWindowOpen;
+use App\Http\Middleware\RedirectGraduatedApplicantToStudentHub;
+use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -28,6 +30,12 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'enrollment.edit.window' => EnsureEnrollmentEditWindowOpen::class,
         ]);
+
+        // #94: a signed-in Applicant who became a Student is redirected to the Student Hub before panel authentication can answer 403.
+        $middleware->prependToPriorityList(
+            before: AuthenticatesRequests::class,
+            prepend: RedirectGraduatedApplicantToStudentHub::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

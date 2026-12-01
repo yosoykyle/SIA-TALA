@@ -563,7 +563,7 @@
                 @endif
                 @if ($proposal && $proposal->items->isNotEmpty())
                     @include('filament.student.pages.enrollment-subjects', ['preparing' => ! $confirmed, 'subjectsHeading' => $confirmed ? 'Confirmed subjects' : 'Proposed subjects'])
-                    @if ($isStudent && $schedulePresentation && $schedulePresentation['meetings'] !== [])
+                    @if ($schedulePresentation && $schedulePresentation['meetings'] !== [])
                         @php
                             $meetingCount = count($schedulePresentation['meetings']);
                             $scheduleNote = 'Seats remain temporary until official enrollment.'

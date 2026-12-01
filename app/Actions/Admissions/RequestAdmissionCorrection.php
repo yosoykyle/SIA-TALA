@@ -272,6 +272,16 @@ class RequestAdmissionCorrection
             $normalized[] = $scope;
         }
 
+        $includesLrn = collect($normalized)->contains(fn (array $scope): bool => $scope['type'] === ApplicationCorrectionItem::ScopeField && $scope['key'] === 'lrn');
+        $includesLrnAvailability = collect($normalized)->contains(fn (array $scope): bool => $scope['type'] === ApplicationCorrectionItem::ScopeField && $scope['key'] === 'lrn_availability');
+        if ($includesLrn && ! $includesLrnAvailability) {
+            $normalized[] = [
+                'type' => ApplicationCorrectionItem::ScopeField,
+                'key' => 'lrn_availability',
+                'admission_requirement_id' => null,
+            ];
+        }
+
         return collect($normalized)->unique(fn (array $scope): string => $scope['type'].':'.$scope['key'])->values()->all();
     }
 }

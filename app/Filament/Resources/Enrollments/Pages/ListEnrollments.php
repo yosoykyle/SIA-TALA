@@ -35,6 +35,7 @@ use App\Models\Term;
 use App\Models\TermAccount;
 use App\Models\TranscriptRequest;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
@@ -1613,13 +1614,15 @@ class ListEnrollments extends ListRecords
         }
 
         $query = app(ReadyApplicantProjectionQuery::class);
+        $deadlines = app(AdmissionDeadlineStatus::class);
 
         return AdmissionApplication::query()
             ->canonical()
             ->where('application_state', AdmissionApplication::StateAdmitted)
             ->with(['user', 'program', 'term', 'admissionCycle', 'decisions', 'credentialResults.requirement', 'currentSubmissionVersion.requirementSet.requirements'])
             ->get()
-            ->filter(fn (AdmissionApplication $application): bool => $query->forApplication($application)['ready'])
+            ->filter(fn (AdmissionApplication $application): bool => $query->forApplication($application)['ready']
+                && $deadlines->for($application)['status'] === null)
             ->values();
     }
 }

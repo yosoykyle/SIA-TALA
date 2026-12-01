@@ -1,3 +1,7 @@
+@props([
+    'teleport' => 'body',
+])
+
 <x-filament::modal
     id="tala-auth-support-dialog"
     heading="Contact School Support"
@@ -5,7 +9,7 @@
     footer-actions-alignment="end"
     :sticky-header="true"
     :sticky-footer="true"
-    teleport="body"
+    :teleport="$teleport"
     class="tala-auth-info-modal"
 >
     <x-tala-support-channels-content />
@@ -20,7 +24,7 @@
             Data Privacy Notice
         </x-filament::button>
         <x-filament::button
-            color="primary"
+            color="gray"
             type="button"
             x-on:click="$dispatch('close-modal', { id: 'tala-auth-support-dialog' })"
         >
@@ -36,7 +40,7 @@
     footer-actions-alignment="end"
     :sticky-header="true"
     :sticky-footer="true"
-    teleport="body"
+    :teleport="$teleport"
     class="tala-auth-info-modal"
 >
     <x-tala-privacy-notice-content />
@@ -51,7 +55,7 @@
             Contact school support
         </x-filament::button>
         <x-filament::button
-            color="primary"
+            color="gray"
             type="button"
             x-on:click="$dispatch('close-modal', { id: 'tala-auth-privacy-dialog' })"
         >

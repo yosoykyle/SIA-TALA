@@ -38,7 +38,7 @@ class TAL96D5BAdmissionsClarityAndNotificationTest extends TestCase
         Livewire::actingAs($applicant)
             ->test(Dashboard::class)
             ->assertSee('Not started')
-            ->assertSee('Applications are currently closed. Check the school home page for the next admission cycle.')
+            ->assertSee('Applications are closed right now')->assertSee('Check the school home page for the next admission period.')
             ->assertDontSee('Start application')
             ->assertDontSee('Approved for handover')
             ->assertDontSee('payment unlock');
@@ -50,9 +50,9 @@ class TAL96D5BAdmissionsClarityAndNotificationTest extends TestCase
 
         Livewire::actingAs($applicant)
             ->test(Requirements::class)
-            ->assertSee('Requirements are not available yet')
-            ->assertSee('Submit your application to see its requirements and review results.')
-            ->assertSee('Open application')
+            ->assertSee('Your documents appear after you submit')
+            ->assertSee('Once you submit, you can follow what the Registrar thinks of each one here.')
+            ->assertSee('Open my application')
             ->assertDontSee('Upload replacement');
     }
 

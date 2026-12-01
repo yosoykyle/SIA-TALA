@@ -3,26 +3,39 @@
 namespace App\Support;
 
 use App\Models\AdmissionApplication;
-use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
+use Illuminate\Support\Facades\DB;
 
+/**
+ * Issues the short application number `APP-{year}-{NNNN}` from a locked per-year sequence, matching the
+ * student number style (`SIA-{year}-{NNNN}`). Earlier long references (`APP-2026-ABCD-EFGH-JK23`) stay valid.
+ */
 class AdmissionApplicationReference
 {
     public static function generate(int $year): string
     {
-        for ($attempt = 0; $attempt < 10; $attempt++) {
-            $suffix = strtr(Str::upper(Str::random(12)), [
-                'I' => 'J', 'L' => 'M', 'O' => 'P', '0' => '2', '1' => '3',
+        return DB::transaction(function () use ($year): string {
+            DB::table('application_reference_sequences')->insertOrIgnore([
+                'year' => $year,
+                'last_number' => 0,
+                'created_at' => now(),
+                'updated_at' => now(),
             ]);
-            $reference = 'APP-'.$year.'-'.implode('-', str_split($suffix, 4));
 
-            if (! AdmissionApplication::query()->where('application_reference', $reference)->exists()) {
-                return $reference;
-            }
-        }
+            $lastNumber = (int) DB::table('application_reference_sequences')
+                ->where('year', $year)
+                ->lockForUpdate()
+                ->value('last_number');
 
-        throw ValidationException::withMessages([
-            'application_reference' => 'A reference could not be assigned. Your draft remains saved; please try submitting again.',
-        ]);
+            do {
+                $lastNumber++;
+                $reference = sprintf('APP-%d-%04d', $year, $lastNumber);
+            } while (AdmissionApplication::query()->where('application_reference', $reference)->exists());
+
+            DB::table('application_reference_sequences')
+                ->where('year', $year)
+                ->update(['last_number' => $lastNumber, 'updated_at' => now()]);
+
+            return $reference;
+        });
     }
 }

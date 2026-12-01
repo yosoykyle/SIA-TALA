@@ -2458,3 +2458,27 @@ document.querySelectorAll('[data-calendar]').forEach((calendar) => {
     calendar.setAttribute('data-calendar-ready', '');
     show(current);
 });
+
+/* Academic calendar term switch (#94): one term at a time; without JavaScript every term stays visible. */
+document.querySelectorAll('[data-calendar-terms]').forEach((terms) => {
+    const picker = terms.querySelector('[data-calendar-term-switch]');
+    const panels = [...terms.querySelectorAll('[data-calendar-term-panel]')];
+
+    if (!picker || panels.length < 2) {
+        return;
+    }
+
+    const show = (termId) => {
+        panels.forEach((panel) => { panel.hidden = panel.dataset.calendarTermPanel !== termId; });
+        window.dispatchEvent(new Event('resize'));
+    };
+
+    picker.addEventListener('change', (event) => {
+        if (event.target.matches('input[name="calendar_term"]')) {
+            show(event.target.value);
+        }
+    });
+
+    picker.hidden = false;
+    show(picker.querySelector('input[name="calendar_term"]:checked')?.value ?? panels[0].dataset.calendarTermPanel);
+});

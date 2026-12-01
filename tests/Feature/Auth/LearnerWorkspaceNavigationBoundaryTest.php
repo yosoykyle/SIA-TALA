@@ -79,7 +79,7 @@ class LearnerWorkspaceNavigationBoundaryTest extends TestCase
 
         $labels = $this->navigationLabelsForPanel($applicant, 'applicant');
 
-        $this->assertSame(['Home', 'Application'], $labels);
+        $this->assertSame(['Application status', 'My application'], $labels);
         $this->assertNoStaffOnlyNavigationLabels($labels);
     }
 

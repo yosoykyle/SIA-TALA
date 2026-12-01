@@ -7,9 +7,11 @@ use App\Actions\Authentication\DispatchPasswordRecovery;
 use App\Actions\Authentication\UserSessionService;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Applicant\Pages\Application;
+use App\Filament\Applicant\Pages\Dashboard;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Pages\Auth\RequestPasswordReset;
 use App\Filament\Pages\Auth\ResetPassword;
+use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\Program;
 use App\Models\Term;
@@ -577,6 +579,81 @@ class Issue64PublicEntryAccessTest extends TestCase
             ->call('request')
             ->assertHasNoErrors()
             ->assertNotified('Check your email for account recovery');
+    }
+
+    public function test_an_applicant_who_already_applied_this_cycle_views_it_instead_of_applying_again(): void
+    {
+        Role::findOrCreate('applicant', 'web');
+        $program = Program::factory()->create(['is_active' => true]);
+        $cycle = $this->openFor($program);
+        $application = AdmissionApplication::factory()->submitted()->create(['admission_cycle_id' => $cycle->id, 'program_id' => $program->id]);
+        $application->user->assignRole('applicant');
+
+        $this->actingAs($application->user)->get(route('home', ['program' => $program->id]))->assertOk()
+            ->assertSee('View my application')
+            ->assertDontSee(route('public.apply', ['program' => $program->id]), false);
+        $this->get(route('public.apply', ['program' => $program->id]))
+            ->assertRedirect(Dashboard::getUrl(['application' => $application->id], panel: 'applicant'))
+            ->assertSessionMissing('public_entry.program_id');
+        FilamentNotification::assertNotified('You already applied');
+
+        Filament::setCurrentPanel(Filament::getPanel('applicant'));
+        Livewire::actingAs($application->user)->test(Application::class)->assertRedirect();
+    }
+
+    public function test_an_applicant_with_a_draft_continues_it_without_the_landing_program_overwriting_it(): void
+    {
+        Role::findOrCreate('applicant', 'web');
+        $draftProgram = Program::factory()->create(['is_active' => true]);
+        $otherProgram = Program::factory()->create(['is_active' => true]);
+        $cycle = $this->openFor($draftProgram);
+        $cycle->programs()->attach($otherProgram, ['accepts_first_year' => true, 'accepts_transferee' => true]);
+        $draft = AdmissionApplication::factory()->create(['admission_cycle_id' => $cycle->id, 'program_id' => $draftProgram->id]);
+        $draft->user->assignRole('applicant');
+
+        $this->actingAs($draft->user)->get(route('home'))->assertOk()->assertSee('Continue my application');
+        $this->get(route('public.apply', ['program' => $otherProgram->id]))
+            ->assertRedirect(Application::getUrl(['application' => $draft->id], panel: 'applicant'));
+
+        Filament::setCurrentPanel(Filament::getPanel('applicant'));
+        Livewire::actingAs($draft->user)->withQueryParams(['program' => $otherProgram->id])->test(Application::class)
+            ->assertSet('sourceApplicationId', $draft->id)
+            ->assertSchemaStateSet(['program_id' => $draftProgram->id]);
+    }
+
+    public function test_an_applicant_without_an_application_gets_the_chosen_program_prefilled(): void
+    {
+        Role::findOrCreate('applicant', 'web');
+        $user = User::factory()->create();
+        $user->assignRole('applicant');
+        $program = Program::factory()->create(['is_active' => true]);
+        $this->openFor($program);
+
+        $this->actingAs($user)->get(route('home', ['program' => $program->id]))->assertOk()
+            ->assertSee(route('public.apply', ['program' => $program->id]), false);
+        $this->get(route('public.apply', ['program' => $program->id]))
+            ->assertRedirect(Application::getUrl(['program' => $program->id], panel: 'applicant'));
+
+        Filament::setCurrentPanel(Filament::getPanel('applicant'));
+        Livewire::actingAs($user)->withQueryParams(['program' => $program->id])->test(Application::class)
+            ->assertSchemaStateSet(['program_id' => $program->id])
+            ->fillForm(['application_path' => AdmissionApplication::PathFirstYear])
+            ->assertSchemaStateSet(['program_id' => $program->id]);
+    }
+
+    public function test_staff_never_see_apply_and_are_sent_to_their_workspace(): void
+    {
+        Role::findOrCreate(User::StaffRoleRegistrar, 'web');
+        $registrar = User::factory()->create();
+        $registrar->assignRole(User::StaffRoleRegistrar);
+        $program = Program::factory()->create(['is_active' => true]);
+        $this->openFor($program);
+
+        $this->actingAs($registrar)->get(route('home', ['program' => $program->id]))->assertOk()
+            ->assertDontSee(route('public.apply', ['program' => $program->id]), false)
+            ->assertDontSee('Create Applicant account');
+        $this->get(route('public.apply', ['program' => $program->id]))
+            ->assertRedirect(app(WorkspaceContextResolver::class)->availableContexts($registrar)[User::StaffRoleRegistrar]['destination']);
     }
 
     private function openFor(Program $program): AdmissionCycle

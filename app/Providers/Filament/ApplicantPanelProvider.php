@@ -9,6 +9,7 @@ use App\Filament\Applicant\Pages\ApplicationHistory;
 use App\Filament\Applicant\Pages\Auth\ApplicantEmailVerification;
 use App\Filament\Applicant\Pages\Auth\RegisterApplicant;
 use App\Filament\Applicant\Pages\Dashboard;
+use App\Filament\Applicant\Pages\Requirements;
 use App\Filament\Components\LiveDatabaseNotifications;
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\ContextualLogin;
@@ -17,6 +18,7 @@ use App\Filament\Pages\Auth\RequiredMultiFactorSetup;
 use App\Filament\Pages\Auth\ResetPassword;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
+use App\Http\Middleware\RedirectGraduatedApplicantToStudentHub;
 use App\Models\User;
 use App\Support\NavigationBadgeCounts;
 use App\Support\TalaPanelTheme;
@@ -157,10 +159,41 @@ class ApplicantPanelProvider extends PanelProvider
                 $user = auth()->user();
                 $user = $user instanceof User ? $user : null;
 
+                $actionBadge = fn (): ?string => ($count = $badgeCounts->applicantActionCount($user)) > 0 ? (string) $count : null;
+
+                // #94: one overview plus a "My application" parent whose sub-options name every place (same expand-on-active pattern as staff roles).
                 return $builder->items([
-                    $this->navigationItem(Dashboard::class, 'Home', 'filament.applicant.pages.dashboard'),
-                    $this->navigationItem(Application::class, 'Application', 'filament.applicant.pages.application')
-                        ->badge(fn (): ?string => ($count = $badgeCounts->applicantActionCount($user)) > 0 ? (string) $count : null, 'warning'),
+                    NavigationItem::make('Application status')
+                        ->icon(Heroicon::OutlinedMap)
+                        ->url(fn (): string => Dashboard::getUrl(panel: 'applicant'))
+                        ->isActiveWhen(fn (): bool => request()->routeIs(
+                            'filament.applicant.pages.dashboard',
+                            'filament.applicant.pages.enrollment',
+                        )),
+                    NavigationItem::make('My application')
+                        ->icon(Heroicon::OutlinedDocumentText)
+                        ->url(fn (): string => Application::getNavigationUrl())
+                        ->badge($actionBadge, 'warning')
+                        ->isActiveWhen(fn (): bool => request()->routeIs(
+                            'filament.applicant.pages.application',
+                            'filament.applicant.pages.requirements',
+                            'filament.applicant.pages.submission-receipt',
+                            'filament.applicant.pages.history',
+                        ))
+                        ->childItems([
+                            NavigationItem::make('Application form')
+                                ->icon(Heroicon::OutlinedPencilSquare)
+                                ->url(fn (): string => Application::getNavigationUrl())
+                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.application', 'filament.applicant.pages.submission-receipt')),
+                            NavigationItem::make('Documents')
+                                ->icon(Heroicon::OutlinedPaperClip)
+                                ->url(fn (): string => Requirements::getUrl(panel: 'applicant'))
+                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.requirements')),
+                            NavigationItem::make('Receipts & activity')
+                                ->icon(Heroicon::OutlinedClock)
+                                ->url(fn (): string => ApplicationHistory::getUrl(panel: 'applicant'))
+                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.history')),
+                        ]),
                 ]);
             })
             ->userMenuItems([
@@ -184,12 +217,6 @@ class ApplicantPanelProvider extends PanelProvider
                             window.dispatchEvent(new CustomEvent('tala:start-quick-tour', { detail: { returnFocusEl: trigger } }));
                         });
                         JS),
-                'history' => Action::make('history')
-                    ->label("Applicant's History")
-                    ->icon(Heroicon::OutlinedClock)
-                    ->url(fn (): string => ApplicationHistory::getUrl(panel: 'applicant'))
-                    ->visible(fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute())
-                    ->sort(0),
             ])
             ->discoverWidgets(in: app_path('Filament/Applicant/Widgets'), for: 'App\Filament\Applicant\Widgets')
             ->widgets([
@@ -207,23 +234,9 @@ class ApplicantPanelProvider extends PanelProvider
                 DispatchServingFilamentEvent::class,
             ])
             ->authMiddleware([
+                RedirectGraduatedApplicantToStudentHub::class,
                 Authenticate::class,
                 EnforceCanonicalSessionPolicy::class,
             ]);
-    }
-
-    /**
-     * @param  class-string  $component
-     */
-    private function navigationItem(string $component, string $label, string $routeName): NavigationItem
-    {
-        return NavigationItem::make($label)
-            ->icon($component::getNavigationIcon())
-            ->url(fn (): string => $component === Application::class
-                ? Application::getNavigationUrl()
-                : $component::getUrl(panel: 'applicant'))
-            ->isActiveWhen(fn (): bool => $component === Application::class
-                ? request()->routeIs($routeName, 'filament.applicant.pages.requirements', 'filament.applicant.pages.submission-receipt')
-                : request()->routeIs($routeName));
     }
 }

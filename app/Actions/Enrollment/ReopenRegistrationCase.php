@@ -13,6 +13,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermAccount;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,7 @@ class ReopenRegistrationCase
     public function __construct(
         private readonly CalendarPhaseGateService $calendar,
         private readonly ReadyApplicantProjectionQuery $readyApplicants,
+        private readonly AdmissionDeadlineStatus $admissionDeadlines,
     ) {}
 
     public function execute(
@@ -178,6 +180,15 @@ class ReopenRegistrationCase
 
             if ($projection['ready'] !== true || (int) $projection['term_id'] !== (int) $enrollment->term_id) {
                 throw ValidationException::withMessages(['case' => 'The originating Applicant is no longer Ready for Enrollment in this exact Term.']);
+            }
+
+            $enrollment->admissionApplication->loadMissing('admissionCycle');
+            $deadline = $this->admissionDeadlines->for($enrollment->admissionApplication);
+
+            if ($deadline['status'] !== null) {
+                throw ValidationException::withMessages([
+                    'case' => $deadline['reason'] ?? 'The originating application deadline has passed and this case can no longer be reopened.',
+                ]);
             }
 
             return;

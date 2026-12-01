@@ -406,13 +406,13 @@ class NavigationBadgeCountsTest extends TestCase
         $this->resolveCurrentPanelPage('applicant', ApplicantDashboard::getRouteName(Filament::getPanel('applicant')));
 
         $applicantNav = $this->flattenNavigationItems($this->applicantNavigation());
-        $this->assertNull($applicantNav['Home']->getBadge());
-        $this->assertSame('1', $applicantNav['Application']->getBadge());
-        $this->assertSame('warning', $applicantNav['Application']->getBadgeColor());
+        $this->assertNull($applicantNav['Application status']->getBadge());
+        $this->assertSame('1', $applicantNav['My application']->getBadge());
+        $this->assertSame('warning', $applicantNav['My application']->getBadgeColor());
 
         $application->update(['application_state' => AdmissionApplication::StateSubmitted]);
         $submittedApplicantNav = $this->flattenNavigationItems($this->applicantNavigation());
-        $this->assertNull($submittedApplicantNav['Application']->getBadge());
+        $this->assertNull($submittedApplicantNav['My application']->getBadge());
     }
 
     /**

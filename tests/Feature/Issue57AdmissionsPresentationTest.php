@@ -158,7 +158,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
         PreliminaryEvidenceReview::factory()->create(['document_evidence_id' => $evidence->id, 'result' => PreliminaryEvidenceReview::ResultActionNeeded]);
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
         $component = Livewire::actingAs($applicant)->test(Requirements::class, ['sourceApplicationId' => $application->id]);
-        $component->assertDontSee('Open Application to replace only this evidence item.');
+        $component->assertDontSee('Open the application form to replace this copy.');
         $this->assertSame('', $component->instance()->preliminaryRows($application->fresh())[0]['instruction']);
         $this->assertSame('gray', $component->instance()->resultColor('AwaitingReview'));
         $registrar = $this->registrar();
@@ -166,7 +166,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
             'type' => ApplicationCorrectionItem::ScopeEvidence, 'key' => $requirement->code, 'admission_requirement_id' => $requirement->id,
         ]], 'Replace the named copy.', 'Applicant', now()->addHour());
         Livewire::actingAs($applicant)->test(Requirements::class, ['sourceApplicationId' => $application->id])
-            ->assertSee('Open Application to replace only this evidence item.');
+            ->assertSee('Open the application form to replace this copy.');
         Livewire::actingAs($applicant)->test(Dashboard::class, ['sourceApplicationId' => $application->id])
             ->assertSee('Replace the named copy.');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -179,8 +179,8 @@ class Issue57AdmissionsPresentationTest extends TestCase
         [$application, $applicant] = $this->application();
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
         Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
-            ->assertRedirect(Requirements::getUrl(['application' => $application->id]));
-        $this->assertSame(Requirements::getUrl(['application' => $application->id]), Application::getNavigationUrl());
+            ->assertRedirect(SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->fresh()->current_submission_version_id]));
+        $this->assertSame(SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->fresh()->current_submission_version_id], panel: 'applicant'), Application::getNavigationUrl());
         $outsider = User::factory()->create(['status' => User::StatusActive]);
         $outsider->assignRole('applicant');
         $this->actingAs($outsider)->get(Application::getUrl(['application' => $application->id]))->assertNotFound();
@@ -311,7 +311,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
             ->assertSee('Transfer credentials are documents from your previous college supporting your transfer application.')
             ->assertSet('data.credential_basis', AdmissionApplication::CredentialTransfer);
         $this->assertFalse($page->instance()->form->getComponentByStatePath('prior_school_completion_year')->isRequired());
-        $this->assertNotContains('Graduation year: ', $page->instance()->form->getComponentByStatePath('review_education')->getState());
+        $page->assertDontSeeHtml('<dt>Graduation year</dt>');
         $this->assertSame('Transfer credentials (from another college)',
             $page->instance()->form->getComponentByStatePath('transfer_admission_qualification')->getState());
         $page->call('saveDraft')->assertHasNoFormErrors()->assertSet('saveStatus', 'saved');
@@ -489,7 +489,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
             $this->assertSame($facts, $application->fresh()->getAttributes());
             $this->assertSame(0, $application->submissionVersions()->count());
             Livewire::actingAs($applicant)->test(Dashboard::class, ['sourceApplicationId' => $application->id])
-                ->assertSee('Inspect saved draft')->assertSee('saving, uploading, and first submission are unavailable.')
+                ->assertSee('Look at my draft')->assertSee('saving, uploading, and first submission are unavailable.')
                 ->assertActionHasLabel(TestAction::make('continue')->table($application), 'Inspect saved draft')
                 ->assertActionHasUrl(TestAction::make('continue')->table($application), Application::getUrl(['application' => $application->id]));
         }
@@ -581,7 +581,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
         $page->assertSee('Admit')->assertSee('For correction')->assertDontSee('What is blocking this step');
 
         $page->mountAction('admitApplication')
-            ->assertSee(route('admissions.evidence.view', ['evidence' => $evidence->id]))
+            ->assertSee(route('admissions.evidence.download', ['evidence' => $evidence->id]))
             ->callMountedAction()
             ->assertActionMounted('admitApplication');
         $this->assertSame(0, $application->decisions()->count());
@@ -1110,7 +1110,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
             ->assertHasNoFormErrors()
             ->assertDispatched('next-wizard-step')
             ->assertWizardCurrentStep(5)
-            ->assertSee('School review copy: Saved review copy')
+            ->assertSeeInOrder(['School review copy', 'Uploaded'])
             ->assertDontSee('previously saved required copies apply')
             ->assertNoRedirect();
 
@@ -1126,8 +1126,8 @@ class Issue57AdmissionsPresentationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
 
         Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
-            ->assertSee('School review copy: Not provided')
-            ->assertDontSee('Saved review copy')
+            ->assertSeeInOrder(['School review copy', 'Not uploaded yet'])
+            ->assertDontSee('Uploaded</span>', false)
             ->assertDontSee('previously saved required copies apply');
     }
 
@@ -1139,8 +1139,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
 
         Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
             ->fillForm(['privacy_acknowledged' => true, "evidence.{$requirement->id}" => UploadedFile::fake()->createWithContent('new-review-copy.pdf', "%PDF-1.4\nsynthetic pending copy\n%%EOF")])
-            ->assertSee('School review copy: New file selected')
-            ->assertSee('new-review-copy.pdf');
+            ->assertSeeInOrder(['School review copy', 'New file: new-review-copy.pdf']);
 
         $this->assertSame(0, $application->evidenceVersions()->count());
     }
@@ -1154,8 +1153,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
 
         Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
             ->fillForm(['privacy_acknowledged' => true, "evidence.{$requirement->id}" => UploadedFile::fake()->createWithContent('replacement-copy.pdf', "%PDF-1.4\nsynthetic replacement copy\n%%EOF")])
-            ->assertSee('School review copy: Replacement selected')
-            ->assertSee('replacement-copy.pdf')
+            ->assertSeeInOrder(['School review copy', 'Replacing with replacement-copy.pdf'])
             ->assertDontSee($evidence->path);
 
         $this->assertSame(1, $application->evidenceVersions()->count());
@@ -1232,7 +1230,9 @@ class Issue57AdmissionsPresentationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
         $page = Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
             ->assertWizardCurrentStep(2)->assertSee($activeRequest->applicant_instruction)
-            ->assertSee(route('home').'#support', false);
+            ->assertSee(route('home', ['modal' => 'support']), false)
+            ->assertSee('data-tala-open-auth-modal="support"', false)
+            ->assertSee('tala-auth-support-dialog', false);
         $this->assertSame('Correction requested', $page->instance()->form->getComponentByStatePath('phone')->getHint());
         $this->assertSame('Correction requested', $page->instance()->form->getComponentByStatePath('evidence.'.$requirement->id)->getHint());
         $this->assertFalse($page->instance()->form->getComponentByStatePath('phone')->isDisabled());
@@ -2150,7 +2150,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
         $home = Livewire::actingAs($applicant)->test(Dashboard::class)
             ->assertSee('Application closed')
-            ->assertSee('Admission period ended');
+            ->assertSee('Admission period ends');
         $this->assertFalse($home->instance()->canWithdraw());
         $this->assertSame('Application closed', $home->instance()->finalNotice($application->fresh())['title']);
         $this->assertSame('Application closed', $home->instance()->homeStatusLabel($application->fresh()));

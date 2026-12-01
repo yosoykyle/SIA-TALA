@@ -1,0 +1,50 @@
+{
+  "title": "Applicant portal: a new hand",
+  "question": "Same Servitech design system. Three new ways to organise the Applicant portal. Lock one, steer it, or ask for another hand (safer or bolder).",
+  "options": [
+    {
+      "id": "registrar-thread",
+      "kind": "assigned",
+      "label": "Talk with the Registrar",
+      "kicker": "THE ROLL",
+      "lineage": "A messaging thread between you and the Registrar's Office",
+      "thesis": "Your application is a conversation: every update, request and decision arrives as a message, and anything you must do sits in it as one button.",
+      "palette": ["#2f7d3b", "#f4f4f5", "#ffffff", "#a16207", "#18181b"],
+      "materials": ["message bubbles", "action chips inside messages", "pinned status header"],
+      "viewport": "A pinned header with your number and status, then the newest Registrar message asking you to replace a photo with an Upload button in the bubble, earlier messages above it.",
+      "risk": "Dates and documents are spread through the thread unless they are pinned.",
+      "html": ".impeccable/mocks/decision/registrar-thread.html",
+      "htmlFrame": "390x844"
+    },
+    {
+      "id": "journey-line",
+      "kind": "dealt",
+      "label": "Journey line",
+      "lineage": "A transit line with five stations, in Servitech green",
+      "thesis": "One green line runs from Application to Enrollment; you are the dot on it, and each station opens to show exactly what happened there.",
+      "palette": ["#2f7d3b", "#f4f4f5", "#ffffff", "#a16207", "#18181b"],
+      "materials": ["one route line", "station circles", "open current station"],
+      "viewport": "A vertical green line with five stations; the current station is open with its message, documents and one button, finished stations are filled circles with a date.",
+      "risk": "Very long histories make the line tall; earlier stations stay collapsed.",
+      "html": ".impeccable/mocks/decision/journey-line.html",
+      "htmlFrame": "390x844",
+      "hero": "https://impeccable.style/worlds/cards/wayfinding-cartography-signage-midnight-transit-diagram-hero.webp"
+    },
+    {
+      "id": "tile-hub",
+      "kind": "dealt",
+      "label": "Big tiles",
+      "lineage": "Three large tiles, each a door to one part of your application",
+      "thesis": "No reading required: one huge tile says what to do next, two smaller tiles show documents and dates at a glance.",
+      "palette": ["#2f7d3b", "#e6f2e8", "#ffffff", "#a16207", "#18181b"],
+      "materials": ["solid colour tiles", "very large type", "no borders"],
+      "viewport": "A tall green tile with the next step in large type and its action, then two square tiles: Documents 2 of 3 and Next date Dec 14.",
+      "risk": "Detail lives one tap behind each tile.",
+      "html": ".impeccable/mocks/decision/tile-hub.html",
+      "htmlFrame": "390x844"
+    }
+  ],
+  "reroll": { "registers": ["safer", "bolder"] },
+  "buildPath": { "value": "code", "toggle": false },
+  "steer": true
+}

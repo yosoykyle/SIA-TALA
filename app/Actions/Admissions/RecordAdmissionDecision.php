@@ -220,7 +220,7 @@ class RecordAdmissionDecision
     {
         $set = $application->currentSubmissionVersion()->firstOrFail()->requirementSet()->firstOrFail();
         $requirements = $set->requirements()
-            ->where('due_stage', AdmissionRequirement::DuePreliminaryReview)
+            ->requiringPreliminaryEvidence()
             ->get();
 
         foreach ($requirements as $requirement) {

@@ -31,6 +31,8 @@
             data-payment-proof-preview
             data-proof-open="true"
             data-proof-url="{{ $viewUrl }}"
+            data-proof-loading="{{ $loadingMessage }}"
+            data-proof-title="{{ $title }}"
             role="region"
             aria-label="{{ $previewAriaLabel ?: $title }}"
             tabindex="0"
@@ -44,7 +46,7 @@
         @endif
         @if ($showInlineDownload && filled($downloadUrl))
             <div class="tala-document-viewer__inline-actions">
-                <x-filament::button tag="a" :href="$downloadUrl" :icon="$downloadIcon">{{ $downloadLabel }}</x-filament::button>
+                <x-filament::button tag="a" color="gray" outlined :href="$downloadUrl" :icon="$downloadIcon">{{ $downloadLabel }}</x-filament::button>
             </div>
         @endif
     </div>
@@ -75,10 +77,12 @@
             data-payment-proof-preview
             data-proof-open="false"
             data-proof-url="{{ $viewUrl }}"
+            data-proof-loading="{{ $loadingMessage }}"
+            data-proof-title="{{ $title }}"
             role="region"
             aria-label="{{ $previewAriaLabel ?: $title }}"
             tabindex="0"
-            x-init="$watch('isOpen', open => { $el.dataset.proofOpen = open ? 'true' : 'false'; $el.dispatchEvent(new CustomEvent(open ? 'payment-proof:open' : 'payment-proof:close', { bubbles: true })); })"
+            x-init="if (typeof isOpen !== 'undefined') { $watch('isOpen', open => { $el.dataset.proofOpen = open ? 'true' : 'false'; $el.dispatchEvent(new CustomEvent(open ? 'payment-proof:open' : 'payment-proof:close', { bubbles: true })); }); }"
         >
             <p data-proof-status role="status" aria-live="polite">{{ $loadingMessage }}</p>
             <div class="payment-proof-pages tala-document-pages" data-proof-pages></div>
@@ -88,7 +92,7 @@
         @endif
         <x-slot name="footerActions">
             @if (filled($downloadUrl))
-                <x-filament::button tag="a" :href="$downloadUrl" :icon="$downloadIcon">{{ $downloadLabel }}</x-filament::button>
+                <x-filament::button tag="a" color="gray" outlined :href="$downloadUrl" :icon="$downloadIcon">{{ $downloadLabel }}</x-filament::button>
             @endif
             <x-filament::button color="gray" :data-modal-id="$id" x-on:click="$dispatch('close-modal', { id: $el.dataset.modalId })">{{ $closeLabel }}</x-filament::button>
         </x-slot>

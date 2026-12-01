@@ -1917,6 +1917,37 @@ button.text-link {
     gap: 1.25rem;
 }
 
+.calendar-term-switch {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.calendar-term-switch[hidden],
+.calendar-term-panel[hidden] {
+    display: none;
+}
+
+.calendar-term-switch .program-segmented {
+    max-width: 100%;
+}
+
+@media (max-width: 575.98px) {
+    .calendar-term-switch .program-segmented {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+        width: 100%;
+        border-radius: 1.25rem;
+    }
+
+    .calendar-term-switch .program-segmented__pill {
+        width: 100%;
+        border-radius: 1rem;
+        text-align: center;
+    }
+}
+
 .calendar-term {
     container: calendar-term / inline-size;
     overflow: clip;

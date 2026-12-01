@@ -62,9 +62,9 @@
             @include('filament.applicant.components.correction-request', ['correctionSteps' => $this->correctionSteps()])
         @elseif ($this->isSubmittedEdit())
             <x-filament::callout color="info" icon="heroicon-m-pencil-square">
-                <x-slot name="heading">You can update this application</x-slot>
+                <x-slot name="heading">You can still change this</x-slot>
                 <x-slot name="description">
-                    <p>Submit the complete update before Registrar review starts. Your last submission stays unchanged until the update succeeds.</p>
+                    <p>The Registrar has not started reviewing it yet. Your last submitted answers stay in place until you send the updated ones.</p>
                 </x-slot>
             </x-filament::callout>
         @elseif (! $this->admissionsAreOpen())
@@ -100,7 +100,7 @@
         id="tala-leave-application"
         width="md"
         :heading="$this->requiresCompleteSubmission() ? 'Leave without submitting?' : 'Save your progress before leaving?'"
-        :description="$this->requiresCompleteSubmission() ? 'These changes have not been submitted. Keep editing, or return to your last submitted version.' : 'Save and exit keeps your latest answers so you can resume later.'"
+        :description="$this->requiresCompleteSubmission() ? 'These changes have not been submitted. Keep editing, or return to your last submitted answers.' : 'Save and exit keeps your latest answers so you can resume later.'"
         icon="heroicon-o-exclamation-triangle"
         icon-color="warning"
     >
@@ -122,4 +122,10 @@
             </div>
         </x-slot>
     </x-filament::modal>
+
+    {{-- Shared Student Overview cards used by the Review step (#94). --}}
+    @assets
+        <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+        <link rel="stylesheet" href="{{ asset('css/tala-student-hub.css').'?v='.filemtime(public_path('css/tala-student-hub.css')) }}">
+    @endassets
 </x-filament-panels::page>

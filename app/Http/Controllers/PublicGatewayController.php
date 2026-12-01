@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Actions\Applicants\AdmissionWindowService;
+use App\Actions\Applicants\ApplicantEntryGate;
 use App\Actions\Applicants\ApplicantEntryReadinessService;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Finance\SchoolPaymentChannels;
@@ -17,6 +18,7 @@ use App\Models\Term;
 use App\Models\User;
 use App\Queries\PublicAcademicCalendarQuery;
 use App\Support\CampusGallery;
+use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -33,6 +35,7 @@ class PublicGatewayController extends Controller
         SchoolPaymentChannels $paymentChannels,
         WorkspaceContextResolver $workspaces,
         PublicAcademicCalendarQuery $academicCalendar,
+        ApplicantEntryGate $gate,
     ): View {
         $data = [
             'officialReferences' => $entry->officialReferences(),
@@ -54,6 +57,7 @@ class PublicGatewayController extends Controller
                 'note' => 'Closed on holidays',
             ],
             'workspaceAction' => $this->resolveWorkspaceAction($request->user(), $workspaces),
+            'applyEntry' => ['mode' => ApplicantEntryGate::ModeGuest, 'label' => 'Apply', 'url' => route('public.apply'), 'notice' => null],
             'campusSlides' => CampusGallery::slides('applicant.webp'),
             'unavailable' => [],
             'asOf' => now()->timezone('Asia/Manila')->format('M j, Y, g:i A'),
@@ -84,6 +88,12 @@ class PublicGatewayController extends Controller
             $data['admissionsOpen'] = false;
             $data['applicantEntryReady'] = false;
             $data['admissionCycle'] = null;
+        }
+
+        try {
+            $data['applyEntry'] = $gate->entryFor($request->user());
+        } catch (QueryException $exception) {
+            report($exception);
         }
 
         foreach ([
@@ -137,13 +147,33 @@ class PublicGatewayController extends Controller
         return view('welcome', $data);
     }
 
-    public function apply(Request $request, ApplicantEntryReadinessService $entry): RedirectResponse
+    public function apply(Request $request, ApplicantEntryReadinessService $entry, ApplicantEntryGate $gate): RedirectResponse
     {
+        $user = $request->user();
+        $programId = $request->integer('program');
+
+        // One application per account and Admission Cycle (PRD 02): an existing one is continued or viewed, never restarted.
+        if ($user instanceof User) {
+            $gateEntry = $gate->entryFor($user, $programId > 0 ? $programId : null);
+
+            if ($gateEntry['mode'] === ApplicantEntryGate::ModeHidden) {
+                return redirect()->to($gate->workspaceFor($user) ?? route('public.sign-in'));
+            }
+
+            if (in_array($gateEntry['mode'], [ApplicantEntryGate::ModeContinue, ApplicantEntryGate::ModeView], true)) {
+                Notification::make()
+                    ->title($gateEntry['mode'] === ApplicantEntryGate::ModeView ? 'You already applied' : 'You have an application in progress')
+                    ->body($gateEntry['notice'])
+                    ->info()
+                    ->send();
+
+                return redirect()->to($gateEntry['url']);
+            }
+        }
+
         if (! $entry->registrationIsAvailable()) {
             return redirect()->to(route('home').'#programs')->with('status', 'Applications are currently unavailable. Contact Admissions for guidance.');
         }
-
-        $programId = $request->integer('program');
 
         if ($programId > 0 && ! $this->acceptingPrograms()->contains('id', $programId)) {
             return redirect()->to(route('home').'#programs')->with('status', 'This Program is currently unavailable for application. Review the current Programs or contact Admissions.');
@@ -152,16 +182,16 @@ class PublicGatewayController extends Controller
         if ($programId > 0) {
             $request->session()->put('public_entry.program_id', $programId);
             $request->session()->put('url.intended', Application::getUrl(['program' => $programId], panel: 'applicant'));
+        } else {
+            $request->session()->forget('public_entry.program_id');
+            $intended = $request->session()->get('url.intended');
+            if (is_string($intended) && str_starts_with($intended, Application::getUrl(panel: 'applicant'))) {
+                $request->session()->forget('url.intended');
+            }
         }
 
-        $user = $request->user();
-
         if ($user instanceof User) {
-            if ($user->hasVerifiedEmail() && $user->hasRole('applicant') && ! $user->hasAnyRole(['student', ...User::staffRoleNames()])) {
-                return redirect()->to(Application::getUrl($programId > 0 ? ['program' => $programId] : [], panel: 'applicant'));
-            }
-
-            return redirect()->route('filament.admin.auth.login');
+            return redirect()->to(Application::getUrl($programId > 0 ? ['program' => $programId] : [], panel: 'applicant'));
         }
 
         return redirect()->route('filament.applicant.auth.register');

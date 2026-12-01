@@ -201,16 +201,7 @@
                             };
                         @endphp
                         <li @class(['is-enrollment-required' => $payment->required_for_enrollment])>
-                            <div class="accounting-fee-plan-date">
-                                @if ($dueAt)
-                                    <time datetime="{{ $payment->due_at->toIso8601String() }}">
-                                        <span>{{ $dueAt->format('M') }}</span>
-                                        <strong>{{ $dueAt->format('j') }}</strong>
-                                    </time>
-                                @else
-                                    <span class="accounting-fee-plan-date-missing">TBD</span>
-                                @endif
-                            </div>
+                            <x-public-date-leaf :date="$dueAt" month-format="M" class="calendar-leaf--compact" />
                             <div class="accounting-fee-plan-payment-description">
                                 <div class="accounting-fee-plan-payment-title">
                                     <h3>{{ $payment->label }}</h3>

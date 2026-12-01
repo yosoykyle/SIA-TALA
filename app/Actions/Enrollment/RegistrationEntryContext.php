@@ -11,6 +11,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Validation\ValidationException;
 
@@ -19,6 +20,7 @@ class RegistrationEntryContext
     public function __construct(
         private readonly CalendarPhaseGateService $calendar,
         private readonly ReadyApplicantProjectionQuery $readyApplicants,
+        private readonly AdmissionDeadlineStatus $admissionDeadlines,
         private readonly RegistrationSelectionBasisResolver $selectionBasis,
     ) {}
 
@@ -68,13 +70,25 @@ class RegistrationEntryContext
             $ready = $applications->filter(fn (AdmissionApplication $candidate): bool => $this->readyApplicants->forApplication($candidate)['ready']);
             if ($ready->count() === 1) {
                 $application = $ready->first();
+                $application->loadMissing('admissionCycle');
                 $term = $guidanceTerm = $application->term()->first();
-                try {
-                    $this->calendar->assertEnrollmentWindowOpen($term->id);
-                    app(RegistrationWindowApplicability::class)->assertPermitted($term, $this->selectionBasis->forApplicant($application), true);
-                    $contextState = 'open';
-                } catch (CalendarGateViolation|ValidationException $exception) {
-                    $reason = $exception->getMessage();
+                $deadline = $this->admissionDeadlines->for($application);
+                $existingInProgress = $cases->first(fn (Enrollment $candidate): bool => (int) $candidate->term_id === (int) $term?->id
+                    && (int) $candidate->admission_application_id === (int) $application->id
+                    && $candidate->cancelled_at === null
+                    && $candidate->canonical_outcome === Enrollment::OutcomeInProgress);
+
+                if ($deadline['status'] === AdmissionDeadlineStatus::Closed
+                    || ($deadline['status'] === AdmissionDeadlineStatus::Expired && ! $existingInProgress instanceof Enrollment)) {
+                    $reason = $deadline['reason'] ?? 'Your admission deadline has passed. Contact Admissions support for guidance.';
+                } else {
+                    try {
+                        $this->calendar->assertEnrollmentWindowOpen($term->id);
+                        app(RegistrationWindowApplicability::class)->assertPermitted($term, $this->selectionBasis->forApplicant($application), true);
+                        $contextState = 'open';
+                    } catch (CalendarGateViolation|ValidationException $exception) {
+                        $reason = $exception->getMessage();
+                    }
                 }
             } else {
                 $reason = $ready->isEmpty()

@@ -1030,14 +1030,9 @@
 .accounting-fee-plan-table-empty{color:var(--tala-muted);font-size:var(--tala-type-body);line-height:1.6;}
 .accounting-fee-plan-table-total :is(th,td){background:var(--tala-surface-sunken);border-block-start:1px solid var(--tala-edge-strong);font-weight:var(--tala-weight-heading);color:var(--tala-text);font-variant-numeric:tabular-nums;}
 .accounting-fee-plan-payments{display:grid;gap:var(--tala-card-gap);margin:0;padding:0;list-style:none;}
-.accounting-fee-plan-payments>li{display:grid;grid-template-columns:3.25rem minmax(0,1fr) auto;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);min-inline-size:0;}
+.accounting-fee-plan-payments>li{display:grid;grid-template-columns:3.5rem minmax(0,1fr) auto;align-items:center;gap:var(--tala-card-gap);padding:var(--tala-card-gap);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);min-inline-size:0;}
 .accounting-fee-plan-payments>li.is-enrollment-required{border-color:var(--tala-selected-edge);background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);}
 .accounting-fee-plan-payments>li.accounting-fee-plan-empty{grid-template-columns:minmax(0,1fr);color:var(--tala-muted);font-size:var(--tala-type-body);line-height:1.6;}
-.accounting-fee-plan-date{display:grid;place-items:center;inline-size:3.25rem;min-block-size:3.5rem;overflow:hidden;border:1px solid var(--tala-edge);border-radius:calc(var(--tala-card-radius)/2);background:var(--tala-surface);text-align:center;}
-.accounting-fee-plan-date time{display:grid;justify-items:center;inline-size:100%;font-variant-numeric:tabular-nums;line-height:1.15;}
-.accounting-fee-plan-date time span{font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);color:var(--tala-muted);}
-.accounting-fee-plan-date time strong{font-size:var(--tala-type-section);line-height:1.15;font-weight:var(--tala-weight-heading);color:var(--tala-text);}
-.accounting-fee-plan-date-missing{padding:calc(var(--tala-card-gap)/2);font-size:var(--tala-type-caption);line-height:1.3;color:var(--tala-muted);}
 .accounting-fee-plan-payment-description{display:grid;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;}
 .accounting-fee-plan-payment-title{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);min-inline-size:0;}
 .accounting-fee-plan-payment-description h3{margin:0;font-size:1rem;font-weight:var(--tala-weight-heading);line-height:1.4;overflow-wrap:anywhere;}
@@ -1057,7 +1052,7 @@
 .accounting-fee-plan-versions>li>a:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
 .accounting-fee-plan-versions [aria-current="page"],.accounting-fee-plan-versions .is-current>span{background:var(--tala-brand-tint);border-color:var(--tala-selected-edge);color:var(--tala-on-brand-tint);}
 .accounting-fee-plan-versions [aria-current="page"]>span,.accounting-fee-plan-versions .is-current>span>span{color:inherit;font-weight:var(--tala-weight-emphasis);}
-@media(forced-colors:active){.accounting-fee-plan-summary__metrics,.accounting-fee-plan-payments>li,.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals,.accounting-fee-plan-confirmation__group,.tala-context-inset{background:Canvas;color:CanvasText;border-color:CanvasText;}.accounting-fee-plan-payments>li.is-enrollment-required{background:Canvas;color:CanvasText;border-color:Highlight;}.accounting-fee-plan-required{background:Canvas;color:CanvasText;border:1px solid Highlight;}.accounting-fee-plan-date{background:Canvas;color:CanvasText;border-color:CanvasText;}}
+@media(forced-colors:active){.accounting-fee-plan-summary__metrics,.accounting-fee-plan-payments>li,.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals,.accounting-fee-plan-confirmation__group,.tala-context-inset{background:Canvas;color:CanvasText;border-color:CanvasText;}.accounting-fee-plan-payments>li.is-enrollment-required{background:Canvas;color:CanvasText;border-color:Highlight;}.accounting-fee-plan-required{background:Canvas;color:CanvasText;border:1px solid Highlight;}}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals){padding:0.875rem 1rem;border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals).is-balanced{border-color:var(--tala-selected-edge);}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals).is-unbalanced{border-color:var(--tala-status-warning-border);}
@@ -1104,7 +1099,7 @@
 .accounting-fee-plan-confirmation__notes p.accounting-fee-plan-meta{color:var(--tala-muted);}
 .accounting-fee-plan-publish dt span{display:block;}
 @container(max-width:51.999rem){.accounting-fee-plan-summary{grid-template-columns:minmax(0,1fr);}.accounting-fee-plan-workspace{grid-template-columns:minmax(0,1fr);}}
-@container(max-width:36rem){.accounting-fee-plan-summary,.accounting-fee-plan-panel{padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics{grid-template-columns:minmax(0,1fr);padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics :is(dt,dd){white-space:normal;}.accounting-fee-plan-detail :is(th,td){padding:var(--tala-card-gap) calc(var(--tala-card-gap)/2);}.accounting-fee-plan-payments>li{grid-template-columns:3rem minmax(0,1fr);gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);padding:var(--tala-card-gap);}.accounting-fee-plan-date{inline-size:3rem;min-block-size:3.25rem;}.accounting-fee-plan-payment-amount{grid-column:2;justify-self:start;}}
+@container(max-width:36rem){.accounting-fee-plan-summary,.accounting-fee-plan-panel{padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics{grid-template-columns:minmax(0,1fr);padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics :is(dt,dd){white-space:normal;}.accounting-fee-plan-detail :is(th,td){padding:var(--tala-card-gap) calc(var(--tala-card-gap)/2);}.accounting-fee-plan-payments>li{grid-template-columns:3.5rem minmax(0,1fr);gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);padding:var(--tala-card-gap);}.accounting-fee-plan-payment-amount{grid-column:2;justify-self:start;}}
 @media(max-width:40rem){:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl{grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div{padding-inline:0;border-inline-start:0;}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div+div{padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);}.accounting-fee-plan-confirmation dl>div,.accounting-fee-plan-publish dl>div{flex-wrap:wrap;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}.accounting-fee-plan-publish dt{flex:1 1 11rem;}}
 .accounting-export-notice,.accounting-export-empty{padding:var(--tala-card-pad);border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 .accounting-export-empty h3{font-weight:600;}
@@ -1317,7 +1312,7 @@
 .student-plan-status-future,.student-plan-status-future .fi-icon{color:var(--tala-muted);}
 .student-finance-records{padding-block:1.5rem;border-block-start:1px solid var(--tala-edge);}
 .student-finance-records h2{margin-block-end:.5rem;}
-.student-finance-records .learner-money{max-inline-size:58rem;margin-block-start:1rem;}
+.student-finance-records .learner-money{margin-block-start:1rem;}
 .student-receipt-row{display:flex;align-items:center;justify-content:space-between;gap:1rem 2rem;padding-block:1rem;border-block-end:1px solid var(--tala-edge);}
 .student-receipt-row:last-child{border-block-end:0;}
 .student-receipt-row h3{font-size:1rem;font-weight:600;overflow-wrap:anywhere;}
@@ -1329,9 +1324,9 @@
 .student-registration-help-panel .student-finance-actions{margin-block-start:1rem;}
 @media(max-width:48rem){.student-overview-board{grid-template-columns:1fr;}.student-overview-board>section,.student-registration-help-panel{padding:1.25rem;}.student-receipt-row{align-items:flex-start;flex-direction:column;gap:.75rem;}.student-overview-links{gap:1rem;}}
 
-.payment-proof-preview,.tala-document-preview{background:var(--tala-canvas,var(--tala-surface));border:1px solid var(--tala-edge);border-radius:.75rem;padding:1rem;max-block-size:min(58dvh,38rem);min-block-size:12rem;min-inline-size:0;overflow:auto;overscroll-behavior:contain;}
+.payment-proof-preview,.tala-document-preview{background:var(--tala-canvas,var(--tala-surface));border:1px solid var(--tala-edge);border-radius:.75rem;padding:1rem;max-block-size:min(70dvh,48rem);min-block-size:min(48dvh,24rem);min-inline-size:0;overflow:auto;overscroll-behavior:contain;}
 .payment-proof-preview:focus-visible,.tala-document-preview:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
-@media(max-width:48rem),(max-height:54rem){.payment-proof-preview,.tala-document-preview{padding:.75rem;max-block-size:min(52dvh,32rem);min-block-size:10rem;}}
+@media(max-width:48rem),(max-height:54rem){.payment-proof-preview,.tala-document-preview{padding:.75rem;max-block-size:min(62dvh,38rem);min-block-size:min(40dvh,16rem);}}
 .tala-document-viewer-modal .fi-modal-window{max-block-size:calc(100dvh - 2rem);overflow-y:auto;overscroll-behavior:contain;}
 .tala-document-viewer-modal .fi-modal-header,.tala-document-viewer-modal .fi-modal-footer{background:var(--tala-overlay,var(--tala-surface));border-color:var(--tala-edge);}
 .tala-document-viewer-inline{display:grid;gap:.875rem;min-inline-size:0;}
@@ -2289,8 +2284,6 @@
 @media(max-width:40rem){.student-record-context{align-items:flex-start;flex-direction:column;}.student-record-context span{padding:0;border:0;}.student-record-empty .servitech-empty-state__art{max-inline-size:9rem;}.student-record-empty .servitech-empty-state__layout{gap:.25rem;}#school-record-changes .tala-record-timeline-item h3{font-size:1rem;}}
 
 /* Payment channels configuration page (Option A: Asymmetric workbench + live learner preview) */
-.fi-page:has(.payment-channels-page){max-inline-size:74rem;margin-inline:auto;}
-.fi-page:has(.payment-channels-preview-only){max-inline-size:60rem;}
 .payment-channels-page{display:grid;gap:var(--tala-card-gap);color:var(--tala-text);caret-color:var(--tala-brand-foreground);accent-color:var(--tala-brand-foreground);container-type:inline-size;}
 .payment-channels-page .fi-input-wrp :is(input,select,textarea):focus{outline:none;}
 .payment-channels-page .fi-input-wrp:has(:focus-visible){outline:2px solid var(--tala-focus);outline-offset:2px;}
@@ -2601,6 +2594,11 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
 @container(min-width:51.5rem){
     .payment-channels-workbench{grid-template-columns:minmax(26rem,1.15fr) minmax(21rem,0.85fr);gap:1.25rem;}
     .payment-channels-workbench__rail{--tala-companion-position:sticky;--tala-companion-limit:calc(100dvh - 6rem);}
+}
+@media(min-width:64rem){
+    .payment-channels-preview-only .tala-how-to-pay:has(> .tala-how-to-pay__groups):has(> .tala-channel-card--cash){grid-template-columns:minmax(0,1.15fr) minmax(20rem,0.85fr);align-items:start;gap:1.25rem;}
+    .payment-channels-preview-only .tala-how-to-pay:has(> .tala-how-to-pay__groups):has(> .tala-channel-card--cash) > :not(.tala-how-to-pay__groups):not(.tala-channel-card--cash){grid-column:1 / -1;}
+    .payment-channels-preview-only .tala-how-to-pay:has(> .tala-how-to-pay__groups):has(> .tala-channel-card--cash) .tala-cashier-body--split{grid-template-columns:minmax(0,1fr);}
 }
 @media(prefers-reduced-motion:reduce){
     .payment-channels-section>.fi-section>.fi-section-header>.fi-icon,.tala-cashier-calendar__nav,.tala-cashier-calendar__day{transition:none;}
@@ -3878,19 +3876,29 @@ button.tala-cashier-calendar__day:focus-visible{outline:3px solid var(--tala-foc
     min-inline-size:0;
 }
 
-/* Apple HIG 44px touch targets & full-width mobile CTAs below 36rem. */
+/* Apple HIG 44px touch targets & full-width mobile CTAs below 40rem. */
 @media (max-width: 40rem) {
     .student-workspace-nav .fi-tabs-item{
         min-block-size:2.75rem;
     }
-}
-@media (max-width: 36rem) {
     :is(.student-tile-actions,.student-finance-actions,.student-card__actions){
         flex-direction:column;
         align-items:stretch;
         inline-size:100%;
+        gap:.5rem;
     }
-    :is(.student-tile-actions,.student-finance-actions,.student-card__actions) :is(.fi-btn,.fi-ac-btn-action,button,a.fi-btn){
+    :is(.student-tile-actions,.student-finance-actions,.student-card__actions) :is(.fi-btn,.fi-ac-btn-action,button,a.fi-btn):not(.fi-icon-btn){
+        inline-size:100%;
+        min-block-size:2.75rem;
+        justify-content:center;
+    }
+    :is(.fi-panel-applicant,.fi-panel-student) :is(.student-card__footer,.tala-receipt-footer__actions){
+        flex-direction:column;
+        align-items:stretch;
+        inline-size:100%;
+        gap:.5rem;
+    }
+    :is(.fi-panel-applicant,.fi-panel-student) :is(.student-card__footer,.tala-receipt-footer__actions) :is(.fi-btn,.fi-ac-btn-action):not(.fi-icon-btn){
         inline-size:100%;
         min-block-size:2.75rem;
         justify-content:center;

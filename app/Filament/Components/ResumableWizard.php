@@ -34,6 +34,8 @@ class ResumableWizard extends Wizard
                 'reachedStepIndex' => $component->getReachedStep() - 1,
             ])->toHtml().')',
             'x-on:tala-wizard-jump.window' => '$event.detail.key === '.Js::from($component->getKey())->toHtml().' && completeJump($event.detail.step)',
+            // Review step "Edit" links go back to the step that collects a section; going back never needs validation.
+            'x-on:tala-wizard-go' => 'getSteps()[$event.detail.index] !== undefined && $event.detail.index < getStepIndex(step) && goToStep(getSteps()[$event.detail.index])',
             'x-on:tala-wizard-reached.window' => '$event.detail.key === '.Js::from($component->getKey())->toHtml().' && syncReachedStep($event.detail.reachedStepIndex)',
         ], merge: true);
     }

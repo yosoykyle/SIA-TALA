@@ -8,9 +8,11 @@ use App\Filament\Applicant\Pages\Dashboard;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Filament\Resources\StudentProfiles\RelationManagers\ChecklistItemsRelationManager;
 use App\Mail\ApplicantStatusChangedMail;
+use App\Models\AdmissionCycle;
 use App\Models\ApplicantIntake;
 use App\Models\ChecklistItem;
 use App\Models\DocumentEvidence;
+use App\Models\Term;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -235,6 +237,11 @@ class TAL96D5E1D4AdmissionsJourneyClosureTest extends TestCase
     public function test_applicant_home_is_compact_and_requirements_owns_per_item_detail(): void
     {
         $applicant = $this->applicant();
+        AdmissionCycle::factory()->published()->create([
+            'term_id' => Term::query()->value('id') ?? Term::factory()->create()->id,
+            'opens_at' => now()->subDay(),
+            'closes_at' => now()->addDay(),
+        ]);
         $intake = ApplicantIntake::factory()->create([
             'user_id' => $applicant->id,
             'status' => ApplicantIntake::StatusPending,
@@ -261,14 +268,14 @@ class TAL96D5E1D4AdmissionsJourneyClosureTest extends TestCase
             ->test(Dashboard::class)
             ->assertOk()
             ->assertSee('Not started')
-            ->assertSee("You haven't started an application yet.", false)
+            ->assertSee('Your required documents appear here once you start.')
             ->assertDontSee('Identity Document')
             ->assertDontSee('Submitted Digital Documents');
 
         $this->actingAs($applicant)
             ->get('/applicant/requirements')
             ->assertOk()
-            ->assertSee('Requirements are not available yet')
+            ->assertSee('Your documents appear after you submit')
             ->assertDontSee('Identity Document')
             ->assertDontSee('Form 137');
     }

@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Applicant\Pages\Application as ApplicantApplication;
+use App\Filament\Applicant\Pages\ApplicationHistory as ApplicantApplicationHistory;
 use App\Filament\Applicant\Pages\Auth\ApplicantEmailVerification;
 use App\Filament\Components\AccessibleSidebar;
 use App\Filament\Pages\AssistedAdmissionApplication;
@@ -91,7 +92,7 @@ class TalaPanelTheme
 
         $action->extraModalWindowAttributes([
             'x-effect' => <<<'JS'
-                if (isOpen) {
+                if (typeof isOpen !== 'undefined' && isOpen) {
                     $nextTick(() => {
                         const dialog = $el.closest('[role=dialog]');
                         const heading = $el.querySelector('.fi-modal-heading');
@@ -180,6 +181,8 @@ class TalaPanelTheme
                 }
             })
             ->renderHook(PanelsRenderHook::HEAD_END, fn (): HtmlString => new HtmlString('<script src="'.e(asset('js/tala-wizard.js')).'"></script>'), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
+            // The application form opens the same Data Privacy Notice dialog as sign-up instead of leaving for the landing page (#94).
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): HtmlString => new HtmlString(view('filament.components.auth-info-modals', ['teleport' => null])->render()), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
             ->renderHook(PanelsRenderHook::BODY_START, fn (): View => view('filament.components.skip-link'))
             ->renderHook(PanelsRenderHook::LAYOUT_END, fn (): View => view('filament.components.idle-countdown'))
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View => view('filament.components.content-anchor'))
@@ -189,6 +192,11 @@ class TalaPanelTheme
                     'brand' => new HtmlString(self::brand($panel)->render()),
                     'person' => self::applicantName($panel),
                     'roleLabel' => 'Applicant',
+                    'user' => $panel->auth()->user(),
+                    'topbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
+                    'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                    'profileUrl' => AccountSecurity::getUrl(panel: 'applicant'),
+                    'historyUrl' => ApplicantApplicationHistory::getUrl(panel: 'applicant'),
                 ])->render(),
                 self::isRegistrarWorkspace($panel) => view('filament.components.registrar-topbar', [
                     'brand' => new HtmlString(self::brand($panel)->render()),

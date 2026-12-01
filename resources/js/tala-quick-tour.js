@@ -231,20 +231,20 @@ const ROLE_STEP_DEFINITIONS = {
             selector: '.fi-sidebar-nav a[href$="/applicant"]',
             desktopOnly: true,
             popover: {
-                title: "Home",
+                title: "Application status",
                 description:
-                    "Check your current application status, next required step, and admissions notices from Home.",
+                    "See where your application is, what to do next, and the dates that matter.",
                 side: "right",
                 align: "start",
             },
         },
         {
-            selector: '.fi-sidebar-nav a[href*="/applicant/application"]',
+            selector: '.fi-sidebar-nav a[href*="/applicant/application"], .fi-sidebar-nav a[href*="/applicant/submission-receipt"]',
             desktopOnly: true,
             popover: {
-                title: "Application",
+                title: "My application",
                 description:
-                    "Complete your personal details, upload required documents, and track your submission receipt.",
+                    "Fill in the application form, check your documents, and find your receipts and activity.",
                 side: "right",
                 align: "start",
             },
@@ -256,9 +256,21 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "Applicant navigation",
                 description:
-                    "Use the menu button to switch between Home, Application, and your account menu.",
+                    "Use the menu button for Application status and My application.",
                 side: "bottom",
                 align: "start",
+            },
+        },
+        {
+            selector: "[data-tala-topbar-notifications]",
+            mobileOnly: true,
+            allowCenteredFallback: true,
+            popover: {
+                title: "Notifications",
+                description:
+                    "Tap the bell to read admissions updates from the Registrar without opening the menu.",
+                side: "bottom",
+                align: "end",
             },
         },
         {
@@ -266,20 +278,33 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "Application workspace",
                 description:
-                    "Guided prompts, document requirements, and submission actions appear directly in this main area.",
+                    "Your next step, requirements, and deadlines appear here first.",
                 side: "top",
                 align: "center",
             },
         },
         {
             selector: ".fi-user-menu-trigger",
+            desktopOnly: true,
             allowCenteredFallback: true,
             popover: {
-                title: "Account & Application History",
+                title: "Account",
                 description:
-                    "Open your account menu for Applicant's History, Profile settings, or to replay this Quick tour.",
+                    "Open your account menu for Profile settings, appearance, or to replay this Quick tour.",
                 side: "top",
                 align: "start",
+            },
+        },
+        {
+            selector: "[data-tala-topbar-account]",
+            mobileOnly: true,
+            allowCenteredFallback: true,
+            popover: {
+                title: "Account",
+                description:
+                    "Tap your account icon for Profile, Quick tour, or Sign out.",
+                side: "bottom",
+                align: "end",
             },
         },
     ],

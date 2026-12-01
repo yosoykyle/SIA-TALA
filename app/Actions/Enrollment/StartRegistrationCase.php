@@ -11,6 +11,7 @@ use App\Models\RegistrationCaseEvent;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +22,7 @@ class StartRegistrationCase
 {
     public function __construct(
         private readonly ReadyApplicantProjectionQuery $readyApplicants,
+        private readonly AdmissionDeadlineStatus $admissionDeadlines,
         private readonly CalendarPhaseGateService $calendarPhaseGate,
         private readonly RegistrationSelectionBasisResolver $selectionBasisResolver,
     ) {}
@@ -45,6 +47,18 @@ class StartRegistrationCase
 
         if ($projection['ready'] !== true || (int) $projection['term_id'] !== (int) $term->id) {
             throw ValidationException::withMessages(['application' => 'The Applicant is not Ready for Enrollment in this exact Term.']);
+        }
+
+        $hasActiveCase = Enrollment::query()
+            ->where('credential_user_id', $application->user_id)
+            ->where('admission_application_id', $application->id)
+            ->where('term_id', $term->id)
+            ->whereNull('cancelled_at')
+            ->whereIn('canonical_outcome', [Enrollment::OutcomeInProgress, Enrollment::OutcomeOfficiallyEnrolled])
+            ->exists();
+
+        if (! $hasActiveCase) {
+            $this->assertAdmissionDeadlineAllowsStart($application);
         }
 
         $enrollment = $this->createOrReturn(
@@ -202,6 +216,10 @@ class StartRegistrationCase
                 return $existing;
             }
 
+            if ($application instanceof AdmissionApplication) {
+                $this->assertAdmissionDeadlineAllowsStart($application);
+            }
+
             $enrollment = Enrollment::query()->create([
                 'credential_user_id' => $credentialUser->id,
                 'admission_application_id' => $application?->id,
@@ -232,6 +250,18 @@ class StartRegistrationCase
 
             return $enrollment->refresh();
         }, attempts: 3);
+    }
+
+    private function assertAdmissionDeadlineAllowsStart(AdmissionApplication $application): void
+    {
+        $application->loadMissing('admissionCycle');
+        $deadline = $this->admissionDeadlines->for($application);
+
+        if ($deadline['status'] !== null) {
+            throw ValidationException::withMessages([
+                'application' => $deadline['reason'] ?? 'This application deadline has passed and enrollment can no longer start.',
+            ]);
+        }
     }
 
     private function assertNoBlockingEnrollmentHold(StudentProfile $studentProfile, Term $term): void

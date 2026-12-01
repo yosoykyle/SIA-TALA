@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\AdmissionRequirementFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -76,6 +77,24 @@ class AdmissionRequirement extends Model
             self::ClassificationCoreOtherOfficialCredential,
             self::ClassificationNonCore,
         ];
+    }
+
+    /**
+     * Authoritative predicate for whether this requirement needs a preliminary online upload
+     * and preliminary Registrar review prior to admission decision.
+     */
+    public function requiresPreliminaryUpload(): bool
+    {
+        return (bool) $this->requires_preliminary_evidence;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeRequiringPreliminaryEvidence(Builder $query): Builder
+    {
+        return $query->where('requires_preliminary_evidence', true);
     }
 
     /**

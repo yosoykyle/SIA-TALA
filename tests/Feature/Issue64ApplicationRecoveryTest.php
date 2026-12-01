@@ -106,8 +106,9 @@ class Issue64ApplicationRecoveryTest extends TestCase
         $url = SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $version->id]);
         $this->actingAs($applicant)->get($url)->assertOk()->assertSee('Retained source name')
             ->assertSee('Synthetic Program')->assertDontSee('Synthetic source instruction')
-            ->assertSee('Earlier submitted version')->assertDontSee('Instructions issued with version 1')
-            ->assertSee('Copies received with this version')->assertSee('Received private copy')
+            ->assertSee('Earlier submission')->assertDontSee('Instructions issued with version 1')
+            ->assertDontSee('Version 1')->assertDontSee('Earlier version')
+            ->assertSee('Copies received')->assertSee('Received private copy')
             ->assertDontSee('Upload the private copy again')
             ->assertSee($application->application_reference)->assertDontSee('Later current facts');
         $outsider = User::factory()->create(['status' => User::StatusActive]);

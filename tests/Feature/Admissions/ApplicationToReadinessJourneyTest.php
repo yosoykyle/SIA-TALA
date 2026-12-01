@@ -125,7 +125,7 @@ class ApplicationToReadinessJourneyTest extends TestCase
         $application = AdmissionApplication::query()->where('user_id', $applicant->id)->sole();
         $this->assertSame(AdmissionApplication::StateSubmitted, $application->application_state);
         $this->assertSame(1, $application->submissionVersions()->count());
-        $this->assertMatchesRegularExpression('/^APP-\\d{4}-(?:[2-9A-HJKMNP-Z]{4}-){2}[2-9A-HJKMNP-Z]{4}$/', $application->application_reference);
+        $this->assertMatchesRegularExpression('/^APP-\\d{4}-\\d{4,}$/', $application->application_reference);
         $this->assertSame(0, StudentProfile::query()->where('user_id', $applicant->id)->count());
         $component->assertRedirect(SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id]));
         if ($followUpFails) {

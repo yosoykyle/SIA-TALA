@@ -10,6 +10,7 @@ use App\Models\AdmissionRequirement;
 use App\Models\DocumentEvidence;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\Term;
+use App\Support\AdmissionEvidenceViewer;
 use Filament\Actions\Action;
 use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
@@ -183,7 +184,7 @@ class AdmissionApplicationInfolist
         }
 
         $preliminaryRequirements = $set->requirements
-            ->filter(fn (AdmissionRequirement $requirement): bool => (bool) $requirement->requires_preliminary_evidence || $requirement->due_stage === AdmissionRequirement::DuePreliminaryReview)
+            ->filter(fn (AdmissionRequirement $requirement): bool => $requirement->requiresPreliminaryUpload())
             ->sortBy('display_order');
 
         $rows = collect();
@@ -308,14 +309,14 @@ class AdmissionApplicationInfolist
                     )
                     ->action(fn (DocumentEvidence $record, ViewAdmissionApplication $livewire) => $livewire->replaceMountedAction('reviewApplication')
                     ),
-                Action::make('viewEvidence')->label('View')->iconButton()->tooltip('View copy')->color('gray')->icon('heroicon-o-eye')
+                AdmissionEvidenceViewer::configure(Action::make('viewEvidence')->label('View')->iconButton()->tooltip('View copy')->color('gray')->icon('heroicon-o-eye')
                     ->extraAttributes(fn (DocumentEvidence $record): array => ['aria-label' => e('View '.($record->admissionRequirement?->label ?? 'evidence').' copy '.$record->id)])
-                    ->visible(fn (DocumentEvidence $record): bool => (bool) $record->exists && $record->id !== null)
-                    ->url(fn (DocumentEvidence $record): ?string => $record->id ? route('admissions.evidence.view', ['evidence' => $record]) : null)->openUrlInNewTab(),
+                    ->visible(fn (DocumentEvidence $record): bool => $record->id !== null && AdmissionEvidenceViewer::canView($record)),
+                    fn (DocumentEvidence $record): DocumentEvidence => $record, 'Private applicant evidence for authorized Registrar review. If your browser cannot display the file, download it below.'),
                 Action::make('downloadEvidence')->label('Download')->iconButton()->tooltip('Download copy')->color('gray')->icon('heroicon-o-arrow-down-tray')
                     ->extraAttributes(fn (DocumentEvidence $record): array => ['aria-label' => e('Download '.($record->admissionRequirement?->label ?? 'evidence').' copy '.$record->id)])
                     ->visible(fn (DocumentEvidence $record): bool => (bool) $record->exists && $record->id !== null)
-                    ->url(fn (DocumentEvidence $record): ?string => $record->id ? route('admissions.evidence.download', ['evidence' => $record]) : null)->openUrlInNewTab(),
+                    ->url(fn (DocumentEvidence $record): ?string => $record->id ? route('admissions.evidence.download', ['evidence' => $record]) : null),
             ])->extraAttributes(['class' => 'tala-evidence-actions']),
         ];
     }

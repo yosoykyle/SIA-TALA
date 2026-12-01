@@ -28,6 +28,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionQueueCounts;
+use App\Support\AdmissionApplicationReference;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -55,13 +56,11 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         [$application, $applicant] = $this->application(submitted: false);
 
         $this->home($applicant, $application)
-            ->assertSee('Your application journey')
-            ->assertSee('Step 1 of 5 · Application')
-            ->assertSee('Continue application')
-            ->assertSee('Application status')
-            ->assertSee('Not yet submitted. Finish and submit your application before applications close.')
+            ->assertSee('Your steps')
+            ->assertSee('Step 1 of 5')
+            ->assertSee('Finish your application')
+            ->assertSee('Continue my application')
             ->assertSee('Important dates')
-            ->assertSee('Applications open')
             ->assertSee('Applications close')
             ->assertSee('aria-current="step"', false)
             ->assertDontSee('Responsible party')
@@ -103,11 +102,12 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         [$application, $applicant] = $this->application();
 
         $this->home($applicant, $application)
-            ->assertSee('Step 3 of 5 · Registrar review')
-            ->assertSee('Awaiting Registrar review. You can still update your application until the Registrar starts reviewing it.')
+            ->assertSee('Step 3 of 5')
+            ->assertSee('Your application is with the Registrar')
+            ->assertSee('Review has not started yet, so you can still change your answers or copies.')
             ->assertSee('Waiting for review')
-            ->assertSee('Update application')
-            ->assertDontSee('Continue application')
+            ->assertSee('Change my answers')
+            ->assertDontSee('Continue my application')
             ->assertDontSee('Responsible party');
     }
 
@@ -119,8 +119,8 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $this->home($applicant, $application->fresh())
             ->assertSee('The Registrar is reviewing your application.')
             ->assertSee('Registrar is reviewing')
-            ->assertDontSee('Update application')
-            ->assertDontSee('Continue application');
+            ->assertDontSee('Change my answers')
+            ->assertDontSee('Continue my application');
     }
 
     public function test_correction_puts_its_due_date_in_important_dates_and_one_respond_action(): void
@@ -133,9 +133,10 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         ]], 'Correct the phone.', 'Applicant', now()->addHour());
 
         $this->home($applicant, $application->fresh())
-            ->assertSee('The Registrar asked you to correct part of your application.')
+            ->assertSee('Your application needs a correction')
+            ->assertSee('Correct the phone.')
             ->assertSee('Correction due')
-            ->assertSee('Fix correction')
+            ->assertSee('Fix my application')
             ->assertSee('Action Needed');
     }
 
@@ -151,16 +152,21 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
     {
         $applicant = User::factory()->create(['status' => User::StatusActive]);
         $applicant->assignRole('applicant');
+        AdmissionCycle::factory()->published()->create([
+            'term_id' => Term::query()->value('id') ?? Term::factory()->create()->id,
+            'opens_at' => now()->subDay(),
+            'closes_at' => now()->addDay(),
+        ]);
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
 
         $page = Livewire::actingAs($applicant)->test(Dashboard::class);
 
         $this->assertSame(['current', 'pending', 'pending', 'pending', 'pending'], array_column($page->instance()->journeyStages(null), 'status'));
-        $page->assertSee('Step 1 of 5 · Application')
-            ->assertSeeInOrder(['Application', 'Not started', 'Requirements'])
+        $page->assertSee('Step 1 of 5')
+            ->assertSeeInOrder(['Application', 'Not started', 'Documents'])
             ->assertDontSee('In progress')
-            ->assertSee("You haven't started an application yet.", false)
-            ->assertSee('Your required documents appear here once you start an application.');
+            ->assertSee('Not started')
+            ->assertSee('Your required documents appear here once you start.');
     }
 
     public function test_home_greets_the_applicant_before_summary_cards_and_journey(): void
@@ -169,7 +175,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $applicant->forceFill(['first_name' => 'Ana'])->saveQuietly();
 
         $this->home($applicant->fresh(), $application)
-            ->assertSeeInOrder(['Hi, Ana!', "Here's what's happening with your application.", 'Your application journey', 'Requirements checklist', 'Application deadline', 'Applications close', 'Application status']);
+            ->assertSeeInOrder(['Hi, Ana!', 'Application number', 'Finish your application', 'Continue my application', 'Your steps', 'Documents', 'Important dates', 'Applications close']);
 
         $nameless = User::factory()->create(['status' => User::StatusActive]);
         $nameless->forceFill(['first_name' => null])->saveQuietly();
@@ -183,25 +189,36 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         [$application, $applicant] = $this->application();
 
         $this->home($applicant, $application)
-            ->assertDontSee('Application details and history')
-            ->assertDontSee('View receipt');
+            ->assertDontSee('Receipts and acknowledgments')
+            ->assertDontSee('View receipt')
+            ->assertSee(ApplicationHistory::getUrl(panel: 'applicant'));
 
         $this->actingAs($applicant)
             ->get(ApplicationHistory::getUrl(panel: 'applicant'))
             ->assertOk()
-            ->assertSee("Applicant's History")
-            ->assertSee('Application details and history')
+            ->assertSee('Receipts &amp; activity', false)
+            ->assertSee('Receipts and acknowledgments')
             ->assertSee('View receipt')
+            ->assertSee('Activity')
+            ->assertDontSee('Version 1')
+            ->assertDontSee('Version 2')
+            ->assertDontSee('Application version')
+            ->assertDontSee('All your applications')
             ->assertSee(SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id], panel: 'applicant'));
 
-        Livewire::test(ApplicationHistory::class)->searchTable('NO_MATCHING_REFERENCE')
+        AdmissionApplication::factory()->submitted()->create(['user_id' => $applicant->id]);
+
+        Livewire::actingAs($applicant)->test(ApplicationHistory::class)
+            ->assertSee('All your applications')
+            ->searchTable('NO_MATCHING_REFERENCE')
             ->assertSee('No matching applications')->assertSee('Try another reference or clear the search.')
             ->assertDontSee('No application yet')
             ->searchTable('')->assertSee($application->application_reference);
 
         $this->actingAs($applicant)
             ->get(Dashboard::getUrl(panel: 'applicant'))
-            ->assertSeeInOrder(['Profile', "Applicant's History", 'Sign out']);
+            ->assertSeeInOrder(['Profile', 'Sign out'])
+            ->assertDontSee("Applicant's History");
     }
 
     public function test_registrar_sidebar_shows_admissions_queues_with_counts(): void
@@ -247,11 +264,11 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
 
         foreach ([[$underReview, $reviewOwner], [$admitted, $admittedOwner], [$declined, $declinedOwner], [$withdrawn, $withdrawnOwner]] as [$application, $owner]) {
             $this->home($owner, $application->fresh())
-                ->assertSee('Your application journey')
-                ->assertDontSee('Continue application')
-                ->assertDontSee('Update application')
-                ->assertDontSee('Fix correction')
-                ->assertDontSee('Review requirements');
+                ->assertSee('Your steps')
+                ->assertDontSee('Continue my application')
+                ->assertDontSee('Change my answers')
+                ->assertDontSee('Fix my application')
+                ->assertDontSee('Start my application');
         }
     }
 
@@ -261,8 +278,10 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $application->admissionCycle->update(['opens_at' => now()->subDays(3), 'closes_at' => now()->subDay()]);
 
         $this->home($applicant, $application->fresh())
-            ->assertSeeHtml('<a class="tala-home-link" href="'.e(Application::getUrl(['application' => $application->id], panel: 'applicant')).'">Inspect saved draft</a>')
-            ->assertDontSee('Continue application');
+            ->assertSee('This admission period has closed')
+            ->assertSee('Look at my draft')
+            ->assertSee(Application::getUrl(['application' => $application->id], panel: 'applicant'))
+            ->assertDontSee('Continue my application');
     }
 
     public function test_overdue_correction_still_offers_one_fix_action(): void
@@ -276,8 +295,9 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $application->correctionRequests()->update(['due_at' => now()->subHour()]);
 
         $this->home($applicant, $application->fresh())
-            ->assertSee('Correction overdue')
-            ->assertSee('Fix correction');
+            ->assertSee('Correction due')
+            ->assertSee('passed')
+            ->assertSee('Fix my application');
     }
 
     public function test_submitted_application_shows_the_open_cycle_closing_time(): void
@@ -286,8 +306,8 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
 
         $this->home($applicant, $application)
             ->assertSee('Applications close')
-            ->assertSee('You can still update your application until review starts.')
-            ->assertDontSee('Nothing is due from you right now.');
+            ->assertSee($application->admissionCycle->closes_at->timezone('Asia/Manila')->format('M j, Y · g:i A'))
+            ->assertDontSee('Nothing to do right now');
     }
 
     public function test_sex_and_civil_status_accept_only_fixed_choices_or_the_recorded_value(): void
@@ -362,17 +382,30 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
             ->assertDontSee('A C T I V E');
     }
 
-    public function test_review_step_groups_answers_into_category_cards(): void
+    public function test_review_step_groups_answers_into_editable_cards_per_step(): void
     {
         [$application, $applicant] = $this->application(submitted: false);
+        $application->update(['birth_date' => '2000-01-15']);
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
 
         Livewire::actingAs($applicant)->test(Application::class, ['sourceApplicationId' => $application->id])
-            ->assertSeeHtml('tala-review-card')
-            ->assertSeeInOrder(['Personal information', 'Application choice', 'Contact and address', 'Prior education', 'Parent, guardian or emergency contact', 'Optional identity details', 'Review copies', 'Declaration'])
-            ->assertSeeHtml('<span class="tala-review-term">Program</span>')
-            ->assertSeeHtml('<span class="tala-review-term">Student type</span> Freshman')
-            ->assertSeeHtml('<span class="tala-review-term">LRN</span>');
+            ->assertSeeHtml('class="learner-enrollment student-home student-overview-grid tala-review"')
+            ->assertSeeInOrder(['You are applying for', 'Freshman', 'About you', 'Contact and address', 'Parent, guardian or emergency contact', 'Previous school', 'Review copies', 'Declaration'])
+            ->assertSee('January 15, 2000')
+            ->assertSeeHtml('<dt>LRN</dt>')
+            ->assertSeeHtml("\$dispatch('tala-wizard-go', { index: 1 })")
+            ->assertSeeHtml('aria-label="Edit contact and address"');
+    }
+
+    public function test_the_privacy_notice_opens_in_the_shared_dialog_without_leaving_the_form(): void
+    {
+        [$application, $applicant] = $this->application(submitted: false);
+
+        $this->actingAs($applicant)->get(Application::getUrl(['application' => $application->id], panel: 'applicant'))
+            ->assertOk()
+            ->assertSee('id="tala-auth-privacy-dialog"', false)
+            ->assertSee('data-tala-open-auth-modal="privacy"', false)
+            ->assertDontSee('target="_blank" rel="noopener noreferrer">Privacy Notice', false);
     }
 
     public function test_applicants_see_program_names_without_the_diploma_prefix(): void
@@ -391,21 +424,21 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
 
     public function test_requirements_checklist_follows_the_application_requirement_set(): void
     {
-        [$draft, $draftOwner] = $this->application(submitted: false);
+        [$draft, $draftOwner] = $this->application(submitted: false, preliminaryEvidence: true);
         $this->home($draftOwner, $draft)
-            ->assertSee('Requirements checklist')
+            ->assertSee('Documents')
             ->assertSeeInOrder(['School review copy', 'Not uploaded'])
             ->assertSee('Upload in your application');
 
-        [$submitted, $submittedOwner] = $this->application();
+        [$submitted, $submittedOwner] = $this->application(preliminaryEvidence: true);
         $this->home($submittedOwner, $submitted)
-            ->assertSeeInOrder(['School review copy', 'Not submitted'])
-            ->assertSee('View requirements');
+            ->assertSeeInOrder(['School review copy', 'Not uploaded'])
+            ->assertSee('Open documents');
     }
 
     public function test_requirements_checklist_lists_on_site_papers_after_online_copies(): void
     {
-        [$application, $applicant] = $this->application(extraRequirements: [
+        [$application, $applicant] = $this->application(preliminaryEvidence: true, extraRequirements: [
             ['label' => 'Original birth certificate', 'requires_preliminary_evidence' => false, 'official_submission_method' => AdmissionRequirement::SubmissionInPerson,
                 'due_stage' => AdmissionRequirement::DueEnrollmentReadiness, 'display_order' => 0],
             ['label' => 'School-sent official record', 'requires_preliminary_evidence' => false, 'official_submission_method' => AdmissionRequirement::SubmissionSchoolToSchool,
@@ -413,10 +446,10 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         ]);
 
         $this->home($applicant, $application)
-            ->assertSeeInOrder(['School review copy', 'Not submitted', 'Original birth certificate', 'To be passed on-site'])
-            ->assertSee('tala-checklist__item--onsite-start', false)
+            ->assertSeeInOrder(['School review copy', 'Not uploaded', 'Original birth certificate', 'To be passed on-site'])
+            ->assertSee('tala-doc-tile--onsite', false)
             ->assertDontSee('School-sent official record')
-            ->assertSee('2 documents required');
+            ->assertSee('0 of 2 done');
     }
 
     public function test_requirements_checklist_shows_a_paper_with_an_online_copy_and_on_site_hand_over_once(): void
@@ -427,7 +460,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         ]);
 
         $checklist = $this->home($applicant, $application)
-            ->assertSeeInOrder(['Grade 12 report card', 'Not submitted', '/', 'To be passed on-site'])
+            ->assertSeeInOrder(['Grade 12 report card', 'Not uploaded'])
             ->instance()->requirementChecklist($application->fresh());
 
         $rows = collect($checklist['items'])->where('label', 'Grade 12 report card');
@@ -449,9 +482,9 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         ]);
 
         $this->home($applicant, $application->fresh())
-            ->assertSee('Needs action')
-            ->assertSee('Registrar: The birth date is unreadable. Upload a clear copy.')
-            ->assertSee('The Registrar marked School review copy for correction.')
+            ->assertSee('Action needed')
+            ->assertSee('The birth date is unreadable. Upload a clear copy.')
+            ->assertSee('tala-doc-tile--warning', false)
             ->assertDontSee('Updates from the Registrar')
             ->assertDontSee('monitor Requirements for an instruction');
     }
@@ -504,7 +537,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $this->home($applicant, $application->fresh())
             ->assertSee('Need help?')
             ->assertSee('Contact support')
-            ->assertDontSee('tala-home-help__contact', false);
+            ->assertDontSee('Admissions support for your application:');
 
         $application->admissionCycle->forceFill(['support_contact' => ''])->saveQuietly();
         $this->home($applicant, $application->fresh())->assertDontSee('Need help?');
@@ -523,13 +556,78 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
             ->assertSee('Announcements');
     }
 
+    public function test_status_page_reflects_student_type_qualification_and_minor_guardian(): void
+    {
+        [$transferee, $transfereeOwner] = $this->application(submitted: false);
+        $transferee->forceFill([
+            'application_path' => AdmissionApplication::PathTransferee,
+            'credential_basis' => AdmissionApplication::CredentialTransfer,
+            'prior_school_name' => 'Laguna State College',
+        ])->saveQuietly();
+
+        $this->home($transfereeOwner, $transferee->fresh())
+            ->assertSee('Transferee')
+            ->assertSee('Transfer credentials (from another college)')
+            ->assertSeeInOrder(['Previous college', 'Laguna State College'])
+            ->assertDontSee('Under 18');
+
+        [$minor, $minorOwner] = $this->application(submitted: false);
+        $minor->forceFill([
+            'birth_date' => now()->subYears(16),
+            'credential_basis' => AdmissionApplication::CredentialAlsAe,
+            'guardian_full_name' => 'Maria Santos',
+            'guardian_relationship' => 'Mother',
+        ])->saveQuietly();
+
+        $this->home($minorOwner, $minor->fresh())
+            ->assertSee('Under 18')
+            ->assertSeeInOrder(['Parent or guardian', 'Maria Santos (Mother)'])
+            ->assertSee('ALS Accreditation and Equivalency')
+            ->assertDontSee('Previous college');
+    }
+
+    public function test_a_document_with_an_uploaded_copy_and_an_in_person_original_shows_one_tile(): void
+    {
+        [$application, $applicant] = $this->application(extraRequirements: [
+            ['label' => 'Grade 12 report card', 'requires_preliminary_evidence' => true, 'official_submission_method' => AdmissionRequirement::SubmissionInPerson,
+                'due_stage' => AdmissionRequirement::DueEnrollmentReadiness],
+        ]);
+
+        $tiles = collect($this->home($applicant, $application)->instance()->documentTiles($application->fresh()));
+
+        $this->assertCount(1, $tiles->where('label', 'Grade 12 report card'));
+        $this->assertStringContainsString('Also bring the original in person', (string) $tiles->firstWhere('label', 'Grade 12 report card')['note']);
+    }
+
+    public function test_new_application_numbers_follow_a_short_yearly_sequence(): void
+    {
+        $year = 2091;
+        AdmissionApplication::factory()->create(['application_reference' => 'APP-2091-0002']);
+
+        $this->assertSame('APP-2091-0001', AdmissionApplicationReference::generate($year));
+        $this->assertSame('APP-2091-0003', AdmissionApplicationReference::generate($year));
+        $this->assertSame('APP-2092-0001', AdmissionApplicationReference::generate($year + 1));
+    }
+
+    public function test_an_applicant_who_became_a_student_is_sent_to_the_student_hub_instead_of_a_403(): void
+    {
+        Role::findOrCreate('student', 'web');
+        $user = User::factory()->create(['status' => User::StatusActive]);
+        $user->assignRole('student');
+        StudentProfile::factory()->for($user)->create();
+
+        $this->actingAs($user)
+            ->get(Dashboard::getUrl(panel: 'applicant'))
+            ->assertRedirect('/student');
+    }
+
     /** @param list<string> $expected */
     private function assertStages(User $applicant, AdmissionApplication $application, array $expected, int $step): void
     {
         $page = $this->home($applicant, $application)->instance();
         $stages = $page->journeyStages($application);
 
-        $this->assertSame(['Application', 'Requirements', 'Registrar review', 'Admission decision', 'Enrollment clearance'], array_column($stages, 'label'));
+        $this->assertSame(['Application', 'Documents', 'Registrar review', 'Admission decision', 'Enrollment clearance'], array_column($stages, 'label'));
         $this->assertSame($expected, array_column($stages, 'status'), $application->application_state);
         $this->assertSame($step, $page->journeyStepNumber($stages));
     }
@@ -556,7 +654,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $cycle = AdmissionCycle::factory()->published()->create(['term_id' => Term::query()->value('id') ?? Term::factory()->create()->id, 'opens_at' => now()->subDay(), 'closes_at' => now()->addDay(), 'correction_closes_at' => now()->addDays(2)]);
         $application = AdmissionApplication::factory()->submitted()->create(['user_id' => $applicant->id, 'admission_cycle_id' => $cycle->id, 'application_state' => $submitted ? AdmissionApplication::StateSubmitted : AdmissionApplication::StateDraft]);
         $set = AdmissionRequirementSet::factory()->create(['admission_cycle_id' => $cycle->id, 'application_path' => $application->application_path]);
-        AdmissionRequirement::factory()->create(['admission_requirement_set_id' => $set->id, 'label' => 'School review copy', 'requires_preliminary_evidence' => true, 'due_stage' => $preliminaryEvidence ? AdmissionRequirement::DuePreliminaryReview : AdmissionRequirement::DueEnrollmentReadiness]);
+        AdmissionRequirement::factory()->create(['admission_requirement_set_id' => $set->id, 'label' => 'School review copy', 'requires_preliminary_evidence' => $preliminaryEvidence, 'due_stage' => $preliminaryEvidence ? AdmissionRequirement::DuePreliminaryReview : AdmissionRequirement::DueEnrollmentReadiness]);
         foreach ($extraRequirements as $requirement) {
             AdmissionRequirement::factory()->create(['admission_requirement_set_id' => $set->id, ...$requirement]);
         }

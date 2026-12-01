@@ -18,11 +18,11 @@ final class SchemaConformanceTest extends TestCase
 
     private const APPLICATION_TABLES = [
         'academic_decisions', 'academic_years', 'accounting_adjustments', 'admission_application_events', 'admission_cycle_events',
-        'admission_cycle_program', 'admission_cycles', 'admission_decisions', 'admission_requirement_policies',
+        'admission_cycle_program', 'admission_cycles', 'admission_decisions', 'admission_requirement_policies', 'application_reference_sequences',
         'admission_requirement_sets', 'admission_requirements', 'applicant_intakes', 'application_correction_items',
         'application_correction_requests', 'application_submission_versions', 'approved_coverages',
         'assessment_effect_revalidations', 'assessment_lines', 'assessment_obligations', 'assessments',
-        'calendar_events', 'campus_photos', 'candidate_schedule_rows', 'class_offering_teaching_assignments',
+        'calendar_events', 'campus_photos', 'psgc_locations', 'candidate_schedule_rows', 'class_offering_teaching_assignments',
         'checklist_items', 'completion_readiness_versions', 'cor_versions', 'course_components', 'course_drop_records', 'course_enrollments', 'course_requirements',
         'course_specifications', 'courses', 'curriculum_entries', 'curriculum_version_batches', 'curriculum_versions',
         'degree_conferrals', 'document_evidence', 'duplicate_profile_resolutions', 'enrollment_adjustments', 'enrollment_exceptions',
@@ -69,9 +69,9 @@ final class SchemaConformanceTest extends TestCase
         $expected = [...self::APPLICATION_TABLES, ...self::PLATFORM_TABLES];
         sort($expected);
 
-        $this->assertCount(130, self::APPLICATION_TABLES);
+        $this->assertCount(132, self::APPLICATION_TABLES);
         $this->assertCount(17, self::PLATFORM_TABLES);
-        $this->assertCount(147, $actual);
+        $this->assertCount(149, $actual);
         $this->assertSame($expected, $actual);
     }
 
@@ -187,7 +187,9 @@ final class SchemaConformanceTest extends TestCase
         $this->assertSame('YES', $isNullable('external_competency_results', 'authority_date'));
         $this->assertSame('YES', $isNullable('admission_requirement_sets', 'authority_reference'));
 
-        $this->assertSame(0, Artisan::call('migrate:rollback', ['--path' => $migrationPath, '--force' => true]));
+        // Roll back this migration's own batch: later migrations may sit in newer batches on a long-lived test database.
+        $batch = (int) DB::table('migrations')->where('migration', basename($migrationPath, '.php'))->value('batch');
+        $this->assertSame(0, Artisan::call('migrate:rollback', ['--path' => $migrationPath, '--batch' => $batch, '--force' => true]));
         $this->assertSame('NO', $isNullable('external_competency_results', 'authority_reference'));
         $this->assertSame('NO', $isNullable('external_competency_results', 'authority_date'));
         $this->assertSame('NO', $isNullable('admission_requirement_sets', 'authority_reference'));

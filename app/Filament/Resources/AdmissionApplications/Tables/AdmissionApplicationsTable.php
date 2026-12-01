@@ -9,6 +9,7 @@ use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionRequirement;
 use App\Models\ApplicationCorrectionRequest;
+use App\Models\Enrollment;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\Program;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
@@ -376,7 +377,7 @@ class AdmissionApplicationsTable
             return 'Submitted requirement version unavailable';
         }
 
-        foreach ($set->requirements->where('due_stage', AdmissionRequirement::DuePreliminaryReview) as $requirement) {
+        foreach ($set->requirements->filter(fn (AdmissionRequirement $requirement): bool => $requirement->requiresPreliminaryUpload()) as $requirement) {
             $evidence = $application->evidenceVersions->where('admission_requirement_id', $requirement->id)->sortByDesc('id')->first();
             $review = $evidence?->preliminaryReviews->first(fn (PreliminaryEvidenceReview $review): bool => $review->successor === null);
             if ($review?->result !== PreliminaryEvidenceReview::ResultAccepted) {
@@ -430,6 +431,23 @@ class AdmissionApplicationsTable
 
         if ($projection->registrationHasStarted($record)) {
             return ['label' => 'Registration Case started', 'color' => 'info'];
+        }
+
+        $terminalCase = Enrollment::query()
+            ->where('credential_user_id', $record->user_id)
+            ->where('admission_application_id', $record->id)
+            ->where('term_id', $record->term_id)
+            ->latest('id')
+            ->first();
+
+        if ($terminalCase instanceof Enrollment) {
+            if ($terminalCase->canonical_outcome === Enrollment::OutcomeNotEnrolled) {
+                return ['label' => 'Not enrolled', 'color' => 'warning'];
+            }
+
+            if ($terminalCase->cancelled_at !== null || in_array($terminalCase->canonical_outcome, Enrollment::cancelledOutcomes(), true)) {
+                return ['label' => 'Registration cancelled', 'color' => 'warning'];
+            }
         }
 
         return match ($projection->enrollmentAvailability($record)['status']) {

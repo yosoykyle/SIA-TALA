@@ -80,6 +80,29 @@ class PublicAcademicCalendarTest extends TestCase
         );
     }
 
+    public function test_landing_shows_one_calendar_with_a_term_switch_opened_on_the_current_term(): void
+    {
+        $first = $this->activeCalendar('First Semester');
+        $second = $this->activeCalendar('Second Semester', termStart: '2027-01-11');
+
+        $html = $this->get(route('home'))->assertOk()
+            ->assertSee('Choose a term for 2026-2027')
+            ->assertSeeInOrder(['data-calendar-term-switch', 'First Semester</span>', 'Second Semester</span>', 'data-calendar-term-panel="'.$first->term_id.'"', 'data-calendar-term-panel="'.$second->term_id.'"'], false)
+            ->getContent();
+
+        $this->assertMatchesRegularExpression('/value="'.$first->term_id.'"\s+checked/', $html);
+        $this->assertDoesNotMatchRegularExpression('/value="'.$second->term_id.'"\s+checked/', $html);
+    }
+
+    public function test_a_single_term_calendar_has_no_term_switch(): void
+    {
+        $this->activeCalendar('First Semester');
+
+        $this->get(route('home'))->assertOk()
+            ->assertSee('First Semester · 2026-2027')
+            ->assertDontSee('data-calendar-term-switch', false);
+    }
+
     public function test_status_follows_the_cutoff_and_inclusive_philippine_dates(): void
     {
         $package = $this->activeCalendar('First Semester');

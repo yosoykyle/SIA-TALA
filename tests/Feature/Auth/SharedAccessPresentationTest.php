@@ -46,7 +46,7 @@ class SharedAccessPresentationTest extends TestCase
         $topBar = (string) FilamentView::renderHook(PanelsRenderHook::CONTENT_BEFORE);
 
         $this->assertStringNotContainsString('Ada', $sidebarBrand);
-        $this->assertSame(1, substr_count($topBar, 'Ada &lt;Applicant&gt;'));
+        $this->assertSame(1, substr_count($topBar, 'tala-applicant-topbar__person-name">Ada &lt;Applicant&gt;'));
         foreach ([$sidebarBrand, $topBar] as $markup) {
             $this->assertStringNotContainsString('Ada <Applicant>', $markup);
             $this->assertStringNotContainsString('Applicant Workspace', $markup);

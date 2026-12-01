@@ -172,7 +172,8 @@ class ReadyApplicantProjectionQuery
             return false;
         }
 
-        return $requirements->where('due_stage', AdmissionRequirement::DuePreliminaryReview)
+        return $requirements
+            ->filter(fn (AdmissionRequirement $requirement): bool => $requirement->requiresPreliminaryUpload())
             ->every(function (AdmissionRequirement $requirement) use ($application): bool {
                 $evidence = $application->evidenceVersions()
                     ->where('admission_requirement_id', $requirement->id)->latest('id')->first();
@@ -261,7 +262,10 @@ class ReadyApplicantProjectionQuery
         }
 
         $otherCase = Enrollment::query()->where('credential_user_id', $application->user_id)
-            ->where('term_id', $application->term_id)->where(fn ($query) => $query->whereNull('admission_application_id')->orWhere('admission_application_id', '!=', $application->id))->first();
+            ->where('term_id', $application->term_id)
+            ->whereNull('cancelled_at')
+            ->whereIn('canonical_outcome', [Enrollment::OutcomeInProgress, Enrollment::OutcomeOfficiallyEnrolled])
+            ->where(fn ($query) => $query->whereNull('admission_application_id')->orWhere('admission_application_id', '!=', $application->id))->first();
         if ($otherCase instanceof Enrollment) {
             return ['available' => false, 'status' => 'existing_case',
                 'explanation' => 'Your existing Registration Case for this Term uses another retained application. Open that case from application history or contact the Registrar.',
@@ -368,6 +372,11 @@ class ReadyApplicantProjectionQuery
             ->where('credential_user_id', $application->user_id)
             ->where('admission_application_id', $application->id)
             ->where('term_id', $application->term_id)
+            ->whereNull('cancelled_at')
+            ->whereIn('canonical_outcome', [
+                Enrollment::OutcomeInProgress,
+                Enrollment::OutcomeOfficiallyEnrolled,
+            ])
             ->exists();
     }
 

@@ -96,7 +96,7 @@ class Enrollment extends Page
     {
         return $this->actor()->hasRole('student')
             ? [Dashboard::getUrl(panel: 'student') => 'Overview', 'Enrollment']
-            : [\App\Filament\Applicant\Pages\Dashboard::getUrl(panel: 'applicant') => 'Applicant Home', 'Enrollment'];
+            : [\App\Filament\Applicant\Pages\Dashboard::getUrl(panel: 'applicant') => 'Application status', 'Enrollment'];
     }
 
     public function updatedTerm(): void

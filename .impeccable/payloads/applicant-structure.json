@@ -1,0 +1,53 @@
+{
+  "title": "Applicant portal: choose the structure",
+  "question": "Same Servitech design system (green, gold, zinc, Inter). Three different ways to organise the Applicant portal so it feels calm and trustworthy, especially on a phone. Lock one, steer it, or ask for another hand.",
+  "options": [
+    {
+      "id": "stage-deck",
+      "kind": "assigned",
+      "label": "Stage deck",
+      "kicker": "THE ROLL",
+      "lineage": "A stack of five stage cards, like a deck you flip through",
+      "thesis": "Only the stage you are on is open; everything else is a card you can peek at.",
+      "palette": ["#2f7d3b", "#f4f4f5", "#ffffff", "#a16207", "#18181b"],
+      "materials": ["raised stage cards", "peeking card edges", "one sticky action bar"],
+      "viewport": "Name and number on a slim header, the current stage as one big card with its single action pinned to the bottom of the screen, the next two stages peeking underneath.",
+      "risk": "Seeing every requirement at once takes a tap into each stage.",
+      "html": ".impeccable/mocks/decision/stage-deck.html",
+      "htmlFrame": "390x844"
+    },
+    {
+      "id": "now-next-done",
+      "kind": "dealt",
+      "label": "Now · Next · Done",
+      "lineage": "A to-do list split by who acts and when",
+      "thesis": "Three plain lanes answer the only questions an applicant has: what do I do, what happens next, what is finished.",
+      "palette": ["#2f7d3b", "#f4f4f5", "#ffffff", "#a16207", "#18181b"],
+      "materials": ["large lane labels", "check-off rows", "quiet done list"],
+      "viewport": "A big NOW lane with one task and its button, a NEXT lane naming the Registrar and the date, then a DONE list of ticked items including uploaded documents.",
+      "risk": "The five-stage journey becomes implicit rather than drawn.",
+      "html": ".impeccable/mocks/decision/now-next-done.html",
+      "htmlFrame": "390x844"
+    },
+    {
+      "id": "application-pass",
+      "kind": "challenger",
+      "catalogId": "vernacular-ephemera-jet-age-ticket-wallet",
+      "label": "Application pass",
+      "verdict": "competitive",
+      "lineage": "A boarding pass with tear-off stubs, in Servitech green",
+      "thesis": "Your application is one official pass; each stage and document is a stub that gets stamped, so nothing ever silently disappears.",
+      "palette": ["#2f7d3b", "#f4f4f5", "#ffffff", "#a16207", "#b91c1c"],
+      "materials": ["pass card with perforation", "official status stamps", "stub list"],
+      "viewport": "A pass with the big application number, Program and a status stamp, a perforated edge, then a column of stubs: stages and documents, each stamped Accepted, Waiting or Fix.",
+      "case": "Fuses cleanly: stages and documents map to stubs, stamps carry trust; translated into the Servitech palette, not the airline one.",
+      "risk": "Can read playful if the stamps get decorative instead of factual.",
+      "html": ".impeccable/mocks/decision/application-pass.html",
+      "htmlFrame": "390x844",
+      "hero": "https://impeccable.style/worlds/cards/vernacular-ephemera-jet-age-ticket-wallet-hero.webp"
+    }
+  ],
+  "reroll": { "registers": ["safer", "bolder"] },
+  "buildPath": { "value": "code", "toggle": false },
+  "steer": true
+}
