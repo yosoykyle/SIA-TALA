@@ -9,7 +9,7 @@ final class ProgramNameFormatter
      *
      * @var list<string>
      */
-    private const array ACRONYMS = [
+    private const ACRONYMS = [
         'BSIT', 'BSHM', 'BSBA', 'BSCS', 'BSIS', 'BSTM', 'BSED', 'BEED',
         'ACT', 'DIT', 'DHM', 'DBM', 'DTHM',
         'IT', 'ICT', 'TESDA', 'TVET', 'CHED', 'DEPED', 'NC', 'OJT', 'PQF',
@@ -23,7 +23,7 @@ final class ProgramNameFormatter
      *
      * @var list<string>
      */
-    private const array MINOR_WORDS = [
+    private const MINOR_WORDS = [
         'in', 'of', 'and', 'for', 'with', 'to', 'on', 'at', 'by', 'from',
         'a', 'an', 'the', 'or', 'nor', 'per', 'as',
     ];
