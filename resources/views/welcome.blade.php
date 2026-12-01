@@ -235,18 +235,21 @@
                 @endif
 
                 <div class="hero-monolith">
-                    <img
-                        class="school-identity-crest tala-crest-outlined"
-                        data-singularity-target="crest"
-                        src="{{ asset('images/brand/servitech-crest-outlined-320.webp') }}"
-                        srcset="{{ asset('images/brand/servitech-crest-outlined-320.webp') }} 1x, {{ asset('images/brand/servitech-crest-outlined-640.webp') }} 2x"
-                        width="320"
-                        height="320"
-                        alt=""
-                        aria-hidden="true"
-                        fetchpriority="high"
-                        decoding="async"
-                    >
+                    <div class="hero-crest-wrap" data-singularity-target="crest" data-hero-crest-wrap>
+                        <img
+                            class="school-identity-crest tala-crest-outlined"
+                            data-hero-crest
+                            src="{{ asset('images/brand/servitech-crest-outlined-320.webp') }}"
+                            srcset="{{ asset('images/brand/servitech-crest-outlined-320.webp') }} 1x, {{ asset('images/brand/servitech-crest-outlined-640.webp') }} 2x"
+                            width="320"
+                            height="320"
+                            alt=""
+                            aria-hidden="true"
+                            fetchpriority="high"
+                            decoding="async"
+                        >
+                        <span class="hero-crest-whisper" data-hero-crest-whisper aria-live="polite" hidden></span>
+                    </div>
 
                     <h1 class="display-headline" id="hero-title" data-singularity-target="headline">Servitech<br>Institute Asia Inc.</h1>
 
@@ -271,9 +274,16 @@
                     </div>
 
                     <dl class="hero-facts" data-singularity-target="facts" aria-label="Institutional facts">
-                        <div class="hero-fact">
+                        <div
+                            class="hero-fact"
+                            data-hero-est-fact
+                            data-est-year="2017"
+                            role="button"
+                            tabindex="0"
+                            aria-label="Established 2017 — activate to view years of service"
+                        >
                             <dt>Established</dt>
-                            <dd>2017</dd>
+                            <dd data-hero-est-value>2017</dd>
                         </div>
                         <div class="hero-fact">
                             <dt>Location</dt>
@@ -1159,10 +1169,11 @@
                             </span>
                         @endforeach
                     </div>
+                    <div class="footer-fx-layer" data-footer-fx-layer></div>
                 </div>
 
                 <div class="footer-shell__inner">
-                    <div class="footer-top-band">
+                    <div class="footer-top-band" data-footer-shock-target>
                         <div class="footer-identity">
                             <a class="footer-brand" href="{{ url('/') }}" aria-label="Servitech Institute Asia Inc. home">
                                 <img src="{{ asset('images/brand/servitech-crest-outlined-192.webp') }}" alt="" aria-hidden="true" class="tala-crest-outlined footer-brand-crest" width="48" height="48" decoding="async" loading="lazy">
@@ -1190,7 +1201,7 @@
                     </div>
 
                     <nav class="footer-navigation" aria-label="Footer navigation">
-                        <div class="footer-link-group">
+                        <div class="footer-link-group" data-footer-shock-target>
                             <h2 class="footer-heading">Explore</h2>
                             <ul class="list-unstyled">
                                 <li><a class="footer-link" href="#top">Home</a></li>
@@ -1202,7 +1213,7 @@
                                 <li><a class="footer-link" href="#location">Visit</a></li>
                             </ul>
                         </div>
-                        <div class="footer-link-group">
+                        <div class="footer-link-group" data-footer-shock-target>
                             <h2 class="footer-heading">Access</h2>
                             <ul class="list-unstyled">
                                 @if ($workspaceActionData !== null)
@@ -1215,7 +1226,7 @@
                                 @endif
                             </ul>
                         </div>
-                        <div class="footer-link-group">
+                        <div class="footer-link-group" data-footer-shock-target>
                             <h2 class="footer-heading">Help</h2>
                             <ul class="list-unstyled">
                                 <li><button class="footer-link footer-link-button" type="button" data-bs-toggle="modal" data-bs-target="#supportModal">Support</button></li>
@@ -1225,13 +1236,13 @@
                         </div>
                     </nav>
 
-                    <div class="footer-divider">
+                    <div class="footer-divider" data-footer-shock-target>
                         <p class="mb-0">&copy; {{ date('Y') }} Servitech Institute Asia (SIA)</p>
                         <p class="footer-meta mb-0">San Pedro, Laguna · TESDA Recognized</p>
                     </div>
                 </div>
 
-                <div class="footer-watermark" aria-hidden="true">
+                <div class="footer-watermark" data-footer-shock-target aria-hidden="true">
                     <span>SERVITECH</span>
                 </div>
             </div>
@@ -1370,6 +1381,25 @@
     </div>
     <span class="hero-singularity-flash" data-hero-singularity-flash aria-hidden="true"></span>
     <span class="hero-singularity-shockwave" data-hero-singularity-shockwave aria-hidden="true"></span>
+    <div class="tala-squadron-layer" data-tala-squadron-layer aria-hidden="true">
+        <div class="tala-squadron-glow" aria-hidden="true">
+            <span class="tala-squadron-glow__plume tala-squadron-glow__plume--a"></span>
+            <span class="tala-squadron-glow__plume tala-squadron-glow__plume--b"></span>
+            <span class="tala-squadron-glow__plume tala-squadron-glow__plume--c"></span>
+            <div class="tala-squadron-glow__blur">
+                <span></span>
+                <span></span>
+                <span></span>
+                <span></span>
+            </div>
+        </div>
+        <div class="tala-squadron-wave" aria-hidden="true">
+            <span></span>
+            <span></span>
+            <span></span>
+        </div>
+    </div>
+    <p class="tala-squadron-whisper" data-tala-squadron-whisper aria-live="polite" hidden></p>
 
     <div
         class="hero-singularity-stage"

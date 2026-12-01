@@ -1793,193 +1793,7 @@ const initPublicLanding = () => {
         dot: '<span class="tala-ambient-dot"></span>',
     };
 
-    const fgTrinketsContainer = document.querySelector?.('[data-trinkets-fg]') ?? null;
-    const fgTrinkets = fgTrinketsContainer
-        ? [...(fgTrinketsContainer.querySelectorAll?.('.landing-fg-trinket') ?? [])]
-        : [];
-
-    if (fgTrinkets.length > 0 && typeof window.setInterval === 'function') {
-        const trinketScaleCycle = [1, 1.14, 0.9, 1.06];
-        // Choreographed sweep alternating left & right flanks top-to-bottom
-        const leftHalf = Math.ceil(fgTrinkets.length / 2);
-        const trinketWaveOrder = [];
-        for (let offset = 0; offset < leftHalf; offset += 1) {
-            if (offset < fgTrinkets.length) {
-                trinketWaveOrder.push(offset);
-            }
-            const rightIndex = leftHalf + offset;
-            if (rightIndex < fgTrinkets.length) {
-                trinketWaveOrder.push(rightIndex);
-            }
-        }
-
-        let waveCursor = 0;
-        let trinketInterval = null;
-        let morphSwapTimer = null;
-
-        const canMorphTrinkets = () => !reducedMotion.matches
-            && !forcedColors.matches
-            && !document.hidden;
-
-        const morphNextTrinket = () => {
-            if (!canMorphTrinkets() || !trinketWaveOrder.length) {
-                return;
-            }
-
-            const targetIndex = trinketWaveOrder[waveCursor % trinketWaveOrder.length];
-            const trinket = fgTrinkets[targetIndex];
-            const glyph = trinket?.querySelector?.('[data-trinket-glyph]') ?? null;
-
-            waveCursor += 1;
-
-            if (!trinket || !glyph) {
-                return;
-            }
-
-            const currentShape = trinket.dataset?.shape ?? 'spark';
-            const currentPos = trinketShapeCycle.indexOf(currentShape);
-            const nextShape = trinketShapeCycle[(currentPos + 1) % trinketShapeCycle.length];
-            const nextScale = trinketScaleCycle[waveCursor % trinketScaleCycle.length];
-
-            trinket.classList?.add?.('is-morphing');
-
-            if (morphSwapTimer !== null) {
-                window.clearTimeout?.(morphSwapTimer);
-            }
-
-            morphSwapTimer = window.setTimeout?.(() => {
-                morphSwapTimer = null;
-
-                if (trinket.dataset) {
-                    trinket.dataset.shape = nextShape;
-                }
-
-                glyph.innerHTML = trinketSvgMap[nextShape] ?? trinketSvgMap.spark;
-                trinket.style?.setProperty?.('--fmorph-scale', String(nextScale));
-                trinket.classList?.remove?.('is-morphing');
-            }, 640);
-        };
-
-        const syncTrinketMorphLoop = () => {
-            if (trinketInterval !== null) {
-                window.clearInterval?.(trinketInterval);
-                trinketInterval = null;
-            }
-
-            if (canMorphTrinkets()) {
-                trinketInterval = window.setInterval(morphNextTrinket, 2800);
-            } else {
-                fgTrinkets.forEach((trinket) => trinket.classList?.remove?.('is-morphing'));
-            }
-        };
-
-        document.addEventListener?.('visibilitychange', syncTrinketMorphLoop);
-        reducedMotion.addEventListener?.('change', syncTrinketMorphLoop);
-        forcedColors.addEventListener?.('change', syncTrinketMorphLoop);
-        syncTrinketMorphLoop();
-    }
-
-    const footerTrinketStream = document.querySelector?.('[data-footer-trinket-stream]') ?? null;
-
-    if (footerTrinketStream) {
-        const footerTones = ['green', 'gold', 'crimson'];
-        const footerSizes = [12, 15, 18, 21, 14, 19, 23, 16];
-        const footerDrifts = [-24, 18, -14, 24, -20, 14, 28, -18];
-        let footerCycleCount = 0;
-        let isFooterVisible = true;
-
-        const syncFooterStreamPlayback = () => {
-            const shouldPause = !isFooterVisible
-                || Boolean(document.hidden)
-                || reducedMotion.matches
-                || forcedColors.matches;
-
-            footerTrinketStream.classList?.toggle?.('is-paused', shouldPause);
-        };
-
-        footerTrinketStream.addEventListener?.('animationiteration', (event) => {
-            const trinket = event.target?.closest?.('[data-footer-trinket]') ?? event.target;
-
-            if (!trinket?.dataset) {
-                return;
-            }
-
-            footerCycleCount += 1;
-
-            const currentShape = trinket.dataset.shape ?? 'spark';
-            const nextShape = trinketShapeCycle[(trinketShapeCycle.indexOf(currentShape) + 1) % trinketShapeCycle.length];
-            const currentTone = trinket.dataset.tone ?? 'green';
-            const nextTone = footerTones[(footerTones.indexOf(currentTone) + 1) % footerTones.length];
-            const nextSize = footerSizes[footerCycleCount % footerSizes.length];
-            const nextDrift = footerDrifts[footerCycleCount % footerDrifts.length];
-            // Golden-ratio horizontal lane progression keeps launches well distributed across 6%..94%
-            const nextX = Math.round(6 + (((footerCycleCount * 37) % 89)));
-
-            trinket.dataset.shape = nextShape;
-            trinket.dataset.tone = nextTone;
-            trinket.innerHTML = trinketSvgMap[nextShape] ?? trinketSvgMap.spark;
-            trinket.style?.setProperty?.('--fx', `${nextX}%`);
-            trinket.style?.setProperty?.('--fsize', `${nextSize}px`);
-            trinket.style?.setProperty?.('--fdrift', `${nextDrift}px`);
-        });
-
-        if ('IntersectionObserver' in window) {
-            const footerObserveTarget = footerTrinketStream.closest?.('.footer-shell') ?? footerTrinketStream;
-            new window.IntersectionObserver(([entry]) => {
-                isFooterVisible = Boolean(entry?.isIntersecting);
-                syncFooterStreamPlayback();
-            }, { rootMargin: '80px 0px' }).observe(footerObserveTarget);
-        }
-
-        document.addEventListener?.('visibilitychange', syncFooterStreamPlayback);
-        reducedMotion.addEventListener?.('change', syncFooterStreamPlayback);
-        forcedColors.addEventListener?.('change', syncFooterStreamPlayback);
-        syncFooterStreamPlayback();
-    }
-
-    const heroSection = document.querySelector?.('.hero-section') ?? null;
-    const gravityTrinkets = [
-        ...fgTrinkets,
-        ...(document.querySelectorAll?.('.landing-ambient .tala-ambient-trinket') ?? []),
-    ];
-    const gravityAuroras = [...(document.querySelectorAll?.('.landing-ambient .tala-ambient-glow, .landing-aurora-blob') ?? [])];
-    const ambientStageEl = document.querySelector?.('.landing-ambient-stage') ?? null;
-    const gravityRing = document.querySelector?.('[data-hero-gravity-ring]') ?? null;
-    const singularityArc = document.querySelector?.('[data-hero-singularity-arc]') ?? null;
-    const singularityCore = document.querySelector?.('[data-hero-singularity-core]') ?? null;
-    const singularityVoid = document.querySelector?.('[data-hero-singularity-void]') ?? null;
-    const singularityCanvas = document.querySelector?.('[data-hero-singularity-canvas]') ?? null;
-    const singularityFlash = document.querySelector?.('[data-hero-singularity-flash]') ?? null;
-    const singularityShockwave = document.querySelector?.('[data-hero-singularity-shockwave]') ?? null;
-    const singularityStage = document.querySelector?.('[data-hero-singularity-stage]') ?? null;
-    const singularityControls = document.querySelector?.('[data-hero-singularity-controls]') ?? null;
-    const singularityQuoteEl = document.querySelector?.('[data-singularity-quote]') ?? null;
-    const singularityAuthorEl = document.querySelector?.('[data-singularity-author]') ?? null;
-    const singularityCounterEl = document.querySelector?.('[data-singularity-counter]') ?? null;
-    const singularityReleaseBtn = document.querySelector?.('[data-singularity-release]') ?? null;
-    const singularityNextBtn = document.querySelector?.('[data-singularity-next]') ?? null;
-    const singularitySoundBtn = document.querySelector?.('[data-singularity-sound]') ?? null;
-    const singularitySoundLabel = document.querySelector?.('[data-singularity-sound-label]') ?? null;
-    const singularityTargetEls = [...(document.querySelectorAll?.('[data-singularity-target]') ?? [])];
-    const burstSparkEls = [...(document.querySelectorAll?.('[data-hero-burst-spark]') ?? [])];
-
-    // DevTools Console Easter Egg for curious students and developers (browser-only)
-    if (
-        typeof window !== 'undefined'
-        && typeof window.location?.protocol === 'string'
-        && window.location.protocol.startsWith('http')
-        && typeof console !== 'undefined'
-        && typeof console.log === 'function'
-    ) {
-        console.log(
-            '%c Servitech Institute Asia Inc. %c TALA %c\nCurious mind spotted. Welcome behind the curtain.\nPsst — try pressing and holding an open space on the hero canvas for 3 seconds.',
-            'background:#2f7d3b;color:#ffffff;font-weight:700;padding:4px 8px;border-radius:4px 0 0 4px;',
-            'background:#d4a017;color:#18181b;font-weight:700;padding:4px 8px;border-radius:0 4px 4px 0;',
-            'color:#71717a;font-size:12px;line-height:1.6;',
-        );
-    }
-
-    const createSingularityAudio = () => {
+    const createLandingAudio = () => {
         const storageKey = 'tala-landing-sound';
         const readMuted = () => {
             try {
@@ -1999,6 +1813,7 @@ const initPublicLanding = () => {
         let muted = readMuted();
         let ctx = null;
         let swellNodes = null;
+        const pentatonicNotes = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66];
 
         const ensureContext = () => {
             if (muted) {
@@ -2194,6 +2009,51 @@ const initPublicLanding = () => {
             playTone(523.25, 0, 0.22, 0.03, 'sine');
         };
 
+        const playPentatonicPop = (stepIndex = 0) => {
+            if (muted) {
+                return;
+            }
+            const freq = pentatonicNotes[((stepIndex % pentatonicNotes.length) + pentatonicNotes.length) % pentatonicNotes.length];
+            playTone(freq, 0, 0.28, 0.032, 'triangle');
+        };
+
+        const playCelebrationArpeggio = () => {
+            if (muted) {
+                return;
+            }
+            playTone(523.25, 0.00, 0.34, 0.034, 'sine');
+            playTone(659.25, 0.06, 0.36, 0.032, 'sine');
+            playTone(783.99, 0.12, 0.40, 0.030, 'triangle');
+            playTone(1046.50, 0.18, 0.56, 0.028, 'sine');
+        };
+
+        const playPaperWhoosh = () => {
+            if (muted) {
+                return;
+            }
+            playTone(440.00, 0.00, 0.24, 0.020, 'sine');
+            playTone(659.25, 0.04, 0.28, 0.018, 'triangle');
+        };
+
+        const playFooterBoom = () => {
+            if (muted) {
+                return;
+            }
+            playTone(196.00, 0.00, 0.42, 0.036, 'sine');
+            playTone(392.00, 0.02, 0.52, 0.032, 'triangle');
+            playTone(783.99, 0.06, 0.60, 0.024, 'sine');
+        };
+
+        const playSquadronFanfare = () => {
+            if (muted) {
+                return;
+            }
+            const notes = [261.63, 329.63, 392.00, 523.25, 659.25, 783.99, 1046.50];
+            notes.forEach((freq, idx) => {
+                playTone(freq, idx * 0.055, 0.72, 0.026, idx % 2 === 0 ? 'sine' : 'triangle');
+            });
+        };
+
         return {
             isMuted: () => muted,
             setMuted: (nextMuted) => {
@@ -2211,8 +2071,1258 @@ const initPublicLanding = () => {
             playLockChord,
             playReleaseChime,
             playQuoteTick,
+            playPentatonicPop,
+            playCelebrationArpeggio,
+            playPaperWhoosh,
+            playFooterBoom,
+            playSquadronFanfare,
         };
     };
+
+    const landingAudio = createLandingAudio();
+
+    const createSecretDiscoveryHunt = () => {
+        const storageKey = 'tala-landing-secrets';
+        const secrets = [
+            {
+                id: 'singularity',
+                title: 'Hero Singularity',
+                clue: 'Press and hold an open space on the hero canvas for 3 seconds — and don\'t let go too soon.',
+                foundCopy: 'You bent spacetime and stepped into the TALA cosmos.',
+            },
+            {
+                id: 'crest',
+                title: 'Spinning Crest',
+                clue: 'Look closely at the Servitech crest at the top of the hero. Tilt it, then tap it five times quickly.',
+                foundCopy: 'Five taps — the crest spun and whispered its San Pedro roots.',
+            },
+            {
+                id: 'established',
+                title: 'Living History',
+                clue: 'Numbers age quietly. Find when Servitech was established in the hero facts and hover or tap it.',
+                foundCopy: '2017 to today — every year accounted for.',
+            },
+            {
+                id: 'footer_explosion',
+                title: 'Footer Overdrive',
+                clue: 'Scroll down to the footer where shapes drift upward. Click open space there rapidly until the Servitech colors ignite and detonate.',
+                foundCopy: 'Servitech tri-color overdrive unlocked.',
+            },
+            {
+                id: 'tala_stars',
+                title: 'TALA Shooting Stars',
+                clue: 'No clicking needed for the final secret. Anywhere on the page outside a form, type the four-letter name of this platform.',
+                foundCopy: 'Shooting stars across the whole sky — TALA in flight.',
+            },
+        ];
+        const secretById = new Map(secrets.map((entry, index) => [entry.id, { ...entry, index }]));
+        const greenBadgeStyle = 'background:#2f7d3b;color:#ffffff;font-weight:700;padding:4px 8px;border-radius:4px 0 0 4px;';
+        const goldBadgeStyle = 'background:#d4a017;color:#18181b;font-weight:700;padding:4px 8px;border-radius:0 4px 4px 0;';
+        const progressBadgeStyle = 'background:#1e293b;color:#f8fafc;font-weight:700;padding:4px 8px;border-radius:4px 0 0 4px;';
+        const titleBadgeStyle = 'background:#d4a017;color:#18181b;font-weight:700;padding:4px 8px;border-radius:0 4px 4px 0;';
+        const bodyStyle = 'color:#71717a;font-size:12px;line-height:1.6;';
+
+        const loadDiscovered = () => {
+            const set = new Set();
+            try {
+                const raw = window.localStorage?.getItem?.(storageKey);
+                if (!raw) {
+                    return set;
+                }
+                const parsed = JSON.parse(raw);
+                if (Array.isArray(parsed)) {
+                    parsed.forEach((id) => {
+                        if (secretById.has(id)) {
+                            set.add(id);
+                        }
+                    });
+                }
+            } catch {
+                // Ignore blocked or unavailable localStorage
+            }
+            return set;
+        };
+
+        const saveDiscovered = (set) => {
+            try {
+                window.localStorage?.setItem?.(storageKey, JSON.stringify([...set]));
+            } catch {
+                // Ignore blocked or unavailable localStorage
+            }
+        };
+
+        const canLog = () => (
+            typeof window !== 'undefined'
+            && typeof window.location?.protocol === 'string'
+            && window.location.protocol.startsWith('http')
+            && typeof console !== 'undefined'
+            && typeof console.log === 'function'
+        );
+
+        const discovered = loadDiscovered();
+        const getNextUndiscovered = () => secrets.find((entry) => !discovered.has(entry.id)) ?? null;
+
+        const greet = () => {
+            if (!canLog()) {
+                return;
+            }
+            const count = discovered.size;
+            const next = getNextUndiscovered();
+
+            if (count === 0) {
+                console.log(
+                    `%c Servitech Institute Asia Inc. %c TALA %c\nCurious mind spotted. Welcome behind the curtain.\nThere are ${secrets.length} hidden Easter eggs woven across this page — discover them one by one.\nClue (1/${secrets.length}): ${secrets[0].clue}`,
+                    greenBadgeStyle,
+                    goldBadgeStyle,
+                    bodyStyle,
+                );
+                return;
+            }
+
+            if (next) {
+                const nextNum = (secretById.get(next.id)?.index ?? 0) + 1;
+                console.log(
+                    `%c Servitech Institute Asia Inc. %c TALA · ${count}/${secrets.length} Found %c\nWelcome back, Explorer. ${count} down, ${secrets.length - count} to go.\nNext clue (${nextNum}/${secrets.length}): ${next.clue}`,
+                    greenBadgeStyle,
+                    goldBadgeStyle,
+                    bodyStyle,
+                );
+                return;
+            }
+
+            console.log(
+                `%c Servitech Institute Asia Inc. %c ${secrets.length}/${secrets.length} Master Explorer %c\nWelcome back! You have uncovered every secret tucked inside this page. Keep exploring, questioning, and building.`,
+                greenBadgeStyle,
+                goldBadgeStyle,
+                bodyStyle,
+            );
+        };
+
+        const discover = (id) => {
+            const secret = secretById.get(id);
+            if (!secret || discovered.has(id)) {
+                return false;
+            }
+            discovered.add(id);
+            saveDiscovered(discovered);
+
+            if (!canLog()) {
+                return true;
+            }
+
+            const count = discovered.size;
+            const next = getNextUndiscovered();
+
+            if (next) {
+                const nextNum = (secretById.get(next.id)?.index ?? 0) + 1;
+                console.log(
+                    `%c ★ Secret ${count}/${secrets.length} Found %c ${secret.title} %c\n${secret.foundCopy}\nNext clue (${nextNum}/${secrets.length}): ${next.clue}`,
+                    progressBadgeStyle,
+                    titleBadgeStyle,
+                    bodyStyle,
+                );
+                return true;
+            }
+
+            console.log(
+                `%c ★ Secret ${count}/${secrets.length} Found %c ${secret.title} %c\n${secret.foundCopy}`,
+                progressBadgeStyle,
+                titleBadgeStyle,
+                bodyStyle,
+            );
+            console.log(
+                `%c Servitech Institute Asia Inc. %c ${secrets.length}/${secrets.length} Master Explorer %c\nCongratulations — you found every hidden Easter egg on the page!\nCuriosity and patience turn ordinary explorers into builders. Keep poking at things to see how they work — that instinct will take you far.\n(Tip: run localStorage.removeItem('${storageKey}') and reload if you ever want to replay the hunt.)`,
+                greenBadgeStyle,
+                goldBadgeStyle,
+                bodyStyle,
+            );
+            return true;
+        };
+
+        return { greet, discover };
+    };
+
+    const secretHunt = createSecretDiscoveryHunt();
+    secretHunt.greet();
+
+    const fgTrinketsContainer = document.querySelector?.('[data-trinkets-fg]') ?? null;
+    const fgTrinkets = fgTrinketsContainer
+        ? [...(fgTrinketsContainer.querySelectorAll?.('.landing-fg-trinket') ?? [])]
+        : [];
+
+    if (fgTrinkets.length > 0 && typeof window.setInterval === 'function') {
+        const trinketScaleCycle = [1, 1.14, 0.9, 1.06];
+        // Choreographed sweep alternating left & right flanks top-to-bottom
+        const leftHalf = Math.ceil(fgTrinkets.length / 2);
+        const trinketWaveOrder = [];
+        for (let offset = 0; offset < leftHalf; offset += 1) {
+            if (offset < fgTrinkets.length) {
+                trinketWaveOrder.push(offset);
+            }
+            const rightIndex = leftHalf + offset;
+            if (rightIndex < fgTrinkets.length) {
+                trinketWaveOrder.push(rightIndex);
+            }
+        }
+
+        let waveCursor = 0;
+        let trinketInterval = null;
+        let morphSwapTimer = null;
+
+        const canMorphTrinkets = () => !reducedMotion.matches
+            && !forcedColors.matches
+            && !document.hidden;
+
+        const morphNextTrinket = () => {
+            if (!canMorphTrinkets() || !trinketWaveOrder.length) {
+                return;
+            }
+
+            const targetIndex = trinketWaveOrder[waveCursor % trinketWaveOrder.length];
+            const trinket = fgTrinkets[targetIndex];
+            const glyph = trinket?.querySelector?.('[data-trinket-glyph]') ?? null;
+
+            waveCursor += 1;
+
+            if (!trinket || !glyph) {
+                return;
+            }
+
+            const currentShape = trinket.dataset?.shape ?? 'spark';
+            const currentPos = trinketShapeCycle.indexOf(currentShape);
+            const nextShape = trinketShapeCycle[(currentPos + 1) % trinketShapeCycle.length];
+            const nextScale = trinketScaleCycle[waveCursor % trinketScaleCycle.length];
+
+            trinket.classList?.add?.('is-morphing');
+
+            if (morphSwapTimer !== null) {
+                window.clearTimeout?.(morphSwapTimer);
+            }
+
+            morphSwapTimer = window.setTimeout?.(() => {
+                morphSwapTimer = null;
+
+                if (trinket.dataset) {
+                    trinket.dataset.shape = nextShape;
+                }
+
+                glyph.innerHTML = trinketSvgMap[nextShape] ?? trinketSvgMap.spark;
+                trinket.style?.setProperty?.('--fmorph-scale', String(nextScale));
+                trinket.classList?.remove?.('is-morphing');
+            }, 640);
+        };
+
+        const syncTrinketMorphLoop = () => {
+            if (trinketInterval !== null) {
+                window.clearInterval?.(trinketInterval);
+                trinketInterval = null;
+            }
+
+            if (canMorphTrinkets()) {
+                trinketInterval = window.setInterval(morphNextTrinket, 2800);
+            } else {
+                fgTrinkets.forEach((trinket) => trinket.classList?.remove?.('is-morphing'));
+            }
+        };
+
+        document.addEventListener?.('visibilitychange', syncTrinketMorphLoop);
+        reducedMotion.addEventListener?.('change', syncTrinketMorphLoop);
+        forcedColors.addEventListener?.('change', syncTrinketMorphLoop);
+        syncTrinketMorphLoop();
+    }
+
+    const footerTrinketStream = document.querySelector?.('[data-footer-trinket-stream]') ?? null;
+
+    if (footerTrinketStream) {
+        const footerTones = ['green', 'gold', 'crimson'];
+        let isFooterVisible = true;
+
+        const randomizeStreamTrinketMotion = (trinket) => {
+            const nextX = (4 + (Math.random() * 92)).toFixed(1);
+            const nextDrift = Math.round(-28 + (Math.random() * 56));
+            const nextRot = Math.round(-45 + (Math.random() * 90));
+            trinket.style?.setProperty?.('--fx', `${nextX}%`);
+            trinket.style?.setProperty?.('--fdrift', `${nextDrift}px`);
+            trinket.style?.setProperty?.('--frot', `${nextRot}deg`);
+        };
+
+        [...(footerTrinketStream.querySelectorAll?.('[data-footer-trinket]') ?? [])].forEach((trinket) => {
+            randomizeStreamTrinketMotion(trinket);
+        });
+
+        const syncFooterStreamPlayback = () => {
+            const shouldPause = !isFooterVisible
+                || Boolean(document.hidden)
+                || reducedMotion.matches
+                || forcedColors.matches;
+
+            footerTrinketStream.classList?.toggle?.('is-paused', shouldPause);
+        };
+
+        footerTrinketStream.addEventListener?.('animationiteration', (event) => {
+            const trinket = event.target?.closest?.('[data-footer-trinket]') ?? event.target;
+
+            if (!trinket?.dataset) {
+                return;
+            }
+
+            const currentShape = trinket.dataset.shape ?? 'spark';
+            const nextShape = trinketShapeCycle[(trinketShapeCycle.indexOf(currentShape) + 1) % trinketShapeCycle.length];
+            const currentTone = trinket.dataset.tone ?? 'green';
+            const nextTone = footerTones[(footerTones.indexOf(currentTone) + 1) % footerTones.length];
+            const nextSize = Math.round(12 + (Math.random() * 12));
+
+            trinket.dataset.shape = nextShape;
+            trinket.dataset.tone = nextTone;
+            trinket.innerHTML = trinketSvgMap[nextShape] ?? trinketSvgMap.spark;
+            randomizeStreamTrinketMotion(trinket);
+            trinket.style?.setProperty?.('--fsize', `${nextSize}px`);
+        });
+
+        if ('IntersectionObserver' in window) {
+            const footerObserveTarget = footerTrinketStream.closest?.('.footer-shell') ?? footerTrinketStream;
+            new window.IntersectionObserver(([entry]) => {
+                isFooterVisible = Boolean(entry?.isIntersecting);
+                syncFooterStreamPlayback();
+            }, { rootMargin: '80px 0px' }).observe(footerObserveTarget);
+        }
+
+        document.addEventListener?.('visibilitychange', syncFooterStreamPlayback);
+        reducedMotion.addEventListener?.('change', syncFooterStreamPlayback);
+        forcedColors.addEventListener?.('change', syncFooterStreamPlayback);
+        syncFooterStreamPlayback();
+    }
+
+    const footerShell = document.querySelector?.('.footer-shell') ?? null;
+    const footerFxLayer = document.querySelector?.('[data-footer-fx-layer]') ?? null;
+    const footerShockTargets = [...(document.querySelectorAll?.('[data-footer-shock-target]') ?? [])];
+
+    if (footerShell && footerFxLayer) {
+        const footerShotTones = ['green', 'gold', 'crimson'];
+        const footerSparkShapes = ['spark', 'star', 'plus', 'plane', 'ring', 'dot'];
+        const MAX_ACTIVE_FOOTER_EXPLOSIONS = 2;
+        const FOOTER_EXPLOSION_DURATION_MS = 1150;
+        let spamClickTimes = [];
+        let activeFooterExplosions = 0;
+        let shockResetTimer = null;
+        let blastResetTimer = null;
+        let heatDecayTimer = null;
+        let explosionGlowTimer = null;
+
+        const pruneFooterFxChildren = () => {
+            if (!footerFxLayer?.children) {
+                return;
+            }
+            while (footerFxLayer.children.length >= 72) {
+                const oldest = footerFxLayer.children[0];
+                if (typeof oldest?.remove === 'function') {
+                    oldest.remove();
+                } else {
+                    footerFxLayer.removeChild?.(oldest);
+                    break;
+                }
+            }
+        };
+
+        const spawnFooterShot = ({ xPct, kind, tone, size, dx, dy, rot, durMs, opacity = 0.72, exploder = false }) => {
+            if (typeof document.createElement !== 'function' || reducedMotion.matches || forcedColors.matches) {
+                return;
+            }
+            pruneFooterFxChildren();
+            const item = document.createElement('span');
+            item.className = exploder ? 'footer-shot-trinket is-exploder' : 'footer-shot-trinket';
+            if (item.dataset) {
+                item.dataset.shape = kind;
+                item.dataset.kind = kind;
+                item.dataset.tone = tone;
+            }
+            item.setAttribute?.('data-shape', kind);
+            item.setAttribute?.('data-kind', kind);
+            item.setAttribute?.('data-tone', tone);
+            item.style?.setProperty?.('--fx', `${xPct}%`);
+            item.style?.setProperty?.('--fx-size', `${size}px`);
+            item.style?.setProperty?.('--fx-dx', `${Math.round(dx)}px`);
+            item.style?.setProperty?.('--fx-dy', `${Math.round(dy)}px`);
+            item.style?.setProperty?.('--fx-rot', `${Math.round(rot)}deg`);
+            item.style?.setProperty?.('--fx-dur', `${durMs}ms`);
+            item.style?.setProperty?.('--fx-opacity', opacity.toFixed(2));
+            item.innerHTML = trinketSvgMap[kind] ?? trinketSvgMap.spark;
+            footerFxLayer.appendChild?.(item);
+            window.setTimeout?.(() => {
+                if (typeof item.remove === 'function') {
+                    item.remove();
+                } else {
+                    footerFxLayer.removeChild?.(item);
+                }
+            }, durMs + 80);
+        };
+
+        const triggerFooterExplosionShockwave = (detLocalX, detLocalY, shellRect, leadTone = 'gold', onComplete = null) => {
+            if (reducedMotion.matches || forcedColors.matches) {
+                onComplete?.();
+                return;
+            }
+
+            if (explosionGlowTimer !== null) {
+                window.clearTimeout?.(explosionGlowTimer);
+                explosionGlowTimer = null;
+            }
+            footerShell.classList?.remove?.('is-exploding');
+            void footerShell.offsetWidth;
+            footerShell.classList?.add?.('is-exploding');
+            explosionGlowTimer = window.setTimeout?.(() => {
+                explosionGlowTimer = null;
+                footerShell.classList?.remove?.('is-exploding');
+            }, 960) ?? null;
+
+            if (typeof document.createElement === 'function') {
+                const flash = document.createElement('span');
+                flash.className = 'footer-explosion-flash';
+                if (flash.dataset) {
+                    flash.dataset.tone = leadTone;
+                }
+                flash.setAttribute?.('data-tone', leadTone);
+                flash.style?.setProperty?.('--sw-x', `${Math.round(detLocalX)}px`);
+                flash.style?.setProperty?.('--sw-y', `${Math.round(detLocalY)}px`);
+                pruneFooterFxChildren();
+                footerFxLayer.appendChild?.(flash);
+                window.setTimeout?.(() => {
+                    if (typeof flash.remove === 'function') {
+                        flash.remove();
+                    } else {
+                        footerFxLayer.removeChild?.(flash);
+                    }
+                }, 1100);
+
+                const ring = document.createElement('span');
+                ring.className = 'footer-shockwave-ring';
+                if (ring.dataset) {
+                    ring.dataset.tone = leadTone;
+                }
+                ring.setAttribute?.('data-tone', leadTone);
+                ring.style?.setProperty?.('--sw-x', `${Math.round(detLocalX)}px`);
+                ring.style?.setProperty?.('--sw-y', `${Math.round(detLocalY)}px`);
+                pruneFooterFxChildren();
+                footerFxLayer.appendChild?.(ring);
+                window.setTimeout?.(() => {
+                    if (typeof ring.remove === 'function') {
+                        ring.remove();
+                    } else {
+                        footerFxLayer.removeChild?.(ring);
+                    }
+                }, 1140);
+
+                for (let idx = 0; idx < 12; idx += 1) {
+                    const spark = document.createElement('span');
+                    spark.className = 'footer-explosion-spark';
+                    const shape = footerSparkShapes[Math.floor(Math.random() * footerSparkShapes.length)];
+                    const tone = idx < 5 ? leadTone : footerShotTones[Math.floor(Math.random() * footerShotTones.length)];
+                    const sizePx = Math.round(10 + (Math.random() * 6));
+                    if (spark.dataset) {
+                        spark.dataset.shape = shape;
+                        spark.dataset.tone = tone;
+                    }
+                    spark.setAttribute?.('data-shape', shape);
+                    spark.setAttribute?.('data-tone', tone);
+                    const angle = ((Math.PI * 2 * idx) / 12) + ((Math.random() - 0.5) * 0.38);
+                    const dist = 44 + (Math.random() * 74);
+                    const spinDeg = (idx % 2 === 0 ? 1 : -1) * Math.round(110 + (Math.random() * 150));
+                    spark.style?.setProperty?.('--px', `${Math.round(detLocalX)}px`);
+                    spark.style?.setProperty?.('--py', `${Math.round(detLocalY)}px`);
+                    spark.style?.setProperty?.('--ex-size', `${sizePx}px`);
+                    spark.style?.setProperty?.('--ex-dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                    spark.style?.setProperty?.('--ex-dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                    spark.style?.setProperty?.('--ex-rot', `${spinDeg}deg`);
+                    spark.innerHTML = trinketSvgMap[shape] ?? trinketSvgMap.spark;
+                    pruneFooterFxChildren();
+                    footerFxLayer.appendChild?.(spark);
+                    window.setTimeout?.(() => {
+                        if (typeof spark.remove === 'function') {
+                            spark.remove();
+                        } else {
+                            footerFxLayer.removeChild?.(spark);
+                        }
+                    }, 1140);
+                }
+            }
+
+            const originX = shellRect.left + detLocalX;
+            const originY = shellRect.top + detLocalY;
+
+            // Shockwave blasts nearby rising footer trinkets outward smoothly just like Hero burst physics
+            const liveTrinkets = [...new Set([
+                ...(footerShell.querySelectorAll?.('[data-footer-trinket], .footer-shot-trinket') ?? []),
+                ...(footerFxLayer.children ? [...footerFxLayer.children].filter((el) => el.classList?.contains?.('footer-shot-trinket')) : []),
+            ])];
+
+            const blastedTrinkets = [];
+            liveTrinkets.forEach((trinket, idx) => {
+                if (trinket.classList?.contains?.('is-exploder')) {
+                    return;
+                }
+                const rect = trinket.getBoundingClientRect?.();
+                if (!rect || (rect.width === 0 && rect.height === 0)) {
+                    return;
+                }
+                const cx = rect.left + (rect.width * 0.5);
+                const cy = rect.top + (rect.height * 0.5);
+                const dx = cx - originX;
+                const dy = cy - originY;
+                const dist = Math.hypot(dx, dy);
+                if (dist > 280) {
+                    return;
+                }
+                const falloff = 1 - (dist / 280);
+                const nx = dist > 4 ? (dx / dist) : Math.cos((idx + 1) * 1.3);
+                const ny = dist > 4 ? (dy / dist) : Math.sin((idx + 1) * 1.3);
+                const kick = 22 + (falloff * 52);
+
+                trinket.classList?.add?.('is-blasted');
+                trinket.style?.setProperty?.('--fpush-x', `${(nx * kick).toFixed(1)}px`);
+                trinket.style?.setProperty?.('--fpush-y', `${(ny * kick).toFixed(1)}px`);
+                trinket.style?.setProperty?.('--fpush-scale', (1 + (falloff * 0.22)).toFixed(3));
+                blastedTrinkets.push(trinket);
+            });
+
+            if (blastedTrinkets.length) {
+                if (blastResetTimer !== null) {
+                    window.clearTimeout?.(blastResetTimer);
+                    blastResetTimer = null;
+                }
+                blastResetTimer = window.setTimeout?.(() => {
+                    blastResetTimer = null;
+                    liveTrinkets.forEach((trinket) => {
+                        trinket.classList?.remove?.('is-blasted');
+                        trinket.style?.setProperty?.('--fpush-x', '0px');
+                        trinket.style?.setProperty?.('--fpush-y', '0px');
+                        trinket.style?.setProperty?.('--fpush-scale', '1');
+                    });
+                }, 260) ?? null;
+            }
+
+            if (footerShockTargets.length) {
+                footerShockTargets.forEach((target, idx) => {
+                    const rect = target.getBoundingClientRect?.();
+                    const cx = rect ? (rect.left + (rect.width * 0.5)) : (originX + ((idx - 2) * 80));
+                    const cy = rect ? (rect.top + (rect.height * 0.5)) : originY;
+                    const dx = cx - originX;
+                    const dy = cy - originY;
+                    const dist = Math.hypot(dx, dy);
+                    const nx = dist > 4 ? (dx / dist) : Math.cos((idx + 1) * 1.1);
+                    const ny = dist > 4 ? (dy / dist) : -0.8;
+                    const kick = 5 + (idx % 4);
+                    target.classList?.add?.('is-shocked');
+                    target.style?.setProperty?.('--fshock-x', `${(nx * kick).toFixed(1)}px`);
+                    target.style?.setProperty?.('--fshock-y', `${(ny * kick).toFixed(1)}px`);
+                    target.style?.setProperty?.('--fshock-scale', '1.012');
+                });
+
+                if (shockResetTimer !== null) {
+                    window.clearTimeout?.(shockResetTimer);
+                    shockResetTimer = null;
+                }
+                shockResetTimer = window.setTimeout?.(() => {
+                    shockResetTimer = null;
+                    footerShockTargets.forEach((target) => {
+                        target.classList?.remove?.('is-shocked');
+                        target.style?.setProperty?.('--fshock-x', '0px');
+                        target.style?.setProperty?.('--fshock-y', '0px');
+                        target.style?.setProperty?.('--fshock-scale', '1');
+                    });
+                }, 240) ?? null;
+            }
+
+            landingAudio.playFooterBoom();
+            secretHunt.discover('footer_explosion');
+
+            if (onComplete) {
+                const completionTimer = window.setTimeout?.(() => {
+                    onComplete();
+                }, FOOTER_EXPLOSION_DURATION_MS) ?? null;
+                if (completionTimer === null) {
+                    onComplete();
+                }
+            }
+        };
+
+        footerShell.addEventListener?.('click', (event) => {
+            if (reducedMotion.matches || forcedColors.matches) {
+                return;
+            }
+            if (event.target?.closest?.('a, button, input, select, textarea, label')) {
+                return;
+            }
+            const shellRect = footerShell.getBoundingClientRect?.() ?? { left: 0, top: 0, width: 1000, height: 480 };
+            const now = nowMs();
+            spamClickTimes = spamClickTimes.filter((t) => (now - t) < 1800);
+            spamClickTimes.push(now);
+            const spamLevel = spamClickTimes.length;
+            const heat = Math.min(1, spamLevel / 6);
+            footerShell.style?.setProperty?.('--footer-heat', heat.toFixed(2));
+            footerShell.classList?.add?.('is-surging');
+            if (heatDecayTimer !== null) {
+                window.clearTimeout?.(heatDecayTimer);
+                heatDecayTimer = null;
+            }
+            heatDecayTimer = window.setTimeout?.(() => {
+                heatDecayTimer = null;
+                footerShell.style?.setProperty?.('--footer-heat', '0');
+                footerShell.classList?.remove?.('is-surging');
+            }, 1800) ?? null;
+
+            const surgeCount = Math.min(7, 2 + spamLevel);
+            let armedExploderForClick = false;
+
+            for (let i = 0; i < surgeCount; i += 1) {
+                const kind = trinketShapeCycle[Math.floor(Math.random() * trinketShapeCycle.length)];
+                const tone = footerShotTones[Math.floor(Math.random() * footerShotTones.length)];
+                const shouldExplode = !armedExploderForClick
+                    && i === 0
+                    && spamLevel >= 3
+                    && activeFooterExplosions < MAX_ACTIVE_FOOTER_EXPLOSIONS;
+
+                if (shouldExplode) {
+                    armedExploderForClick = true;
+                    activeFooterExplosions += 1;
+                    const xPct = (10 + (Math.random() * 80)).toFixed(1);
+                    const riseMs = Math.round(420 + (Math.random() * 260));
+                    const detTravel = -Math.round(Math.max(130, shellRect.height * (0.35 + (Math.random() * 0.37))));
+                    const detDx = Math.round(-22 + (Math.random() * 44));
+                    spawnFooterShot({
+                        xPct,
+                        kind,
+                        tone,
+                        size: Math.round(18 + (Math.random() * 6)),
+                        dx: detDx,
+                        dy: detTravel,
+                        rot: Math.round(-36 + (Math.random() * 72)),
+                        durMs: riseMs,
+                        opacity: 0.94,
+                        exploder: true,
+                    });
+                    const detLocalX = Math.max(48, Math.min(shellRect.width - 48, ((Number(xPct) / 100) * shellRect.width) + detDx));
+                    const detLocalY = Math.max(44, shellRect.height + detTravel);
+                    window.setTimeout?.(() => {
+                        triggerFooterExplosionShockwave(detLocalX, detLocalY, shellRect, tone, () => {
+                            activeFooterExplosions = Math.max(0, activeFooterExplosions - 1);
+                        });
+                    }, riseMs);
+                } else {
+                    const xPct = (4 + (Math.random() * 92)).toFixed(1);
+                    const durMs = Math.round(2000 + (Math.random() * 1300));
+                    spawnFooterShot({
+                        xPct,
+                        kind,
+                        tone,
+                        size: Math.round(12 + (Math.random() * 12)),
+                        dx: Math.round(-32 + (Math.random() * 64)),
+                        dy: -Math.round(380 + (Math.random() * 140)),
+                        rot: Math.round(-48 + (Math.random() * 96)),
+                        durMs,
+                        opacity: 0.56 + (Math.random() * 0.32),
+                    });
+                }
+            }
+
+            if (spamLevel >= 2) {
+                landingAudio.playPentatonicPop((spamLevel - 1) % 7);
+            } else {
+                landingAudio.playPaperWhoosh();
+            }
+        });
+    }
+
+    const heroCrestWrap = document.querySelector?.('[data-hero-crest-wrap]') ?? null;
+    const heroCrestImg = document.querySelector?.('[data-hero-crest]') ?? null;
+    const heroCrestWhisper = document.querySelector?.('[data-hero-crest-whisper]') ?? null;
+
+    if (heroCrestWrap && heroCrestImg) {
+        let crestTapTimes = [];
+        let crestSpinTimer = null;
+        let crestWhisperTimer = null;
+
+        if (hasHoverPointer && allowsMotion) {
+            heroCrestWrap.addEventListener?.('pointermove', (event) => {
+                if (reducedMotion.matches || forcedColors.matches) {
+                    return;
+                }
+                const rect = heroCrestWrap.getBoundingClientRect?.();
+                if (!rect || rect.width <= 0 || rect.height <= 0) {
+                    return;
+                }
+                const nx = Math.max(-1, Math.min(1, (((event.clientX - rect.left) / rect.width) - 0.5) * 2));
+                const ny = Math.max(-1, Math.min(1, (((event.clientY - rect.top) / rect.height) - 0.5) * 2));
+                heroCrestImg.classList?.add?.('is-tilting');
+                heroCrestImg.style?.setProperty?.('--crest-rx', `${(-ny * 14).toFixed(2)}deg`);
+                heroCrestImg.style?.setProperty?.('--crest-ry', `${(nx * 14).toFixed(2)}deg`);
+                heroCrestImg.style?.setProperty?.('--crest-scale', '1.04');
+            });
+
+            heroCrestWrap.addEventListener?.('pointerleave', () => {
+                heroCrestImg.classList?.remove?.('is-tilting');
+                heroCrestImg.style?.setProperty?.('--crest-rx', '0deg');
+                heroCrestImg.style?.setProperty?.('--crest-ry', '0deg');
+                heroCrestImg.style?.setProperty?.('--crest-scale', '1');
+            });
+        }
+
+        const spawnCrestSparks = () => {
+            if (typeof document.createElement !== 'function' || reducedMotion.matches || forcedColors.matches) {
+                return;
+            }
+            const tones = ['green', 'gold', 'crimson'];
+            for (let i = 0; i < 8; i += 1) {
+                const spark = document.createElement('span');
+                spark.className = 'hero-crest-spark';
+                const tone = tones[i % tones.length];
+                if (spark.dataset) {
+                    spark.dataset.tone = tone;
+                }
+                spark.setAttribute?.('data-tone', tone);
+                const angle = (Math.PI * 2 * i) / 8;
+                const dist = 54 + ((i % 2) * 18);
+                spark.style?.setProperty?.('--cx', `${Math.round(Math.cos(angle) * dist)}px`);
+                spark.style?.setProperty?.('--cy', `${Math.round(Math.sin(angle) * dist)}px`);
+                heroCrestWrap.appendChild?.(spark);
+                window.setTimeout?.(() => {
+                    if (typeof spark.remove === 'function') {
+                        spark.remove();
+                    } else {
+                        heroCrestWrap.removeChild?.(spark);
+                    }
+                }, 720);
+            }
+        };
+
+        heroCrestImg.addEventListener?.('click', () => {
+            if (reducedMotion.matches || forcedColors.matches) {
+                return;
+            }
+            const now = nowMs();
+            crestTapTimes = crestTapTimes.filter((t) => (now - t) < 2400);
+            crestTapTimes.push(now);
+
+            if (crestTapTimes.length < 5) {
+                landingAudio.playPentatonicPop(crestTapTimes.length - 1);
+                return;
+            }
+
+            crestTapTimes = [];
+            if (crestSpinTimer !== null) {
+                window.clearTimeout?.(crestSpinTimer);
+            }
+            heroCrestImg.classList?.remove?.('is-spinning');
+            void heroCrestImg.offsetWidth;
+            heroCrestImg.classList?.add?.('is-spinning');
+            crestSpinTimer = window.setTimeout?.(() => {
+                crestSpinTimer = null;
+                heroCrestImg.classList?.remove?.('is-spinning');
+            }, 880) ?? null;
+
+            spawnCrestSparks();
+            landingAudio.playCelebrationArpeggio();
+            secretHunt.discover('crest');
+
+            if (heroCrestWhisper) {
+                if (crestWhisperTimer !== null) {
+                    window.clearTimeout?.(crestWhisperTimer);
+                }
+                heroCrestWhisper.textContent = 'Est. 2017 · San Pedro, Laguna';
+                heroCrestWhisper.hidden = false;
+                heroCrestWhisper.classList?.add?.('is-visible');
+                crestWhisperTimer = window.setTimeout?.(() => {
+                    crestWhisperTimer = null;
+                    heroCrestWhisper.classList?.remove?.('is-visible');
+                    heroCrestWhisper.hidden = true;
+                }, 2800) ?? null;
+            }
+        });
+    }
+
+    const heroEstFact = document.querySelector?.('[data-hero-est-fact]') ?? null;
+    const heroEstValue = heroEstFact?.querySelector?.('[data-hero-est-value]') ?? document.querySelector?.('[data-hero-est-value]') ?? null;
+
+    if (heroEstFact && heroEstValue) {
+        const estYear = Number(heroEstFact.dataset?.estYear ?? 2017) || 2017;
+        const yearsServing = Math.max(1, new Date().getFullYear() - estYear);
+        const tenureLabel = `${yearsServing} ${yearsServing === 1 ? 'year' : 'years'}`;
+        let estPinned = false;
+        let estSwapTimer = null;
+
+        const setEstDisplay = (showTenure) => {
+            const targetText = showTenure ? tenureLabel : String(estYear);
+            if (showTenure) {
+                secretHunt.discover('established');
+            }
+            if (heroEstValue.textContent === targetText) {
+                return;
+            }
+            if (estSwapTimer !== null) {
+                window.clearTimeout?.(estSwapTimer);
+                estSwapTimer = null;
+            }
+            heroEstValue.classList?.add?.('is-swapping');
+            estSwapTimer = window.setTimeout?.(() => {
+                estSwapTimer = null;
+                heroEstValue.textContent = targetText;
+                heroEstValue.classList?.remove?.('is-swapping');
+            }, 120) ?? null;
+            if (estSwapTimer === null) {
+                heroEstValue.textContent = targetText;
+                heroEstValue.classList?.remove?.('is-swapping');
+            }
+        };
+
+        const toggleEstPinned = () => {
+            estPinned = !estPinned;
+            setEstDisplay(estPinned);
+            landingAudio.playQuoteTick();
+        };
+
+        heroEstFact.addEventListener?.('click', toggleEstPinned);
+        heroEstFact.addEventListener?.('keydown', (event) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault?.();
+                toggleEstPinned();
+            }
+        });
+
+        if (hasHoverPointer && allowsMotion) {
+            heroEstFact.addEventListener?.('pointerenter', () => {
+                if (!estPinned) {
+                    setEstDisplay(true);
+                }
+            });
+            heroEstFact.addEventListener?.('pointerleave', () => {
+                if (!estPinned) {
+                    setEstDisplay(false);
+                }
+            });
+        }
+    }
+
+    const squadronLayer = document.querySelector?.('[data-tala-squadron-layer]') ?? null;
+    const squadronWhisper = document.querySelector?.('[data-tala-squadron-whisper]') ?? null;
+
+    if (squadronLayer || squadronWhisper) {
+        let typedBuffer = '';
+        let lastSquadronAt = 0;
+        let squadronLayerTimer = null;
+        let squadronWhisperTimer = null;
+        let squadronBlastResetTimer = null;
+        let squadronBlastCleanupTimer = null;
+        let squadronShockResetTimer = null;
+        let squadronShockCleanupTimer = null;
+        let squadronFooterBlastResetTimer = null;
+        let activeSquadronShockTargets = [];
+
+        const SQUADRON_SHOCK_SELECTOR = [
+            '[data-singularity-target]',
+            '.bento-card',
+            '.about-deck-panel',
+            '.calendar-heading',
+            '.calendar-term-switch',
+            '.calendar-term-panel:not([hidden])',
+            '.catalog-heading',
+            '.program-filters',
+            '.discovery-intro > *',
+            '.accordion-custom .accordion-item',
+            '.visit-guidelines-strip',
+            '.visit-map',
+            '[data-footer-shock-target]',
+        ].join(', ');
+
+        const launchTalaSquadron = () => {
+            if (reducedMotion.matches || forcedColors.matches) {
+                return;
+            }
+            const tones = ['starlight', 'gold', 'sapphire', 'violet', 'rose'];
+            const kinds = ['plane', 'star', 'spark', 'plane', 'ring', 'plus', 'dot', 'star'];
+            const sparkKinds = ['spark', 'star', 'plus', 'plane', 'ring', 'dot'];
+
+            const viewportW = window.innerWidth || 1280;
+            const viewportH = window.innerHeight || 800;
+            const originX = viewportW * 0.5;
+            const originY = viewportH;
+
+            if (squadronLayer) {
+                if (squadronLayerTimer !== null) {
+                    window.clearTimeout?.(squadronLayerTimer);
+                    squadronLayerTimer = null;
+                }
+                squadronLayer.classList?.remove?.('is-active');
+                void squadronLayer.offsetWidth;
+                squadronLayer.classList?.add?.('is-active');
+                squadronLayerTimer = window.setTimeout?.(() => {
+                    squadronLayerTimer = null;
+                    squadronLayer.classList?.remove?.('is-active');
+                }, 3100) ?? null;
+
+                if (typeof document.createElement === 'function') {
+                    const flash = document.createElement('span');
+                    flash.className = 'tala-squadron-flash';
+                    squadronLayer.appendChild?.(flash);
+                    window.setTimeout?.(() => {
+                        if (typeof flash.remove === 'function') {
+                            flash.remove();
+                        } else {
+                            squadronLayer.removeChild?.(flash);
+                        }
+                    }, 1140);
+
+                    const shockRing = document.createElement('span');
+                    shockRing.className = 'tala-squadron-shock-ring';
+                    squadronLayer.appendChild?.(shockRing);
+                    window.setTimeout?.(() => {
+                        if (typeof shockRing.remove === 'function') {
+                            shockRing.remove();
+                        } else {
+                            squadronLayer.removeChild?.(shockRing);
+                        }
+                    }, 1290);
+
+                    for (let idx = 0; idx < 18; idx += 1) {
+                        const spark = document.createElement('span');
+                        spark.className = 'tala-squadron-spark';
+                        const shape = sparkKinds[Math.floor(Math.random() * sparkKinds.length)];
+                        const tone = tones[Math.floor(Math.random() * tones.length)];
+                        const sizePx = Math.round(11 + (Math.random() * 8));
+                        if (spark.dataset) {
+                            spark.dataset.shape = shape;
+                            spark.dataset.tone = tone;
+                        }
+                        spark.setAttribute?.('data-shape', shape);
+                        spark.setAttribute?.('data-tone', tone);
+                        const baseAngleDeg = -165 + ((idx / 17) * 150) + ((Math.random() - 0.5) * 10);
+                        const angle = (baseAngleDeg * Math.PI) / 180;
+                        const dist = 120 + (Math.random() * 200);
+                        const spinDeg = (idx % 2 === 0 ? 1 : -1) * Math.round(110 + (Math.random() * 150));
+
+                        spark.style?.setProperty?.('--ex-size', `${sizePx}px`);
+                        spark.style?.setProperty?.('--ex-dx', `${Math.round(Math.cos(angle) * dist)}px`);
+                        spark.style?.setProperty?.('--ex-dy', `${Math.round(Math.sin(angle) * dist)}px`);
+                        spark.style?.setProperty?.('--ex-rot', `${spinDeg}deg`);
+                        spark.innerHTML = trinketSvgMap[shape] ?? trinketSvgMap.spark;
+                        squadronLayer.appendChild?.(spark);
+                        window.setTimeout?.(() => {
+                            if (typeof spark.remove === 'function') {
+                                spark.remove();
+                            } else {
+                                squadronLayer.removeChild?.(spark);
+                            }
+                        }, 1160);
+                    }
+
+                    for (let idx = 0; idx < 32; idx += 1) {
+                        const item = document.createElement('span');
+                        item.className = 'tala-squadron-item';
+                        const kind = idx === 0
+                            ? 'plane'
+                            : (idx === 1 ? 'star' : kinds[Math.floor(Math.random() * kinds.length)]);
+                        const tone = tones[Math.floor(Math.random() * tones.length)];
+                        if (item.dataset) {
+                            item.dataset.kind = kind;
+                            item.dataset.tone = tone;
+                        }
+                        item.setAttribute?.('data-kind', kind);
+                        item.setAttribute?.('data-tone', tone);
+                        const xPct = (3 + (Math.random() * 94)).toFixed(1);
+                        const sizePx = kind === 'plane'
+                            ? Math.round(16 + (Math.random() * 24))
+                            : Math.round(10 + (Math.random() * 26));
+                        const durMs = Math.round(920 + (Math.random() * 560));
+                        const delayMs = Math.round(Math.random() * 1450);
+                        const driftPx = Math.round(-48 + (Math.random() * 96));
+                        const tiltDeg = (driftPx * 0.12).toFixed(1);
+                        const tailPx = Math.round(115 + (sizePx * 3.8) + (Math.random() * 65));
+                        const tailWidth = `${Math.round(10 + (sizePx * 0.45))}px`;
+
+                        item.style?.setProperty?.('--sq-x', `${xPct}vw`);
+                        item.style?.setProperty?.('--sq-size', `${sizePx}px`);
+                        item.style?.setProperty?.('--sq-dur', `${durMs}ms`);
+                        item.style?.setProperty?.('--sq-delay', `${delayMs}ms`);
+                        item.style?.setProperty?.('--sq-drift', `${driftPx}px`);
+                        item.style?.setProperty?.('--sq-tilt', `${tiltDeg}deg`);
+                        item.style?.setProperty?.('--sq-tail', `${tailPx}px`);
+                        item.style?.setProperty?.('--sq-tail-w', tailWidth);
+                        item.innerHTML = trinketSvgMap[kind] ?? trinketSvgMap.spark;
+                        squadronLayer.appendChild?.(item);
+                        window.setTimeout?.(() => {
+                            if (typeof item.remove === 'function') {
+                                item.remove();
+                            } else {
+                                squadronLayer.removeChild?.(item);
+                            }
+                        }, durMs + delayMs + 220);
+                    }
+                }
+            }
+
+            const squadronFgTrinkets = fgTrinkets.length
+                ? fgTrinkets
+                : [...(document.querySelectorAll?.('.landing-fg-trinket') ?? [])];
+            if (squadronFgTrinkets.length && !fgTrinketsContainer?.classList?.contains?.('is-gravity-active')) {
+                if (squadronBlastResetTimer !== null) {
+                    window.clearTimeout?.(squadronBlastResetTimer);
+                    squadronBlastResetTimer = null;
+                }
+                if (squadronBlastCleanupTimer !== null) {
+                    window.clearTimeout?.(squadronBlastCleanupTimer);
+                    squadronBlastCleanupTimer = null;
+                }
+                const maxRadius = Math.max(480, Math.hypot(viewportW * 0.55, viewportH));
+                squadronFgTrinkets.forEach((trinket, idx) => {
+                    const rect = trinket.getBoundingClientRect?.();
+                    if (!rect || (rect.width === 0 && rect.height === 0)) {
+                        return;
+                    }
+                    const cx = rect.left + (rect.width * 0.5);
+                    const cy = rect.top + (rect.height * 0.5);
+                    const dx = cx - originX;
+                    const dy = cy - originY;
+                    const dist = Math.hypot(dx, dy);
+                    const falloff = Math.max(0.18, 1 - (dist / maxRadius));
+                    const nx = dist > 4 ? (dx / dist) : Math.cos((idx + 1) * 1.1);
+                    const ny = dist > 4 ? (dy / dist) : -0.9;
+                    const kick = 24 + (falloff * 48);
+
+                    trinket.classList?.remove?.('is-squadron-blast-settling');
+                    trinket.classList?.add?.('is-squadron-blasted');
+                    trinket.style?.setProperty?.('--gx', `${(nx * kick).toFixed(1)}px`);
+                    trinket.style?.setProperty?.('--gy', `${(ny * kick).toFixed(1)}px`);
+                });
+
+                squadronBlastResetTimer = window.setTimeout?.(() => {
+                    squadronBlastResetTimer = null;
+                    if (fgTrinketsContainer?.classList?.contains?.('is-gravity-active')) {
+                        return;
+                    }
+                    squadronFgTrinkets.forEach((trinket) => {
+                        trinket.classList?.remove?.('is-squadron-blasted');
+                        trinket.classList?.add?.('is-squadron-blast-settling');
+                        trinket.style?.setProperty?.('--gx', '0px');
+                        trinket.style?.setProperty?.('--gy', '0px');
+                    });
+                    squadronBlastCleanupTimer = window.setTimeout?.(() => {
+                        squadronBlastCleanupTimer = null;
+                        squadronFgTrinkets.forEach((trinket) => {
+                            trinket.classList?.remove?.('is-squadron-blast-settling');
+                            trinket.style?.removeProperty?.('--gx');
+                            trinket.style?.removeProperty?.('--gy');
+                        });
+                    }, 920) ?? null;
+                }, 260) ?? null;
+            }
+
+            const footerVisibleTrinkets = [...(document.querySelectorAll?.('[data-footer-trinket], .footer-shot-trinket') ?? [])].filter((el) => {
+                const rect = el.getBoundingClientRect?.();
+                if (!rect || (rect.width === 0 && rect.height === 0)) {
+                    return false;
+                }
+                const rectBottom = rect.bottom ?? (rect.top + rect.height);
+                return rectBottom > -40 && rect.top < (viewportH + 40);
+            });
+            if (footerVisibleTrinkets.length) {
+                if (squadronFooterBlastResetTimer !== null) {
+                    window.clearTimeout?.(squadronFooterBlastResetTimer);
+                    squadronFooterBlastResetTimer = null;
+                }
+                const maxFooterRadius = Math.max(420, Math.hypot(viewportW * 0.55, viewportH));
+                footerVisibleTrinkets.forEach((trinket, idx) => {
+                    if (trinket.classList?.contains?.('is-exploder')) {
+                        return;
+                    }
+                    const rect = trinket.getBoundingClientRect();
+                    const cx = rect.left + (rect.width * 0.5);
+                    const cy = rect.top + (rect.height * 0.5);
+                    const dx = cx - originX;
+                    const dy = cy - originY;
+                    const dist = Math.hypot(dx, dy);
+                    const falloff = Math.max(0.2, 1 - (dist / maxFooterRadius));
+                    const nx = dist > 4 ? (dx / dist) : Math.cos((idx + 1) * 1.2);
+                    const ny = dist > 4 ? (dy / dist) : -0.9;
+                    const kick = 22 + (falloff * 50);
+
+                    trinket.classList?.add?.('is-blasted');
+                    trinket.style?.setProperty?.('--fpush-x', `${(nx * kick).toFixed(1)}px`);
+                    trinket.style?.setProperty?.('--fpush-y', `${(ny * kick).toFixed(1)}px`);
+                    trinket.style?.setProperty?.('--fpush-scale', (1 + (falloff * 0.22)).toFixed(3));
+                });
+
+                squadronFooterBlastResetTimer = window.setTimeout?.(() => {
+                    squadronFooterBlastResetTimer = null;
+                    footerVisibleTrinkets.forEach((trinket) => {
+                        trinket.classList?.remove?.('is-blasted');
+                        trinket.style?.setProperty?.('--fpush-x', '0px');
+                        trinket.style?.setProperty?.('--fpush-y', '0px');
+                        trinket.style?.setProperty?.('--fpush-scale', '1');
+                    });
+                }, 260) ?? null;
+            }
+
+            if (activeSquadronShockTargets.length) {
+                activeSquadronShockTargets.forEach((target) => {
+                    target.classList?.remove?.('is-squadron-shocked', 'is-squadron-shock-settling');
+                    target.style?.removeProperty?.('--sq-shock-x');
+                    target.style?.removeProperty?.('--sq-shock-y');
+                    target.style?.removeProperty?.('--sq-shock-scale');
+                    target.style?.removeProperty?.('--sq-shock-delay');
+                });
+                activeSquadronShockTargets = [];
+            }
+
+            const rawShockCandidates = [...new Set([...(document.querySelectorAll?.(SQUADRON_SHOCK_SELECTOR) ?? [])])];
+            const scrolledPastHero = (window.scrollY || 0) >= (viewportH * 0.85);
+            const visibleCandidates = rawShockCandidates.filter((el) => {
+                if (el.hidden === true) {
+                    return false;
+                }
+                if (scrolledPastHero && el.closest?.('.hero-section')) {
+                    return false;
+                }
+                const rect = el.getBoundingClientRect?.();
+                if (!rect || rect.width <= 0 || rect.height <= 0) {
+                    return false;
+                }
+                const rectBottom = rect.bottom ?? (rect.top + rect.height);
+                return rectBottom > -40 && rect.top < (viewportH + 40);
+            });
+            const squadronShockTargets = visibleCandidates.filter((el) => (
+                !visibleCandidates.some((other) => other !== el && el.contains?.(other))
+            ));
+
+            if (squadronShockTargets.length) {
+                if (squadronShockResetTimer !== null) {
+                    window.clearTimeout?.(squadronShockResetTimer);
+                    squadronShockResetTimer = null;
+                }
+                if (squadronShockCleanupTimer !== null) {
+                    window.clearTimeout?.(squadronShockCleanupTimer);
+                    squadronShockCleanupTimer = null;
+                }
+                activeSquadronShockTargets = squadronShockTargets;
+                squadronShockTargets.forEach((target) => {
+                    const rect = target.getBoundingClientRect();
+                    const cx = rect.left + (rect.width * 0.5);
+                    const cy = rect.top + (rect.height * 0.5);
+                    const dx = cx - originX;
+                    const dy = cy - originY;
+                    const dist = Math.hypot(dx, dy);
+                    const nx = dist > 4 ? (dx / dist) : 0;
+                    const ny = dist > 4 ? (dy / dist) : -1;
+                    const verticalProx = Math.max(0, Math.min(1, cy / viewportH));
+                    const waveDelayMs = Math.round((1 - verticalProx) * 220);
+                    const kick = 7 + (verticalProx * 8);
+                    const swellScale = (1.01 + (verticalProx * 0.008)).toFixed(3);
+
+                    target.classList?.remove?.('is-squadron-shock-settling');
+                    target.classList?.add?.('is-squadron-shocked');
+                    target.style?.setProperty?.('--sq-shock-x', `${(nx * kick).toFixed(1)}px`);
+                    target.style?.setProperty?.('--sq-shock-y', `${(ny * kick).toFixed(1)}px`);
+                    target.style?.setProperty?.('--sq-shock-scale', swellScale);
+                    target.style?.setProperty?.('--sq-shock-delay', `${waveDelayMs}ms`);
+                });
+
+                squadronShockResetTimer = window.setTimeout?.(() => {
+                    squadronShockResetTimer = null;
+                    const settlingTargets = activeSquadronShockTargets;
+                    settlingTargets.forEach((target) => {
+                        target.classList?.remove?.('is-squadron-shocked');
+                        target.classList?.add?.('is-squadron-shock-settling');
+                        target.style?.setProperty?.('--sq-shock-x', '0px');
+                        target.style?.setProperty?.('--sq-shock-y', '0px');
+                        target.style?.setProperty?.('--sq-shock-scale', '1');
+                    });
+                    squadronShockCleanupTimer = window.setTimeout?.(() => {
+                        squadronShockCleanupTimer = null;
+                        settlingTargets.forEach((target) => {
+                            target.classList?.remove?.('is-squadron-shock-settling');
+                            target.style?.removeProperty?.('--sq-shock-x');
+                            target.style?.removeProperty?.('--sq-shock-y');
+                            target.style?.removeProperty?.('--sq-shock-scale');
+                            target.style?.removeProperty?.('--sq-shock-delay');
+                        });
+                        if (activeSquadronShockTargets === settlingTargets) {
+                            activeSquadronShockTargets = [];
+                        }
+                    }, 1060) ?? null;
+                }, 260) ?? null;
+            }
+
+            landingAudio.playFooterBoom();
+            landingAudio.playSquadronFanfare();
+            secretHunt.discover('tala_stars');
+
+            if (squadronWhisper) {
+                if (squadronWhisperTimer !== null) {
+                    window.clearTimeout?.(squadronWhisperTimer);
+                }
+                squadronWhisper.textContent = 'TALA · Shooting stars in flight';
+                squadronWhisper.hidden = false;
+                squadronWhisper.classList?.add?.('is-visible');
+                squadronWhisperTimer = window.setTimeout?.(() => {
+                    squadronWhisperTimer = null;
+                    squadronWhisper.classList?.remove?.('is-visible');
+                    squadronWhisper.hidden = true;
+                }, 3000) ?? null;
+            }
+        };
+
+        document.addEventListener?.('keydown', (event) => {
+            if (!event || event.ctrlKey || event.metaKey || event.altKey) {
+                return;
+            }
+            const key = typeof event.key === 'string' ? event.key.toLowerCase() : '';
+            if (key.length !== 1 || key < 'a' || key > 'z') {
+                return;
+            }
+            if (reducedMotion.matches || forcedColors.matches || document.body?.classList?.contains?.('is-singularity-suspended')) {
+                return;
+            }
+            if (event.target?.closest?.('input, textarea, select, [contenteditable]')) {
+                return;
+            }
+            if (document.querySelector?.('.modal.show, dialog[open]')) {
+                return;
+            }
+
+            typedBuffer = (typedBuffer + key).slice(-4);
+            if (typedBuffer === 'tala') {
+                const now = nowMs();
+                if ((now - lastSquadronAt) >= 2500) {
+                    lastSquadronAt = now;
+                    typedBuffer = '';
+                    launchTalaSquadron();
+                }
+            }
+        });
+    }
+
+    const heroSection = document.querySelector?.('.hero-section') ?? null;
+    const gravityTrinkets = [
+        ...fgTrinkets,
+        ...(document.querySelectorAll?.('.landing-ambient .tala-ambient-trinket') ?? []),
+    ];
+    const gravityAuroras = [...(document.querySelectorAll?.('.landing-ambient .tala-ambient-glow, .landing-aurora-blob') ?? [])];
+    const ambientStageEl = document.querySelector?.('.landing-ambient-stage') ?? null;
+    const gravityRing = document.querySelector?.('[data-hero-gravity-ring]') ?? null;
+    const singularityArc = document.querySelector?.('[data-hero-singularity-arc]') ?? null;
+    const singularityCore = document.querySelector?.('[data-hero-singularity-core]') ?? null;
+    const singularityVoid = document.querySelector?.('[data-hero-singularity-void]') ?? null;
+    const singularityCanvas = document.querySelector?.('[data-hero-singularity-canvas]') ?? null;
+    const singularityFlash = document.querySelector?.('[data-hero-singularity-flash]') ?? null;
+    const singularityShockwave = document.querySelector?.('[data-hero-singularity-shockwave]') ?? null;
+    const singularityStage = document.querySelector?.('[data-hero-singularity-stage]') ?? null;
+    const singularityControls = document.querySelector?.('[data-hero-singularity-controls]') ?? null;
+    const singularityQuoteEl = document.querySelector?.('[data-singularity-quote]') ?? null;
+    const singularityAuthorEl = document.querySelector?.('[data-singularity-author]') ?? null;
+    const singularityCounterEl = document.querySelector?.('[data-singularity-counter]') ?? null;
+    const singularityReleaseBtn = document.querySelector?.('[data-singularity-release]') ?? null;
+    const singularityNextBtn = document.querySelector?.('[data-singularity-next]') ?? null;
+    const singularitySoundBtn = document.querySelector?.('[data-singularity-sound]') ?? null;
+    const singularitySoundLabel = document.querySelector?.('[data-singularity-sound-label]') ?? null;
+    const singularityTargetEls = [...(document.querySelectorAll?.('[data-singularity-target]') ?? [])];
+    const burstSparkEls = [...(document.querySelectorAll?.('[data-hero-burst-spark]') ?? [])];
 
     const singularityQuotes = [
         {
@@ -2246,14 +3356,14 @@ const initPublicLanding = () => {
     ];
 
     if (heroSection && (gravityTrinkets.length > 0 || gravityAuroras.length > 0) && typeof window.requestAnimationFrame === 'function') {
-        const interactiveSelector = 'a, button, input, select, textarea, label, [role="button"], .navbar, .sheet-drag-handle';
+        const interactiveSelector = 'a, button, input, select, textarea, label, [role="button"], .navbar, .sheet-drag-handle, .school-identity-crest';
         const goldenAngle = 2.399963229728653;
         const holdThresholdMs = 150;
         const deepPullStartMs = 1300;
         const singularityLockMs = 2850;
         const singularityArcCircumference = 339.292;
         const moveCancelPx = 12;
-        const singularityAudio = createSingularityAudio();
+        const singularityAudio = landingAudio;
 
         const bodies = gravityTrinkets.map((el, index) => ({
             el,
@@ -3155,6 +4265,7 @@ const initPublicLanding = () => {
             deepProgress = 1;
             heroSection.classList?.remove?.('is-gravity-holding');
             document.body?.classList?.add?.('is-singularity-suspended');
+            secretHunt.discover('singularity');
 
             singularityTargets.forEach((target) => {
                 target.x = (pointerX - target.homeX) * target.pullFactor;

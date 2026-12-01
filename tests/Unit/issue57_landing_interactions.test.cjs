@@ -2148,3 +2148,668 @@ test('landing theme honors Filament localStorage theme preference, storage sync,
     assert.equal(documentElement.classList.contains('dark'), true);
     assert.equal(documentElement.style.colorScheme, 'dark');
 });
+
+test('hero crest 3D tilt, 5-tap coin spin, and Established 2017 tenure toggle behave cleanly', () => {
+    const timers = new Map();
+    let nextTimerId = 1;
+    let now = 500;
+
+    const makeInteractiveEl = (rect = { left: 100, top: 100, width: 120, height: 120 }) => {
+        const props = new Map();
+        const attrs = new Map();
+        const handlers = new Map();
+        const classList = makeClassList();
+        const children = [];
+        const node = {
+            props,
+            attrs,
+            handlers,
+            classList,
+            children,
+            hidden: false,
+            offsetWidth: 0,
+            textContent: '',
+            innerHTML: '',
+            dataset: {},
+            getBoundingClientRect: () => rect,
+            setAttribute: (k, v) => attrs.set(k, v),
+            getAttribute: (k) => attrs.get(k),
+            addEventListener: (e, fn) => handlers.set(e, fn),
+            appendChild: (child) => {
+                children.push(child);
+                child.remove = () => {
+                    const idx = children.indexOf(child);
+                    if (idx >= 0) { children.splice(idx, 1); }
+                };
+            },
+            removeChild: (child) => {
+                const idx = children.indexOf(child);
+                if (idx >= 0) { children.splice(idx, 1); }
+            },
+            style: {
+                setProperty: (k, v) => props.set(k, v),
+                removeProperty: (k) => props.delete(k),
+            },
+        };
+        return node;
+    };
+
+    const crestWrap = makeInteractiveEl({ left: 500, top: 120, width: 120, height: 120 });
+    const crestImg = makeInteractiveEl({ left: 500, top: 120, width: 120, height: 120 });
+    const crestWhisper = makeInteractiveEl();
+    crestWhisper.hidden = true;
+
+    const estFact = makeInteractiveEl({ left: 400, top: 420, width: 140, height: 48 });
+    estFact.dataset.estYear = '2017';
+    const estValue = makeInteractiveEl();
+    estValue.textContent = '2017';
+    estFact.querySelector = (sel) => (sel === '[data-hero-est-value]' ? estValue : null);
+
+    const window = {
+        location: { hash: '', search: '', protocol: 'file:' },
+        performance: { now: () => now },
+        matchMedia: (query) => ({
+            matches: query.includes('hover: hover') || query.includes('no-preference'),
+            addEventListener: () => {},
+        }),
+        setTimeout: (fn) => {
+            const id = nextTimerId;
+            nextTimerId += 1;
+            timers.set(id, fn);
+            return id;
+        },
+        clearTimeout: (id) => { timers.delete(id); },
+        addEventListener: () => {},
+    };
+    const document = {
+        readyState: 'loading',
+        documentElement: makeDocumentElement(),
+        createElement: () => makeInteractiveEl(),
+        addEventListener: (event, listener) => { if (event === 'DOMContentLoaded') { listener(); } },
+        querySelector: (selector) => ({
+            '[data-hero-crest-wrap]': crestWrap,
+            '[data-hero-crest]': crestImg,
+            '[data-hero-crest-whisper]': crestWhisper,
+            '[data-hero-est-fact]': estFact,
+            '[data-hero-est-value]': estValue,
+        }[selector] ?? null),
+        querySelectorAll: () => [],
+        getElementById: () => null,
+    };
+
+    const flushTimers = () => {
+        while (timers.size > 0) {
+            const [id, fn] = timers.entries().next().value;
+            timers.delete(id);
+            fn();
+        }
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+
+    // 3D tilt updates CSS custom properties and resets on leave
+    crestWrap.handlers.get('pointermove')({ clientX: 605, clientY: 135 });
+    assert.equal(crestImg.classList.contains('is-tilting'), true);
+    assert.notEqual(crestImg.props.get('--crest-ry'), '0deg');
+    crestWrap.handlers.get('pointerleave')();
+    assert.equal(crestImg.classList.contains('is-tilting'), false);
+    assert.equal(crestImg.props.get('--crest-ry'), '0deg');
+
+    // 5 rapid clicks trigger coin spin, spark bursts, and Est. 2017 whisper
+    for (let i = 0; i < 5; i += 1) {
+        now += 150;
+        crestImg.handlers.get('click')();
+    }
+    assert.equal(crestImg.classList.contains('is-spinning'), true);
+    assert.equal(crestWhisper.hidden, false);
+    assert.equal(crestWhisper.textContent, 'Est. 2017 · San Pedro, Laguna');
+    assert.equal(crestWrap.children.length, 8);
+    flushTimers();
+    assert.equal(crestImg.classList.contains('is-spinning'), false);
+    assert.equal(crestWhisper.hidden, true);
+    assert.equal(crestWrap.children.length, 0);
+
+    // Established 2017 fact toggles between year and computed tenure
+    const expectedYears = Math.max(1, new Date().getFullYear() - 2017);
+    const expectedTenure = `${expectedYears} ${expectedYears === 1 ? 'year' : 'years'}`;
+    estFact.handlers.get('click')();
+    flushTimers();
+    assert.equal(estValue.textContent, expectedTenure);
+    estFact.handlers.get('click')();
+    flushTimers();
+    assert.equal(estValue.textContent, '2017');
+});
+
+test('footer spam surge shoots glowing trinkets, detonates mid-air explosions, and shockwaves footer elements cleanly', () => {
+    const timers = new Map();
+    let nextTimerId = 1;
+    let now = 1000;
+
+    const makeMockNode = (rect = { left: 0, top: 0, width: 24, height: 24 }) => {
+        const props = new Map();
+        const attrs = new Map();
+        const handlers = new Map();
+        const classList = makeClassList();
+        const children = [];
+        return {
+            props,
+            attrs,
+            handlers,
+            classList,
+            children,
+            hidden: false,
+            offsetWidth: 0,
+            textContent: '',
+            innerHTML: '',
+            dataset: {},
+            getBoundingClientRect: () => rect,
+            setAttribute: (k, v) => attrs.set(k, v),
+            getAttribute: (k) => attrs.get(k),
+            addEventListener: (e, fn) => handlers.set(e, fn),
+            closest: () => null,
+            appendChild: (child) => {
+                children.push(child);
+                child.remove = () => {
+                    const idx = children.indexOf(child);
+                    if (idx >= 0) { children.splice(idx, 1); }
+                };
+            },
+            removeChild: (child) => {
+                const idx = children.indexOf(child);
+                if (idx >= 0) { children.splice(idx, 1); }
+            },
+            style: {
+                setProperty: (k, v) => props.set(k, v),
+                removeProperty: (k) => props.delete(k),
+            },
+        };
+    };
+
+    const footerShell = makeMockNode({ left: 0, top: 0, width: 1000, height: 480 });
+    const footerFxLayer = makeMockNode();
+    const nearbyTrinkets = [
+        makeMockNode({ left: 240, top: 220, width: 18, height: 18 }),
+        makeMockNode({ left: 500, top: 220, width: 18, height: 18 }),
+        makeMockNode({ left: 760, top: 220, width: 18, height: 18 }),
+    ];
+    footerShell.querySelectorAll = (sel) => (sel.includes('[data-footer-trinket]') ? nearbyTrinkets : []);
+    const shockTargetA = makeMockNode({ left: 80, top: 60, width: 320, height: 80 });
+    const shockTargetB = makeMockNode({ left: 100, top: 360, width: 800, height: 90 });
+
+    const window = {
+        location: { hash: '', search: '', protocol: 'file:' },
+        performance: { now: () => now },
+        matchMedia: (query) => ({
+            matches: query.includes('hover: hover') || query.includes('no-preference'),
+            addEventListener: () => {},
+        }),
+        setTimeout: (fn, delay = 0) => {
+            const id = nextTimerId;
+            nextTimerId += 1;
+            timers.set(id, { fn, delay });
+            return id;
+        },
+        clearTimeout: (id) => { timers.delete(id); },
+        addEventListener: () => {},
+    };
+    const document = {
+        readyState: 'loading',
+        documentElement: makeDocumentElement(),
+        createElement: () => makeMockNode(),
+        addEventListener: (event, listener) => { if (event === 'DOMContentLoaded') { listener(); } },
+        querySelector: (selector) => ({
+            '.footer-shell': footerShell,
+            '[data-footer-fx-layer]': footerFxLayer,
+        }[selector] ?? null),
+        querySelectorAll: (selector) => ({
+            '[data-footer-shock-target]': [shockTargetA, shockTargetB],
+        }[selector] ?? []),
+        getElementById: () => null,
+    };
+
+    const runTimerWave = (maxDelay = Infinity) => {
+        const snapshot = [...timers.entries()].filter(([, entry]) => entry.delay <= maxDelay);
+        snapshot.forEach(([id, entry]) => {
+            timers.delete(id);
+            entry.fn();
+        });
+    };
+
+    const flushTimers = () => {
+        while (timers.size > 0) {
+            const [id, entry] = timers.entries().next().value;
+            timers.delete(id);
+            entry.fn();
+        }
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+
+    // Clicking a link/button inside the footer is ignored cleanly
+    footerShell.handlers.get('click')({ clientX: 120, clientY: 80, target: { closest: () => ({}) } });
+    assert.equal(footerFxLayer.children.length, 0);
+
+    // 1st click spawns additional bottom-to-top rising trinkets in brand tones and heats up Servitech aura without explosion yet
+    footerShell.handlers.get('click')({ clientX: 480, clientY: 280, target: { closest: () => null } });
+    assert.equal(footerFxLayer.children.length, 3);
+    assert.equal(footerFxLayer.children.every((n) => n.className === 'footer-shot-trinket'), true);
+    assert.equal(footerFxLayer.children.every((n) => ['green', 'gold', 'crimson'].includes(n.dataset.tone)), true);
+    assert.equal(footerShell.classList.contains('is-surging'), true);
+    assert.ok(parseFloat(footerShell.props.get('--footer-heat')) > 0);
+    assert.equal(shockTargetA.classList.contains('is-shocked'), false);
+
+    // Spam clicks 2..6: clicks 3 & 4 hit the concurrent explosion cap (2), clicks 5 & 6 MUST NOT spawn extra exploders
+    for (let click = 2; click <= 6; click += 1) {
+        now += 110;
+        footerShell.handlers.get('click')({ clientX: 480 + click * 5, clientY: 270, target: { closest: () => null } });
+    }
+
+    assert.equal(footerShell.props.get('--footer-heat'), '1.00');
+    const armedExploders = footerFxLayer.children.filter((n) => n.className === 'footer-shot-trinket is-exploder');
+    assert.equal(armedExploders.length, 2);
+
+    // Advance mid-air detonation timer (<= 700ms) -> Hero-style flash glow + sparks + toned shockwave ring + blasted trinkets & element ripple
+    runTimerWave(700);
+    assert.equal(footerShell.classList.contains('is-exploding'), true);
+    assert.ok(footerFxLayer.children.some((n) => n.className === 'footer-explosion-flash' && ['green', 'gold', 'crimson'].includes(n.dataset.tone)));
+    const sparks = footerFxLayer.children.filter((n) => n.className === 'footer-explosion-spark');
+    assert.ok(sparks.length >= 12);
+    assert.equal(sparks.every((n) => ['green', 'gold', 'crimson'].includes(n.dataset.tone)), true);
+    assert.equal(sparks.every((n) => n.innerHTML.length > 0 && n.props.has('--ex-size')), true);
+    assert.ok(footerFxLayer.children.some((n) => n.className === 'footer-shockwave-ring' && ['green', 'gold', 'crimson'].includes(n.dataset.tone)));
+    assert.ok(nearbyTrinkets.some((n) => n.classList.contains('is-blasted') && n.props.has('--fpush-x')));
+    assert.equal(shockTargetA.classList.contains('is-shocked'), true);
+    assert.equal(shockTargetB.classList.contains('is-shocked'), true);
+    assert.equal(shockTargetA.props.get('--fshock-scale'), '1.012');
+
+    // While active explosion animations are still running (< 1150ms), another spam click STILL spawns 0 new exploders
+    const explodersBeforeMidClick = footerFxLayer.children.filter((n) => n.className === 'footer-shot-trinket is-exploder').length;
+    now += 100;
+    footerShell.handlers.get('click')({ clientX: 520, clientY: 260, target: { closest: () => null } });
+    const explodersAfterMidClick = footerFxLayer.children.filter((n) => n.className === 'footer-shot-trinket is-exploder').length;
+    assert.equal(explodersAfterMidClick, explodersBeforeMidClick);
+
+    flushTimers();
+    assert.equal(footerFxLayer.children.length, 0);
+    assert.equal(footerShell.classList.contains('is-surging'), false);
+    assert.equal(footerShell.classList.contains('is-exploding'), false);
+    assert.equal(footerShell.props.get('--footer-heat'), '0');
+    assert.equal(nearbyTrinkets.some((n) => n.classList.contains('is-blasted')), false);
+    assert.equal(shockTargetA.classList.contains('is-shocked'), false);
+    assert.equal(shockTargetB.classList.contains('is-shocked'), false);
+    assert.equal(shockTargetA.props.get('--fshock-x'), '0px');
+    assert.equal(shockTargetA.props.get('--fshock-scale'), '1');
+
+    // Once all explosion animations finish, a fresh 3-click spam burst can arm an exploder again
+    now += 2000;
+    for (let click = 1; click <= 3; click += 1) {
+        now += 100;
+        footerShell.handlers.get('click')({ clientX: 460, clientY: 270, target: { closest: () => null } });
+    }
+    assert.equal(footerFxLayer.children.filter((n) => n.className === 'footer-shot-trinket is-exploder').length, 1);
+    flushTimers();
+});
+
+test('global typed secret "tala" launches grandiose bottom-to-top shooting-star wave outside inputs and respects reduced motion', () => {
+    const runScenario = ({ reduced = false, insideInput = false } = {}) => {
+        const docHandlers = new Map();
+        const timers = new Map();
+        let nextTimerId = 1;
+        const squadronChildren = [];
+        const squadronLayer = {
+            offsetWidth: 0,
+            classList: makeClassList(),
+            appendChild: (child) => {
+                squadronChildren.push(child);
+                child.remove = () => {
+                    const idx = squadronChildren.indexOf(child);
+                    if (idx >= 0) { squadronChildren.splice(idx, 1); }
+                };
+            },
+        };
+        const squadronWhisper = {
+            hidden: true,
+            textContent: '',
+            classList: makeClassList(),
+        };
+        const makeTargetNode = (rect) => {
+            const props = new Map();
+            return {
+                props,
+                classList: makeClassList(),
+                getBoundingClientRect: () => rect,
+                style: {
+                    setProperty: (k, v) => props.set(k, v),
+                    removeProperty: (k) => props.delete(k),
+                },
+            };
+        };
+        const fgTrinket = makeTargetNode({ left: 680, top: 640, width: 22, height: 22 });
+        const heroTarget = makeTargetNode({ left: 480, top: 220, width: 480, height: 120 });
+        const midCard = makeTargetNode({ left: 220, top: 640, width: 420, height: 180 });
+        const offscreenCard = makeTargetNode({ left: 220, top: 1500, width: 420, height: 180 });
+
+        const window = {
+            innerWidth: 1440,
+            innerHeight: 900,
+            location: { hash: '', search: '', protocol: 'file:' },
+            performance: { now: () => 5000 },
+            matchMedia: (query) => ({
+                matches: query.includes('reduce') ? reduced : false,
+                addEventListener: () => {},
+            }),
+            setTimeout: (fn) => {
+                const id = nextTimerId;
+                nextTimerId += 1;
+                timers.set(id, fn);
+                return id;
+            },
+            clearTimeout: (id) => { timers.delete(id); },
+            addEventListener: () => {},
+        };
+        const document = {
+            readyState: 'loading',
+            body: { classList: makeClassList() },
+            documentElement: makeDocumentElement(),
+            createElement: () => {
+                const props = new Map();
+                return {
+                    className: '',
+                    dataset: {},
+                    innerHTML: '',
+                    props,
+                    setAttribute: () => {},
+                    style: { setProperty: (k, v) => props.set(k, v) },
+                };
+            },
+            addEventListener: (event, listener) => {
+                if (event === 'DOMContentLoaded') { listener(); return; }
+                if (!docHandlers.has(event)) { docHandlers.set(event, []); }
+                docHandlers.get(event).push(listener);
+            },
+            querySelector: (selector) => ({
+                '[data-tala-squadron-layer]': squadronLayer,
+                '[data-tala-squadron-whisper]': squadronWhisper,
+            }[selector] ?? null),
+            querySelectorAll: (selector) => {
+                if (selector === '.landing-fg-trinket') {
+                    return [fgTrinket];
+                }
+                if (selector.includes('.bento-card')) {
+                    return [heroTarget, midCard, offscreenCard];
+                }
+                return [];
+            },
+            getElementById: () => null,
+        };
+
+        vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+
+        const target = { closest: () => (insideInput ? {} : null) };
+        for (const ch of ['t', 'a', 'l', 'a']) {
+            docHandlers.get('keydown').forEach((fn) => fn({ key: ch, target }));
+        }
+
+        if (reduced || insideInput) {
+            assert.equal(squadronChildren.length, 0);
+            assert.equal(squadronLayer.classList.contains('is-active'), false);
+            assert.equal(squadronWhisper.hidden, true);
+            assert.equal(fgTrinket.classList.contains('is-squadron-blasted'), false);
+            assert.equal(heroTarget.classList.contains('is-squadron-shocked'), false);
+            assert.equal(midCard.classList.contains('is-squadron-shocked'), false);
+            return;
+        }
+
+        assert.equal(squadronLayer.classList.contains('is-active'), true);
+        assert.equal(squadronChildren.filter((node) => node.className === 'tala-squadron-flash').length, 1);
+        assert.equal(squadronChildren.filter((node) => node.className === 'tala-squadron-shock-ring').length, 1);
+        const sparks = squadronChildren.filter((node) => node.className === 'tala-squadron-spark');
+        assert.equal(sparks.length, 18);
+        assert.equal(sparks.every((node) => node.innerHTML.length > 0 && node.props.has('--ex-size')), true);
+
+        const stars = squadronChildren.filter((node) => node.className === 'tala-squadron-item');
+        assert.equal(stars.length, 32);
+        assert.equal(stars.every((node) => parseInt(node.props.get('--sq-dur'), 10) <= 1500 && node.props.has('--sq-tilt')), true);
+        assert.ok(new Set(stars.map((node) => node.props.get('--sq-size'))).size >= 5);
+        assert.ok(stars.some((node) => node.dataset.kind === 'plane'));
+        assert.ok(stars.some((node) => node.dataset.kind === 'star'));
+        assert.equal(fgTrinket.classList.contains('is-squadron-blasted'), true);
+        assert.ok(fgTrinket.props.has('--gx'));
+        assert.equal(heroTarget.classList.contains('is-squadron-shocked'), true);
+        assert.equal(midCard.classList.contains('is-squadron-shocked'), true);
+        assert.equal(offscreenCard.classList.contains('is-squadron-shocked'), false);
+        assert.ok(parseInt(midCard.props.get('--sq-shock-delay'), 10) < parseInt(heroTarget.props.get('--sq-shock-delay'), 10));
+        assert.ok(parseFloat(heroTarget.props.get('--sq-shock-scale')) > 1.01);
+        assert.equal(squadronWhisper.hidden, false);
+        assert.equal(squadronWhisper.textContent, 'TALA · Shooting stars in flight');
+
+        while (timers.size > 0) {
+            const [id, fn] = timers.entries().next().value;
+            timers.delete(id);
+            fn();
+        }
+        assert.equal(squadronChildren.length, 0);
+        assert.equal(squadronLayer.classList.contains('is-active'), false);
+        assert.equal(squadronWhisper.hidden, true);
+        assert.equal(fgTrinket.classList.contains('is-squadron-blasted'), false);
+        assert.equal(fgTrinket.classList.contains('is-squadron-blast-settling'), false);
+        assert.equal(fgTrinket.props.has('--gx'), false);
+        assert.equal(heroTarget.classList.contains('is-squadron-shocked'), false);
+        assert.equal(heroTarget.classList.contains('is-squadron-shock-settling'), false);
+        assert.equal(midCard.classList.contains('is-squadron-shocked'), false);
+        assert.equal(midCard.classList.contains('is-squadron-shock-settling'), false);
+        assert.equal(heroTarget.props.has('--sq-shock-scale'), false);
+    };
+
+    runScenario({ reduced: false, insideInput: false });
+    runScenario({ reduced: false, insideInput: true });
+    runScenario({ reduced: true, insideInput: false });
+});
+
+test('DevTools console scavenger hunt guides through all 5 Easter eggs one by one, ignores repeats, and congratulates on 5/5', () => {
+    const storage = new Map();
+    const logs = [];
+    const docHandlers = new Map();
+    const heroHandlers = new Map();
+    const timers = new Map();
+    const frames = [];
+    let nextTimerId = 1;
+    let now = 1000;
+
+    const makeMockNode = (rect = { left: 100, top: 100, width: 120, height: 120 }) => {
+        const props = new Map();
+        const attrs = new Map();
+        const handlers = new Map();
+        const classList = makeClassList();
+        const children = [];
+        return {
+            props,
+            attrs,
+            handlers,
+            classList,
+            children,
+            hidden: false,
+            offsetWidth: 0,
+            textContent: '',
+            innerHTML: '',
+            dataset: {},
+            getBoundingClientRect: () => rect,
+            setAttribute: (k, v) => attrs.set(k, v),
+            getAttribute: (k) => attrs.get(k),
+            addEventListener: (e, fn) => handlers.set(e, fn),
+            closest: () => null,
+            contains: () => false,
+            appendChild: (child) => {
+                children.push(child);
+                child.remove = () => {
+                    const idx = children.indexOf(child);
+                    if (idx >= 0) { children.splice(idx, 1); }
+                };
+            },
+            removeChild: (child) => {
+                const idx = children.indexOf(child);
+                if (idx >= 0) { children.splice(idx, 1); }
+            },
+            style: {
+                setProperty: (k, v) => props.set(k, v),
+                removeProperty: (k) => props.delete(k),
+            },
+        };
+    };
+
+    const crestWrap = makeMockNode({ left: 500, top: 120, width: 120, height: 120 });
+    const crestImg = makeMockNode({ left: 500, top: 120, width: 120, height: 120 });
+    const estFact = makeMockNode({ left: 400, top: 420, width: 140, height: 48 });
+    estFact.dataset.estYear = '2017';
+    const estValue = makeMockNode();
+    estValue.textContent = '2017';
+    estFact.querySelector = (sel) => (sel === '[data-hero-est-value]' ? estValue : null);
+    const footerShell = makeMockNode({ left: 0, top: 0, width: 1000, height: 480 });
+    footerShell.querySelectorAll = () => [];
+    const footerFxLayer = makeMockNode();
+    const squadronLayer = makeMockNode();
+    const gravityAurora = makeMockNode({ left: 100, top: 100, width: 200, height: 200 });
+    const heroSection = {
+        offsetWidth: 1280,
+        classList: makeClassList(),
+        addEventListener: (e, fn) => heroHandlers.set(e, fn),
+    };
+    const bodyClasses = makeClassList();
+
+    const window = {
+        scrollY: 0,
+        innerWidth: 1280,
+        innerHeight: 800,
+        location: { hash: '', search: '', protocol: 'http:' },
+        localStorage: {
+            getItem: (k) => storage.get(k) ?? null,
+            setItem: (k, v) => storage.set(k, String(v)),
+        },
+        performance: { now: () => now },
+        matchMedia: (query) => ({
+            matches: query.includes('no-preference'),
+            addEventListener: () => {},
+        }),
+        setTimeout: (fn, delay = 0) => {
+            const id = nextTimerId;
+            nextTimerId += 1;
+            timers.set(id, { fn, delay });
+            return id;
+        },
+        clearTimeout: (id) => { timers.delete(id); },
+        requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
+        cancelAnimationFrame: () => { frames.length = 0; },
+        addEventListener: () => {},
+    };
+    const document = {
+        readyState: 'loading',
+        hidden: false,
+        body: { classList: bodyClasses },
+        documentElement: makeDocumentElement(),
+        createElement: () => makeMockNode(),
+        addEventListener: (event, listener) => {
+            if (event === 'DOMContentLoaded') { listener(); return; }
+            if (!docHandlers.has(event)) { docHandlers.set(event, []); }
+            docHandlers.get(event).push(listener);
+        },
+        querySelector: (selector) => ({
+            '.hero-section': heroSection,
+            '[data-hero-crest-wrap]': crestWrap,
+            '[data-hero-crest]': crestImg,
+            '[data-hero-est-fact]': estFact,
+            '[data-hero-est-value]': estValue,
+            '.footer-shell': footerShell,
+            '[data-footer-fx-layer]': footerFxLayer,
+            '[data-tala-squadron-layer]': squadronLayer,
+            '[data-hero-singularity-stage]': makeMockNode(),
+            '[data-hero-singularity-void]': makeMockNode(),
+        }[selector] ?? null),
+        querySelectorAll: (selector) => ({
+            '.landing-ambient .tala-ambient-glow, .landing-aurora-blob': [gravityAurora],
+        }[selector] ?? []),
+        getElementById: () => null,
+    };
+
+    const runTimerWave = (maxDelay = Infinity) => {
+        const snapshot = [...timers.entries()].filter(([, entry]) => entry.delay <= maxDelay);
+        snapshot.forEach(([id, entry]) => {
+            timers.delete(id);
+            entry.fn();
+        });
+    };
+
+    const mockConsole = { log: (...args) => logs.push(String(args[0] ?? '')) };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams, console: mockConsole });
+
+    // 0/5 initial greeting mentions 5 secrets and gives Clue 1/5
+    assert.equal(logs.length, 1);
+    assert.ok(logs[0].includes('5 hidden Easter eggs') && logs[0].includes('Clue (1/5)'));
+
+    // 1. Discover 'crest' (5 taps) -> 1/5 Found + Next clue (1/5: Hero Singularity)
+    for (let i = 0; i < 5; i += 1) {
+        now += 150;
+        crestImg.handlers.get('click')();
+    }
+    assert.equal(logs.length, 2);
+    assert.ok(logs[1].includes('Secret 1/5 Found') && logs[1].includes('Spinning Crest') && logs[1].includes('Next clue (1/5)'));
+
+    // Repeating 'crest' logs nothing extra
+    for (let i = 0; i < 5; i += 1) {
+        now += 150;
+        crestImg.handlers.get('click')();
+    }
+    assert.equal(logs.length, 2);
+
+    // 2. Discover 'established' -> 2/5 Found
+    estFact.handlers.get('click')();
+    assert.equal(logs.length, 3);
+    assert.ok(logs[2].includes('Secret 2/5 Found') && logs[2].includes('Living History') && logs[2].includes('Next clue (1/5)'));
+
+    // 3. Discover 'footer_explosion' (3 rapid clicks + rise timer) -> 3/5 Found
+    for (let i = 0; i < 3; i += 1) {
+        now += 120;
+        footerShell.handlers.get('click')({ clientX: 480, clientY: 260, target: { closest: () => null } });
+    }
+    runTimerWave(700);
+    assert.equal(logs.length, 4);
+    assert.ok(logs[3].includes('Secret 3/5 Found') && logs[3].includes('Footer Overdrive'));
+
+    // 4. Discover 'tala_stars' -> 4/5 Found
+    const target = { closest: () => null };
+    for (const ch of ['t', 'a', 'l', 'a']) {
+        docHandlers.get('keydown').forEach((fn) => fn({ key: ch, target }));
+    }
+    assert.equal(logs.length, 5);
+    assert.ok(logs[4].includes('Secret 4/5 Found') && logs[4].includes('TALA Shooting Stars') && logs[4].includes('Next clue (1/5)'));
+
+    // 5. Discover 'singularity' (deep hold) -> 5/5 Found + Master Explorer congratulation banner
+    heroHandlers.get('pointerdown')({ pointerId: 3, button: 0, clientX: 300, clientY: 400, target: { closest: () => null } });
+    now += 160;
+    runTimerWave(200);
+    for (let i = 0; i < 95; i += 1) {
+        const fn = frames.shift();
+        if (!fn) { break; }
+        now += 40;
+        fn(now);
+        if (bodyClasses.contains('is-singularity-suspended')) {
+            break;
+        }
+    }
+    assert.equal(bodyClasses.contains('is-singularity-suspended'), true);
+    assert.equal(logs.length, 7);
+    assert.ok(logs[5].includes('Secret 5/5 Found') && logs[5].includes('Hero Singularity'));
+    assert.ok(logs[6].includes('5/5 Master Explorer') && logs[6].includes('Congratulations'));
+
+    const persisted = JSON.parse(storage.get('tala-landing-secrets'));
+    assert.equal(persisted.length, 5);
+    assert.deepEqual(new Set(persisted), new Set(['crest', 'established', 'footer_explosion', 'tala_stars', 'singularity']));
+
+    // Returning visitor after 5/5 receives Master Explorer welcome back
+    const returnLogs = [];
+    const secondConsole = { log: (...args) => returnLogs.push(String(args[0] ?? '')) };
+    document.documentElement = makeDocumentElement();
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams, console: secondConsole });
+    assert.equal(returnLogs.length, 1);
+    assert.ok(returnLogs[0].includes('5/5 Master Explorer') && returnLogs[0].includes('Welcome back'));
+});
