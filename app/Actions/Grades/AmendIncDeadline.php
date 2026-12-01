@@ -6,6 +6,7 @@ use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Models\GradeOutcomeEvent;
 use App\Models\IncDeadlineAmendment;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,12 @@ class AmendIncDeadline
 
             if ($newDeadline->toDateString() === $current->toDateString()) {
                 throw new RuntimeException('The amended deadline must change the current deadline.');
+            }
+
+            $today = DisplayDate::today();
+            $parsedNewDeadline = DisplayDate::parseDate($newDeadline);
+            if ($parsedNewDeadline !== null && $parsedNewDeadline->lessThan($today)) {
+                throw new RuntimeException('INC deadline cannot be set in the past (before '.$today->format('M j, Y').').');
             }
 
             $amendment = IncDeadlineAmendment::query()->create([

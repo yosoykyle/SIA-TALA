@@ -15,6 +15,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
+use App\Support\DisplayDate;
 use App\Support\TeachingWeekSummary;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -461,20 +462,32 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                             ->maxDate(fn (): ?string => $this->boundedAcademicYearForSelectedTerm()?->ends_on?->toDateString())
                             ->rules([$this->calendarAcademicYearBoundRule('end', 'Term')])
                             ->required()
-                            ->afterOrEqual('administrative_starts_on'),
+                            ->afterOrEqual('administrative_starts_on')
+                            ->validationMessages([
+                                'after_or_equal' => 'Term end date must be on or after term start date.',
+                            ]),
                         DatePicker::make('classes_start_on')
                             ->label('Classes start')
                             ->minDate(fn (): ?string => $this->boundedAcademicYearForSelectedTerm()?->starts_on?->toDateString())
                             ->maxDate(fn (): ?string => $this->boundedAcademicYearForSelectedTerm()?->ends_on?->toDateString())
-                            ->rules([$this->calendarAcademicYearBoundRule('start', 'Classes')])
+                            ->rules([
+                                $this->calendarAcademicYearBoundRule('start', 'Classes'),
+                                $this->classesInsideAdministrativeTermRule('start'),
+                            ])
                             ->required(),
                         DatePicker::make('classes_end_on')
                             ->label('Classes end')
                             ->minDate(fn (): ?string => $this->boundedAcademicYearForSelectedTerm()?->starts_on?->toDateString())
                             ->maxDate(fn (): ?string => $this->boundedAcademicYearForSelectedTerm()?->ends_on?->toDateString())
-                            ->rules([$this->calendarAcademicYearBoundRule('end', 'Classes')])
+                            ->rules([
+                                $this->calendarAcademicYearBoundRule('end', 'Classes'),
+                                $this->classesInsideAdministrativeTermRule('end'),
+                            ])
                             ->required()
-                            ->afterOrEqual('classes_start_on'),
+                            ->afterOrEqual('classes_start_on')
+                            ->validationMessages([
+                                'after_or_equal' => 'Classes end date must be on or after classes start date.',
+                            ]),
                         TextInput::make('special_term_schedule_basis')
                             ->label('Special Term class-day and class-hour basis')
                             ->maxLength(255)
@@ -689,11 +702,16 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                             ->schema([
                                 DatePicker::make('starts_on')
                                     ->label('Start date')
-                                    ->required(),
+                                    ->required()
+                                    ->rules([$this->exceptionInsideAdministrativeTermRule('start')]),
                                 DatePicker::make('ends_on')
                                     ->label('End date')
                                     ->required()
-                                    ->afterOrEqual('starts_on'),
+                                    ->afterOrEqual('starts_on')
+                                    ->validationMessages([
+                                        'after_or_equal' => 'End date must be on or after start date.',
+                                    ])
+                                    ->rules([$this->exceptionInsideAdministrativeTermRule('end')]),
                                 Select::make('exception_type')
                                     ->label('Event type')
                                     ->options(fn (?string $state): array => $this->datedExceptionTypeOptions($state))
@@ -822,6 +840,8 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                             'term_id' => $lockedTerm->id,
                             'version' => $version,
                             'state' => TermCalendarPackage::StateDraft,
+                            'authority_reference' => $activeSourcePackage?->authority_reference,
+                            'authority_date' => $activeSourcePackage?->authority_date,
                             'recorded_by' => $actor->id,
                         ]);
                     }
@@ -1217,6 +1237,58 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                 $label = $boundary === 'start' ? 'start' : 'end';
                 $rangeLabel = $academicYear->starts_on->format('M j, Y').' – '.$academicYear->ends_on->format('M j, Y');
                 $fail("{$subject} {$label} date must fall within {$academicYear->displayLabel()} ({$rangeLabel}).");
+            };
+        };
+    }
+
+    private function classesInsideAdministrativeTermRule(string $boundary): Closure
+    {
+        return function (Get $get) use ($boundary): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($get, $boundary): void {
+                if (blank($value)) {
+                    return;
+                }
+
+                $adminStart = DisplayDate::parseDate(is_scalar($get('administrative_starts_on')) ? (string) $get('administrative_starts_on') : null);
+                $adminEnd = DisplayDate::parseDate(is_scalar($get('administrative_ends_on')) ? (string) $get('administrative_ends_on') : null);
+                $chosen = DisplayDate::parseDate((string) $value);
+
+                if ($chosen === null || $adminStart === null || $adminEnd === null || $adminEnd->lt($adminStart)) {
+                    return;
+                }
+
+                if ($chosen->betweenIncluded($adminStart, $adminEnd)) {
+                    return;
+                }
+
+                $label = $boundary === 'start' ? 'start' : 'end';
+                $fail("Classes {$label} date must stay within the administrative term dates ({$adminStart->format('M j, Y')} – {$adminEnd->format('M j, Y')}).");
+            };
+        };
+    }
+
+    private function exceptionInsideAdministrativeTermRule(string $boundary): Closure
+    {
+        return function (Get $get) use ($boundary): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($get, $boundary): void {
+                if (blank($value)) {
+                    return;
+                }
+
+                $adminStart = DisplayDate::parseDate(is_scalar($get('../../administrative_starts_on')) ? (string) $get('../../administrative_starts_on') : null);
+                $adminEnd = DisplayDate::parseDate(is_scalar($get('../../administrative_ends_on')) ? (string) $get('../../administrative_ends_on') : null);
+                $chosen = DisplayDate::parseDate((string) $value);
+
+                if ($chosen === null || $adminStart === null || $adminEnd === null || $adminEnd->lt($adminStart)) {
+                    return;
+                }
+
+                if ($chosen->betweenIncluded($adminStart, $adminEnd)) {
+                    return;
+                }
+
+                $label = $boundary === 'start' ? 'start' : 'end';
+                $fail("School event or no-class {$label} date must stay within the term dates ({$adminStart->format('M j, Y')} – {$adminEnd->format('M j, Y')}).");
             };
         };
     }

@@ -83,9 +83,11 @@ use App\Models\TimetableRevision;
 use App\Models\TranscriptRequest;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
 use App\Support\RegistrationSchedulePresentation;
 use App\Support\SafeUserNotification;
 use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\CheckboxList;
@@ -1846,15 +1848,20 @@ class ViewEnrollment extends ViewRecord
                 Hidden::make('proposal_id')->required(),
                 Hidden::make('reviewed_source')->required(),
                 TextInput::make('authority_reference')
-                    ->label('Approval memo or reference')
+                    ->label('External approval memo or reference')
                     ->placeholder('e.g., Memo 2026-014 or approving office')
                     ->required()
                     ->maxLength(255),
                 DatePicker::make('authority_date')
-                    ->label('Approval date')
+                    ->label('External approval date')
                     ->required()
-                    ->maxDate(now())
-                    ->helperText('Your name, the time and the reviewed subjects are recorded automatically.'),
+                    ->maxDate(fn (): string => DisplayDate::todayString())
+                    ->validationMessages([
+                        'before_or_equal' => 'External approval date cannot be in the future.',
+                    ])
+                    ->helperText('Date signed on the external approval. Your account, time, and reviewed subjects are recorded automatically.'),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Recorded automatically by']),
             ])
             ->action(function (array $data): void {
                 try {
@@ -2204,7 +2211,16 @@ class ViewEnrollment extends ViewRecord
                         Group::make([
                             Text::make(fn (Get $get): string => $get('../category') === Assessment::CategoryAuthorizedAdjustment ? 'Additional payment for this change' : 'Enrollment payment')->weight('medium'),
                             TextInput::make('amount')->label('Amount')->numeric()->minValue(0)->prefix('PHP')->required()->live(onBlur: true),
-                            DateTimePicker::make('due_at')->label('Due date and time')->timezone(config('app.display_timezone'))->helperText(config('app.display_timezone'))->required()->seconds(false),
+                            DateTimePicker::make('due_at')
+                                ->label('Due date and time')
+                                ->timezone(DisplayDate::timezone())
+                                ->helperText(DisplayDate::timezone())
+                                ->required()
+                                ->seconds(false)
+                                ->minDate(fn () => DisplayDate::today())
+                                ->validationMessages([
+                                    'after_or_equal' => 'Due date and time cannot be in the past.',
+                                ]),
                         ])->statePath('enrollment_payment')->columns(['default' => 1, 'md' => 3]),
                         TextInput::make('no_payment_required_authority_reference')->label('Approval for no enrollment payment')
                             ->helperText('Name the school authority allowing a zero enrollment payment.')
@@ -2215,18 +2231,78 @@ class ViewEnrollment extends ViewRecord
                             ->itemLabel('Later payment')
                             ->schema([
                                 TextInput::make('amount')->label('Amount')->numeric()->minValue(0)->prefix('PHP')->required()->live(onBlur: true),
-                                DateTimePicker::make('due_at')->label('Due date and time')->timezone(config('app.display_timezone'))->helperText(config('app.display_timezone'))->required()->seconds(false),
+                                DateTimePicker::make('due_at')
+                                    ->label('Due date and time')
+                                    ->timezone(DisplayDate::timezone())
+                                    ->helperText(DisplayDate::timezone())
+                                    ->required()
+                                    ->seconds(false)
+                                    ->minDate(fn () => DisplayDate::today())
+                                    ->validationMessages([
+                                        'after_or_equal' => 'Due date and time cannot be in the past.',
+                                    ])
+                                    ->rule(function (Get $get): Closure {
+                                        return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                            if (blank($value)) {
+                                                return;
+                                            }
+                                            $dueAt = DisplayDate::parseDisplayDateTime((string) $value);
+                                            if ($dueAt === null) {
+                                                return;
+                                            }
+                                            $enrollmentDueRaw = $get('../../enrollment_payment.due_at');
+                                            $enrollmentDueAt = is_scalar($enrollmentDueRaw)
+                                                ? DisplayDate::parseStoredDateTimeUtc((string) $enrollmentDueRaw)?->setTimezone(DisplayDate::timezone())
+                                                : null;
+                                            if ($enrollmentDueAt !== null && $dueAt->lt($enrollmentDueAt)) {
+                                                $fail('Later payment due date and time must be on or after the enrollment payment due date.');
+
+                                                return;
+                                            }
+                                            $items = $get('../../later_payments');
+                                            if (! is_array($items)) {
+                                                return;
+                                            }
+                                            $parts = explode('.', $attribute);
+                                            $currentKey = count($parts) >= 2 ? $parts[count($parts) - 2] : null;
+                                            $previousDueAt = null;
+                                            foreach ($items as $key => $item) {
+                                                if ((string) $key === (string) $currentKey) {
+                                                    if ($previousDueAt !== null && $dueAt->lt($previousDueAt)) {
+                                                        $fail('Later payment due dates must stay in chronological order.');
+                                                    }
+
+                                                    return;
+                                                }
+                                                $itemDueRaw = is_array($item) ? ($item['due_at'] ?? null) : null;
+                                                $itemDueAt = is_scalar($itemDueRaw)
+                                                    ? DisplayDate::parseStoredDateTimeUtc((string) $itemDueRaw)?->setTimezone(DisplayDate::timezone())
+                                                    : null;
+                                                if ($itemDueAt !== null) {
+                                                    $previousDueAt = $itemDueAt;
+                                                }
+                                            }
+                                        };
+                                    }),
                             ])->columns(['default' => 1, 'md' => 2]),
                     ])->columnSpanFull(),
                 SchemaSection::make('School approval')
-                    ->description('Provide the school approval details for this assessment.')
+                    ->description('Provide the external approval details for this assessment.')
                     ->contained(false)
                     ->extraAttributes(['class' => 'accounting-finance-form-section'])
                     ->schema([
                         Grid::make(['default' => 1, 'md' => 2])->schema([
-                            TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
-                            DatePicker::make('authority_date')->label('Approval date')->required(),
+                            TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
+                            DatePicker::make('authority_date')
+                                ->label('External approval date')
+                                ->required()
+                                ->maxDate(fn (): string => DisplayDate::todayString())
+                                ->validationMessages([
+                                    'before_or_equal' => 'External approval date cannot be in the future.',
+                                ]),
                         ]),
+                        SchemaView::make('filament.components.auto-attribution-strip')
+                            ->viewData(['actionLabel' => 'Recorded automatically by']),
                     ])->columnSpanFull(),
                 SchemaView::make('filament.admin.enrollments.accounting-draft-totals')
                     ->viewData(fn (Get $get): array => $this->assessmentDraftTotals($get('charges') ?? [], $get('enrollment_payment') ?? [], $get('later_payments') ?? []))
@@ -2250,7 +2326,7 @@ class ViewEnrollment extends ViewRecord
                         ? CourseDropRecord::query()->where('enrollment_id', $this->getRecord()->id)->findOrFail((int) $data['reviewed_drop_id']) : null;
                     app(RecordAuthorizedIndividualAssessment::class)->execute(
                         $this->getRecord(), $this->actor(), $data['category'], $data['authority_reference'],
-                        CarbonImmutable::parse($data['authority_date'], config('app.timezone')),
+                        DisplayDate::parseDate((string) $data['authority_date']),
                         $charges, $payments, $data['no_payment_required_authority_reference'] ?? null,
                         courseDrop: $drop, expectedProposalVersionId: (int) $data['reviewed_proposal_id'],
                     );
@@ -2322,10 +2398,18 @@ class ViewEnrollment extends ViewRecord
                 ]),
                 TextInput::make('safe_source_description')->label('Funding source')->required()->maxLength(255),
                 Grid::make(['md' => 2])->schema([
-                    TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Voucher 2026-014 or approving office')->required()->maxLength(255),
-                    DatePicker::make('authority_date')->label('Approval date')->required(),
+                    TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Voucher 2026-014 or approving office')->required()->maxLength(255),
+                    DatePicker::make('authority_date')
+                        ->label('External approval date')
+                        ->required()
+                        ->maxDate(fn (): string => DisplayDate::todayString())
+                        ->validationMessages([
+                            'before_or_equal' => 'External approval date cannot be in the future.',
+                        ]),
                 ]),
                 DatePicker::make('effective_date')->label('Effective from')->helperText('Coverage reduces the balance from this date.')->required(),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Recorded automatically by']),
             ])
             ->action(function (array $data): void {
                 abort_unless($this->isAccountingActor(), 403);
@@ -2449,7 +2533,7 @@ class ViewEnrollment extends ViewRecord
                 return [
                     'channel' => 'cash',
                     'amount' => $money->toCents($defaultAmount) > 0 ? $defaultAmount : null,
-                    'confirmed_at' => now(config('app.display_timezone')),
+                    'confirmed_at' => DisplayDate::now(),
                 ];
             })
             ->schema([
@@ -2506,9 +2590,9 @@ class ViewEnrollment extends ViewRecord
                         }),
                     DateTimePicker::make('confirmed_at')
                         ->label('Payment date and time')
-                        ->timezone(config('app.display_timezone'))
-                        ->helperText(config('app.display_timezone'))
-                        ->maxDate(fn () => now(config('app.display_timezone'))),
+                        ->timezone(DisplayDate::timezone())
+                        ->helperText(DisplayDate::timezone())
+                        ->maxDate(fn () => DisplayDate::now()),
                 ]),
             ])
             ->action(function (array $data, Action $action): void {
@@ -2529,9 +2613,7 @@ class ViewEnrollment extends ViewRecord
                     $orNumber = filled($data['or_number'] ?? null)
                         ? trim((string) $data['or_number'])
                         : null;
-                    $confirmedAt = filled($data['confirmed_at'] ?? null)
-                        ? CarbonImmutable::parse((string) $data['confirmed_at'], config('app.display_timezone'))->utc()
-                        : null;
+                    $confirmedAt = DisplayDate::parseStoredDateTimeUtc($data['confirmed_at'] ?? null);
 
                     app(PaymentConfirmationService::class)->confirmManualPayment(
                         enrollmentId: (int) $this->getRecord()->id,
@@ -2716,6 +2798,8 @@ class ViewEnrollment extends ViewRecord
                 Textarea::make('safe_reason')->label('Reason')->required()->maxLength(1000)
                     ->helperText('Use an explanation that is safe for the student to read. Leave out private eligibility details.'),
                 Text::make('The coverage becomes Reversed, the original record stays in history, and the account is recalculated. No refund or provider request is made, and enrollment is not revoked.')->color('neutral'),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Recorded automatically by']),
             ])->action(function (array $data): void {
                 try {
                     app(ReverseApprovedCoverage::class)->execute(
@@ -2761,8 +2845,27 @@ class ViewEnrollment extends ViewRecord
                 TextInput::make('external_refund_reference')->label('Completed external refund reference')->required()->maxLength(255),
                 TextInput::make('refund_amount')->label('Actual refunded amount')->numeric()->minValue(0.01)->prefix('PHP')->required()
                     ->maxValue(fn (Get $get): float => $this->paymentRemaining($get('payment_id'))),
-                DateTimePicker::make('refunded_at')->label('Completed refund date and time')->timezone(config('app.display_timezone'))->helperText(config('app.display_timezone'))->required()->maxDate(fn () => now(config('app.display_timezone'))),
+                DateTimePicker::make('refunded_at')
+                    ->label('Completed refund date and time')
+                    ->timezone(DisplayDate::timezone())
+                    ->helperText(DisplayDate::timezone())
+                    ->required()
+                    ->minDate(function (Get $get): ?CarbonImmutable {
+                        $id = $this->reviewedSourceId($this->reviewedPayments, $get('payment_id'));
+                        $payment = $id === null ? null : $this->reversiblePayments()->firstWhere('id', $id);
+
+                        return $payment?->paid_at !== null
+                            ? CarbonImmutable::instance($payment->paid_at)->setTimezone(DisplayDate::timezone())
+                            : null;
+                    })
+                    ->maxDate(fn () => DisplayDate::now())
+                    ->validationMessages([
+                        'after_or_equal' => 'Completed refund date and time must be on or after the original payment date.',
+                        'before_or_equal' => 'Completed refund date and time cannot be in the future.',
+                    ]),
                 Text::make('This records a reversal against the original named allocations and recalculates the account. The original payment and official enrollment remain in history.')->color('neutral'),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Recorded automatically by']),
             ])->action(function (array $data): void {
                 try {
                     $payment = $this->reviewedPaymentSource($data['payment_id'] ?? null);
@@ -4042,10 +4145,16 @@ class ViewEnrollment extends ViewRecord
                         'afterTitle' => $proposal?->items->firstWhere('section_id', $context['after_section_id'])?->course_title_snapshot,
                         'confirmation' => $confirmation,
                     ]),
-                    TextInput::make('approving_office')->label('Approving office')->required()->maxLength(120),
+                    TextInput::make('approving_office')->label('External approving office')->required()->maxLength(120),
                     Grid::make(2)->schema([
-                        TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
-                        DatePicker::make('authority_date')->label('Approval date')->required()->maxDate(now()),
+                        TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
+                        DatePicker::make('authority_date')
+                            ->label('External approval date')
+                            ->required()
+                            ->maxDate(fn (): string => DisplayDate::todayString())
+                            ->validationMessages([
+                                'before_or_equal' => 'External approval date cannot be in the future.',
+                            ]),
                     ]),
                     TextInput::make('learner_acknowledgement_basis')->label('Student acknowledgement')
                         ->visible($confirmation === null)->required($confirmation === null)->maxLength(255)
@@ -4055,6 +4164,8 @@ class ViewEnrollment extends ViewRecord
                         TextInput::make('source_academic_decision')->label('Separate academic decision')->maxLength(255)
                             ->helperText('Only when a separate academic approval applies.'),
                     ]),
+                    SchemaView::make('filament.components.auto-attribution-strip')
+                        ->viewData(['actionLabel' => 'Recorded automatically by']),
                 ];
             })
             ->action(function (array $data, array $arguments): void {
@@ -4075,7 +4186,7 @@ class ViewEnrollment extends ViewRecord
                             $context['after_section_id'] ? Section::query()->findOrFail($context['after_section_id']) : null,
                             $this->actor(), $context['action_type'],
                             (string) $data['approving_office'], (string) $data['authority_reference'],
-                            CarbonImmutable::parse($data['authority_date']),
+                            DisplayDate::parseDate((string) $data['authority_date']),
                             filled($data['reason'] ?? null) ? (string) $data['reason'] : null,
                             null, $acknowledgement,
                             filled($data['source_academic_decision'] ?? null) ? (string) $data['source_academic_decision'] : null,

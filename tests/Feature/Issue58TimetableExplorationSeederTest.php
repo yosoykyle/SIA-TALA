@@ -9,6 +9,7 @@ use App\Models\ScheduleGenerationRun;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\Issue58TimetableExplorationSeeder;
 use Filament\Facades\Filament;
@@ -25,6 +26,7 @@ class Issue58TimetableExplorationSeederTest extends TestCase
 
     public function test_synthetic_overlay_is_valid_populated_idempotent_and_preserves_existing_terms(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-09-01 09:00:00', 'Asia/Manila'));
         $this->seed(DatabaseSeeder::class);
         Http::preventStrayRequests();
         Role::findOrCreate(User::StaffRoleRegistrar, 'web');

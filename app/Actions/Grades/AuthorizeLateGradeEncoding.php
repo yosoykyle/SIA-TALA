@@ -5,6 +5,7 @@ namespace App\Actions\Grades;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -41,6 +42,10 @@ class AuthorizeLateGradeEncoding
 
         if ($opensAt->greaterThanOrEqualTo($closesAt)) {
             throw new RuntimeException('Late grade authorization close time must be after open time.');
+        }
+
+        if ($closesAt->copy()->utc()->lessThanOrEqualTo(DisplayDate::now()->utc())) {
+            throw new RuntimeException('Late grade authorization close time cannot be in the past.');
         }
 
         return DB::transaction(function () use ($roster, $period, $opensAt, $closesAt, $reason, $approver): LateGradeAuthorization {

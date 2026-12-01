@@ -2,13 +2,17 @@
 
 namespace App\Actions\Finance;
 
+use App\Models\AcademicYear;
 use App\Models\FeePlan;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\Program;
 use App\Models\Term;
+use App\Models\TermCalendarPackage;
+use App\Models\TermCalendarWindow;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +41,12 @@ class CreateFeePlanDraft
                 throw ValidationException::withMessages(['fee_plan' => 'Add at least one charge and one scheduled payment date before saving this fee plan.']);
             }
 
-            $normalized = $this->normalizeAndValidate($charges, $obligations);
+            $normalized = $this->normalizeAndValidate(
+                $charges,
+                $obligations,
+                term: $term,
+                enforceFutureDueDates: true,
+            );
 
             $version = ((int) FeePlan::query()->where('program_id', $program->id)->where('term_id', $term->id)->lockForUpdate()->max('version')) + 1;
             $plan = FeePlan::query()->create([
@@ -62,9 +71,15 @@ class CreateFeePlanDraft
      * @param  list<array<string,mixed>>  $obligations
      * @return array{charges:list<array{code:string,label:string,category:?string,calculation_type:string,amount:string}>,obligations:list<array{code:string,label:string,purpose:string,amount:string,allocation_mode:string,percentage:?string,due_at:mixed,required_for_enrollment:bool}>}
      */
-    public function normalizeAndValidate(array $charges, array $obligations, string $scheduleErrorKey = 'obligations', bool $publishContext = false): array
-    {
-        $this->validateRows($charges, $obligations);
+    public function normalizeAndValidate(
+        array $charges,
+        array $obligations,
+        string $scheduleErrorKey = 'obligations',
+        bool $publishContext = false,
+        ?Term $term = null,
+        bool $enforceFutureDueDates = false,
+    ): array {
+        $this->validateRows($charges, $obligations, $term, $enforceFutureDueDates);
 
         $normalizedCharges = [];
         foreach ($charges as $charge) {
@@ -74,7 +89,7 @@ class CreateFeePlanDraft
             $rawAmount = str_replace(',', '', trim((string) ($charge['amount'] ?? '')));
 
             if (! in_array($calculationType, [FeePlanCharge::CalculationFixed, FeePlanCharge::CalculationPerUnit], true)) {
-                throw ValidationException::withMessages(['charges' => 'Charge calculation type must be fixed or per_unit.']);
+                throw ValidationException::withMessages(['charges' => 'Charge calculation type must be fixed peso or per-unit.']);
             }
 
             if ($code === '' || $label === '' || $rawAmount === '' || ! preg_match('/^\d+(\.\d{1,2})?$/', $rawAmount) || (float) $rawAmount < 0) {
@@ -274,21 +289,101 @@ class CreateFeePlanDraft
     }
 
     /** @param list<array<string,mixed>> $charges @param list<array<string,mixed>> $obligations */
-    public function validateRows(array $charges, array $obligations): void
+    public function validateRows(array $charges, array $obligations, ?Term $term = null, bool $enforceFutureDueDates = false): void
     {
         foreach (['charges' => $charges, 'obligations' => $obligations] as $key => $rows) {
             if (collect($rows)->map(fn (array $row): string => mb_strtolower(trim((string) ($row['code'] ?? ''))))->duplicates()->isNotEmpty()) {
                 throw ValidationException::withMessages([$key => 'Use a different code for each '.($key === 'charges' ? 'charge' : 'scheduled payment').'.']);
             }
         }
-        Validator::make(['obligations' => $obligations], ['obligations.*.due_at' => ['required', 'date']])->validate();
+        Validator::make(
+            ['obligations' => $obligations],
+            ['obligations.*.due_at' => ['required', 'date']],
+            [
+                'obligations.*.due_at.required' => 'Payment due date and time is required.',
+                'obligations.*.due_at.date' => 'Enter a valid payment due date and time.',
+            ],
+        )->validate();
+
+        $todayUtc = DisplayDate::startOfDisplayDayUtc(DisplayDate::today());
+        $termWindow = $term instanceof Term ? self::termDateWindow($term) : null;
         $previous = null;
+
         foreach ($obligations as $obligation) {
-            $dueAt = CarbonImmutable::parse($obligation['due_at'], config('app.timezone'));
+            $dueAt = DisplayDate::parseStoredDateTimeUtc($obligation['due_at']);
+            if ($dueAt === null) {
+                throw ValidationException::withMessages(['obligations' => 'Enter a valid payment due date and time.']);
+            }
+            if ($enforceFutureDueDates && $todayUtc !== null && $dueAt->lessThan($todayUtc)) {
+                throw ValidationException::withMessages([
+                    'obligations' => 'Payment due dates on a new fee plan cannot be in the past (before '.DisplayDate::today()->format('M j, Y').').',
+                ]);
+            }
+            if ($termWindow !== null) {
+                if ($termWindow['start'] !== null && $dueAt->lessThan($termWindow['start']->startOfDay()->utc())) {
+                    throw ValidationException::withMessages([
+                        'obligations' => 'Payment due dates cannot fall before the parent term/academic year window ('.$termWindow['start']->format('M j, Y').').',
+                    ]);
+                }
+                if ($termWindow['end'] !== null && $dueAt->greaterThan($termWindow['end']->endOfDay()->utc())) {
+                    throw ValidationException::withMessages([
+                        'obligations' => 'Payment due dates cannot extend past the parent term/academic year window ('.$termWindow['end']->format('M j, Y').').',
+                    ]);
+                }
+            }
             if ($previous !== null && $dueAt->lessThan($previous)) {
                 throw ValidationException::withMessages(['obligations' => 'Keep payment due dates in chronological order, starting with the enrollment payment.']);
             }
             $previous = $dueAt;
         }
+    }
+
+    /**
+     * Resolve the valid Manila calendar window [start, end] for a Fee Plan under a Term.
+     *
+     * @return array{start: ?CarbonImmutable, end: ?CarbonImmutable}
+     */
+    public static function termDateWindow(Term $term): array
+    {
+        $term->loadMissing([
+            'academicYear',
+            'calendarPackages' => fn ($query) => $query
+                ->where('state', TermCalendarPackage::StateActive)
+                ->with('windows'),
+        ]);
+
+        $academicYear = $term->academicYear;
+        $termStart = DisplayDate::parseDate($term->starts_on);
+        $termEnd = DisplayDate::parseDate($term->ends_on);
+        $ayStart = ($academicYear instanceof AcademicYear) ? DisplayDate::parseDate($academicYear->starts_on) : null;
+        $ayEnd = ($academicYear instanceof AcademicYear) ? DisplayDate::parseDate($academicYear->ends_on) : null;
+
+        $enrollmentWindow = $term->calendarPackages
+            ->first()?->windows
+            ->firstWhere('window_type', TermCalendarWindow::TypeEnrollment);
+        $enrollmentOpensOn = $enrollmentWindow !== null ? DisplayDate::parseDate($enrollmentWindow->opens_on) : null;
+
+        $termInAcademicYear = $ayStart !== null
+            && $ayEnd !== null
+            && $termStart !== null
+            && $termEnd !== null
+            && $termStart->betweenIncluded($ayStart, $ayEnd)
+            && $termEnd->betweenIncluded($ayStart, $ayEnd);
+
+        if ($termInAcademicYear) {
+            $start = $enrollmentOpensOn !== null && $enrollmentOpensOn->lt($ayStart)
+                ? $enrollmentOpensOn
+                : $ayStart;
+
+            return ['start' => $start, 'end' => $ayEnd];
+        }
+
+        $fallbackStart = match (true) {
+            $termStart !== null && $enrollmentOpensOn !== null => $termStart->min($enrollmentOpensOn),
+            $termStart !== null => $termStart->subMonth(),
+            default => $enrollmentOpensOn,
+        };
+
+        return ['start' => $fallbackStart, 'end' => $termEnd];
     }
 }

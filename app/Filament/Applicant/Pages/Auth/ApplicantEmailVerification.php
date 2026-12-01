@@ -66,7 +66,7 @@ class ApplicantEmailVerification extends EmailVerification
 
                 Notification::make()
                     ->title('Verification request could not be queued')
-                    ->body('Try again when the wait period ends, or use the official support option.')
+                    ->body('Try again when the wait period ends, or contact support.')
                     ->danger()
                     ->persistent()
                     ->send();

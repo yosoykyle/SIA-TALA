@@ -201,6 +201,45 @@ class CompletionTorCurrentContractTest extends TestCase
     }
 
     #[Test]
+    public function request_date_and_signatory_modals_enforce_manila_date_and_show_auto_attribution(): void
+    {
+        // 2028-07-15 01:00:00 Asia/Manila == 2028-07-14 17:00:00 UTC (UTC is still July 14).
+        $this->travelTo(Carbon::parse('2028-07-15 01:00:00', 'Asia/Manila'));
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $student = StudentProfile::factory()->create();
+
+        Livewire::actingAs($registrar)->test(CompletionAndTor::class)
+            ->mountAction('setTorSignatory')
+            ->assertMountedActionModalSee('Updated automatically by')
+            ->assertMountedActionModalSee($registrar->name)
+            ->assertMountedActionModalSee('Official signatory printed on issued Transcripts of Records');
+
+        $page = Livewire::actingAs($registrar)->test(CompletionAndTor::class)
+            ->mountAction('recordTorRequest')
+            ->assertMountedActionModalSee('Recorded automatically by')
+            ->assertMountedActionModalSee($registrar->name);
+
+        $page->fillForm([
+            'student_profile_id' => $student->id,
+            'requested_on' => '2028-07-16',
+        ])
+            ->callMountedAction()
+            ->assertHasActionErrors(['requested_on'])
+            ->assertMountedActionModalSee('Request date cannot be in the future (Philippine Time).');
+
+        $page->fillForm([
+            'student_profile_id' => $student->id,
+            'requested_on' => '2028-07-15',
+        ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('TOR request recorded');
+
+        $recorded = TranscriptRequest::query()->where('student_profile_id', $student->id)->sole();
+        $this->assertSame('2028-07-15', $recorded->requested_on->toDateString());
+    }
+
+    #[Test]
     public function split_workspace_selection_is_scoped_to_the_current_server_page(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);

@@ -232,7 +232,7 @@ Expired, already-used, malformed, throttled, and mail-failure paths must state w
 2. The account's authorized roles and security state determine eligible destinations after authentication. Public entry never grants or discloses a role.
 3. The user signs in with verified email and password.
 4. Unknown email or wrong password receives the same generic failure.
-5. A retained role-specific link or requested destination cannot grant access. Correct credentials authenticate once, then resolve an authorized destination with a short explanation when necessary. Every sign-in address, including a retained role-specific link, shows the same **Sign in** heading and account description; it does not name a role or workspace before authentication.
+5. A retained role-specific link or requested destination cannot grant access. Correct credentials authenticate once, then resolve an authorized destination with a short explanation when necessary. Every anonymous sign-in and password-recovery address, including retained role-specific links, shows the same neutral `Servitech Institute Asia` browser `<title>` (never naming `Staff Workspace` or `Student Hub` before authentication), consistent **Sign in** / **Forgot password?** headings, OWASP-safe `password reset link` + `contact support` copy (no account enumeration), and Servitech-branded password reset emails matching email verification (#94).
 6. A single authorized context routes directly.
 7. Multiple authorized contexts open the workspace chooser. Selecting an authorized card opens that context directly.
 8. The user may switch contexts without another sign-in. Each direct route is independently authorized.

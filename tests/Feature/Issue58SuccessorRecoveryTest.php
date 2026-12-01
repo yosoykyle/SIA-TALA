@@ -150,6 +150,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
     public function test_same_core_predecessor_request_remains_usable_without_a_duplicate_email(): void
     {
+        $this->travelTo(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
         $registrar = $this->staff();
         $faculty = $this->staff(User::StaffRoleFaculty);
         $package = $this->activePackage($registrar);
@@ -168,6 +169,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
     public function test_deadline_modal_displays_manila_time_and_round_trips_the_stored_instant(): void
     {
+        $this->travelTo(Carbon::parse('2026-10-15 08:00:00', 'UTC'));
         Role::findOrCreate(User::StaffRoleFaculty, 'web');
         $registrar = $this->staff();
         $package = $this->activePackage($registrar);
@@ -218,6 +220,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
     public function test_mounted_request_rejects_a_corrected_deadline_without_any_event_or_mail(): void
     {
+        $this->travelTo(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
         $registrar = $this->staff();
         $faculty = $this->staff(User::StaffRoleFaculty);
         $package = $this->activePackage($registrar);
@@ -472,6 +475,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
     public function test_declared_recipient_rejects_the_entire_request_without_partial_mail(): void
     {
+        $this->travelTo(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
         $registrar = $this->staff();
         $faculty = $this->staff(User::StaffRoleFaculty);
         $other = $this->staff(User::StaffRoleFaculty);
@@ -493,7 +497,12 @@ class Issue58SuccessorRecoveryTest extends TestCase
     {
         $registrar = $this->staff();
         $package = $this->activePackage($registrar);
-        $window = TermCalendarWindow::factory()->for($package, 'package')->create(['window_type' => TermCalendarWindow::TypeGradeEntry, 'cutoff_at' => '23:59:59']);
+        $window = TermCalendarWindow::factory()->for($package, 'package')->create([
+            'window_type' => TermCalendarWindow::TypeGradeEntry,
+            'opens_on' => '2026-12-01',
+            'closes_on' => '2026-12-15',
+            'cutoff_at' => '23:59:59',
+        ]);
 
         Livewire::actingAs($registrar)->test(TermCalendar::class, ['termId' => $package->term_id])
             ->mountAction('saveAndActivateCalendar')->callMountedAction()->assertHasNoActionErrors();

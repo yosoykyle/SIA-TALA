@@ -325,6 +325,50 @@ class TransfereeCreditingTest extends TestCase
             ->assertActionDataSet(['section_ids' => [$sections[$needed->id]->id]]);
     }
 
+    public function test_transfer_crediting_clarifies_external_approval_date_and_enforces_manila_today(): void
+    {
+        // 2026-12-02 01:00:00 Asia/Manila == 2026-12-01 17:00:00 UTC (UTC is still Dec 1).
+        $this->travelTo(CarbonImmutable::parse('2026-12-02 01:00:00', 'Asia/Manila'));
+        [$case, $curriculum, $entries] = $this->transfereeCase();
+        [$credited, $needed, $alsoNeeded] = $entries;
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $component = Livewire::actingAs($registrar)
+            ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
+            ->mountAction('recordAcademicEvaluation')
+            ->assertMountedActionModalSee('External approval date')
+            ->assertMountedActionModalSee('Recorded automatically by')
+            ->assertMountedActionModalSee($registrar->name);
+
+        $rows = [
+            'e'.$credited->id => ['status' => 'credited', 'tor_grade' => '1.75', 'source_course_code' => 'CS 101', 'source_course_title' => 'Intro CS', 'source_units' => '3'],
+            'e'.$needed->id => ['status' => 'need'],
+            'e'.$alsoNeeded->id => ['status' => 'need'],
+        ];
+
+        $component->setActionData([
+            'curriculum_version_id' => $curriculum->id,
+            'same_curriculum' => 'different',
+            'rows' => $rows,
+            'authority_reference' => 'SYN-MANILA-FUTURE',
+            'approved_on' => '2026-12-03',
+        ])
+            ->callMountedAction()
+            ->assertHasActionErrors(['approved_on'])
+            ->assertMountedActionModalSee('External approval date cannot be in the future (Philippine Time).');
+
+        $component->setActionData([
+            'approved_on' => '2026-12-02',
+        ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Academic evaluation recorded');
+
+        $evaluation = RegistrationCreditEvaluation::query()->where('enrollment_id', $case->id)->sole();
+        $this->assertSame('2026-12-02', $evaluation->approved_on->toDateString());
+    }
+
     private function transfereeCase(): array
     {
         $curriculum = CurriculumVersion::factory()->create(['state' => CurriculumVersion::StateActive]);

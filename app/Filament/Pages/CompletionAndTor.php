@@ -28,6 +28,7 @@ use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
 use Filament\Support\Enums\Width;
@@ -281,8 +282,17 @@ class CompletionAndTor extends Page implements HasTable
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->schema([
-                TextInput::make('name')->label('Signatory name')->required()->maxLength(255),
-                TextInput::make('title')->label('Position or title')->required()->maxLength(255),
+                TextInput::make('name')
+                    ->label('Signatory name')
+                    ->helperText('Official signatory printed on issued Transcripts of Records (never auto-replaced by the encoding staff account).')
+                    ->required()
+                    ->maxLength(255),
+                TextInput::make('title')
+                    ->label('Position or title')
+                    ->required()
+                    ->maxLength(255),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Updated automatically by']),
             ])->fillForm(fn (): array => $this->torSignatory)
             ->modalSubmitActionLabel('Save TOR signatory')
             ->action(function (array $data): void {
@@ -386,8 +396,16 @@ class CompletionAndTor extends Page implements HasTable
                         ->searchPrompt('Type a student name or student number')
                         ->getSearchResultsUsing(fn (string $search): array => $this->studentOptions($search))
                         ->getOptionLabelUsing(fn ($value): ?string => $this->studentOptionLabel($value))->required(),
-                    DatePicker::make('requested_on')->label('Request received on')->maxDate(today())->required(),
-                    Hidden::make('request_reference')->default(fn (): string => 'TR-'.now()->format('Y').'-'.strtoupper(Str::random(10)))->required(),
+                    DatePicker::make('requested_on')
+                        ->label('Request received on')
+                        ->maxDate(fn (): string => now((string) config('app.display_timezone', 'Asia/Manila'))->toDateString())
+                        ->required()
+                        ->validationMessages([
+                            'required' => 'Enter when the school received the TOR request.',
+                            'before_or_equal' => 'Request date cannot be in the future (Philippine Time).',
+                        ]),
+                    Hidden::make('request_reference')->default(fn (): string => 'TR-'.now((string) config('app.display_timezone', 'Asia/Manila'))->format('Y').'-'.strtoupper(Str::random(10)))->required(),
+                    SchemaView::make('filament.components.auto-attribution-strip'),
                 ])
                 ->action(function (array $data): void {
                     try {
@@ -521,6 +539,7 @@ class CompletionAndTor extends Page implements HasTable
                             ->required(fn (Get $get): bool => filled($get('honor_text')))
                             ->visible(fn (Get $get): bool => filled($get('honor_text'))),
                     ]),
+                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data): void {
                 $record = StudentProfile::query()->findOrFail($this->graduationActionStudentId);
@@ -574,6 +593,7 @@ class CompletionAndTor extends Page implements HasTable
                             ->visible(fn (Get $get): bool => filled($get('honor_text')))->required(fn (Get $get): bool => filled($get('honor_text'))),
                         Textarea::make('reason')->label('What was corrected and why?')->required()->maxLength(1000)->columnSpanFull(),
                     ]),
+                SchemaView::make('filament.components.auto-attribution-strip'),
             ])->modalSubmitActionLabel('Record correction')
             ->action(function (array $data): void {
                 $conferral = DegreeConferral::query()->findOrFail($this->graduationActionConferralId);

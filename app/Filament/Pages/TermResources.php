@@ -51,6 +51,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\IconPosition;
@@ -1908,6 +1909,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                 Toggle::make('is_active')
                                     ->label('Active override')
                                     ->default(true),
+                                SchemaView::make('filament.components.auto-attribution-strip'),
                             ];
                         })
                         ->action(function (array $record, array $data, Schema $schema): void {

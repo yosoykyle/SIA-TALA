@@ -7,6 +7,7 @@ use App\Models\Enrollment;
 use App\Models\RegistrationLateAuthority;
 use App\Models\Section;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -31,6 +32,13 @@ class RecordRegistrationLateAuthority
         if (! $actor->canAuthenticate()
             || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only authorized Registrar staff may record late registration authority.');
+        }
+
+        $parsedAuthorityDate = DisplayDate::parseDate($authorityDate);
+        if ($parsedAuthorityDate !== null && $parsedAuthorityDate->greaterThan(DisplayDate::today())) {
+            throw ValidationException::withMessages([
+                'authority_date' => 'External approval date cannot be in the future.',
+            ]);
         }
 
         return DB::transaction(function () use ($enrollment, $beforeCourse, $afterSection, $actor, $actionType, $approvingOffice, $authorityReference, $authorityDate, $reason, $effectiveAt, $learnerAcknowledgementBasis, $sourceAcademicDecision): RegistrationLateAuthority {

@@ -34,6 +34,9 @@ class PublicNoticeForm
                         ->helperText('Optional start time in Asia/Manila. Leave blank to go live as soon as you publish.'),
                     DateTimePicker::make('visible_until')->label('Visible until (Asia/Manila)')->timezone('Asia/Manila')->seconds(false)
                         ->afterOrEqual(fn (Get $get): ?string => filled($get('visible_from')) ? 'visible_from' : null)
+                        ->validationMessages([
+                            'after_or_equal' => 'Visible until must be on or after Visible from.',
+                        ])
                         ->helperText('Optional end time in Asia/Manila. Leave blank to stay live until unpublished.'),
                     TextInput::make('link_url')
                         ->label('HTTPS link (optional)')

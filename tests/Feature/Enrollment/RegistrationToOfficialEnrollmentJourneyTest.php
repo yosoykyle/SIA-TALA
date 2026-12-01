@@ -100,6 +100,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\DisplayDate;
 use App\Support\RegistrationSchedulePresentation;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
@@ -1725,7 +1726,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             } elseif ($failure === 'stale submission') {
                 $values[5] = $submission + 1;
             } elseif ($failure === 'future approval') {
-                $values[4] = CarbonImmutable::tomorrow();
+                $values[4] = DisplayDate::today()->addDay();
             } elseif ($failure === 'inactive actor') {
                 $values[1] = $this->staff(User::StaffRoleRegistrar);
                 $values[1]->update(['status' => User::StatusInactive]);

@@ -241,7 +241,7 @@ final class CashierSchedule
             }
 
             if (! in_array($status, [self::StatusClosed, self::StatusCustomHours], true)) {
-                $errors["cash.schedule.exceptions.{$index}.status"][] = 'Exception status must be closed or custom_hours.';
+                $errors["cash.schedule.exceptions.{$index}.status"][] = 'Exception status must be Closed or Special hours.';
             }
 
             if ($label === null) {

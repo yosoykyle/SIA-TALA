@@ -169,9 +169,7 @@ class PaymentChannels extends Page
         $this->resetValidation();
 
         try {
-            $this->validate(collect(SchoolPaymentChannels::inputRules())
-                ->mapWithKeys(fn (array $rules, string $field): array => ['data.'.$field => $rules])
-                ->all());
+            $this->validateChannelInputRules();
 
             $state = $this->form->getState();
             $payload = $this->buildPayloadFromState($state);
@@ -398,9 +396,7 @@ class PaymentChannels extends Page
         $actor = auth()->user();
         abort_unless($actor instanceof User, 403);
 
-        $this->validate(collect(SchoolPaymentChannels::inputRules())
-            ->mapWithKeys(fn (array $rules, string $field): array => ['data.'.$field => $rules])
-            ->all());
+        $this->validateChannelInputRules();
 
         $state = $this->form->getState();
         $rawReason = $this->data['reason'] ?? ($state['reason'] ?? null);
@@ -744,6 +740,10 @@ class PaymentChannels extends Page
                             ->live(),
                         DatePicker::make('ends_on')
                             ->label('End date (optional)')
+                            ->afterOrEqual('starts_on')
+                            ->validationMessages([
+                                'after_or_equal' => 'End date must be on or after the start date.',
+                            ])
                             ->live(),
                         Select::make('status')
                             ->label('Status')
@@ -1100,5 +1100,48 @@ class PaymentChannels extends Page
                 'instructions' => is_string(data_get($state, 'cash.instructions')) ? trim(data_get($state, 'cash.instructions')) : '',
             ],
         ];
+    }
+
+    private function validateChannelInputRules(): void
+    {
+        $rules = collect(SchoolPaymentChannels::inputRules())
+            ->mapWithKeys(fn (array $itemRules, string $field): array => ['data.'.$field => $itemRules])
+            ->all();
+
+        $attributes = [
+            'data.reason' => 'reason for change',
+            'data.cash.location' => 'cashier location',
+            'data.cash.hours' => 'cashier hours',
+            'data.cash.instructions' => 'cashier payment instructions',
+            'data.cash.schedule.timezone' => 'cashier timezone',
+            'data.cash.schedule.cutoff_note' => 'break or cutoff note',
+            'data.cash.schedule.weekly.*.opens_at' => 'opening time',
+            'data.cash.schedule.weekly.*.closes_at' => 'closing time',
+            'data.cash.schedule.exceptions.*.starts_on' => 'start date',
+            'data.cash.schedule.exceptions.*.ends_on' => 'end date',
+            'data.cash.schedule.exceptions.*.status' => 'schedule status',
+            'data.cash.schedule.exceptions.*.opens_at' => 'opening time',
+            'data.cash.schedule.exceptions.*.closes_at' => 'closing time',
+            'data.cash.schedule.exceptions.*.label' => 'reason or holiday name',
+        ];
+
+        foreach (['bank_transfer', 'e_wallets', 'gcash'] as $group) {
+            $attributes["data.{$group}.accounts.*.bank_name"] = 'bank name';
+            $attributes["data.{$group}.accounts.*.provider"] = 'wallet provider';
+            $attributes["data.{$group}.accounts.*.branch"] = 'branch';
+            $attributes["data.{$group}.accounts.*.account_name"] = 'account name';
+            $attributes["data.{$group}.accounts.*.account_number"] = 'account number';
+            $attributes["data.{$group}.accounts.*.instructions"] = 'payment instructions';
+        }
+
+        $messages = [
+            'max' => 'The :attribute may not exceed :max characters.',
+            'string' => 'Enter valid text for :attribute.',
+            'boolean' => 'Choose a valid enabled setting.',
+            'timezone' => 'Select a valid timezone for cashier hours.',
+            'distinct' => 'Duplicate account identifiers are not allowed.',
+        ];
+
+        $this->validate($rules, $messages, $attributes);
     }
 }

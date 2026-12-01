@@ -8,6 +8,7 @@ use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Applicant\Pages\Enrollment as ApplicantEnrollment;
 use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermClasses;
+use App\Models\AcademicYear;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionDecision;
@@ -78,7 +79,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_registrar_can_see_draft_package_readiness_blockers_and_passing_ready_state_on_workbench(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         // 1. Create an invalid draft package with an empty teaching grid.
         $invalidDraft = TermCalendarPackage::factory()->for($term)->create([
@@ -116,7 +117,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_registrar_can_correct_invalid_draft_package_in_place_and_retry_activation(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         $draft = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -198,7 +199,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_active_and_closed_packages_cannot_be_corrected(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         $activePackage = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateActive,
@@ -247,8 +248,8 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
         $academicHead = $this->staff(User::StaffRoleAcademicHead);
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
-        $term1 = Term::factory()->create();
-        $term2 = Term::factory()->create();
+        $term1 = $this->termIn2026AcademicYear();
+        $term2 = $this->termIn2026AcademicYear();
 
         $draftTerm1 = TermCalendarPackage::factory()->for($term1)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -310,8 +311,8 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
-        $term1 = Term::factory()->create();
-        $term2 = Term::factory()->create();
+        $term1 = $this->termIn2026AcademicYear();
+        $term2 = $this->termIn2026AcademicYear();
 
         $term1ActiveV1 = TermCalendarPackage::factory()->for($term1)->create([
             'state' => TermCalendarPackage::StateActive,
@@ -482,7 +483,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_correcting_draft_package_preserves_existing_breaks_when_not_modified(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         $draft = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -538,7 +539,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_correcting_draft_package_rejects_missing_concurrency_token_and_preserves_draft(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         $draft = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -586,7 +587,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_correcting_draft_package_rejects_stale_submission_when_newer_edit_occurs_within_same_second(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         $draft = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -648,7 +649,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
 
     public function test_readiness_service_blocks_activation_on_invalid_breaks_and_conflicting_dated_exceptions(): void
     {
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
         $package = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
             'version' => 1,
@@ -801,7 +802,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_activating_invalid_draft_through_workbench_action_shows_blockers_and_preserves_states(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create();
+        $term = $this->termIn2026AcademicYear();
 
         // Draft package with invalid breaks (outside teaching hours)
         $draft = TermCalendarPackage::factory()->for($term)->create([
@@ -851,7 +852,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_registrar_can_mount_and_submit_activation_modal_with_single_draft_preselected(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create([
+        $term = $this->termIn2026AcademicYear([
             'state' => Term::StateDraft,
             'label' => 'First Semester',
         ]);
@@ -906,7 +907,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_multiple_drafts_require_explicit_selection_with_distinguishing_information(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create(['state' => Term::StateDraft]);
+        $term = $this->termIn2026AcademicYear(['state' => Term::StateDraft]);
 
         $draft1 = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -953,7 +954,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_older_ready_draft_can_be_selected_and_activated_while_newer_invalid_draft_is_preserved(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create(['state' => Term::StateDraft]);
+        $term = $this->termIn2026AcademicYear(['state' => Term::StateDraft]);
         $olderReady = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
             'version' => 1,
@@ -985,7 +986,7 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
     public function test_unexpected_failure_during_activation_halts_cleanly_with_actionable_notification(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create(['state' => Term::StateDraft]);
+        $term = $this->termIn2026AcademicYear(['state' => Term::StateDraft]);
 
         $draft = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateDraft,
@@ -1087,5 +1088,17 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
         $user->assignRole($role);
 
         return $user;
+    }
+
+    /** @param array<string, mixed> $attributes */
+    private function termIn2026AcademicYear(array $attributes = []): Term
+    {
+        $academicYear = AcademicYear::factory()->create([
+            'label' => 'AY 2026-2027 · '.uniqid(),
+            'starts_on' => '2026-07-01',
+            'ends_on' => '2027-06-30',
+        ]);
+
+        return Term::factory()->for($academicYear)->create($attributes);
     }
 }

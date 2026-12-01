@@ -99,7 +99,9 @@ class StudentPanelProvider extends PanelProvider
                 livewireComponent: LiveDatabaseNotifications::class,
             )
             ->databaseNotificationsPolling('8s')
-            ->brandName('Servitech Institute Asia — Student Hub')
+            ->brandName(fn (): string => ! auth()->check() && original_request()->routeIs('filament.*.auth.*')
+                ? 'Servitech Institute Asia'
+                : 'Servitech Institute Asia — Student Hub')
             ->plugin(
                 AuthDesignerPlugin::make()
                     ->defaults(TalaPanelTheme::authLayout(...))

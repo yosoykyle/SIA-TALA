@@ -142,13 +142,18 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $actor = $this->staff(User::StaffRoleAccounting);
         $program = Program::factory()->create();
         $term = Term::factory()->create(['state' => Term::StateActive]);
+        $enrolledDueAt = now()->addDays(7)->setTimezone('Asia/Manila')->format('Y-m-d 09:30:00');
+        $laterDueAt = now()->addDays(37)->setTimezone('Asia/Manila')->format('Y-m-d 10:45:00');
+        $expectedEnrolledUtc = CarbonImmutable::parse($enrolledDueAt, 'Asia/Manila')->utc()->format('Y-m-d H:i:s');
+        $expectedLaterUtc = CarbonImmutable::parse($laterDueAt, 'Asia/Manila')->utc()->format('Y-m-d H:i:s');
+
         Livewire::actingAs($actor)->test(ListFeePlans::class)->mountAction('createDraft')
             ->setActionData([
                 'program_id' => $program->id, 'term_id' => $term->id,
                 'charges' => [['label' => 'Tuition', 'amount' => '100.25']],
                 'obligations' => [
-                    ['label' => 'Enrollment payment', 'amount' => '40.10', 'due_at' => '2026-10-20 09:30:00', 'required_for_enrollment' => false],
-                    ['label' => 'Later payment', 'amount' => '60.15', 'due_at' => '2026-11-20 10:45:00', 'required_for_enrollment' => true],
+                    ['label' => 'Enrollment payment', 'amount' => '40.10', 'due_at' => $enrolledDueAt, 'required_for_enrollment' => false],
+                    ['label' => 'Later payment', 'amount' => '60.15', 'due_at' => $laterDueAt, 'required_for_enrollment' => true],
                 ],
             ])->callMountedAction()->assertHasNoActionErrors();
 
@@ -160,8 +165,8 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertSame(['Enrollment', 'TermPayment'], $payments->pluck('purpose')->all());
         $this->assertNotSame($payments[0]->code, $payments[1]->code);
         $this->assertMatchesRegularExpression('/^PAY-[a-f0-9-]{36}$/', $payments[0]->code);
-        $this->assertSame('2026-10-20 01:30:00', $payments[0]->due_at->utc()->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-11-20 02:45:00', $payments[1]->due_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame($expectedEnrolledUtc, $payments[0]->due_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame($expectedLaterUtc, $payments[1]->due_at->utc()->format('Y-m-d H:i:s'));
         $this->assertSame('100.25', $plan->charges()->sole()->amount);
     }
 
@@ -176,7 +181,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $component->setActionData([
             'program_id' => $program->id, 'term_id' => $term->id,
             'charges' => [$chargeKey => ['label' => 'Tuition', 'amount' => '100.255']],
-            'obligations' => [$paymentKey => ['label' => 'Enrollment payment', 'amount' => '100.255', 'due_at' => '2026-10-20 09:30:00']],
+            'obligations' => [$paymentKey => ['label' => 'Enrollment payment', 'amount' => '100.255', 'due_at' => now()->addDays(7)->format('Y-m-d 09:30:00')]],
         ])->callMountedAction()->assertHasActionErrors([
             'charges.'.$chargeKey.'.amount' => 'decimal', 'obligations.'.$paymentKey.'.amount' => 'decimal',
         ]);
@@ -330,12 +335,13 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
     {
         $actor = $this->staff(User::StaffRoleAccounting);
         $plan = $this->draftPlan($actor);
+        $expectedObligations = $plan->obligations()->orderBy('sequence')->get();
         $component = Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $plan->id])->mountAction('editDraft');
         $charges = $component->get('mountedActions.0.data.charges');
         $payments = $component->get('mountedActions.0.data.obligations');
         $chargeKey = array_key_first($charges);
         $paymentKey = array_key_first($payments);
-        $this->assertSame('2026-10-01 20:00', $payments[$paymentKey]['due_at']);
+        $this->assertSame($expectedObligations[0]->due_at->timezone('Asia/Manila')->format('Y-m-d H:i'), $payments[$paymentKey]['due_at']);
         $charges[$chargeKey]['label'] = 'Revised visible charge label';
 
         $component->setActionData(['charges' => $charges])->callMountedAction()->assertHasNoActionErrors();
@@ -346,8 +352,24 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $stored = $plan->obligations()->get();
         $this->assertSame(['ENROLLMENT-OLD', 'LATER-OLD'], $stored->pluck('code')->all());
         $this->assertSame(['Enrollment', 'Recorded later purpose'], $stored->pluck('purpose')->all());
-        $this->assertSame('2026-10-01 12:00:00', $stored[0]->due_at->utc()->format('Y-m-d H:i:s'));
-        $this->assertSame('2026-11-01 12:00:00', $stored[1]->due_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame($expectedObligations[0]->due_at->utc()->format('Y-m-d H:i:s'), $stored[0]->due_at->utc()->format('Y-m-d H:i:s'));
+        $this->assertSame($expectedObligations[1]->due_at->utc()->format('Y-m-d H:i:s'), $stored[1]->due_at->utc()->format('Y-m-d H:i:s'));
+    }
+
+    public function test_edit_draft_only_sends_draft_saved_notification_without_published_toast(): void
+    {
+        $actor = $this->staff(User::StaffRoleAccounting);
+        $plan = $this->draftPlan($actor);
+        $component = Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $plan->id])->mountAction('editDraft');
+        $charges = $component->get('mountedActions.0.data.charges');
+        $chargeKey = array_key_first($charges);
+        $charges[$chargeKey]['label'] = 'Draft updated without publish toast';
+
+        $component->setActionData(['charges' => $charges])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Fee plan draft saved')
+            ->assertNotNotified('Fee plan published');
     }
 
     public function test_mounted_draft_edit_rejects_another_edit_after_its_review_without_overwriting_it(): void
@@ -397,7 +419,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
             ->assertMountedActionModalSee('Synthetic approved fixed total')
             ->assertMountedActionModalSee('Enrollment requirement')->assertMountedActionModalSee('Later balance')
             ->assertMountedActionModalSee('1 existing account keep their recorded assessments.')
-            ->setActionData(['authority_reference' => 'MOUNTED-NEW-APPROVAL', 'authority_date' => '2026-10-18']);
+            ->assertMountedActionModalSee('Published automatically by');
         $reviewed = $component->get('mountedActions.0.data.reviewed_plan');
         $this->assertSame(1, $reviewed['retained_accounts']);
         $this->assertSame($predecessor->version, $reviewed['predecessor_version']);
@@ -412,9 +434,10 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertSame(FeePlan::StatePublished, $predecessor->fresh()->state);
         Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $successor->id])->mountAction('publish')
             ->assertMountedActionModalSee('Changed after opening publication')
-            ->setActionData(['authority_reference' => 'MOUNTED-CURRENT-APPROVAL', 'authority_date' => '2026-10-18'])
             ->callMountedAction()->assertHasNoActionErrors();
-        $this->assertSame('MOUNTED-CURRENT-APPROVAL', $successor->fresh()->authority_reference);
+        $this->assertNull($successor->fresh()->authority_reference);
+        $this->assertSame($actor->id, $successor->fresh()->published_by);
+        $this->assertNotNull($successor->fresh()->published_at);
         $this->assertSame(FeePlan::StatePublished, $successor->fresh()->state);
         $this->assertSame(FeePlan::StateSuperseded, $predecessor->fresh()->state);
         $this->assertSame($oldCharges, $predecessor->fresh('charges')->charges->map->only(['code', 'label', 'amount'])->all());
@@ -446,13 +469,12 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $plan->obligations()->where('sequence', 2)->firstOrFail()->update(['amount' => '100.00']);
         $component = Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $plan->id])->mountAction('publish')
             ->assertMountedActionModalSee('Approval memo or reference for zero enrollment payment')
-            ->setActionData(['authority_reference' => 'GENERAL-APPROVAL', 'authority_date' => '2026-10-18'])
             ->callMountedAction()->assertHasActionErrors(['no_payment_required_authority_reference' => 'required']);
         $this->assertSame(FeePlan::StateDraft, $plan->fresh()->state);
         $component->setActionData(['no_payment_required_authority_reference' => 'EXPLICIT-ZERO-APPROVAL'])
             ->callMountedAction()->assertHasNoActionErrors();
         $this->assertSame(FeePlan::StatePublished, $plan->fresh()->state);
-        $this->assertSame('GENERAL-APPROVAL', $plan->fresh()->authority_reference);
+        $this->assertNull($plan->fresh()->authority_reference);
         $this->assertSame('EXPLICIT-ZERO-APPROVAL', $plan->fresh()->no_payment_required_authority_reference);
     }
 
@@ -542,7 +564,8 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $plan = $this->draftPlan($actor);
         $charges = $plan->charges->map->only(['code', 'label', 'amount'])->all();
         $obligations = $plan->obligations->map->only(['code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all();
-        $obligations[1]['due_at'] = '2026-09-01 12:00:00';
+        $earlierDate = now()->addDay()->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00');
+        $obligations[1]['due_at'] = $earlierDate;
         $fingerprint = $plan->contentFingerprint();
         foreach ([
             fn () => app(CreateFeePlanDraft::class)->execute($plan->program, $plan->term, $charges, $actor, $obligations),
@@ -556,7 +579,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
             }
         }
         $this->assertSame($fingerprint, $plan->contentFingerprint());
-        $plan->obligations()->where('sequence', 2)->firstOrFail()->update(['due_at' => '2026-09-01 12:00:00']);
+        $plan->obligations()->where('sequence', 2)->firstOrFail()->update(['due_at' => $earlierDate]);
         try {
             app(PublishFeePlan::class)->execute($plan, $actor, 'APPROVAL-DATE', CarbonImmutable::parse('2026-10-01'));
             $this->fail('An existing draft with reversed dates was published.');
@@ -565,7 +588,10 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         }
         $this->assertSame(FeePlan::StateDraft, $plan->fresh()->state);
         $this->assertNull($plan->fresh()->published_at);
-        $plan->obligations()->where('sequence', 2)->firstOrFail()->update(['due_at' => '2026-11-01 12:00:00', 'amount' => '59.00']);
+        $plan->obligations()->where('sequence', 2)->firstOrFail()->update([
+            'due_at' => now()->addDays(37)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'),
+            'amount' => '59.00',
+        ]);
         $publisher = app(PublishFeePlan::class);
         $this->assertSame('Payment amounts must add up exactly to the total charges.', $publisher->readiness($plan->fresh()));
         try {
@@ -724,7 +750,10 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         Livewire::actingAs($accounting)
             ->test(ViewFeePlan::class, ['record' => $draft->id])
             ->mountAction('publish')
-            ->assertMountedActionModalSee('Approval note or memo (optional)')
+            ->assertMountedActionModalDontSee('Approval note or memo (optional)')
+            ->assertMountedActionModalDontSee('Approval date (optional)')
+            ->assertMountedActionModalSee('Published automatically by')
+            ->assertMountedActionModalSee($accounting->getFilamentName())
             ->callMountedAction()
             ->assertHasNoActionErrors();
 
@@ -762,7 +791,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
                     'label' => 'Enrollment payment',
                     'purpose' => 'Enrollment',
                     'amount' => '500.00',
-                    'due_at' => '2026-10-01 12:00:00',
+                    'due_at' => now()->addDays(7)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'),
                     'required_for_enrollment' => true,
                 ],
                 [
@@ -770,7 +799,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
                     'label' => 'Second installment',
                     'purpose' => 'TermPayment',
                     'amount' => '1000.00',
-                    'due_at' => '2026-11-01 12:00:00',
+                    'due_at' => now()->addDays(37)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'),
                     'required_for_enrollment' => false,
                 ],
             ],
@@ -821,9 +850,13 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $linkedDraftTerm = Term::factory()->for($yearA)->create([
             'label' => 'Historical Draft Term',
             'state' => Term::StateDraft,
-            'starts_on' => '2025-08-01',
-            'ends_on' => '2025-12-15',
+            'starts_on' => now()->startOfMonth()->toDateString(),
+            'ends_on' => now()->addMonths(4)->toDateString(),
         ]);
+        $yearA->forceFill([
+            'starts_on' => now()->startOfMonth()->subMonth()->toDateString(),
+            'ends_on' => now()->addMonths(10)->toDateString(),
+        ])->save();
         $this->draftPlan($accounting, term: $linkedDraftTerm);
 
         $formOptions = FeePlanForm::termOptions();
@@ -896,7 +929,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
             'label' => 'Enrollment payment',
             'purpose' => 'Enrollment',
             'amount' => '30000.00',
-            'due_at' => '2026-10-01 12:00:00',
+            'due_at' => now()->addDays(7)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'),
             'required_for_enrollment' => true,
         ]];
 
@@ -920,8 +953,8 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
     {
         return app(CreateFeePlanDraft::class)->execute($program ?? Program::factory()->create(), $term ?? Term::factory()->create(),
             [['code' => 'LEGACY-CHARGE', 'label' => 'Recorded fixed charges', 'category' => 'Recorded category', 'amount' => '100.00']], $actor,
-            [['code' => 'ENROLLMENT-OLD', 'label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'amount' => '40.00', 'due_at' => '2026-10-01 12:00:00', 'required_for_enrollment' => true],
-                ['code' => 'LATER-OLD', 'label' => 'Later payment', 'purpose' => 'Recorded later purpose', 'amount' => '60.00', 'due_at' => '2026-11-01 12:00:00', 'required_for_enrollment' => false]]);
+            [['code' => 'ENROLLMENT-OLD', 'label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'amount' => '40.00', 'due_at' => now()->addDays(7)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'), 'required_for_enrollment' => true],
+                ['code' => 'LATER-OLD', 'label' => 'Later payment', 'purpose' => 'Recorded later purpose', 'amount' => '60.00', 'due_at' => now()->addDays(37)->setTimezone('Asia/Manila')->format('Y-m-d 12:00:00'), 'required_for_enrollment' => false]]);
     }
 
     /** @return array{Enrollment, FeePlan, Assessment} */

@@ -533,7 +533,7 @@ The later implementation must prove:
 
 - Cycle publication failure and successful opening.
 - Closing-time race during first submission.
-- Draft discard, read-only closure behavior, and authorized reopening or extension.
+- Draft discard, read-only closure behavior, authorized reopening or extension (`closes_at <= period_ends_at`, `correction_closes_at > max(now, prior)`), and smart `Asia/Manila` lifecycle date validation (rejecting past dates on new/draft cycles while preserving already-started opening timestamps on edit, and blocking past deadline shifts that would immediately expire or close unfinished admitted applications) (#94).
 - Minimum adult and under-18 applications.
 - First-year SHS, ALS A&E or PEPT, and transferee credentials.
 - One application per account and Admission Cycle.

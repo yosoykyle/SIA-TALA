@@ -138,7 +138,24 @@ class TalaPanelTheme
             ->brandLogo(fn (): View => self::brand($panel))
             ->brandLogoHeight('auto')
             ->favicon(asset('images/brand/servitech-crest-favicon.png'))
-            ->colors(['primary' => Color::generatePalette('#2F7D3B'), 'gray' => Color::Zinc, 'info' => Color::Zinc])
+            ->colors([
+                'primary' => Color::generatePalette('#2F7D3B'),
+                'danger' => [
+                    50 => '#fef2f2',
+                    100 => '#fee2e2',
+                    200 => '#fecaca',
+                    300 => '#fca5a5',
+                    400 => '#f87171',
+                    500 => '#ef4444',
+                    600 => '#b91c1c',
+                    700 => '#7f1d1d',
+                    800 => '#6b1616',
+                    900 => '#450a0a',
+                    950 => '#2c0505',
+                ],
+                'gray' => Color::Zinc,
+                'info' => Color::Zinc,
+            ])
             ->maxContentWidth(Width::Full)
             ->unsavedChangesAlerts()
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => new HtmlString(
@@ -187,6 +204,8 @@ class TalaPanelTheme
             ->renderHook(PanelsRenderHook::LAYOUT_END, fn (): View => view('filament.components.idle-countdown'))
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View => view('filament.components.content-anchor'))
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View => view('filament.components.form-accessibility'))
+            ->renderHook(PanelsRenderHook::SIMPLE_PAGE_END, fn (): View => view('filament.components.form-accessibility'))
+            ->renderHook(PanelsRenderHook::BODY_END, fn (): View => view('filament.components.validation-summary'))
             ->renderHook(PanelsRenderHook::CONTENT_BEFORE, fn (): HtmlString => new HtmlString(match (true) {
                 self::isApplicantPanel($panel) => view('filament.components.applicant-topbar', [
                     'brand' => new HtmlString(self::brand($panel)->render()),

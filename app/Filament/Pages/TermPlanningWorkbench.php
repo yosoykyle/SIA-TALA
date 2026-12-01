@@ -19,6 +19,7 @@ use App\Actions\Scheduling\ScheduleSolverRetryService;
 use App\Actions\Scheduling\TermCoverageProjection;
 use App\Actions\Scheduling\TimetableFailureLanguage;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
+use App\Filament\Resources\Terms\Schemas\TermForm;
 use App\Models\AcademicYear;
 use App\Models\AdmissionCycle;
 use App\Models\CandidateScheduleRow;
@@ -45,6 +46,7 @@ use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TimetableRevision;
 use App\Models\User;
+use App\Support\DisplayDate;
 use App\Support\HasClassPreparationActions;
 use App\Support\TermPlanningStepState;
 use App\Support\TimetablePresentation;
@@ -946,10 +948,14 @@ class TermPlanningWorkbench extends Page
                                 ->helperText('Must be after start date.')
                                 ->required()
                                 ->after('starts_on')
+                                ->validationMessages([
+                                    'after' => 'Term end date must be after start date.',
+                                ])
                                 ->rules([
                                     $this->academicYearBoundRule('end'),
                                     $this->termMinimumDurationRule(),
                                     $this->termSiblingOverlapRule($term->id),
+                                    $this->termNotEndedInPastRule($term),
                                 ])
                                 ->disabled($identityLocked)
                                 ->validatedWhenNotDehydrated(false),
@@ -1133,6 +1139,7 @@ class TermPlanningWorkbench extends Page
                             (string) $data['starts_on'],
                             (string) $data['ends_on'],
                             $term->id,
+                            $term,
                         );
 
                         $term->update([
@@ -1524,12 +1531,22 @@ class TermPlanningWorkbench extends Page
         }
     }
 
-    protected function termNotEndedInPastRule(): Closure
+    protected function termNotEndedInPastRule(?Term $existingTerm = null): Closure
     {
-        return function (): Closure {
-            return function (string $attribute, mixed $value, Closure $fail): void {
+        return function () use ($existingTerm): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($existingTerm): void {
                 if (blank($value)) {
                     return;
+                }
+
+                if ($existingTerm !== null) {
+                    if ($existingTerm->state === Term::StateClosed) {
+                        return;
+                    }
+                    if ($existingTerm->ends_on !== null
+                        && DisplayDate::parseDate((string) $value)?->toDateString() === $existingTerm->ends_on->toDateString()) {
+                        return;
+                    }
                 }
 
                 $error = $this->termPastEndDateError((string) $value);
@@ -1542,15 +1559,7 @@ class TermPlanningWorkbench extends Page
 
     protected function termPastEndDateError(string $endsOn): ?string
     {
-        $today = CarbonImmutable::today(config('app.display_timezone', 'Asia/Manila'))->startOfDay();
-        if (CarbonImmutable::parse($endsOn)->startOfDay()->lt($today)) {
-            return sprintf(
-                'New operational terms cannot end in the past (before %s). In-progress terms whose start date is earlier are still allowed.',
-                $today->format('M j, Y'),
-            );
-        }
-
-        return null;
+        return TermForm::pastEndDateError($endsOn);
     }
 
     protected function overlappingAcademicYearError(string $startsOn, string $endsOn, ?int $ignoreAcademicYearId = null): ?string
@@ -1564,13 +1573,18 @@ class TermPlanningWorkbench extends Page
         string $startsOn,
         string $endsOn,
         ?int $ignoreTermId = null,
+        ?Term $existingTerm = null,
     ): void {
         $duplicateTypeError = Term::duplicateTypeError($academicYearId, $type, $ignoreTermId);
         if ($duplicateTypeError !== null) {
             throw ValidationException::withMessages(['type' => $duplicateTypeError]);
         }
 
-        if ($ignoreTermId === null) {
+        $shouldCheckPastEnd = $existingTerm === null
+            || ($existingTerm->state !== Term::StateClosed
+                && ($existingTerm->ends_on === null || DisplayDate::parseDate($endsOn)?->toDateString() !== $existingTerm->ends_on->toDateString()));
+
+        if ($shouldCheckPastEnd) {
             $pastError = $this->termPastEndDateError($endsOn);
             if ($pastError !== null) {
                 throw ValidationException::withMessages(['ends_on' => $pastError]);
@@ -1590,53 +1604,12 @@ class TermPlanningWorkbench extends Page
 
     private function termMinimumDurationError(string $type, string $startsOn, string $endsOn): ?string
     {
-        $start = CarbonImmutable::parse($startsOn)->startOfDay();
-        $end = CarbonImmutable::parse($endsOn)->startOfDay();
-
-        if ($end->lte($start)) {
-            return null;
-        }
-
-        $daySpan = $start->diffInDays($end);
-
-        if (in_array($type, [Term::TypeFirstSemester, Term::TypeSecondSemester], true) && $daySpan < 7) {
-            return 'Regular semesters must span at least 7 days between the start and end dates.';
-        }
-
-        if ($type === Term::TypeSpecialTerm && $daySpan < 2) {
-            return 'Special terms must span more than 1 day between the start and end dates.';
-        }
-
-        return null;
+        return TermForm::minimumDurationError($type, $startsOn, $endsOn);
     }
 
     private function termSiblingOverlapError(int $academicYearId, string $startsOn, string $endsOn, ?int $ignoreTermId = null): ?string
     {
-        $start = CarbonImmutable::parse($startsOn)->startOfDay();
-        $end = CarbonImmutable::parse($endsOn)->startOfDay();
-
-        if ($end->lte($start)) {
-            return null;
-        }
-
-        $overlapping = Term::query()
-            ->where('academic_year_id', $academicYearId)
-            ->when($ignoreTermId !== null, fn ($query) => $query->whereKeyNot($ignoreTermId))
-            ->whereDate('starts_on', '<=', $end->toDateString())
-            ->whereDate('ends_on', '>=', $start->toDateString())
-            ->orderBy('starts_on')
-            ->first();
-
-        if (! $overlapping instanceof Term) {
-            return null;
-        }
-
-        return sprintf(
-            'These dates overlap with %s (%s to %s) in this academic year.',
-            $overlapping->typeLabel(),
-            $overlapping->starts_on->format('M j, Y'),
-            $overlapping->ends_on->format('M j, Y'),
-        );
+        return TermForm::siblingOverlapError($academicYearId, $startsOn, $endsOn, $ignoreTermId);
     }
 
     public static function canAccess(): bool
@@ -1737,6 +1710,8 @@ class TermPlanningWorkbench extends Page
 
                         abort_unless($source instanceof TermCalendarPackage, 422);
 
+                        $this->assertOperationalWindowsValid($source, $data['windows'] ?? [], $schema->getStatePath().'.windows');
+
                         $merged = [...$this->calendarPackageFormData($source), ...collect($data)->only(['windows'])->all()];
                         $version = ((int) TermCalendarPackage::query()->where('term_id', $term->id)->max('version')) + 1;
 
@@ -1803,17 +1778,189 @@ class TermPlanningWorkbench extends Page
                     Select::make('window_type')->label('Period')->options(TermCalendarWindow::typeOptions())->required()->distinct(),
                     DatePicker::make('opens_on')
                         ->label('Opens on')
-                        ->required(),
+                        ->required()
+                        ->rules([
+                            function (Get $get): Closure {
+                                return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                    if (blank($value)) {
+                                        return;
+                                    }
+                                    $error = $this->operationalWindowFieldError(
+                                        windowType: is_scalar($get('window_type')) ? (string) $get('window_type') : null,
+                                        boundary: 'opens_on',
+                                        value: (string) $value,
+                                        allWindows: is_array($get('../../windows')) ? $get('../../windows') : [],
+                                    );
+                                    if ($error !== null) {
+                                        $fail($error);
+                                    }
+                                };
+                            },
+                        ]),
                     DatePicker::make('closes_on')
                         ->label('Closes on')
                         ->required()
-                        ->afterOrEqual('opens_on'),
+                        ->afterOrEqual('opens_on')
+                        ->validationMessages([
+                            'after_or_equal' => 'Closing date must be on or after opening date.',
+                        ])
+                        ->rules([
+                            function (Get $get): Closure {
+                                return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                    if (blank($value)) {
+                                        return;
+                                    }
+                                    $error = $this->operationalWindowFieldError(
+                                        windowType: is_scalar($get('window_type')) ? (string) $get('window_type') : null,
+                                        boundary: 'closes_on',
+                                        value: (string) $value,
+                                        allWindows: is_array($get('../../windows')) ? $get('../../windows') : [],
+                                    );
+                                    if ($error !== null) {
+                                        $fail($error);
+                                    }
+                                };
+                            },
+                        ]),
                     TimePicker::make('cutoff_at')->label('Close time')->timezone('UTC')->seconds(false),
                 ])
                 ->columns(2)
                 ->reorderable(false)
                 ->helperText('Leave Close time blank to keep the period open until 11:59 PM on the closing date.'),
         ];
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $windows
+     */
+    private function assertOperationalWindowsValid(TermCalendarPackage $source, array $windows, string $errorKey): void
+    {
+        foreach ($windows as $window) {
+            if (! is_array($window)) {
+                continue;
+            }
+            $type = is_scalar($window['window_type'] ?? null) ? (string) $window['window_type'] : null;
+            $opensOn = is_scalar($window['opens_on'] ?? null) ? (string) $window['opens_on'] : null;
+            $closesOn = is_scalar($window['closes_on'] ?? null) ? (string) $window['closes_on'] : null;
+
+            if ($opensOn !== null && ($error = $this->operationalWindowFieldError($type, 'opens_on', $opensOn, $windows, $source)) !== null) {
+                throw ValidationException::withMessages([$errorKey => $error]);
+            }
+            if ($closesOn !== null && ($error = $this->operationalWindowFieldError($type, 'closes_on', $closesOn, $windows, $source)) !== null) {
+                throw ValidationException::withMessages([$errorKey => $error]);
+            }
+        }
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $allWindows
+     */
+    private function operationalWindowFieldError(
+        ?string $windowType,
+        string $boundary,
+        string $value,
+        array $allWindows = [],
+        ?TermCalendarPackage $source = null,
+    ): ?string {
+        $chosen = DisplayDate::parseDate($value);
+        if ($chosen === null || blank($windowType)) {
+            return null;
+        }
+
+        $package = $source ?? $this->activeCalendarPackage();
+        $today = DisplayDate::today();
+
+        if ($package instanceof TermCalendarPackage) {
+            $package->loadMissing(['windows', 'term.academicYear']);
+            $existing = $package->windows->firstWhere('window_type', $windowType);
+            $unchanged = match ($boundary) {
+                'opens_on' => $existing?->opens_on !== null && $chosen->toDateString() === $existing->opens_on->toDateString(),
+                'closes_on' => $existing?->closes_on !== null && $chosen->toDateString() === $existing->closes_on->toDateString(),
+                default => false,
+            };
+
+            if ($boundary === 'opens_on') {
+                $isExemptPastOpen = $existing instanceof TermCalendarWindow && $unchanged;
+                if (! $isExemptPastOpen && $chosen->lt($today)) {
+                    return 'Opening date cannot be in the past (before '.$today->format('M j, Y').').';
+                }
+            } elseif ($boundary === 'closes_on') {
+                $isExemptHistoricalClose = $existing instanceof TermCalendarWindow && $unchanged;
+                if (! $isExemptHistoricalClose && $chosen->lt($today)) {
+                    return 'Closing date cannot be in the past (before '.$today->format('M j, Y').').';
+                }
+            }
+
+            $academicYear = $package->term?->academicYear;
+            if ($academicYear instanceof AcademicYear && $academicYear->starts_on !== null && $academicYear->ends_on !== null) {
+                $ayStart = DisplayDate::parseDate($academicYear->starts_on);
+                $ayEnd = DisplayDate::parseDate($academicYear->ends_on);
+                if ($ayStart !== null && $ayEnd !== null && ($chosen->lt($ayStart) || $chosen->gt($ayEnd))) {
+                    return sprintf(
+                        '%s must fall within %s (%s – %s).',
+                        $boundary === 'opens_on' ? 'Opening date' : 'Closing date',
+                        $academicYear->displayLabel(),
+                        $ayStart->format('M j, Y'),
+                        $ayEnd->format('M j, Y'),
+                    );
+                }
+            }
+
+            $adminStart = DisplayDate::parseDate($package->administrative_starts_on);
+            $adminEnd = DisplayDate::parseDate($package->administrative_ends_on);
+            $classesStart = DisplayDate::parseDate($package->classes_start_on);
+
+            if ($adminStart !== null && $adminEnd !== null) {
+                $outsideTerm = match ($windowType) {
+                    TermCalendarWindow::TypeEnrollment, TermCalendarWindow::TypeLateEnrollment => $boundary === 'closes_on' && $chosen->gt($adminEnd),
+                    TermCalendarWindow::TypeGradeEntry => $boundary === 'opens_on' && $chosen->lt($adminStart->min($classesStart ?? $adminStart)),
+                    default => $chosen->lt($adminStart) || $chosen->gt($adminEnd),
+                };
+
+                if ($outsideTerm) {
+                    return sprintf(
+                        '%s falls outside the allowed term dates (%s – %s). Pre-term enrollment and post-term grade entry must stay within the academic year.',
+                        $boundary === 'opens_on' ? 'Opening date' : 'Closing date',
+                        $adminStart->format('M j, Y'),
+                        $adminEnd->format('M j, Y'),
+                    );
+                }
+            }
+
+            if ($windowType === TermCalendarWindow::TypeGradeEntry && $boundary === 'closes_on' && $classesStart !== null && $chosen->lt($classesStart)) {
+                return 'Grade entry closing date cannot be before classes start ('.$classesStart->format('M j, Y').').';
+            }
+        } elseif ($chosen->lt($today)) {
+            return ($boundary === 'opens_on' ? 'Opening' : 'Closing').' date cannot be in the past (before '.$today->format('M j, Y').').';
+        }
+
+        if ($windowType === TermCalendarWindow::TypeLateEnrollment) {
+            $enrollmentRow = collect($allWindows)->first(
+                fn (mixed $row): bool => is_array($row) && ($row['window_type'] ?? null) === TermCalendarWindow::TypeEnrollment,
+            );
+            if (is_array($enrollmentRow)) {
+                $compareRaw = $enrollmentRow[$boundary] ?? null;
+                $compareDate = is_scalar($compareRaw) ? DisplayDate::parseDate((string) $compareRaw) : null;
+                if ($compareDate !== null && $chosen->lt($compareDate)) {
+                    return 'Late enrollment '.($boundary === 'opens_on' ? 'opening' : 'closing').' date must be on or after the regular enrollment '.($boundary === 'opens_on' ? 'opening' : 'closing').' date ('.$compareDate->format('M j, Y').').';
+                }
+            }
+        }
+
+        if ($windowType === TermCalendarWindow::TypeEnrollment) {
+            $lateRow = collect($allWindows)->first(
+                fn (mixed $row): bool => is_array($row) && ($row['window_type'] ?? null) === TermCalendarWindow::TypeLateEnrollment,
+            );
+            if (is_array($lateRow)) {
+                $compareRaw = $lateRow[$boundary] ?? null;
+                $compareDate = is_scalar($compareRaw) ? DisplayDate::parseDate((string) $compareRaw) : null;
+                if ($compareDate !== null && $chosen->gt($compareDate)) {
+                    return 'Regular enrollment '.($boundary === 'opens_on' ? 'opening' : 'closing').' date cannot be after the late enrollment '.($boundary === 'opens_on' ? 'opening' : 'closing').' date ('.$compareDate->format('M j, Y').').';
+                }
+            }
+        }
+
+        return null;
     }
 
     /** @return array<string, string> */
@@ -1916,10 +2063,37 @@ class TermPlanningWorkbench extends Page
                     ->searchable(),
                 DateTimePicker::make('due_at')
                     ->label('Reply by')
-                    ->timezone('Asia/Manila')
+                    ->timezone(DisplayDate::timezone())
                     ->seconds(false)
                     ->live()
                     ->helperText('Required when sending first-time reminders; optional otherwise. Shown to faculty as a due date, though they can still answer anytime while the teaching calendar is active.')
+                    ->minDate(function (Get $get) {
+                        $isNewOrModified = (int) $get('expected_deadline_id') === 0
+                            || $this->deadlineInputChanged($get('due_at'), $get('original_due_at_utc'), (string) config('app.timezone'));
+
+                        return $isNewOrModified ? DisplayDate::today() : null;
+                    })
+                    ->rules([
+                        function (Get $get): Closure {
+                            return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                if (blank($value)) {
+                                    return;
+                                }
+                                $isNewOrModified = (int) $get('expected_deadline_id') === 0
+                                    || $this->deadlineInputChanged($get('due_at'), $get('original_due_at_utc'), (string) config('app.timezone'));
+                                if (! $isNewOrModified) {
+                                    return;
+                                }
+                                $dueAt = DisplayDate::parseDisplayDateTime((string) $value);
+                                if ($dueAt !== null && $dueAt->lt(DisplayDate::today())) {
+                                    $fail('Reply-by date and time cannot be in the past (before '.DisplayDate::today()->format('M j, Y').').');
+                                }
+                            };
+                        },
+                    ])
+                    ->validationMessages([
+                        'after_or_equal' => 'Reply-by date and time cannot be in the past.',
+                    ])
                     ->required(fn (Get $get): bool => filled($get('faculty_user_ids')) && (int) $get('expected_deadline_id') === 0),
                 Textarea::make('correction_reason')
                     ->label('Reason for changing due date')
@@ -1981,7 +2155,7 @@ class TermPlanningWorkbench extends Page
                             $term,
                             $actor,
                             (string) $data['due_at'],
-                            $data['authority_reference'] ?? null,
+                            null,
                             $data['correction_reason'] ?? null,
                             $expectedDeadlineId,
                         );

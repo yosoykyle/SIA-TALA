@@ -2,10 +2,14 @@
 
 namespace App\Actions\Admissions;
 
+use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionCycleEvent;
 use App\Models\AdmissionRequirementSet;
+use App\Models\Enrollment;
+use App\Models\RegistrarEnrollmentClearance;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -103,12 +107,17 @@ class ChangeAdmissionCycle
             $this->assertPublished($locked);
             $this->assertFreshBoundary($locked, $expectedBoundaryVersion);
 
+            $now = CarbonImmutable::now(config('app.timezone'));
+            $minimumBoundary = ($locked->correction_closes_at !== null && $locked->correction_closes_at->greaterThan($now))
+                ? $locked->correction_closes_at
+                : $now;
+
             if ($locked->correction_closes_at === null
-                || $newCorrectionClosingTime->lessThanOrEqualTo($locked->correction_closes_at)
+                || $newCorrectionClosingTime->lessThanOrEqualTo($minimumBoundary)
                 || $locked->closes_at === null
                 || $newCorrectionClosingTime->lessThan($locked->closes_at)) {
                 throw ValidationException::withMessages([
-                    'correction_closes_at' => 'A correction-boundary extension must move later and cannot precede public closing.',
+                    'correction_closes_at' => 'A correction-boundary extension must be in the future, later than the current boundary, and cannot precede public closing.',
                 ]);
             }
 
@@ -152,6 +161,9 @@ class ChangeAdmissionCycle
             }
 
             foreach (['requirements_due_at' => $requirementsDueAt, 'payment_due_at' => $paymentDueAt] as $field => $deadline) {
+                if ($deadline !== null && $locked->closes_at !== null && $deadline->lessThan($locked->closes_at)) {
+                    throw ValidationException::withMessages([$field => 'Paper and payment deadlines must fall on or after New applications close.']);
+                }
                 if ($deadline !== null && $periodEndsAt !== null && $deadline->greaterThan($periodEndsAt)) {
                     throw ValidationException::withMessages([$field => 'Paper and payment deadlines must fall on or before the end of the admission period.']);
                 }
@@ -159,6 +171,84 @@ class ChangeAdmissionCycle
 
             if ($periodEndsAt !== null && $locked->closes_at !== null && $periodEndsAt->lessThan($locked->closes_at)) {
                 throw ValidationException::withMessages(['period_ends_at' => 'The admission period cannot end before new applications close.']);
+            }
+
+            $now = CarbonImmutable::now(config('app.timezone'));
+            $hasUnfinishedActiveApplications = function () use ($locked): bool {
+                return AdmissionApplication::query()
+                    ->where('admission_cycle_id', $locked->id)
+                    ->whereIn('application_state', [
+                        AdmissionApplication::StateDraft,
+                        AdmissionApplication::StateSubmitted,
+                        AdmissionApplication::StateActionNeeded,
+                        AdmissionApplication::StateAdmitted,
+                    ])
+                    ->whereNotExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('enrollments')
+                            ->whereColumn('enrollments.admission_application_id', 'admission_applications.id')
+                            ->whereNull('enrollments.cancelled_at')
+                            ->whereNotNull('enrollments.officially_enrolled_at');
+                    })
+                    ->exists();
+            };
+
+            if ($periodEndsAt !== null && $periodEndsAt->lessThanOrEqualTo($now) && $hasUnfinishedActiveApplications()) {
+                throw ValidationException::withMessages([
+                    'period_ends_at' => 'Cannot move the admission period cutoff into the past while unfinished applications remain active in this cycle.',
+                ]);
+            }
+
+            if ($requirementsDueAt !== null && $requirementsDueAt->lessThanOrEqualTo($now)) {
+                $wouldExpireForRequirements = AdmissionApplication::query()
+                    ->where('admission_cycle_id', $locked->id)
+                    ->where('application_state', AdmissionApplication::StateAdmitted)
+                    ->whereNotExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('enrollments')
+                            ->whereColumn('enrollments.admission_application_id', 'admission_applications.id')
+                            ->whereNull('enrollments.cancelled_at')
+                            ->whereNotNull('enrollments.officially_enrolled_at');
+                    })
+                    ->whereNotExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('registrar_enrollment_clearances')
+                            ->whereColumn('registrar_enrollment_clearances.admission_application_id', 'admission_applications.id')
+                            ->where('registrar_enrollment_clearances.result', RegistrarEnrollmentClearance::ResultCleared);
+                    })
+                    ->exists();
+
+                if ($wouldExpireForRequirements) {
+                    throw ValidationException::withMessages([
+                        'requirements_due_at' => 'Cannot move the physical papers deadline into the past while admitted applicants are still awaiting clearance.',
+                    ]);
+                }
+            }
+
+            if ($paymentDueAt !== null && $paymentDueAt->lessThanOrEqualTo($now)) {
+                $wouldExpireForPayment = AdmissionApplication::query()
+                    ->where('admission_cycle_id', $locked->id)
+                    ->where('application_state', AdmissionApplication::StateAdmitted)
+                    ->whereExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('registrar_enrollment_clearances')
+                            ->whereColumn('registrar_enrollment_clearances.admission_application_id', 'admission_applications.id')
+                            ->where('registrar_enrollment_clearances.result', RegistrarEnrollmentClearance::ResultCleared);
+                    })
+                    ->whereNotExists(function ($query): void {
+                        $query->selectRaw('1')
+                            ->from('enrollments')
+                            ->whereColumn('enrollments.admission_application_id', 'admission_applications.id')
+                            ->whereNull('enrollments.cancelled_at')
+                            ->whereNotNull('enrollments.officially_enrolled_at');
+                    })
+                    ->exists();
+
+                if ($wouldExpireForPayment) {
+                    throw ValidationException::withMessages([
+                        'payment_due_at' => 'Cannot move the enrollment payment deadline into the past while cleared applicants still have incomplete enrollment payment.',
+                    ]);
+                }
             }
 
             $previous = $this->deadlineValues($locked);
@@ -300,6 +390,14 @@ class ChangeAdmissionCycle
             if ($operation !== 'close' && $newClosingTime->lessThanOrEqualTo($locked->opens_at)) {
                 throw ValidationException::withMessages([
                     'closes_at' => 'The new closing time must be after the opening time.',
+                ]);
+            }
+
+            if (in_array($operation, ['extend', 'reopen'], true)
+                && $locked->period_ends_at !== null
+                && $newClosingTime->greaterThan($locked->period_ends_at)) {
+                throw ValidationException::withMessages([
+                    'closes_at' => 'Public closing cannot extend past the final admission cutoff ('.$locked->period_ends_at->timezone(DisplayDate::timezone())->format('M j, Y · g:i A').').',
                 ]);
             }
 

@@ -109,6 +109,7 @@ class StudentAcademicActions
                                 ->helperText('Keep sensitive details in the private evidence record.')
                                 ->rows(2)->maxLength(1000)->columnSpanFull(),
                         ]),
+                    SchemaView::make('filament.components.auto-attribution-strip')->columnSpanFull(),
                 ])
                 ->action(function (array $data) use ($student): void {
                     $actor = auth()->user();
@@ -262,15 +263,6 @@ class StudentAcademicActions
                                         ->label('Ends on (optional)')
                                         ->afterOrEqual('effective_from')
                                         ->live(),
-
-                                    TextInput::make('authority_reference')
-                                        ->label('Approval note or memo (optional)')
-                                        ->placeholder('e.g., Memo or email reference, if issued')
-                                        ->maxLength(255),
-
-                                    DatePicker::make('authority_date')
-                                        ->label('Approval date (optional)')
-                                        ->placeholder('Choose date'),
                                 ]),
                         ])
                             ->extraAttributes(['class' => 'tala-decision-form-col'])
@@ -295,21 +287,13 @@ class StudentAcademicActions
                     ? Carbon::parse($data['effective_until'])
                     : null;
 
-                $authorityReference = filled($data['authority_reference'] ?? null)
-                    ? trim((string) $data['authority_reference'])
-                    : null;
-
-                $authorityDate = filled($data['authority_date'] ?? null)
-                    ? Carbon::parse($data['authority_date'])
-                    : null;
-
                 try {
                     app(RecordAcademicDecision::class)->execute(
                         $student,
                         $term,
                         (string) $data['effect'],
-                        $authorityReference,
-                        $authorityDate,
+                        null,
+                        null,
                         (string) $data['reason'],
                         $effectiveFrom,
                         $effectiveUntil,

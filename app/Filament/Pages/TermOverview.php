@@ -14,6 +14,7 @@ use App\Models\ScheduleGenerationRun;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
@@ -22,6 +23,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -745,6 +747,9 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
                     ->minDate($maxTermEnd)
                     ->required()
                     ->after('starts_on')
+                    ->validationMessages([
+                        'after' => 'Academic year end date must be after start date.',
+                    ])
                     ->rules([
                         function () use ($maxTermEnd): Closure {
                             return function (string $attribute, mixed $value, Closure $fail) use ($maxTermEnd): void {
@@ -757,6 +762,28 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
                             };
                         },
                         $this->academicYearNoOverlapRule($record->id),
+                        function (Get $get) use ($record): Closure {
+                            return function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
+                                if (blank($value)) {
+                                    return;
+                                }
+
+                                $state = (string) ($get('state') ?? $record->state);
+                                $isHistoricalOrArchived = ! $record->is_operational
+                                    || in_array($state, [AcademicYear::StateClosed, AcademicYear::StateArchived], true);
+
+                                if ($isHistoricalOrArchived) {
+                                    return;
+                                }
+
+                                $unchanged = $record->ends_on !== null
+                                    && DisplayDate::parseDate((string) $value)?->toDateString() === $record->ends_on->toDateString();
+
+                                if (! $unchanged && ($pastError = AcademicYear::pastOperationalEndDateError((string) $value, true)) !== null) {
+                                    $fail($pastError);
+                                }
+                            };
+                        },
                     ]),
             ]),
             Select::make('state')
@@ -805,6 +832,14 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
                 }
 
                 $newState = (string) $data['state'];
+                $isHistoricalOrArchived = ! $locked->is_operational
+                    || in_array($newState, [AcademicYear::StateClosed, AcademicYear::StateArchived], true);
+                $unchangedEnd = $locked->ends_on !== null && $newEnd->toDateString() === $locked->ends_on->toDateString();
+                if (! $isHistoricalOrArchived && ! $unchangedEnd) {
+                    if (($pastError = AcademicYear::pastOperationalEndDateError($newEnd->toDateString(), true)) !== null) {
+                        throw ValidationException::withMessages(['ends_on' => $pastError]);
+                    }
+                }
                 if ($newState !== AcademicYear::StateArchived) {
                     $this->assertNoOverlappingAcademicYear($newStart->toDateString(), $newEnd->toDateString(), $locked->id);
                 }

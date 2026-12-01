@@ -68,6 +68,21 @@ class AdmissionCycleReadinessService
                 'Set all three post-admission deadlines.',
                 'Open Continue setup, set the three post-admission deadlines, save, and rerun readiness.',
             );
+        } elseif ($cycle->closes_at !== null) {
+            $invalidDeadlines = ($cycle->period_ends_at !== null && $cycle->period_ends_at->lessThan($cycle->closes_at))
+                || ($cycle->requirements_due_at !== null && ($cycle->requirements_due_at->lessThan($cycle->closes_at) || ($cycle->period_ends_at !== null && $cycle->requirements_due_at->greaterThan($cycle->period_ends_at))))
+                || ($cycle->payment_due_at !== null && ($cycle->payment_due_at->lessThan($cycle->closes_at) || ($cycle->period_ends_at !== null && $cycle->payment_due_at->greaterThan($cycle->period_ends_at))));
+
+            if ($invalidDeadlines) {
+                $blockers[] = $this->blocker(
+                    'post_admission_deadlines_order',
+                    'Admission Cycle post-admission deadlines',
+                    'Registrar',
+                    'Post-admission deadlines must stay between New applications close and Final admission cutoff.',
+                    'Adjust Physical papers due, Enrollment payment due, and Final admission cutoff so they follow public closing and stay within the admission cutoff.',
+                    'Open Continue setup, correct the post-admission deadlines, save, and rerun readiness.',
+                );
+            }
         }
 
         $enabledPaths = $this->enabledPaths($cycle);

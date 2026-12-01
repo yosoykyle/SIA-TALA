@@ -17,6 +17,8 @@ use App\Models\LateGradeAuthorization;
 use App\Models\OperationalEvent;
 use App\Models\Section;
 use App\Models\User;
+use Carbon\CarbonImmutable;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
@@ -25,6 +27,8 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Section as SchemaSection;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
@@ -174,14 +178,37 @@ class ViewGradeRoster extends ViewRecord
                     DateTimePicker::make('opens_at')
                         ->label('Opens at')
                         ->seconds(false)
-                        ->required(),
+                        ->required()
+                        ->validationMessages([
+                            'required' => 'Enter when late grade entry opens.',
+                        ]),
                     DateTimePicker::make('closes_at')
                         ->label('Closes at')
                         ->seconds(false)
-                        ->required(),
+                        ->after('opens_at')
+                        ->required()
+                        ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
+                            if (blank($value)) {
+                                return;
+                            }
+
+                            $displayTimezone = (string) config('app.display_timezone', 'Asia/Manila');
+                            $closesAt = CarbonImmutable::parse((string) $value, $displayTimezone);
+                            $nowManila = CarbonImmutable::now($displayTimezone);
+
+                            if ($closesAt->lessThanOrEqualTo($nowManila)) {
+                                $fail('Closing date and time must be in the future (Philippine Time).');
+                            }
+                        })
+                        ->validationMessages([
+                            'required' => 'Enter when late grade entry closes.',
+                            'after' => 'Closing date and time must be after the opening date and time.',
+                        ]),
                     Textarea::make('reason')
                         ->required()
                         ->maxLength(2000),
+                    SchemaView::make('filament.components.auto-attribution-strip')
+                        ->viewData(['actionLabel' => 'Authorized automatically by']),
                 ])
                 ->visible(fn (): bool => $this->isRegistrar()
                     && in_array($this->gradeRoster()->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true))
@@ -276,14 +303,23 @@ class ViewGradeRoster extends ViewRecord
                     ->label('Keep outgoing designated faculty as co-faculty')
                     ->helperText('Retains read-only class list access for the previous designated faculty member.')
                     ->default(false),
-                Textarea::make('authority_reference')
-                    ->label('Approval note or memo (optional)')
-                    ->rows(2)
-                    ->maxLength(255),
                 Textarea::make('reason')
                     ->label('Reassignment reason')
                     ->required()
                     ->maxLength(2000),
+                SchemaSection::make('Optional memo or reference')
+                    ->description('Leave blank unless citing a separate memo; your reassignment reason is recorded automatically.')
+                    ->collapsible()
+                    ->collapsed()
+                    ->compact()
+                    ->schema([
+                        Textarea::make('authority_reference')
+                            ->label('Approval note or memo (optional)')
+                            ->rows(2)
+                            ->maxLength(255),
+                    ]),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Reassigned automatically by']),
             ])
             ->action(function (array $data): void {
                 $actor = auth()->user();

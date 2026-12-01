@@ -115,9 +115,18 @@ class TransferCreditingForm
             Grid::make(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('authority_reference')->label('Approval memo or reference')
                     ->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
-                DatePicker::make('approved_on')->label('Approval date')->required()->maxDate(today()),
+                DatePicker::make('approved_on')
+                    ->label('External approval date')
+                    ->helperText('Date on the signed external evaluation or memo (Philippine Time), not system entry date.')
+                    ->required()
+                    ->maxDate(fn (): string => now((string) config('app.display_timezone', 'Asia/Manila'))->toDateString())
+                    ->validationMessages([
+                        'required' => 'Enter the external approval date.',
+                        'before_or_equal' => 'External approval date cannot be in the future (Philippine Time).',
+                    ]),
             ]),
-            Text::make('Recorded by you automatically. Earlier crediting stays in history.'),
+            SchemaView::make('filament.components.auto-attribution-strip'),
+            Text::make('Earlier crediting stays in history.'),
         ];
     }
 

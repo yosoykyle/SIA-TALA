@@ -11,6 +11,7 @@ use App\Models\FeePlan;
 use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
@@ -402,7 +403,10 @@ class ListFeePlans extends ListRecords
                             $rows['obligations'],
                         );
                     } catch (ValidationException $exception) {
-                        Notification::make()->title('Draft was not saved')->body(collect($exception->errors())->flatten()->first())->danger()->send();
+                        SafeUserNotification::sendValidationError(
+                            title: 'Draft was not saved',
+                            exception: $exception,
+                        );
                         throw $exception;
                     }
                     Notification::make()->title('Fee plan draft created')->body('Review the charges and payment schedule, then publish when approved.')->success()->send();

@@ -10,6 +10,7 @@ use App\Models\AssessmentObligation;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -26,10 +27,14 @@ class RecordApprovedCoverage
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
             throw new AuthorizationException('Only Accounting staff may record Approved Coverage.');
         }
+        $today = DisplayDate::todayString();
+
         Validator::make($data, [
             'category' => ['required', 'in:'.implode(',', ApprovedCoverage::Categories)],
             'safe_source_description' => ['required', 'string', 'max:2000'], 'authority_reference' => ['required', 'string', 'max:255'],
-            'authority_date' => ['required', 'date'], 'effective_date' => ['required', 'date'], 'amount' => ['required', 'numeric', 'gt:0'],
+            'authority_date' => ['required', 'date', "before_or_equal:{$today}"], 'effective_date' => ['required', 'date'], 'amount' => ['required', 'numeric', 'gt:0'],
+        ], [
+            'authority_date.before_or_equal' => 'External approval date cannot be in the future.',
         ])->validate();
 
         return DB::transaction(function () use ($account, $obligation, $data, $actor): ApprovedCoverage {

@@ -12,6 +12,7 @@ use App\Models\Program;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -151,7 +152,11 @@ final class StudentOnboardingActions
                         ->maxLength(255),
                     DatePicker::make('birth_date')
                         ->label('Birth Date')
-                        ->native(false),
+                        ->native(false)
+                        ->maxDate(fn (): string => DisplayDate::todayString())
+                        ->validationMessages([
+                            'before_or_equal' => 'Birth date cannot be in the future.',
+                        ]),
                     TextInput::make('prior_identifier')
                         ->label('LRN / Prior ID')
                         ->placeholder('Optional learner reference number')

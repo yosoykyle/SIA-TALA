@@ -869,7 +869,16 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
             ->mountAction('disable')
             ->assertMountedActionModalDontSee('Approval memo or reference')
             ->assertMountedActionModalDontSee('Evidence reference')
+            ->assertMountedActionModalSee('Optional reference')
             ->assertMountedActionModalSee('Reference (optional)')
+            ->assertMountedActionModalSee('Recorded automatically by')
+            ->assertMountedActionModalSee($administrator->name)
+            ->setActionData([
+                'reason' => 'Too short',
+            ])
+            ->callMountedAction()
+            ->assertHasActionErrors(['reason'])
+            ->assertMountedActionModalSee('Enter at least 10 characters explaining why this account is being disabled.')
             ->setActionData([
                 'reason' => 'Temporary suspension while employment clearance is reviewed.',
             ])

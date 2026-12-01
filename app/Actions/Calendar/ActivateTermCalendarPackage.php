@@ -96,6 +96,16 @@ final class ActivateTermCalendarPackage
                 $boundErrors = [];
                 $rangeLabel = $academicYear->starts_on->format('M j, Y').' – '.$academicYear->ends_on->format('M j, Y');
 
+                if ($locked->administrative_starts_on !== null
+                    && ! $locked->administrative_starts_on->betweenIncluded($academicYear->starts_on, $academicYear->ends_on)) {
+                    $boundErrors['administrative_starts_on'] = "Term start date must fall within {$academicYear->displayLabel()} ({$rangeLabel}).";
+                }
+
+                if ($locked->administrative_ends_on !== null
+                    && ! $locked->administrative_ends_on->betweenIncluded($academicYear->starts_on, $academicYear->ends_on)) {
+                    $boundErrors['administrative_ends_on'] = "Term end date must fall within {$academicYear->displayLabel()} ({$rangeLabel}).";
+                }
+
                 if ($locked->classes_start_on !== null
                     && ! $locked->classes_start_on->betweenIncluded($academicYear->starts_on, $academicYear->ends_on)) {
                     $boundErrors['classes_start_on'] = "Classes start date must fall within {$academicYear->displayLabel()} ({$rangeLabel}).";

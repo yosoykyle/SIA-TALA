@@ -13,6 +13,7 @@ use App\Models\Program;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -162,7 +163,7 @@ class OnboardExistingStudent
                     Term::TypeSecondSemester,
                     Term::TypeSpecialTerm,
                 ])],
-                'birth_date' => ['nullable', 'date'],
+                'birth_date' => ['nullable', 'date', 'before_or_equal:'.DisplayDate::todayString()],
                 'phone' => ['nullable', 'string', 'max:64'],
                 'address' => ['nullable', 'string', 'max:2000'],
                 'prior_identifier' => ['nullable', 'string', 'max:255'],
@@ -171,6 +172,7 @@ class OnboardExistingStudent
             [
                 'student_number.unique' => 'This Student Number is already assigned to an existing student profile.',
                 'email.unique' => 'This email address is already registered to an existing TALA account.',
+                'birth_date.before_or_equal' => 'Birth date cannot be in the future.',
             ],
         )->validate();
 

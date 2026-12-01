@@ -115,6 +115,8 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
+use function Filament\Support\original_request;
+
 class AdminPanelProvider extends PanelProvider
 {
     public function panel(Panel $panel): Panel
@@ -183,7 +185,13 @@ class AdminPanelProvider extends PanelProvider
                 livewireComponent: LiveDatabaseNotifications::class,
             )
             ->databaseNotificationsPolling('8s')
-            ->brandName('Servitech Institute Asia — Staff Workspace')
+            ->brandName(fn (): string => ! auth()->check() && original_request()->routeIs(
+                'public.sign-in',
+                'staff-invitations.activate',
+                'filament.*.auth.*',
+            )
+                ? 'Servitech Institute Asia'
+                : 'Servitech Institute Asia — Staff Workspace')
             ->plugin(
                 AuthDesignerPlugin::make()
                     ->defaults(TalaPanelTheme::authLayout(...))

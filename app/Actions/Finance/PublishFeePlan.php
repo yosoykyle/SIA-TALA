@@ -39,7 +39,7 @@ class PublishFeePlan
             $this->assertStructure($locked);
 
             if ($this->requiresZeroEnrollmentAuthority($locked) && blank($noPaymentRequiredAuthorityReference)) {
-                throw ValidationException::withMessages(['no_payment_required_authority_reference' => 'A zero enrollment requirement needs explicit institutional NoPaymentRequired authority.']);
+                throw ValidationException::withMessages(['no_payment_required_authority_reference' => 'A zero enrollment payment requires an explicit approval reference allowing no enrollment payment.']);
             }
 
             if ($locked->state !== FeePlan::StateDraft || $locked->charges->isEmpty()

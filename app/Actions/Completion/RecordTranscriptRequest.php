@@ -32,11 +32,19 @@ class RecordTranscriptRequest
             throw new AuthorizationException('Only Registrar staff may record a transcript request.');
         }
         $dateValue = $requestedOn instanceof CarbonInterface ? $requestedOn->toDateString() : $requestedOn;
-        validator(['request_reference' => $requestReference, 'requested_on' => $dateValue], [
-            'request_reference' => ['required', 'string', 'max:255'],
-            'requested_on' => ['required', 'date', 'before_or_equal:today'],
-        ])->validate();
-        $date = CarbonImmutable::parse($dateValue, config('app.timezone'));
+        $displayTimezone = (string) config('app.display_timezone', 'Asia/Manila');
+        $manilaToday = now($displayTimezone)->toDateString();
+        validator(
+            ['request_reference' => $requestReference, 'requested_on' => $dateValue],
+            [
+                'request_reference' => ['required', 'string', 'max:255'],
+                'requested_on' => ['required', 'date', 'before_or_equal:'.$manilaToday],
+            ],
+            [
+                'requested_on.before_or_equal' => 'Request date cannot be in the future (Philippine Time).',
+            ],
+        )->validate();
+        $date = CarbonImmutable::parse($dateValue, $displayTimezone);
         $providedConferral = $student instanceof DegreeConferral ? $student : null;
         $studentId = $providedConferral?->student_profile_id ?? $student->id;
 

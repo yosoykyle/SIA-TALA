@@ -75,9 +75,12 @@ final class StudentPaymentActions
                     TextInput::make('claimed_amount')->label('Amount paid')->numeric()->minValue(0.01)->prefix('PHP')->required()
                         ->helperText('Use the amount on your receipt.')
                         ->validationMessages(['min' => 'Enter an amount greater than zero.']),
-                    DateTimePicker::make('paid_at')->label('Date and time paid')->timezone(config('app.display_timezone'))
-                        ->helperText(config('app.display_timezone'))->required()->seconds(false)
-                        ->maxDate(fn () => now(config('app.display_timezone'))->addMinutes(5)),
+                    DateTimePicker::make('paid_at')->label('Date and time paid')->timezone(DisplayDate::timezone())
+                        ->helperText('Philippine Time (Asia/Manila)')->required()->seconds(false)
+                        ->maxDate(fn () => DisplayDate::now()->addMinutes(5))
+                        ->validationMessages([
+                            'before_or_equal' => 'Payment date and time cannot be in the future (Philippine Time).',
+                        ]),
                 ]),
                 TextInput::make('payment_reference')
                     ->label(fn (Get $get): string => self::referenceGuidanceForForm($get)['label'])

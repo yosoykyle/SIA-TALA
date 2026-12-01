@@ -95,7 +95,7 @@ final class Issue93Wave1NotificationsAndProjectionsTest extends TestCase
         app(RecordFacultyAvailabilityDeadline::class)->execute(
             $package->term,
             $registrar,
-            '2026-08-15 09:00:00',
+            now()->addDays(14)->setTime(9, 0)->format('Y-m-d H:i:s'),
             'Approved availability deadline',
             null,
             0,

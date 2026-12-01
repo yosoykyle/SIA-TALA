@@ -73,9 +73,11 @@ use App\Policies\SectionDeliveryGroupPolicy;
 use App\Policies\SectionMeetingPolicy;
 use App\Policies\SectionPolicy;
 use App\Policies\TermPolicy;
+use App\Support\SafeUserNotification;
 use App\Support\TalaPanelTheme;
 use Filament\Actions\Action;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as FilamentLoginResponse;
+use Filament\Pages\BasePage;
 use Filament\Support\Facades\FilamentIcon;
 use Filament\Support\Facades\FilamentTimezone;
 use Filament\Support\Facades\FilamentView;
@@ -90,9 +92,12 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
+use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
+use Throwable;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -154,6 +159,14 @@ class AppServiceProvider extends ServiceProvider
         FilamentTimezone::set((string) config('app.display_timezone', 'Asia/Manila'));
         config(['livewire.navigate.progress_bar_color' => 'var(--tala-brand-foreground)']);
         Action::configureUsing(TalaPanelTheme::configureActionModal(...));
+        BasePage::$reportValidationErrorUsing = static function (ValidationException $exception): void {
+            SafeUserNotification::reportValidationException($exception);
+        };
+        Livewire::listen('exception', static function (object $component, Throwable $exception): void {
+            if ($exception instanceof ValidationException) {
+                SafeUserNotification::reportValidationException($exception, $component);
+            }
+        });
         Table::configureUsing(function (Table $table): void {
             $table
                 ->paginationPageOptions([5, 10, 25, 50])

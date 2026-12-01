@@ -13,7 +13,7 @@ use App\Models\StudentImportBatch;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
-use Carbon\CarbonImmutable;
+use App\Support\DisplayDate;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -411,7 +411,7 @@ class OngoingStudentSpreadsheetImportService
                     if ($parsedDate === null) {
                         $addFieldError(
                             OngoingStudentSpreadsheetParser::FieldBirthDate,
-                            "Invalid birth date \"{$row['birth_date']}\". Use YYYY-MM-DD format.",
+                            "Invalid birth date \"{$row['birth_date']}\". Use YYYY-MM-DD format and ensure it is not in the future.",
                             'Invalid birth date',
                         );
                     } else {
@@ -1486,7 +1486,10 @@ class OngoingStudentSpreadsheetImportService
         }
 
         try {
-            $date = CarbonImmutable::parse($clean);
+            $date = DisplayDate::parseDate($clean);
+            if ($date === null || $date->greaterThan(DisplayDate::today())) {
+                return null;
+            }
 
             return $date->format('Y-m-d');
         } catch (Throwable) {

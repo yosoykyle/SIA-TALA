@@ -10,6 +10,7 @@ use App\Models\Enrollment;
 use App\Models\Payment;
 use App\Models\TermAccount;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 
 class TermAccountProjection
@@ -130,7 +131,11 @@ class TermAccountProjection
 
         return [
             'payment' => (int) $payment,
-            'coverage' => (int) $coverage->filter(fn (ApprovedCoverage $row): bool => $row->effective_date !== null && $row->effective_date->copy()->startOfDay()->lessThanOrEqualTo($asOf))->sum(fn (ApprovedCoverage $row): int => $this->money->toCents($row->amount)),
+            'coverage' => (int) $coverage->filter(function (ApprovedCoverage $row) use ($asOf): bool {
+                $effectiveAt = DisplayDate::startOfDisplayDayUtc($row->effective_date);
+
+                return $effectiveAt !== null && $effectiveAt->lessThanOrEqualTo($asOf);
+            })->sum(fn (ApprovedCoverage $row): int => $this->money->toCents($row->amount)),
             'committed_coverage' => (int) $coverage->sum(fn (ApprovedCoverage $row): int => $this->money->toCents($row->amount)),
         ];
     }

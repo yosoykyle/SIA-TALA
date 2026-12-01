@@ -338,23 +338,27 @@ class StudentSectionMembershipTest extends TestCase
         $this->assertSame($registrar->id, $decision->recorded_by);
     }
 
-    public function test_academic_decision_dialog_retains_supplied_authority_metadata(): void
+    public function test_academic_decision_dialog_omits_optional_authority_inputs_and_shows_auto_attribution(): void
     {
         [$registrar, $enrollment] = $this->fixture();
         Livewire::actingAs($registrar)->test(ViewStudentProfile::class, ['record' => $enrollment->student_profile_id])
-            ->callAction('recordAcademicDecision', [
+            ->mountAction('recordAcademicDecision')
+            ->assertMountedActionModalDontSee('Approval note or memo (optional)')
+            ->assertMountedActionModalDontSee('Approval date (optional)')
+            ->assertMountedActionModalSee('Recorded automatically by')
+            ->assertMountedActionModalSee($registrar->name)
+            ->setActionData([
                 'term_id' => (string) $enrollment->term_id,
                 'effect' => AcademicDecision::EffectBlocked,
                 'effective_from' => today()->toDateString(),
                 'effective_until' => today()->addMonths(3)->toDateString(),
                 'reason' => 'Academic standing holds enrollment for the specified term.',
-                'authority_reference' => 'REG-REF-78',
-                'authority_date' => today()->toDateString(),
-            ])->assertHasNoActionErrors();
+            ])->callMountedAction()->assertHasNoActionErrors();
 
         $decision = AcademicDecision::query()->where('student_profile_id', $enrollment->student_profile_id)->latest('id')->firstOrFail();
-        $this->assertSame('REG-REF-78', $decision->authority_reference);
-        $this->assertSame(today()->toDateString(), $decision->authority_date?->toDateString());
+        $this->assertNull($decision->authority_reference);
+        $this->assertNull($decision->authority_date);
+        $this->assertSame($registrar->id, $decision->recorded_by);
         $this->assertSame($enrollment->term_id, $decision->term_id);
         $this->assertSame(AcademicDecision::EffectBlocked, $decision->effect);
     }

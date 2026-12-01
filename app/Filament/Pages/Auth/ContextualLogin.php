@@ -119,6 +119,15 @@ class ContextualLogin extends Login
         }
     }
 
+    public function getTitle(): string|Htmlable
+    {
+        if (filled($this->userUndertakingMultiFactorAuthentication)) {
+            return parent::getTitle();
+        }
+
+        return 'Sign in';
+    }
+
     public function getSubheading(): string|Htmlable|null
     {
         if (filled($this->userUndertakingMultiFactorAuthentication)) {
@@ -320,7 +329,7 @@ class ContextualLogin extends Login
         }
 
         throw ValidationException::withMessages([
-            'data.email' => 'Access to this account is disabled. Contact official support for help.',
+            'data.email' => 'Access to this account is disabled. Contact support for help.',
         ]);
     }
 

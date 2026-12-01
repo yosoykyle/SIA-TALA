@@ -196,7 +196,7 @@ final class Issue93AvailabilityFirstBackendTest extends TestCase
         app(RecordFacultyAvailabilityDeadline::class)->execute(
             $fixture['term'],
             $registrar,
-            '2026-08-15 09:00:00',
+            now()->addWeeks(2)->format('Y-m-d 09:00:00'),
             'REF-93',
             null,
             0,

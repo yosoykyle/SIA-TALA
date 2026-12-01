@@ -2,9 +2,11 @@
 
 namespace App\Actions\Calendar;
 
+use App\Models\AcademicYear;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 
 final class TermCalendarPackageReadinessService
@@ -14,30 +16,85 @@ final class TermCalendarPackageReadinessService
      */
     public function for(TermCalendarPackage $package): array
     {
-        $package->loadMissing(['term', 'windows', 'teachingGridRows', 'datedExceptions']);
+        $package->loadMissing(['term.academicYear', 'windows', 'teachingGridRows', 'datedExceptions']);
         $blockers = [];
 
-        $administrativeStartsOn = CarbonImmutable::parse((string) $package->administrative_starts_on);
-        $administrativeEndsOn = CarbonImmutable::parse((string) $package->administrative_ends_on);
-        $classesStartOn = CarbonImmutable::parse((string) $package->classes_start_on);
-        $classesEndOn = CarbonImmutable::parse((string) $package->classes_end_on);
+        $administrativeStartsOn = DisplayDate::parseDate($package->administrative_starts_on);
+        $administrativeEndsOn = DisplayDate::parseDate($package->administrative_ends_on);
+        $classesStartOn = DisplayDate::parseDate($package->classes_start_on);
+        $classesEndOn = DisplayDate::parseDate($package->classes_end_on);
 
-        if ($administrativeEndsOn->lt($administrativeStartsOn)
+        if ($administrativeStartsOn === null
+            || $administrativeEndsOn === null
+            || $classesStartOn === null
+            || $classesEndOn === null
+            || $administrativeEndsOn->lt($administrativeStartsOn)
             || $classesEndOn->lt($classesStartOn)
             || $classesStartOn->lt($administrativeStartsOn)
             || $classesEndOn->gt($administrativeEndsOn)) {
             $blockers[] = $this->blocker('calendar_bounds_invalid', 'Term calendar', 'Registrar', 'Term dates and class dates overlap or fall out of order.', 'Adjust the term start/end and class dates so classes stay within the term.', 'Save the corrected dates on the draft calendar before activating.');
         }
 
+        $academicYear = $package->term?->academicYear;
+        $ayStartsOn = ($academicYear instanceof AcademicYear) ? DisplayDate::parseDate($academicYear->starts_on) : null;
+        $ayEndsOn = ($academicYear instanceof AcademicYear) ? DisplayDate::parseDate($academicYear->ends_on) : null;
+        $termStartsOn = DisplayDate::parseDate($package->term?->starts_on);
+        $termEndsOn = DisplayDate::parseDate($package->term?->ends_on);
+
+        // Academic-year containment applies only when the Term itself sits inside its academic year;
+        // a Term outside its year is a Term-level correction surfaced by the Term forms, not here.
+        if ($ayStartsOn === null || $ayEndsOn === null || $termStartsOn === null || $termEndsOn === null
+            || $termStartsOn->lt($ayStartsOn) || $termEndsOn->gt($ayEndsOn)) {
+            $ayStartsOn = null;
+            $ayEndsOn = null;
+        }
+
+        $windowsByType = [];
         foreach ($package->windows as $window) {
-            $opensOn = CarbonImmutable::parse((string) $window->opens_on);
-            $closesOn = CarbonImmutable::parse((string) $window->closes_on);
+            $opensOn = DisplayDate::parseDate($window->opens_on);
+            $closesOn = DisplayDate::parseDate($window->closes_on);
 
             if (! array_key_exists($window->window_type, TermCalendarWindow::typeOptions())
+                || $opensOn === null
+                || $closesOn === null
                 || $closesOn->lt($opensOn)
                 || ($window->cutoff_at !== null && ! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/', (string) $window->cutoff_at))) {
                 $blockers[] = $this->blocker('operational_window_invalid', 'Key dates', 'Registrar', 'A key date period has an unsupported type, invalid date range, or invalid cutoff time.', 'Fix the start date, end date, or cutoff time so it fits this term.', 'Update the draft calendar until every key date period is valid.');
                 break;
+            }
+
+            if ($ayStartsOn !== null && $ayEndsOn !== null && ($opensOn->lt($ayStartsOn) || $closesOn->gt($ayEndsOn))) {
+                $blockers[] = $this->blocker('operational_window_out_of_ay_bounds', 'Key dates', 'Registrar', 'A key date period falls outside the parent academic year dates.', 'Adjust the period dates so they stay within '.$academicYear->displayLabel().'.', 'Update the draft calendar key dates to stay within the academic year.');
+                break;
+            }
+
+            if ($administrativeStartsOn !== null && $administrativeEndsOn !== null) {
+                $outsideTerm = match ($window->window_type) {
+                    TermCalendarWindow::TypeEnrollment, TermCalendarWindow::TypeLateEnrollment => $closesOn->gt($administrativeEndsOn),
+                    TermCalendarWindow::TypeGradeEntry => $opensOn->lt($administrativeStartsOn->min($classesStartOn ?? $administrativeStartsOn)),
+                    default => $opensOn->lt($administrativeStartsOn) || $closesOn->gt($administrativeEndsOn),
+                };
+
+                if ($outsideTerm) {
+                    $blockers[] = $this->blocker('operational_window_out_of_term_bounds', 'Key dates', 'Registrar', 'A key date period falls outside the allowed term calendar bounds.', 'Keep term-phase periods within the term dates (pre-term enrollment and post-term grade entry must remain within the academic year).', 'Update the draft calendar key dates before activating.');
+                    break;
+                }
+            }
+
+            if ($window->window_type === TermCalendarWindow::TypeGradeEntry && $classesStartOn !== null && $closesOn->lt($classesStartOn)) {
+                $blockers[] = $this->blocker('grade_entry_before_classes_start', 'Key dates', 'Registrar', 'Grade entry closes before classes start.', 'Set the grade entry closing date on or after classes start.', 'Update the grade entry dates on the draft calendar.');
+                break;
+            }
+
+            $windowsByType[$window->window_type] = ['opens_on' => $opensOn, 'closes_on' => $closesOn];
+        }
+
+        if (isset($windowsByType[TermCalendarWindow::TypeEnrollment], $windowsByType[TermCalendarWindow::TypeLateEnrollment])) {
+            $enrollment = $windowsByType[TermCalendarWindow::TypeEnrollment];
+            $lateEnrollment = $windowsByType[TermCalendarWindow::TypeLateEnrollment];
+
+            if ($lateEnrollment['opens_on']->lt($enrollment['opens_on']) || $lateEnrollment['closes_on']->lt($enrollment['closes_on'])) {
+                $blockers[] = $this->blocker('enrollment_window_order_invalid', 'Key dates', 'Registrar', 'Late enrollment dates cannot precede the regular enrollment window.', 'Ensure late enrollment opens and closes on or after regular enrollment.', 'Update the enrollment and late enrollment dates.');
             }
         }
 

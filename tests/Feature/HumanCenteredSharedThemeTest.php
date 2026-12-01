@@ -180,7 +180,7 @@ class HumanCenteredSharedThemeTest extends TestCase
             ->assertSee('images/auth/admin.webp', false)
             ->assertSee('media-top', false)
             ->assertSee('Forgot password?')
-            ->assertSee('Enter your email address and we will send a password reset link if your account is eligible.')
+            ->assertSee('Enter the email address for your Servitech account. If it matches an active account, we will send a password reset link.')
             ->assertSee('Send reset link')
             ->assertSee('Back to sign in')
             ->assertSee('autocomplete="email"', false)

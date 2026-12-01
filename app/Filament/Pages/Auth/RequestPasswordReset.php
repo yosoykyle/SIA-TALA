@@ -93,6 +93,11 @@ class RequestPasswordReset extends BaseRequestPasswordReset
         $this->form->fill();
     }
 
+    public function getTitle(): string|Htmlable
+    {
+        return 'Forgot password';
+    }
+
     public function getHeading(): string|Htmlable|null
     {
         return 'Forgot password?';
@@ -100,7 +105,7 @@ class RequestPasswordReset extends BaseRequestPasswordReset
 
     public function getSubheading(): string|Htmlable|null
     {
-        return 'Enter your email address and we will send a password reset link if your account is eligible.';
+        return 'Enter the email address for your Servitech account. If it matches an active account, we will send a password reset link.';
     }
 
     protected function getEmailFormComponent(): TextInput

@@ -1176,7 +1176,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             ->assertSee($accounting->email)
             ->callMountedAction()
             ->assertHasNoActionErrors()
-            ->assertNotified('Check your email for account recovery');
+            ->assertNotified('Password reset link sent');
 
         Notification::assertSentToTimes($accounting, ResetPasswordNotification::class, 1);
         Notification::assertNotSentTo($otherUser, ResetPasswordNotification::class);
@@ -1328,7 +1328,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
         $profile->mountAction($modalForgotAction)
             ->callMountedAction()
             ->assertHasNoActionErrors()
-            ->assertNotified('Check your email for account recovery')
+            ->assertNotified('Password reset link sent')
             ->assertActionNotMounted($regenerateAction);
 
         Notification::assertSentToTimes($staff, ResetPasswordNotification::class, 1);
@@ -1349,7 +1349,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             ->assertActionVisible($modalForgotAction)
             ->callAction($modalForgotAction)
             ->assertHasNoActionErrors()
-            ->assertNotified('Check your email for account recovery')
+            ->assertNotified('Password reset link sent')
             ->assertActionNotMounted($setUpAction);
 
         Notification::assertSentToTimes($unenrolledStaff, ResetPasswordNotification::class, 1);
@@ -1377,7 +1377,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
         $disableProfile
             ->callAction($modalForgotAction)
             ->assertHasNoActionErrors()
-            ->assertNotified('Check your email for account recovery')
+            ->assertNotified('Password reset link sent')
             ->assertActionNotMounted($disableAction);
 
         Notification::assertSentToTimes($applicant, ResetPasswordNotification::class, 1);

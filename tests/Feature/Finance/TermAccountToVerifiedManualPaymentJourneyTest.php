@@ -124,9 +124,9 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
             ],
             $accounting,
             obligations: [
-                ['code' => 'ENROLLMENT', 'label' => 'Enrollment obligation', 'purpose' => 'Enrollment', 'amount' => '12000.00', 'due_at' => '2026-08-25 17:00:00', 'required_for_enrollment' => true],
-                ['code' => 'MIDTERM', 'label' => 'Midterm obligation', 'purpose' => 'TermPayment', 'amount' => '18000.00', 'due_at' => '2026-10-15 17:00:00'],
-                ['code' => 'FINAL', 'label' => 'Final obligation', 'purpose' => 'TermPayment', 'amount' => '18000.00', 'due_at' => '2026-12-01 17:00:00'],
+                ['code' => 'ENROLLMENT', 'label' => 'Enrollment obligation', 'purpose' => 'Enrollment', 'amount' => '12000.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00:00'), 'required_for_enrollment' => true],
+                ['code' => 'MIDTERM', 'label' => 'Midterm obligation', 'purpose' => 'TermPayment', 'amount' => '18000.00', 'due_at' => now()->addDays(35)->format('Y-m-d 17:00:00')],
+                ['code' => 'FINAL', 'label' => 'Final obligation', 'purpose' => 'TermPayment', 'amount' => '18000.00', 'due_at' => now()->addDays(70)->format('Y-m-d 17:00:00')],
             ],
         );
 
@@ -1325,17 +1325,18 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
     public function test_mounted_fixed_plan_dialog_shows_reviewed_charges_and_dates_and_rejects_a_newer_publication_until_reviewed(): void
     {
         [$case, $proposal, $accounting] = $this->unassessedAdvisedApplicantFixture();
+        $enrollmentDueAt = CarbonImmutable::now()->addDays(14)->setTimezone('Asia/Manila');
         $plan = app(CreateFeePlanDraft::class)->execute(
             $case->admissionApplication->program, $case->term,
             [['code' => 'FIXED', 'label' => 'Originally approved fixed charges', 'amount' => '6000.00']], $accounting,
-            [['code' => 'ENROLLMENT', 'label' => 'Reviewed enrollment payment', 'purpose' => 'Enrollment', 'amount' => '6000.00', 'due_at' => '2026-09-15 09:00:00', 'required_for_enrollment' => true]],
+            [['code' => 'ENROLLMENT', 'label' => 'Reviewed enrollment payment', 'purpose' => 'Enrollment', 'amount' => '6000.00', 'due_at' => $enrollmentDueAt->utc()->format('Y-m-d H:i:s'), 'required_for_enrollment' => true]],
         );
         $plan = app(PublishFeePlan::class)->execute($plan, $accounting, 'SYN-MOUNTED-PLAN-ORIGINAL', CarbonImmutable::parse('2026-08-20'));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($accounting)->test(ViewEnrollment::class, ['record' => $case->id])
             ->mountAction('createAssessment')
             ->assertMountedActionModalSee('Originally approved fixed charges')->assertMountedActionModalSee('PHP 6,000.00')
-            ->assertMountedActionModalSee('Reviewed enrollment payment')->assertMountedActionModalSee('Sep 15, 2026')
+            ->assertMountedActionModalSee('Reviewed enrollment payment')->assertMountedActionModalSee($enrollmentDueAt->format('M j, Y'))
             ->assertMountedActionModalSee('SYN-MOUNTED-PLAN-ORIGINAL');
         $this->assertSame($plan->id, $component->get('mountedActions.0.data.reviewed_fee_plan_id'));
         $this->assertSame($proposal->id, $component->get('mountedActions.0.data.reviewed_proposal_id'));
@@ -1369,8 +1370,8 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $component->setActionData([
             'authority_reference' => 'SYN-APPROVED-6000', 'authority_date' => '2026-08-20',
             'charges' => [$chargeKey => ['label' => 'Approved fixed charges', 'amount' => '6000.00']],
-            'enrollment_payment' => ['amount' => '1500.00', 'due_at' => '2026-08-25 17:00'],
-            'later_payments' => [['amount' => '4500.00', 'due_at' => '2026-10-15 17:00']],
+            'enrollment_payment' => ['amount' => '1500.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00')],
+            'later_payments' => [['amount' => '4500.00', 'due_at' => now()->addDays(35)->format('Y-m-d 17:00')]],
         ])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Assessment recorded');
 
         $assessment = Assessment::query()->where('enrollment_id', $case->id)->sole();
@@ -1421,7 +1422,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $component->setActionData([
             'authority_reference' => 'SYN-ZERO-FORM', 'authority_date' => '2026-08-20',
             'charges' => [$chargeKey => ['label' => 'Authorized zero charges', 'amount' => '0.00']],
-            'enrollment_payment' => ['amount' => '0.00', 'due_at' => '2026-08-25 17:00'],
+            'enrollment_payment' => ['amount' => '0.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00')],
         ])->callMountedAction()->assertHasActionErrors(['no_payment_required_authority_reference' => 'required']);
         $this->assertSame(0, Assessment::query()->where('enrollment_id', $case->id)->count());
 
@@ -1431,7 +1432,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $component->setActionData([
             'authority_reference' => 'SYN-STALE-FORM', 'authority_date' => '2026-08-20',
             'charges' => [$chargeKey => ['label' => 'Approved exact charges', 'amount' => '6000.00']],
-            'enrollment_payment' => ['amount' => '6000.00', 'due_at' => '2026-08-25 17:00'],
+            'enrollment_payment' => ['amount' => '6000.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00')],
         ]);
         $replacement = Section::factory()->for($section->termOffering, 'termOffering')->create(['state' => Section::StateOpen, 'capacity' => 2]);
         PublishedTimetableMeeting::factory()->for($proposal->timetableVersion, 'timetableVersion')->create(['section_id' => $replacement->id]);
@@ -1471,8 +1472,8 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
             ],
             $accounting,
             [
-                ['code' => 'ENROLLMENT', 'label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'amount' => '1500.00', 'due_at' => '2026-08-25 17:00:00', 'required_for_enrollment' => true],
-                ['code' => 'LATER-1', 'label' => 'Midterm payment', 'purpose' => 'TermPayment', 'amount' => '4500.00', 'due_at' => '2026-10-15 17:00:00', 'required_for_enrollment' => false],
+                ['code' => 'ENROLLMENT', 'label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'amount' => '1500.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00:00'), 'required_for_enrollment' => true],
+                ['code' => 'LATER-1', 'label' => 'Midterm payment', 'purpose' => 'TermPayment', 'amount' => '4500.00', 'due_at' => now()->addDays(35)->format('Y-m-d 17:00:00'), 'required_for_enrollment' => false],
             ],
         );
         app(PublishFeePlan::class)->execute($plan, $accounting, 'SYN-PREFILL-PLAN', CarbonImmutable::parse('2026-08-20'));
@@ -1914,7 +1915,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $page = Livewire::actingAs($fixture['accounting'])->test(ViewEnrollment::class, ['record' => $fixture['account']->enrollment_id])
             ->mountAction('reversePaymentPosting')->assertMountedActionModalSee(['Record refund reversal', 'Keep payment unchanged']);
         $data = ['authority_reference' => 'SYN-REFUND-AUTH', 'safe_reason' => 'Completed external refund.', 'external_refund_reference' => 'SYN-EXT-REFUND-1',
-            'refund_amount' => '1000.00', 'refunded_at' => now()->subMinute()->toDateTimeString()];
+            'refund_amount' => '1000.00', 'refunded_at' => now()->subMinute()->setTimezone('Asia/Manila')->format('Y-m-d H:i:s')];
         $page->setActionData($data + ['payment_id' => $foreignPayment->id])->callMountedAction()->assertHasActionErrors(['payment_id']);
         $this->assertSame(0, Payment::query()->where('state', Payment::StateReversal)->where('term_account_id', $fixture['account']->id)->count());
 

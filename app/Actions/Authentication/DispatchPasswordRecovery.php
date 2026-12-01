@@ -183,8 +183,8 @@ final class DispatchPasswordRecovery
     public function guestSentNotification(): Notification
     {
         return Notification::make()
-            ->title('Check your email for account recovery')
-            ->body('If an account can use this workspace, a recovery link will be requested. If no link arrives, try again later or contact official support.')
+            ->title('Password reset request received')
+            ->body("If an active account matches that email address, we'll send a password reset link. Check your spam folder, or try again later or contact support if nothing arrives.")
             ->success();
     }
 
@@ -194,7 +194,7 @@ final class DispatchPasswordRecovery
     public function authenticatedSentNotification(string $email): Notification
     {
         return Notification::make()
-            ->title('Check your email for account recovery')
+            ->title('Password reset link sent')
             ->body("We sent a password reset link to {$email}. You will stay signed in here until you open that link and set a new password.")
             ->success();
     }
@@ -205,8 +205,8 @@ final class DispatchPasswordRecovery
     public function unavailableNotification(): Notification
     {
         return Notification::make()
-            ->title('Account recovery is temporarily unavailable')
-            ->body('Your details have been kept. Try again later or contact official support if recovery remains unavailable.')
+            ->title('Password reset is temporarily unavailable')
+            ->body('Your details have been kept. Try again later or contact support if the problem continues.')
             ->danger()
             ->persistent();
     }
@@ -220,7 +220,7 @@ final class DispatchPasswordRecovery
 
         return Notification::make()
             ->title('Please wait before requesting another link')
-            ->body("Too many password recovery requests. Wait {$seconds} seconds before requesting another reset link.")
+            ->body("Too many password reset requests. Wait {$seconds} seconds before requesting another password reset link.")
             ->danger();
     }
 }

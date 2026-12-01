@@ -364,7 +364,10 @@ class Issue58TermPlanningResourceContextTest extends TestCase
     {
         $this->registrar();
         $term = Term::factory()->create(['default_max_units' => 16]);
-        $load = FacultyTermLoadOverride::factory()->for($term)->create(['default_max_units_snapshot' => 14]);
+        $load = FacultyTermLoadOverride::factory()->for($term)->create([
+            'default_max_units_snapshot' => 14,
+            'approved_overload_units' => 3,
+        ]);
 
         Livewire::withQueryParams(['termId' => $term->id])->test(EditFacultyTermLoadOverride::class, ['record' => $load->id])
             ->assertSuccessful()
@@ -373,6 +376,62 @@ class Issue58TermPlanningResourceContextTest extends TestCase
             ->assertSee('Approval memo or reference')
             ->assertSee('Active exception')
             ->assertSee(FacultyTermLoadOverrideResource::getUrl('view', ['record' => $load, 'termId' => $term->id]));
+    }
+
+    public function test_load_exception_requires_authority_memo_only_when_overload_units_exceed_zero(): void
+    {
+        $this->registrar();
+        $term = Term::factory()->create(['default_max_units' => 24]);
+        $facultyWithoutOverload = User::factory()->create(['status' => User::StatusActive]);
+        $facultyWithoutOverload->assignRole(User::StaffRoleFaculty);
+        $facultyWithOverload = User::factory()->create(['status' => User::StatusActive]);
+        $facultyWithOverload->assignRole(User::StaffRoleFaculty);
+
+        Livewire::withQueryParams(['termId' => $term->id])
+            ->test(CreateFacultyTermLoadOverride::class)
+            ->assertSee('Recorded automatically by')
+            ->assertFormFieldHidden('authority')
+            ->fillForm([
+                'faculty_user_id' => $facultyWithoutOverload->id,
+                'approved_overload_units' => 0,
+                'reason' => 'Reduced schedule without additional overload units.',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $zeroOverload = FacultyTermLoadOverride::query()
+            ->where('term_id', $term->id)
+            ->where('faculty_user_id', $facultyWithoutOverload->id)
+            ->firstOrFail();
+        $this->assertNull($zeroOverload->authority);
+
+        Livewire::withQueryParams(['termId' => $term->id])
+            ->test(CreateFacultyTermLoadOverride::class)
+            ->fillForm([
+                'faculty_user_id' => $facultyWithOverload->id,
+                'approved_overload_units' => 3,
+                'authority' => '',
+                'reason' => 'Approved 3-unit overload for capstone section.',
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['authority' => 'required']);
+
+        Livewire::withQueryParams(['termId' => $term->id])
+            ->test(CreateFacultyTermLoadOverride::class)
+            ->fillForm([
+                'faculty_user_id' => $facultyWithOverload->id,
+                'approved_overload_units' => 3,
+                'authority' => 'Dean Memo 2026-14',
+                'reason' => 'Approved 3-unit overload for capstone section.',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $withOverload = FacultyTermLoadOverride::query()
+            ->where('term_id', $term->id)
+            ->where('faculty_user_id', $facultyWithOverload->id)
+            ->firstOrFail();
+        $this->assertSame('Dean Memo 2026-14', $withOverload->authority);
     }
 
     public function test_load_exception_detail_explains_inactive_effect_and_keeps_exact_term_navigation(): void

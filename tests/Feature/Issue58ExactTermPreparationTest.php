@@ -143,6 +143,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
     public function test_deadline_after_activation_is_shared_by_requests_and_faculty_without_mutating_core(): void
     {
+        $this->travelTo(Carbon::parse('2026-10-09 09:00:00', 'Asia/Manila'));
         Mail::fake();
         $actor = $this->staff();
         $faculty = $this->staff(User::StaffRoleFaculty);
@@ -160,6 +161,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
     public function test_deadline_correction_requires_reason_rejects_stale_input_and_retains_records(): void
     {
+        $this->travelTo(Carbon::parse('2026-10-09 09:00:00', 'Asia/Manila'));
         $actor = $this->staff();
         $package = app(ActivateTermCalendarPackage::class)->execute($this->core(), $actor);
         $action = app(RecordFacultyAvailabilityDeadline::class);

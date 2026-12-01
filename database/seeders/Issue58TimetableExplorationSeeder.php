@@ -32,6 +32,7 @@ use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -185,7 +186,8 @@ class Issue58TimetableExplorationSeeder extends Seeder
             $package = app(ActivateTermCalendarPackage::class)->execute($package, $registrar);
         }
         if ($withWindows) {
-            app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, '2026-10-31 17:00:00', $prefix.'-FACULTY-DEADLINE', null, 0);
+            $deadlineUtc = DisplayDate::today()->addDays(14)->setTime(17, 0)->utc()->format('Y-m-d H:i:s');
+            app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, $deadlineUtc, $prefix.'-FACULTY-DEADLINE', null, 0);
         }
 
         $term->refresh();

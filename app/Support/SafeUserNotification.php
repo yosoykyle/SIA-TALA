@@ -7,9 +7,13 @@ namespace App\Support;
 use DomainException;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Drawer\Utils;
+use Livewire\Livewire;
 use RuntimeException;
 use Throwable;
+use WeakMap;
 
 final class SafeUserNotification
 {
@@ -19,14 +23,30 @@ final class SafeUserNotification
 
     public const ValidationErrorBody = 'Fix the highlighted fields and try again.';
 
+    /** @var WeakMap<ValidationException, true>|null */
+    private static ?WeakMap $reportedExceptions = null;
+
+    /** @var WeakMap<ValidationException, true>|null */
+    private static ?WeakMap $notifiedExceptions = null;
+
     /**
-     * Send a reusable general validation toast when inline input errors are already displayed.
+     * Send a reusable general validation toast when inline input errors or summary alerts are displayed.
      */
     public static function sendValidationError(
         string $title = self::ValidationErrorTitle,
         string $body = self::ValidationErrorBody,
-        bool $persistent = false,
+        bool $persistent = true,
+        ?ValidationException $exception = null,
     ): void {
+        if ($exception !== null) {
+            self::$notifiedExceptions ??= new WeakMap;
+            self::$notifiedExceptions[$exception] = true;
+
+            if ($body === self::ValidationErrorBody) {
+                $body = self::formatValidationErrors($exception);
+            }
+        }
+
         $notification = Notification::make()
             ->title($title)
             ->body($body)
@@ -37,6 +57,143 @@ final class SafeUserNotification
         }
 
         $notification->send();
+    }
+
+    /**
+     * Format one or more validation messages into a concise multi-error summary string.
+     */
+    public static function formatValidationErrors(ValidationException $exception, int $maxItems = 3): string
+    {
+        $messages = collect($exception->errors())
+            ->flatten()
+            ->map(static fn (mixed $message): string => trim((string) $message))
+            ->filter(static fn (string $message): bool => $message !== '')
+            ->unique()
+            ->values();
+
+        if ($messages->isEmpty()) {
+            return self::ValidationErrorBody;
+        }
+
+        if ($messages->count() === 1) {
+            return (string) $messages->first();
+        }
+
+        $preview = $messages->take($maxItems)->implode(' · ');
+        $remaining = $messages->count() - $maxItems;
+        $suffix = $remaining > 0 ? " (+{$remaining} more)" : '';
+
+        return "{$messages->count()} issues to fix: {$preview}{$suffix}";
+    }
+
+    /**
+     * Extract structured validation error items suitable for in-form and in-modal summary banners.
+     *
+     * @return list<array{key: string, label: string, message: string}>
+     */
+    public static function extractValidationErrorItems(ValidationException $exception): array
+    {
+        $items = [];
+        $seen = [];
+
+        foreach ($exception->errors() as $key => $messages) {
+            $stringKey = (string) $key;
+            $label = self::humanizeValidationKey($stringKey);
+
+            foreach ((array) $messages as $rawMessage) {
+                $message = trim((string) $rawMessage);
+                if ($message === '') {
+                    continue;
+                }
+
+                $dedupeKey = $stringKey."\0".$message;
+                if (isset($seen[$dedupeKey])) {
+                    continue;
+                }
+
+                $seen[$dedupeKey] = true;
+                $items[] = [
+                    'key' => $stringKey,
+                    'label' => $label,
+                    'message' => $message,
+                ];
+            }
+        }
+
+        return $items;
+    }
+
+    /**
+     * Report a Livewire/Filament validation failure to the active view summary and surface orphan action keys.
+     */
+    public static function reportValidationException(ValidationException $exception, ?object $component = null): void
+    {
+        self::$reportedExceptions ??= new WeakMap;
+
+        if (self::$reportedExceptions->offsetExists($exception)) {
+            return;
+        }
+
+        self::$reportedExceptions[$exception] = true;
+
+        $items = self::extractValidationErrorItems($exception);
+
+        if ($items === []) {
+            return;
+        }
+
+        $current = class_exists(Livewire::class) ? Livewire::current() : null;
+        $target = $component ?? (is_object($current) ? $current : null);
+        $hasOrphanKeys = collect($items)->contains(
+            static fn (array $item): bool => self::isOrphanValidationKey($item['key'], $target),
+        );
+
+        if ($target !== null && method_exists($target, 'dispatch')) {
+            $target->dispatch(
+                'tala-validation-errors',
+                livewireId: method_exists($target, 'getId') ? $target->getId() : null,
+                errors: $items,
+                count: count($items),
+                hasOrphanKeys: $hasOrphanKeys,
+            );
+        }
+
+        self::$notifiedExceptions ??= new WeakMap;
+
+        if (($hasOrphanKeys || $target === null) && ! self::$notifiedExceptions->offsetExists($exception)) {
+            $count = count($items);
+            $title = $count === 1 ? 'Check the highlighted issue' : "Please fix {$count} issues before continuing";
+
+            self::sendValidationError(
+                title: $title,
+                exception: $exception,
+            );
+        }
+    }
+
+    public static function isOrphanValidationKey(string $key, ?object $component = null): bool
+    {
+        if ($component === null) {
+            return true;
+        }
+
+        if (property_exists($component, 'mountedActions') && is_array($component->mountedActions) && $component->mountedActions !== []) {
+            return ! str_starts_with($key, 'mountedActions.')
+                && ! str_starts_with($key, 'mountedTableActions.');
+        }
+
+        return ! Utils::hasProperty($component, $key);
+    }
+
+    private static function humanizeValidationKey(string $key): string
+    {
+        $stripped = preg_replace('/^(?:mountedActions|mountedTableActions)\.\d+\.data\.|^data\.|^form\./', '', $key) ?? $key;
+        $withoutIndices = preg_replace('/\.(?:[0-9]+|[0-9a-f]{8}-[0-9a-f-]{27,})(?=\.|$)/i', '', $stripped) ?? $stripped;
+        $segment = Str::afterLast($withoutIndices, '.');
+        $segment = preg_replace('/_id$/', '', $segment) ?? $segment;
+        $headline = trim(Str::headline($segment));
+
+        return $headline !== '' ? $headline : 'Form issue';
     }
 
     /**

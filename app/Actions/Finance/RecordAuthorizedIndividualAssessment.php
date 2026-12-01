@@ -12,6 +12,7 @@ use App\Models\RegistrationProposalVersion;
 use App\Models\Term;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +38,12 @@ class RecordAuthorizedIndividualAssessment
         }
         if (! in_array($category, Assessment::IndividualCategories, true) || blank($authorityReference) || $charges === [] || $obligations === []) {
             throw ValidationException::withMessages(['assessment' => 'Exact authority and fixed charges are required.']);
+        }
+        $parsedAuthorityDate = DisplayDate::parseDate($authorityDate);
+        if ($parsedAuthorityDate !== null && $parsedAuthorityDate->greaterThan(DisplayDate::today())) {
+            throw ValidationException::withMessages([
+                'authority_date' => 'External approval date cannot be in the future.',
+            ]);
         }
         Validator::make(['charges' => $charges, 'obligations' => $obligations], [
             'charges' => ['required', 'array', 'min:1'], 'charges.*.code' => ['required', 'string', 'max:255', 'distinct'],
@@ -69,10 +76,23 @@ class RecordAuthorizedIndividualAssessment
 
             return $row;
         })->values()->all();
-        $normalizedObligations = collect($obligations)->map(function (array $obligation, int $index): array {
+        $todayUtc = DisplayDate::startOfDisplayDayUtc(DisplayDate::today());
+        $previousDueAt = null;
+        $normalizedObligations = collect($obligations)->map(function (array $obligation, int $index) use ($todayUtc, &$previousDueAt): array {
             if (blank($obligation['code']) || blank($obligation['label']) || blank($obligation['purpose']) || blank($obligation['due_at']) || (float) $obligation['amount'] < 0) {
                 throw ValidationException::withMessages(['obligations' => 'Each obligation requires an exact purpose, due time, and amount.']);
             }
+            $dueAt = DisplayDate::parseStoredDateTimeUtc((string) $obligation['due_at']);
+            if ($dueAt === null) {
+                throw ValidationException::withMessages(['obligations' => 'Each obligation requires a valid due date and time.']);
+            }
+            if ($todayUtc !== null && $dueAt->lt($todayUtc)) {
+                throw ValidationException::withMessages(['obligations' => 'Payment due dates cannot be in the past.']);
+            }
+            if ($previousDueAt !== null && $dueAt->lt($previousDueAt)) {
+                throw ValidationException::withMessages(['obligations' => 'Payment due dates must stay in chronological order.']);
+            }
+            $previousDueAt = $dueAt;
 
             return ['sequence' => $index + 1, 'code' => $obligation['code'], 'label' => $obligation['label'], 'purpose' => $obligation['purpose'], 'amount' => $this->money->normalize($obligation['amount']), 'due_at' => $obligation['due_at'], 'required_for_enrollment' => (bool) ($obligation['required_for_enrollment'] ?? false)];
         })->values()->all();

@@ -7,6 +7,7 @@ use App\Models\EnrollmentException;
 use App\Models\RegistrationProposalVersion;
 use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -28,11 +29,15 @@ class RecordGraduatingOverloadAuthority
             throw new AuthorizationException('Only authorized Registrar staff may record an external graduating-overload authority.');
         }
 
+        $today = DisplayDate::todayString();
+
         $validated = Validator::make($data, [
             'authority_reference' => ['required', 'string', 'max:255'],
-            'authority_date' => ['required', 'date', 'before_or_equal:today'],
+            'authority_date' => ['required', 'date', "before_or_equal:{$today}"],
             'evidence_reference' => ['sometimes', 'nullable', 'string', 'max:255'],
             'reason' => ['sometimes', 'nullable', 'string', 'max:1000'],
+        ], [
+            'authority_date.before_or_equal' => 'External approval date cannot be in the future.',
         ])->validate();
 
         return DB::transaction(function () use ($proposal, $actor, $validated): EnrollmentException {

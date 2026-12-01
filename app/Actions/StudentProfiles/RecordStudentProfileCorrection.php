@@ -5,6 +5,7 @@ namespace App\Actions\StudentProfiles;
 use App\Models\StudentProfile;
 use App\Models\StudentProfileEvent;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -34,17 +35,21 @@ class RecordStudentProfileCorrection
             ]);
         }
 
+        $today = DisplayDate::todayString();
+
         $validated = Validator::make($facts, [
             'first_name' => ['sometimes', 'required', 'string', 'max:255'],
             'middle_name' => ['sometimes', 'nullable', 'string', 'max:255'],
             'last_name' => ['sometimes', 'required', 'string', 'max:255'],
-            'birth_date' => ['sometimes', 'nullable', 'date', 'before:today'],
+            'birth_date' => ['sometimes', 'nullable', 'date', "before_or_equal:{$today}"],
             'prior_identifier' => ['sometimes', 'nullable', 'string', 'max:255'],
             'email' => ['sometimes', 'nullable', 'email', 'max:255'],
             'phone' => ['sometimes', 'nullable', 'string', 'max:255'],
             'address' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'entry_term_id' => ['sometimes', 'nullable', 'integer', 'exists:terms,id'],
             'entry_academic_year_id' => ['sometimes', 'nullable', 'integer', 'exists:academic_years,id'],
+        ], [
+            'birth_date.before_or_equal' => 'Birth date cannot be in the future.',
         ])->validate();
 
         if ($validated === [] || blank($reason)) {

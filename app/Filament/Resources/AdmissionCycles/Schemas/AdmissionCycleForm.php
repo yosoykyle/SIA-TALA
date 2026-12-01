@@ -8,6 +8,7 @@ use App\Models\AdmissionCycle;
 use App\Models\CurriculumVersion;
 use App\Models\Program;
 use App\Models\Term;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
@@ -135,6 +136,8 @@ class AdmissionCycleForm
                                     ->prefixIcon('heroicon-o-calendar-days')
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('opens_at', 'Applications open', allowUnchangedOrAlreadyStartedOnEdit: true)])
                                     ->required()
                                     ->helperText('When applicants can start and submit applications.'),
                                 DateTimePicker::make('closes_at')
@@ -147,6 +150,8 @@ class AdmissionCycleForm
                                     ])
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('closes_at', 'New applications close')])
                                     ->required()
                                     ->helperText('Stops new applicants from starting or submitting an application.'),
                                 DateTimePicker::make('correction_closes_at')
@@ -159,6 +164,8 @@ class AdmissionCycleForm
                                     ])
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('correction_closes_at', 'Correction request deadline')])
                                     ->required()
                                     ->helperText('Last date the Registrar can request corrections on submitted applications.'),
                             ])
@@ -186,6 +193,8 @@ class AdmissionCycleForm
                                     ])
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('requirements_due_at', 'Physical papers due')])
                                     ->required()
                                     ->helperText('Deadline for admitted applicants to submit physical papers.'),
                                 DateTimePicker::make('payment_due_at')
@@ -200,6 +209,8 @@ class AdmissionCycleForm
                                     ])
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('payment_due_at', 'Enrollment payment due')])
                                     ->required()
                                     ->helperText('Deadline for cleared applicants to complete enrollment payment.'),
                                 DateTimePicker::make('period_ends_at')
@@ -212,6 +223,8 @@ class AdmissionCycleForm
                                     ])
                                     ->timezone('Asia/Manila')
                                     ->seconds(true)
+                                    ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
+                                    ->rules([self::cycleMinimumDateRule('period_ends_at', 'Final admission cutoff')])
                                     ->required()
                                     ->helperText('After this date, all unfinished applications are permanently closed.'),
                             ])
@@ -456,5 +469,49 @@ class AdmissionCycleForm
         }
 
         return $cycle;
+    }
+
+    private static function isDraftOrNewCycle(?AdmissionCycle $record): bool
+    {
+        return ! $record instanceof AdmissionCycle || $record->state === AdmissionCycle::StateDraft;
+    }
+
+    private static function cycleMinimumDateRule(
+        string $field,
+        string $label,
+        bool $allowUnchangedOrAlreadyStartedOnEdit = false,
+    ): Closure {
+        return function (?AdmissionCycle $record) use ($field, $label, $allowUnchangedOrAlreadyStartedOnEdit): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($record, $field, $label, $allowUnchangedOrAlreadyStartedOnEdit): void {
+                if (blank($value)) {
+                    return;
+                }
+
+                $chosen = DisplayDate::parseDisplayDateTime((string) $value);
+                if ($chosen === null) {
+                    return;
+                }
+
+                $today = DisplayDate::today();
+
+                if (! self::isDraftOrNewCycle($record)) {
+                    $existing = $record?->{$field};
+                    $existingUtc = $existing !== null ? CarbonImmutable::instance($existing)->utc() : null;
+                    $unchanged = $existingUtc !== null && $chosen->utc()->equalTo($existingUtc);
+
+                    if ($allowUnchangedOrAlreadyStartedOnEdit) {
+                        if ($unchanged || ($existingUtc !== null && $existingUtc->lessThanOrEqualTo(CarbonImmutable::now('UTC')))) {
+                            return;
+                        }
+                    } elseif ($unchanged) {
+                        return;
+                    }
+                }
+
+                if ($chosen->lt($today)) {
+                    $fail("{$label} cannot be in the past (before {$today->format('M j, Y')}).");
+                }
+            };
+        };
     }
 }

@@ -175,6 +175,55 @@ final class TAL82CAcademicCalendarWindowTest extends TestCase
         $this->assertFalse(Gate::forUser($academicHead)->allows('update', $window->fresh()));
     }
 
+    public function test_academic_calendar_window_is_hidden_from_navigation_and_allows_optional_authority(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $term = Term::factory()->create();
+
+        $this->actingAs($registrar);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $this->assertFalse(AcademicCalendarWindowResource::shouldRegisterNavigation());
+        $this->assertTrue(AcademicCalendarWindowResource::canAccess());
+
+        Livewire::actingAs($registrar)
+            ->test(CreateAcademicCalendarWindow::class)
+            ->assertSee('Recorded automatically by')
+            ->assertSee($registrar->name)
+            ->fillForm([
+                'term_id' => $term->id,
+                'process_key' => CalendarEvent::ProcessGradeEncoding,
+                'start_at' => '2026-10-01 08:00:00',
+                'end_at' => '2026-10-07 17:00:00',
+                'state' => CalendarEvent::StateActive,
+                'authority' => '',
+            ])
+            ->call('create')
+            ->assertHasNoFormErrors();
+
+        $window = CalendarEvent::query()->sole();
+        $this->assertStringContainsString($registrar->name, $window->authority);
+    }
+
+    public function test_academic_calendar_window_validates_closing_after_opening_with_friendly_message(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $term = Term::factory()->create();
+
+        Livewire::actingAs($registrar)
+            ->test(CreateAcademicCalendarWindow::class)
+            ->fillForm([
+                'term_id' => $term->id,
+                'process_key' => CalendarEvent::ProcessGradeEncoding,
+                'start_at' => '2026-10-07 17:00:00',
+                'end_at' => '2026-10-07 08:00:00',
+                'state' => CalendarEvent::StateActive,
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['end_at' => 'after'])
+            ->assertSee('Closing date and time must be after the opening date and time.');
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      */

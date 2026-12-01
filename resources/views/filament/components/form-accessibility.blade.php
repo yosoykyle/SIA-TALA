@@ -12,7 +12,7 @@
         pendingFocus: null,
         owned: new Map(),
         init() {
-            this.content = this.$el.closest('.fi-main');
+            this.content = this.$el.closest('.fi-main, .fi-simple-main, .tala-auth-main') || this.$el.parentElement;
             if (! this.content) return;
             this.observer = new MutationObserver((changes) => {
                 if (changes.some((change) => ! this.$el.contains(change.target))) this.schedule();
@@ -25,6 +25,9 @@
         },
         component(control) {
             return control.closest('[wire\\:id]');
+        },
+        prefersReducedMotion() {
+            return window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches ?? false;
         },
         release(control, owned) {
             const descriptions = (control.getAttribute('aria-describedby') || '').split(/\s+/).filter((id) => id && (! owned.description || id !== owned.errorId));
@@ -76,15 +79,42 @@
                 return;
             }
             const control = invalid.find((node) => this.component(node)?.getAttribute('wire:id') === this.pendingFocus.livewireId);
-            if (! control) return;
+            const fallbackError = ! control
+                ? Array.from(document.querySelectorAll(`[wire\\:id='${this.pendingFocus.livewireId}'] [data-validation-error]`)).find((node) => node.textContent.trim())
+                : null;
+            const targetWrapper = (control || fallbackError)?.closest('[data-field-wrapper]');
+            if (! control && ! targetWrapper) return;
             this.pendingFocus = null;
-            control.focus({ preventScroll: true });
+            if (targetWrapper) {
+                let ancestor = targetWrapper;
+                while (ancestor) {
+                    ancestor.dispatchEvent(new CustomEvent('expand'));
+                    ancestor = ancestor.parentNode;
+                }
+                window.requestAnimationFrame(() => {
+                    targetWrapper.scrollIntoView({
+                        behavior: this.prefersReducedMotion() ? 'auto' : 'smooth',
+                        block: 'center',
+                        inline: 'nearest',
+                    });
+                    if (control) {
+                        control.focus({ preventScroll: true });
+                    } else {
+                        const firstControl = Array.from(targetWrapper.querySelectorAll('.fi-select-input-btn, input:not([type=hidden]), select, textarea, [role=switch], button:not([disabled])')).find((node) => this.visible(node));
+                        firstControl?.focus({ preventScroll: true });
+                    }
+                });
+            } else if (control) {
+                control.focus({ preventScroll: true });
+            }
             this.announcement = 'Please correct the highlighted fields.';
         },
         validationFailed(event) {
             const livewireId = event.detail?.livewireId;
             if (! livewireId || ! this.content) return;
-            if (! Array.from(this.content.querySelectorAll('[wire\\:id]')).some((node) => node.getAttribute('wire:id') === livewireId)) return;
+            const matchesComponent = this.content.closest(`[wire\\:id='${livewireId}']`) !== null
+                || Array.from(this.content.querySelectorAll('[wire\\:id]')).some((node) => node.getAttribute('wire:id') === livewireId);
+            if (! matchesComponent) return;
             clearTimeout(this.focusTimer);
             this.announcement = '';
             this.pendingFocus = { livewireId, after: Date.now() + 250, until: Date.now() + 1500 };

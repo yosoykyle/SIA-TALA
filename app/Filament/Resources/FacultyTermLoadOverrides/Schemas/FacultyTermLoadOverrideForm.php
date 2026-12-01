@@ -15,6 +15,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Unique;
@@ -76,6 +77,7 @@ class FacultyTermLoadOverrideForm
                                 ->minValue(0)
                                 ->step('0.25')
                                 ->default(0)
+                                ->live()
                                 ->required(),
                             Toggle::make('is_active')
                                 ->label('Active exception')
@@ -89,15 +91,19 @@ class FacultyTermLoadOverrideForm
                             ->schema([
                                 TextInput::make('authority')
                                     ->label('Approval memo or reference')
-                                    ->placeholder('e.g., Memo 2026-014 or approving office')
-                                    ->helperText('Name the approving person, office, or reference document.')
+                                    ->placeholder('e.g., Memo 2026-014 or Dean approval')
+                                    ->helperText('Required when approving overload units above the base limit.')
                                     ->maxLength(255)
-                                    ->required(),
+                                    ->visible(fn (Get $get): bool => (float) ($get('approved_overload_units') ?? 0) > 0)
+                                    ->required(fn (Get $get): bool => (float) ($get('approved_overload_units') ?? 0) > 0)
+                                    ->dehydrateStateUsing(fn (?string $state, Get $get): ?string => (float) ($get('approved_overload_units') ?? 0) > 0 && filled($state) ? trim($state) : null),
                                 Textarea::make('reason')
                                     ->label('Reason')
                                     ->required()
                                     ->rows(3)
                                     ->maxLength(2000)
+                                    ->columnSpanFull(),
+                                SchemaView::make('filament.components.auto-attribution-strip')
                                     ->columnSpanFull(),
                             ])
                             ->columns(1)

@@ -176,6 +176,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
                 'TermClassProposal',
                 'TermPlanningWorkbench',
                 'TermResource',
+                'AcademicCalendarWindowResource',
                 'TermOfferingResource',
                 'SectionResource',
                 'SectionMeetingResource',

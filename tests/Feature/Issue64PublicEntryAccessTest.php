@@ -187,8 +187,8 @@ class Issue64PublicEntryAccessTest extends TestCase
                 ->assertHasNoErrors()
                 ->assertSet('data.email', null)
                 ->assertNotified(FilamentNotification::make()
-                    ->title('Check your email for account recovery')
-                    ->body('If an account can use this workspace, a recovery link will be requested. If no link arrives, try again later or contact official support.')
+                    ->title('Password reset request received')
+                    ->body("If an active account matches that email address, we'll send a password reset link. Check your spam folder, or try again later or contact support if nothing arrives.")
                     ->success());
         }
 
@@ -223,7 +223,7 @@ class Issue64PublicEntryAccessTest extends TestCase
         Livewire::test(RequestPasswordReset::class)
             ->set('data.email', $user->email)->call('request')
             ->assertHasNoErrors()->assertSet('data.email', null)
-            ->assertNotified('Check your email for account recovery');
+            ->assertNotified('Password reset request received');
 
         Notification::assertSentToTimes($user, ResetPasswordNotification::class, 1);
         $notification = Notification::sent($user, ResetPasswordNotification::class)->sole();
@@ -269,7 +269,7 @@ class Issue64PublicEntryAccessTest extends TestCase
         Livewire::test(RequestPasswordReset::class)
             ->set('data.email', $user->email)->call('request')
             ->assertHasNoErrors()->assertSet('data.email', null)
-            ->assertNotified('Check your email for account recovery');
+            ->assertNotified('Password reset request received');
         Notification::assertNothingSent();
         $token = Password::broker()->createToken($user);
 
@@ -328,13 +328,13 @@ class Issue64PublicEntryAccessTest extends TestCase
             ->call('request')
             ->assertHasNoErrors()
             ->assertSet('data.email', $user->email)
-            ->assertNotified('Account recovery is temporarily unavailable');
+            ->assertNotified('Password reset is temporarily unavailable');
 
         $this->travel(61)->seconds();
         $component->call('request')
             ->assertHasNoErrors()
             ->assertSet('data.email', null)
-            ->assertNotified('Check your email for account recovery');
+            ->assertNotified('Password reset request received');
         $this->travelBack();
         $this->assertNull($user->fresh()->disabled_at);
     }
@@ -578,7 +578,7 @@ class Issue64PublicEntryAccessTest extends TestCase
             ->set('data.email', $user->email)
             ->call('request')
             ->assertHasNoErrors()
-            ->assertNotified('Check your email for account recovery');
+            ->assertNotified('Password reset request received');
     }
 
     public function test_an_applicant_who_already_applied_this_cycle_views_it_instead_of_applying_again(): void

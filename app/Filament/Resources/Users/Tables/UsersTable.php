@@ -17,6 +17,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
@@ -426,6 +427,8 @@ class UsersTable
                     ->multiple()
                     ->required()
                     ->helperText('Select one or more workspaces this staff member is approved to access.'),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Invited automatically by']),
             ])
             ->action(function (array $data, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -532,6 +535,7 @@ class UsersTable
                     ->email()
                     ->required()
                     ->maxLength(255),
+                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -597,6 +601,7 @@ class UsersTable
                     ->placeholder('e.g., Entered wrong email address or invitation no longer needed')
                     ->rows(2)
                     ->maxLength(500),
+                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -746,7 +751,13 @@ class UsersTable
                     ->placeholder('State why this sign-in email replacement is being requested (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for this change.',
+                        'min' => 'Enter at least 10 characters explaining why this change is needed.',
+                    ])
                     ->rows(3)
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
                     ->columnSpanFull(),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
@@ -859,12 +870,25 @@ class UsersTable
                     ->placeholder('State why these account details or roles are changing (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for this change.',
+                        'min' => 'Enter at least 10 characters explaining why this change is needed.',
+                    ])
                     ->rows(3)
                     ->columnSpanFull(),
-                TextInput::make('authority')
-                    ->label('Reference (optional)')
-                    ->placeholder('Optional memo, ticket, or approval note')
-                    ->maxLength(255)
+                Section::make('Optional reference')
+                    ->description('Add a ticket or directive note only if needed.')
+                    ->collapsible()
+                    ->collapsed()
+                    ->compact()
+                    ->schema([
+                        TextInput::make('authority')
+                            ->label('Reference (optional)')
+                            ->placeholder('Optional memo, ticket, or approval note')
+                            ->maxLength(255),
+                    ])
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
                     ->columnSpanFull(),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
@@ -1006,7 +1030,12 @@ class UsersTable
                     ->placeholder('State why Staff MFA is being reset (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for resetting MFA.',
+                        'min' => 'Enter at least 10 characters explaining why MFA is being reset.',
+                    ])
                     ->rows(3),
+                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -1068,12 +1097,25 @@ class UsersTable
                     ->placeholder('State why this account is being disabled (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for disabling this account.',
+                        'min' => 'Enter at least 10 characters explaining why this account is being disabled.',
+                    ])
                     ->rows(3)
                     ->columnSpanFull(),
-                TextInput::make('authority')
-                    ->label('Reference (optional)')
-                    ->placeholder('Optional memo, ticket, or approval note')
-                    ->maxLength(255)
+                Section::make('Optional reference')
+                    ->description('Add a ticket or directive note only if needed.')
+                    ->collapsible()
+                    ->collapsed()
+                    ->compact()
+                    ->schema([
+                        TextInput::make('authority')
+                            ->label('Reference (optional)')
+                            ->placeholder('Optional memo, ticket, or approval note')
+                            ->maxLength(255),
+                    ])
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
                     ->columnSpanFull(),
             ])
             ->requiresConfirmation()
@@ -1135,12 +1177,25 @@ class UsersTable
                     ->placeholder('State why this account is being reactivated (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for reactivating this account.',
+                        'min' => 'Enter at least 10 characters explaining why this account is being reactivated.',
+                    ])
                     ->rows(3)
                     ->columnSpanFull(),
-                TextInput::make('authority')
-                    ->label('Reference (optional)')
-                    ->placeholder('Optional memo, ticket, or approval note')
-                    ->maxLength(255)
+                Section::make('Optional reference')
+                    ->description('Add a ticket or directive note only if needed.')
+                    ->collapsible()
+                    ->collapsed()
+                    ->compact()
+                    ->schema([
+                        TextInput::make('authority')
+                            ->label('Reference (optional)')
+                            ->placeholder('Optional memo, ticket, or approval note')
+                            ->maxLength(255),
+                    ])
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
                     ->columnSpanFull(),
             ])
             ->requiresConfirmation()

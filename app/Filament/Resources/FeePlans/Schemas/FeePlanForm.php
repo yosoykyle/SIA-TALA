@@ -3,12 +3,16 @@
 namespace App\Filament\Resources\FeePlans\Schemas;
 
 use App\Actions\Finance\AccountingDisplay;
+use App\Actions\Finance\CreateFeePlanDraft;
 use App\Actions\Finance\FeePlanCalculator;
+use App\Models\FeePlan;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\Program;
 use App\Models\Term;
 use App\Support\DecimalMoney;
+use App\Support\DisplayDate;
+use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
@@ -16,6 +20,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section as SchemaSection;
 use Filament\Schemas\Components\Text;
@@ -135,7 +140,26 @@ class FeePlanForm
                             ->disabled()
                             ->dehydrated(false)
                             ->visible(fn (Get $get): bool => $get('allocation_mode') === FeePlanObligation::AllocationBalance),
-                        DateTimePicker::make('due_at')->label('Due date and time')->required()->seconds(false)->timezone(config('app.display_timezone', 'Asia/Manila')),
+                        DateTimePicker::make('due_at')
+                            ->label('Due date and time')
+                            ->required()
+                            ->seconds(false)
+                            ->timezone(DisplayDate::timezone())
+                            ->helperText(DisplayDate::timezone())
+                            ->minDate(function (Component $component): ?CarbonImmutable {
+                                $livewire = $component->getLivewire();
+                                $record = method_exists($livewire, 'getRecord') ? $livewire->getRecord() : null;
+                                if ($record instanceof FeePlan && $record->supersedes_fee_plan_id !== null) {
+                                    return null;
+                                }
+
+                                return DisplayDate::today();
+                            })
+                            ->rules([self::dueAtValidationRule($includeTermId)])
+                            ->validationMessages([
+                                'required' => 'Payment due date and time is required.',
+                                'after_or_equal' => 'Payment due date and time cannot be in the past.',
+                            ]),
                     ])
                         ->itemLabel(fn (array $state): string => filled($state['label'] ?? null) ? (string) $state['label'] : 'Payment')
                         ->default([['label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'allocation_mode' => FeePlanObligation::AllocationFixed, 'required_for_enrollment' => true]])
@@ -195,6 +219,11 @@ class FeePlanForm
             ->minValue(0)
             ->step('0.01')
             ->rules(['decimal:0,2'])
+            ->validationMessages([
+                'decimal' => 'Enter an amount with up to 2 decimal places.',
+                'min' => 'Amount must be 0.00 or higher.',
+                'numeric' => 'Enter a valid numeric amount.',
+            ])
             ->prefix('PHP')
             ->extraInputAttributes(['inputmode' => 'decimal'])
             ->required($required);
@@ -223,6 +252,14 @@ class FeePlanForm
             ->maxValue(100)
             ->step('0.01')
             ->rules(['decimal:0,2', 'gt:0', 'lte:100'])
+            ->validationMessages([
+                'decimal' => 'Percentage must have up to 2 decimal places.',
+                'gt' => 'Percentage must be greater than 0.',
+                'lte' => 'Percentage cannot exceed 100%.',
+                'min' => 'Percentage must be greater than 0.',
+                'max' => 'Percentage cannot exceed 100%.',
+                'numeric' => 'Enter a valid percentage.',
+            ])
             ->suffix('%')
             ->extraInputAttributes(['inputmode' => 'decimal'])
             ->visible(fn (Get $get): bool => $get('allocation_mode') === FeePlanObligation::AllocationPercentage)
@@ -736,5 +773,66 @@ class FeePlanForm
             'label' => "Tuition Fee ({$unitsLabel} {$unitWord} @ PHP {$rateLabel}/unit)",
             'amount' => number_format($total, 2, '.', ''),
         ];
+    }
+
+    private static function dueAtValidationRule(?int $includeTermId): Closure
+    {
+        return function (Component $component, Get $get) use ($includeTermId): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($component, $get, $includeTermId): void {
+                if (blank($value)) {
+                    return;
+                }
+
+                $chosen = DisplayDate::parseDisplayDateTime((string) $value);
+                if ($chosen === null) {
+                    return;
+                }
+
+                $today = DisplayDate::today();
+                $livewire = $component->getLivewire();
+                $record = method_exists($livewire, 'getRecord') ? $livewire->getRecord() : null;
+                $isSuccessor = $record instanceof FeePlan && $record->supersedes_fee_plan_id !== null;
+
+                $exemptPastRow = false;
+                if ($isSuccessor) {
+                    $code = is_scalar($get('code')) ? trim((string) $get('code')) : '';
+                    if ($code !== '') {
+                        $record->loadMissing(['obligations', 'supersedes.obligations']);
+                        $existing = $record->obligations->firstWhere('code', $code)
+                            ?? $record->supersedes?->obligations->firstWhere('code', $code);
+                        if ($existing instanceof FeePlanObligation && $existing->due_at !== null) {
+                            $existingUtc = CarbonImmutable::instance($existing->due_at)->utc();
+                            if ($existingUtc->lt($today->utc())
+                                && $chosen->utc()->format('Y-m-d H:i') === $existingUtc->format('Y-m-d H:i')) {
+                                $exemptPastRow = true;
+                            }
+                        }
+                    }
+                }
+
+                if (! $exemptPastRow && $chosen->lt($today)) {
+                    $fail('Payment due date and time cannot be in the past (before '.$today->format('M j, Y').').');
+
+                    return;
+                }
+
+                $termIdRaw = $get('../../term_id');
+                $termId = filled($termIdRaw) ? (int) $termIdRaw : $includeTermId;
+                if ($termId !== null) {
+                    $term = Term::query()->find($termId);
+                    if ($term instanceof Term) {
+                        $window = CreateFeePlanDraft::termDateWindow($term);
+                        if ($window['start'] !== null && $chosen->lt($window['start']->startOfDay())) {
+                            $fail('Payment due date cannot fall before the parent term/academic year window ('.$window['start']->format('M j, Y').').');
+
+                            return;
+                        }
+                        if ($window['end'] !== null && $chosen->gt($window['end']->endOfDay())) {
+                            $fail('Payment due date cannot extend past the parent term/academic year window ('.$window['end']->format('M j, Y').').');
+                        }
+                    }
+                }
+            };
+        };
     }
 }

@@ -12,6 +12,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\View as SchemaView;
 use Illuminate\Support\Facades\Auth;
 use Spatie\Activitylog\Models\Activity;
 
@@ -238,6 +239,9 @@ class AssistedAdmissionApplication extends ApplicantApplication
                                 ->helperText('Optional reference to retained office-held documents. Do not enter private document content.')
                                 ->maxLength(255),
                         ]),
+                    SchemaView::make('filament.components.auto-attribution-strip')
+                        ->viewData(['actionLabel' => 'Prepared automatically by'])
+                        ->columnSpanFull(),
                 ])
                 ->columns(1)
                 ->columnSpanFull(),

@@ -14,6 +14,7 @@ use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
 use App\Models\IncDeadlineAmendment;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\ViewAction;
@@ -188,7 +189,12 @@ class ReleasedResultsTable
                         Hidden::make('expected_inc_event_id')->required()->default(fn (GradeRosterRow $record): ?int => self::unresolvedInc($record)?->id),
                         Hidden::make('expected_amendment_id')->default(fn (GradeRosterRow $record): ?int => ($inc = self::unresolvedInc($record)) ? IncDeadlineAmendment::query()->where('grade_outcome_event_id', $inc->id)->latest('recorded_at')->latest('id')->value('id') : null),
                         Hidden::make('expected_deadline')->required()->default(fn (GradeRosterRow $record): ?string => ($inc = self::unresolvedInc($record)) ? app(IncDeadlineService::class)->currentDeadline($inc)->toDateString() : null),
-                        DatePicker::make('new_deadline')->required(),
+                        DatePicker::make('new_deadline')
+                            ->required()
+                            ->minDate(fn (): string => DisplayDate::todayString())
+                            ->validationMessages([
+                                'after_or_equal' => 'INC deadline cannot be in the past.',
+                            ]),
                         Textarea::make('reason')->required()->minLength(10)->maxLength(1000),
                     ])
                     ->action(function (GradeRosterRow $record, array $data): void {

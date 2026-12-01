@@ -1068,10 +1068,22 @@ final class AcademicSetupAndTermPlanningHolisticUxTest extends TestCase
     public function test_calendar_break_edit_rebinds_confirmed_sections_without_orphan_deadlock(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $year = AcademicYear::factory()->create([
+            'starts_on' => '2026-08-01',
+            'ends_on' => '2027-05-31',
+        ]);
+        $term = Term::factory()->for($year)->create([
+            'state' => Term::StateActive,
+            'starts_on' => '2026-08-01',
+            'ends_on' => '2026-12-31',
+        ]);
         $v1 = TermCalendarPackage::factory()->for($term)->create([
             'version' => 1,
             'state' => TermCalendarPackage::StateActive,
+            'administrative_starts_on' => '2026-08-10',
+            'administrative_ends_on' => '2026-12-15',
+            'classes_start_on' => '2026-08-10',
+            'classes_end_on' => '2026-12-15',
             'activated_at' => now(),
             'recorded_by' => $registrar->id,
         ]);
@@ -1110,6 +1122,10 @@ final class AcademicSetupAndTermPlanningHolisticUxTest extends TestCase
         $v2 = TermCalendarPackage::factory()->for($term)->create([
             'version' => 2,
             'state' => TermCalendarPackage::StateDraft,
+            'administrative_starts_on' => '2026-08-10',
+            'administrative_ends_on' => '2026-12-15',
+            'classes_start_on' => '2026-08-10',
+            'classes_end_on' => '2026-12-15',
         ]);
         TermTeachingGridRow::factory()->for($v2, 'package')->create([
             'day_of_week' => 1,

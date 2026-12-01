@@ -1,6 +1,10 @@
 // Filament's theme-switcher buttons call `(theme = '...') && close()`, assuming an enclosing dropdown x-data scope.
 // On standalone auth pages (.fi-auth-theme-switcher-wrapper), provide a no-op `close()` scope so Alpine never falls through to `window.close()`.
 const ensureStandaloneThemeSwitcherCloseScope = () => {
+    if (typeof document?.querySelectorAll !== 'function') {
+        return;
+    }
+
     document.querySelectorAll('.fi-auth-theme-switcher-wrapper:not([x-data])').forEach((wrapper) => {
         wrapper.setAttribute('x-data', '{ close() {} }');
     });
@@ -38,101 +42,6 @@ const clearResolvedFieldValidationState = (event) => {
 document.addEventListener('input', clearResolvedFieldValidationState, true);
 document.addEventListener('change', clearResolvedFieldValidationState, true);
 
-const extractCleanFieldLabel = (fieldContainer) => {
-    const labelNode = fieldContainer?.querySelector('.fi-fo-field-label-content, .fi-fo-field-label');
-    if (! labelNode) {
-        return '';
-    }
-
-    const clone = labelNode.cloneNode(true);
-    if (clone instanceof Element) {
-        clone.querySelectorAll('.fi-fo-field-label-required-mark, sup').forEach((mark) => mark.remove());
-    }
-
-    return (clone.textContent ?? '').replace(/\*\s*$/, '').replace(/\s+/g, ' ').trim();
-};
-
-const resolveClientFieldErrorMessage = (control, fieldContainer, isAuthForm) => {
-    const label = extractCleanFieldLabel(fieldContainer);
-    const lowerLabel = label.toLowerCase();
-
-    if (control.validity?.valueMissing) {
-        if (control instanceof HTMLInputElement && control.type === 'checkbox') {
-            return lowerLabel.includes('privacy')
-                ? 'Acknowledge the Privacy Notice to continue.'
-                : 'Check this box to continue.';
-        }
-
-        if (control instanceof HTMLSelectElement) {
-            return lowerLabel !== ''
-                ? `Select ${lowerLabel}.`
-                : 'Select an option.';
-        }
-
-        if (lowerLabel !== '') {
-            return isAuthForm
-                ? `Enter your ${lowerLabel}.`
-                : `Enter ${lowerLabel}.`;
-        }
-
-        return 'This field is required.';
-    }
-
-    if (control.validity?.typeMismatch && control instanceof HTMLInputElement && control.type === 'email') {
-        return 'Enter a valid email address.';
-    }
-
-    if (control.validity?.rangeUnderflow && control instanceof HTMLInputElement && control.min !== '') {
-        return label !== ''
-            ? `${label} must be at least ${control.min}.`
-            : `Must be at least ${control.min}.`;
-    }
-
-    if (control.validity?.rangeOverflow && control instanceof HTMLInputElement && control.max !== '') {
-        return label !== ''
-            ? `${label} must not exceed ${control.max}.`
-            : `Must not exceed ${control.max}.`;
-    }
-
-    if (control.validity?.stepMismatch && control instanceof HTMLInputElement) {
-        return lowerLabel !== ''
-            ? `Enter a valid ${lowerLabel} value.`
-            : 'Enter a valid value.';
-    }
-
-    if (control.validity?.patternMismatch && control instanceof HTMLInputElement) {
-        return control.title || (lowerLabel !== '' ? `Enter a valid ${lowerLabel}.` : 'Enter a valid format.');
-    }
-
-    return control.validationMessage || 'Check this field.';
-};
-
-const renderClientFieldValidationError = (control, isAuthForm) => {
-    control.setAttribute('aria-invalid', 'true');
-
-    const inputWrapper = control.closest('.fi-input-wrp');
-    inputWrapper?.classList.add('fi-invalid');
-
-    const fieldContainer = control.closest('.fi-fo-field, .fi-fo-field-wrp');
-    if (! fieldContainer) {
-        return;
-    }
-
-    const contentCol = fieldContainer.querySelector('.fi-fo-field-content-col') ?? fieldContainer;
-    let errorParagraph = contentCol.querySelector('.fi-fo-field-wrp-error-message');
-    const message = resolveClientFieldErrorMessage(control, fieldContainer, isAuthForm);
-
-    if (! errorParagraph) {
-        errorParagraph = document.createElement('p');
-        errorParagraph.className = 'fi-fo-field-wrp-error-message';
-        errorParagraph.setAttribute('data-validation-error', '');
-        errorParagraph.setAttribute('data-tala-client-error', 'true');
-        contentCol.appendChild(errorParagraph);
-    }
-
-    errorParagraph.textContent = message;
-};
-
 // Dynamic auth header banner crossfade slideshow (CampusGallery: managed photos, else `public/images/auth/*`):
 // mounts `.tala-auth-slideshow` inside `.fi-auth-media-wrapper` beneath `.fi-auth-media-overlay`,
 // preloads each photo before transitioning, pauses when tab is hidden, and disables motion under `prefers-reduced-motion: reduce`.
@@ -156,6 +65,10 @@ const preloadSlideImage = (url) => new Promise((resolve) => {
 });
 
 const setUpAuthBannerSlideshow = () => {
+    if (typeof document?.querySelector !== 'function') {
+        return;
+    }
+
     const authMain = document.querySelector('.tala-auth-main');
     const slideshow = authMain?.querySelector('.tala-auth-slideshow[data-auth-slideshow]') ?? null;
     const mediaWrapper = authMain?.querySelector('.fi-auth-media-wrapper') ?? null;
@@ -257,6 +170,10 @@ let pendingAuthSubmit = false;
 let lastAuthPulseAt = 0;
 
 const getAuthAmbientTargets = () => {
+    if (typeof document?.querySelector !== 'function') {
+        return { authMain: null, backdrop: null };
+    }
+
     const authMain = document.querySelector('.tala-auth-main');
     const backdrop = authMain?.querySelector('.tala-ambient--auth') ?? null;
 
@@ -407,100 +324,26 @@ document.addEventListener('DOMContentLoaded', setUpAuthAmbientErrorWatcher);
 document.addEventListener('alpine:init', ensureStandaloneThemeSwitcherCloseScope);
 document.addEventListener('livewire:navigated', setUpAuthAmbientErrorWatcher);
 
-// 0ms instant client-side validation for forms inside `.fi-body`:
-// ensures Filament page and modal forms carry `novalidate` before submission so native browser popups do not swallow submit events,
-// blocks futile Livewire round-trips on empty/malformed required inputs, renders inline Filament field errors,
-// focuses the first invalid control, and fires the auth ambient error pulse immediately when inside `.tala-auth-main`.
-const ensureFilamentFormsNoValidate = (root = document) => {
-    if (! (root instanceof Document || root instanceof Element)) {
-        return;
-    }
-
-    root.querySelectorAll('.fi-body form:not([novalidate])').forEach((form) => {
-        if (form instanceof HTMLFormElement) {
-            form.setAttribute('novalidate', '');
-        }
-    });
-};
-
-ensureFilamentFormsNoValidate();
-document.addEventListener('DOMContentLoaded', () => ensureFilamentFormsNoValidate());
-document.addEventListener('livewire:navigated', () => ensureFilamentFormsNoValidate());
-document.addEventListener('focusin', (event) => {
-    const target = event.target;
-    if (target instanceof HTMLElement) {
-        const form = target.closest('.fi-body form') ?? (target.getAttribute('form') ? document.getElementById(target.getAttribute('form')) : null);
-        if (form instanceof HTMLFormElement && ! form.hasAttribute('novalidate')) {
-            form.setAttribute('novalidate', '');
-        }
-    }
-}, true);
-document.addEventListener('pointerdown', (event) => {
-    const target = event.target;
-    if (target instanceof HTMLElement) {
-        const button = target.closest('button[type="submit"], input[type="submit"]');
-        const formId = button?.getAttribute('form');
-        const form = (formId ? document.getElementById(formId) : null) ?? target.closest('.fi-body form');
-        if (form instanceof HTMLFormElement && ! form.hasAttribute('novalidate')) {
-            form.setAttribute('novalidate', '');
-        }
-    }
-}, true);
-
+// Auth-only ambient loading/error state choreography (auth form field validation itself is handled by tala-auth-validation.js;
+// complex Filament page and modal forms validate natively through Livewire/Filament in a single server pass).
 document.addEventListener('submit', (event) => {
     const form = event.target;
-    if (! (form instanceof HTMLFormElement)) {
+    if (! (form instanceof HTMLFormElement) || form.closest('.tala-auth-main') === null) {
         return;
     }
 
-    const isAuthForm = form.closest('.tala-auth-main') !== null;
-    const isFilamentBodyForm = isAuthForm || form.closest('.fi-body') !== null;
-    if (! isFilamentBodyForm) {
-        return;
-    }
-
-    const bypassValidation = event.submitter instanceof HTMLElement && event.submitter.hasAttribute('formnovalidate');
-
-    if (! bypassValidation && form.hasAttribute('novalidate') && ! form.checkValidity()) {
-        event.preventDefault();
-        event.stopImmediatePropagation();
-
-        const invalidControls = Array.from(form.querySelectorAll('input, textarea, select')).filter((control) => (
-            (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement || control instanceof HTMLSelectElement)
-            && ! control.disabled
-            && control.type !== 'hidden'
-            && typeof control.checkValidity === 'function'
-            && ! control.checkValidity()
-        ));
-
-        invalidControls.forEach((control) => {
-            renderClientFieldValidationError(control, isAuthForm);
-        });
-
-        invalidControls[0]?.focus();
-
-        if (isAuthForm) {
-            const { backdrop } = getAuthAmbientTargets();
-            pendingAuthSubmit = false;
-            lastAuthErrorState = true;
-            triggerAuthErrorPulse(backdrop);
-        }
-
-        return;
-    }
-
-    if (isAuthForm) {
+    if (event.defaultPrevented) {
         const { backdrop } = getAuthAmbientTargets();
-        if (! form.checkValidity()) {
-            pendingAuthSubmit = false;
-            triggerAuthErrorPulse(backdrop);
-            return;
-        }
-
-        pendingAuthSubmit = true;
-        setAuthLoadingState(backdrop);
+        pendingAuthSubmit = false;
+        lastAuthErrorState = true;
+        triggerAuthErrorPulse(backdrop);
+        return;
     }
-}, true);
+
+    const { backdrop } = getAuthAmbientTargets();
+    pendingAuthSubmit = true;
+    setAuthLoadingState(backdrop);
+});
 
 document.addEventListener('invalid', (event) => {
     if (event.target instanceof Element && event.target.closest('.tala-auth-main')) {
@@ -892,6 +735,10 @@ const initTalaPublicContentDraftRecovery = () => {
 };
 
 const bootTalaPublicContentEnhancements = () => {
+    if (typeof document?.querySelectorAll !== 'function' || typeof window?.location === 'undefined') {
+        return;
+    }
+
     initTalaInlineSortableTables();
     initTalaCharCounters();
     initTalaPublicContentDraftRecovery();

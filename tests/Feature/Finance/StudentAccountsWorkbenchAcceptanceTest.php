@@ -1362,9 +1362,9 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $chargeKey = array_key_first($component->get('mountedActions.0.data.charges'));
         $component->setActionData([
             'authority_reference' => 'SYN-CALC-93',
-            'authority_date' => '2026-08-20',
+            'authority_date' => now()->toDateString(),
             'charges' => [$chargeKey => $charges[0]],
-            'enrollment_payment' => ['amount' => '6000.00', 'due_at' => '2026-08-25 17:00'],
+            'enrollment_payment' => ['amount' => '6000.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00')],
         ])->callMountedAction()->assertHasNoActionErrors()->assertNotified('Assessment recorded');
 
         $assessment = Assessment::query()->where('enrollment_id', $case->id)->sole();

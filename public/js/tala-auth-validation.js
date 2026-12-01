@@ -59,22 +59,52 @@
             return null;
         }
         const label = getFieldLabel(control);
+        const autocomplete = (control.getAttribute('autocomplete') || '').toLowerCase();
+        const isPassword = control.type === 'password' || label === 'password' || label === 'new password';
+        const isEmail = control.type === 'email' || label === 'email' || label === 'email address';
+
         if (isBlankRequiredText || validity.valueMissing) {
             if (control.type === 'checkbox') {
-                return 'Please confirm this requirement before continuing.';
+                return 'Confirm this requirement before continuing.';
             }
-            return `The ${label} field is required.`;
+            if (isEmail) {
+                return 'Enter your email address.';
+            }
+            if (label === 'confirm password' || label === 'password confirmation') {
+                return 'Confirm your password.';
+            }
+            if (isPassword) {
+                return autocomplete === 'new-password'
+                    ? 'Choose a password.'
+                    : 'Enter your password.';
+            }
+            if (control.tagName === 'SELECT') {
+                return label === 'this' ? 'Select an option.' : `Select a ${label}.`;
+            }
+            return label === 'this' ? 'Enter a value.' : `Enter your ${label}.`;
         }
         if (validity.typeMismatch && control.type === 'email') {
-            return `The ${label} field must be a valid email address.`;
+            return 'Enter a valid email address.';
         }
         if (validity.tooShort && control.minLength > 0) {
-            return `The ${label} field must be at least ${control.minLength} characters.`;
+            if (isPassword) {
+                return autocomplete === 'new-password'
+                    ? `Choose a password with at least ${control.minLength} characters.`
+                    : `Enter at least ${control.minLength} characters for your password.`;
+            }
+            return label === 'this'
+                ? `Enter at least ${control.minLength} characters.`
+                : `Enter at least ${control.minLength} characters for ${label}.`;
         }
         if (validity.tooLong && control.maxLength > 0) {
-            return `The ${label} field must not exceed ${control.maxLength} characters.`;
+            if (isPassword) {
+                return `Use ${control.maxLength} characters or fewer for your password.`;
+            }
+            return label === 'this'
+                ? `Use ${control.maxLength} characters or fewer.`
+                : `Use ${control.maxLength} characters or fewer for ${label}.`;
         }
-        return control.validationMessage || `Please enter a valid ${label}.`;
+        return control.validationMessage || (label === 'this' ? 'Enter a valid value.' : `Enter a valid ${label}.`);
     };
 
     const clearClientError = (control) => {

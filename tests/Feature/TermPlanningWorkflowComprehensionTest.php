@@ -23,6 +23,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Database\Seeders\Issue58TimetableExplorationSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -463,6 +464,7 @@ class TermPlanningWorkflowComprehensionTest extends TestCase
     /** @return array{User, Term, string} */
     private function scenario(): array
     {
+        $this->travelTo(CarbonImmutable::parse('2026-07-10 09:00:00', 'Asia/Manila'));
         $role = Role::findOrCreate(User::StaffRoleRegistrar, 'web');
         $role->givePermissionTo(Permission::findOrCreate('manage-schedules', 'web'));
         app(PermissionRegistrar::class)->forgetCachedPermissions();

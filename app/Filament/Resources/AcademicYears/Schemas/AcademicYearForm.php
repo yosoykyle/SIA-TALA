@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\AcademicYears\Schemas;
 
 use App\Models\AcademicYear;
+use App\Support\DisplayDate;
 use Closure;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -44,7 +45,10 @@ class AcademicYearForm
                     DatePicker::make('ends_on')
                         ->label('School Year End')
                         ->required()
-                        ->rule('after:starts_on')
+                        ->after('starts_on')
+                        ->validationMessages([
+                            'after' => 'School year end date must be after school year start date.',
+                        ])
                         ->rules([
                             fn (Get $get, ?AcademicYear $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get, $record): void {
                                 $startsOn = $get('starts_on');
@@ -54,11 +58,21 @@ class AcademicYearForm
                                 if (($error = AcademicYear::overlappingDateError((string) $startsOn, (string) $value, $record?->id)) !== null) {
                                     $fail($error);
                                 }
-                                if ($record === null) {
-                                    $isOperational = (bool) ($get('is_operational') ?? true);
-                                    if (($pastError = AcademicYear::pastOperationalEndDateError((string) $value, $isOperational)) !== null) {
-                                        $fail($pastError);
-                                    }
+                                $isOperational = (bool) ($get('is_operational') ?? $record?->is_operational ?? true);
+                                $state = (string) ($get('state') ?? $record?->state ?? AcademicYear::StateDraft);
+                                $isHistoricalOrArchived = ! $isOperational
+                                    || in_array($state, [AcademicYear::StateClosed, AcademicYear::StateArchived], true);
+
+                                if ($isHistoricalOrArchived) {
+                                    return;
+                                }
+
+                                $unchangedEndsOn = $record !== null
+                                    && $record->ends_on !== null
+                                    && DisplayDate::parseDate((string) $value)?->toDateString() === $record->ends_on->toDateString();
+
+                                if (! $unchangedEndsOn && ($pastError = AcademicYear::pastOperationalEndDateError((string) $value, true)) !== null) {
+                                    $fail($pastError);
                                 }
                             },
                         ]),

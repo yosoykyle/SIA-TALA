@@ -8,6 +8,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Illuminate\Console\Command;
 
 class DispatchEnrollmentWindowNotifications extends Command
@@ -31,7 +32,7 @@ class DispatchEnrollmentWindowNotifications extends Command
      */
     public function handle(RegistrationNotificationLedger $notifications): int
     {
-        $today = today(config('app.timezone'));
+        $today = DisplayDate::todayString();
         $windows = TermCalendarWindow::query()
             ->with('package')
             ->where('window_type', TermCalendarWindow::TypeEnrollment)

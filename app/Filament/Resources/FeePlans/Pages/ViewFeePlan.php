@@ -15,9 +15,7 @@ use App\Models\FeePlan;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\User;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
@@ -203,7 +201,6 @@ class ViewFeePlan extends ViewRecord
                     $this->draftReadinessResolved = false;
                     $this->draftReadinessCache = null;
                     Notification::make()->title('Fee plan draft saved')->success()->send();
-                    Notification::make()->title('Fee plan published')->body('This plan now auto-fills standard student assessments for the term.')->success()->send();
                     $this->redirect(FeePlanResource::getUrl('view', ['record' => $this->getRecord()]));
                 }),
             Action::make('publish')
@@ -221,14 +218,10 @@ class ViewFeePlan extends ViewRecord
                         ->description('TALA automatically records who published this plan and when.')
                         ->contained(false)
                         ->extraAttributes(['class' => 'accounting-finance-form-section'])
-                        ->gridContainer()
-                        ->columns(['default' => 1, '@sm' => 2])
                         ->schema([
-                            TextInput::make('authority_reference')
-                                ->label('Approval note or memo (optional)')
-                                ->placeholder('e.g., Memo 2026-014 or Board approval')
-                                ->maxLength(255),
-                            DatePicker::make('authority_date')->label('Approval date (optional)'),
+                            SchemaView::make('filament.components.auto-attribution-strip')
+                                ->viewData(['actionLabel' => 'Published automatically by'])
+                                ->columnSpanFull(),
                             TextInput::make('no_payment_required_authority_reference')
                                 ->label('Approval memo or reference for zero enrollment payment')
                                 ->placeholder('e.g., Memo 2026-014 or approving office')
@@ -244,9 +237,7 @@ class ViewFeePlan extends ViewRecord
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
                     try {
-                        $authorityReference = filled($data['authority_reference'] ?? null) ? (string) $data['authority_reference'] : null;
-                        $authorityDate = filled($data['authority_date'] ?? null) ? CarbonImmutable::parse($data['authority_date'], config('app.timezone')) : null;
-                        app(PublishFeePlan::class)->execute($this->getRecord(), $actor, $authorityReference, $authorityDate, $data['no_payment_required_authority_reference'] ?? null, expectedContentFingerprint: (string) $data['reviewed_content_fingerprint']);
+                        app(PublishFeePlan::class)->execute($this->getRecord(), $actor, null, null, $data['no_payment_required_authority_reference'] ?? null, expectedContentFingerprint: (string) $data['reviewed_content_fingerprint']);
                     } catch (ValidationException $exception) {
                         Notification::make()->title('Plan was not published')->body(collect($exception->errors())->flatten()->first())->danger()->send();
                         throw $exception;

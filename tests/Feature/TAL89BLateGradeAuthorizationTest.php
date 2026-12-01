@@ -306,6 +306,40 @@ class TAL89BLateGradeAuthorizationTest extends TestCase
         $this->assertSame(GradeRoster::StateReturned, $roster->fresh()->state);
     }
 
+    #[Test]
+    public function late_authority_form_validates_chronological_and_future_manila_close_time(): void
+    {
+        $this->travelTo(Carbon::parse('2026-10-26 16:00:00', 'Asia/Manila'));
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $roster = GradeRoster::factory()->create(['state' => GradeRoster::StateReturned]);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $page = Livewire::actingAs($registrar)->test(ViewGradeRoster::class, ['record' => $roster->id]);
+
+        $page->mountAction('authorizeLateGradeEncoding')
+            ->assertMountedActionModalSee('Authorized automatically by')
+            ->assertMountedActionModalSee($registrar->name)
+            ->fillForm([
+                'opens_at' => '2026-10-26 18:00:00',
+                'closes_at' => '2026-10-26 17:00:00',
+                'reason' => 'Testing inverted window bounds.',
+            ])
+            ->callMountedAction()
+            ->assertHasActionErrors(['closes_at' => 'after'])
+            ->assertMountedActionModalSee('Closing date and time must be after the opening date and time.');
+
+        $page->fillForm([
+            'opens_at' => '2026-10-26 14:00:00',
+            'closes_at' => '2026-10-26 15:00:00',
+            'reason' => 'Testing past closing time in Asia/Manila.',
+        ])
+            ->callMountedAction()
+            ->assertHasActionErrors(['closes_at'])
+            ->assertMountedActionModalSee('Closing date and time must be in the future (Philippine Time).');
+
+        $this->assertSame(0, $roster->lateAuthorizations()->count());
+    }
+
     private function staff(string $role): User
     {
         $user = User::factory()->create(['status' => User::StatusActive]);

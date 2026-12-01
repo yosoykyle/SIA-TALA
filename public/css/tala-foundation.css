@@ -69,9 +69,9 @@
     --tala-status-warning-icon: var(--warning-600, #d97706);
     --tala-status-warning-bg: color-mix(in srgb, var(--warning-500, #f59e0b) 12%, var(--tala-surface));
     --tala-status-warning-border: color-mix(in srgb, var(--warning-600, #d97706) 35%, var(--tala-edge));
-    --tala-status-danger-fg: var(--danger-700, #9c1437);
-    --tala-status-danger-bg: color-mix(in srgb, var(--tala-status-danger-fg) 10%, var(--tala-surface));
-    --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 35%, var(--tala-edge));
+    --tala-status-danger-fg: var(--danger-700, #7f1d1d);
+    --tala-status-danger-bg: color-mix(in srgb, var(--danger-500, #ef4444) 10%, var(--tala-surface));
+    --tala-status-danger-border: color-mix(in srgb, var(--danger-600, #b91c1c) 38%, var(--tala-edge));
     --tala-status-neutral-fg: var(--tala-muted);
 }
 
@@ -117,9 +117,9 @@
     --tala-status-warning-icon: var(--warning-400, #eab308);
     --tala-status-warning-bg: color-mix(in srgb, var(--warning-500, #f59e0b) 14%, var(--tala-surface));
     --tala-status-warning-border: color-mix(in srgb, var(--warning-400, #eab308) 32%, var(--tala-edge));
-    --tala-status-danger-fg: var(--danger-400, #f27474);
-    --tala-status-danger-bg: color-mix(in srgb, var(--tala-status-danger-fg) 12%, var(--tala-surface));
-    --tala-status-danger-border: color-mix(in srgb, var(--tala-status-danger-fg) 32%, var(--tala-edge));
+    --tala-status-danger-fg: var(--danger-300, #fca5a5);
+    --tala-status-danger-bg: color-mix(in srgb, var(--danger-500, #ef4444) 12%, var(--tala-surface));
+    --tala-status-danger-border: color-mix(in srgb, var(--danger-400, #f87171) 35%, var(--tala-edge));
     --tala-status-neutral-fg: var(--tala-muted);
 }
 
@@ -648,10 +648,11 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     color: var(--tala-status-warning-fg);
 }
 .tala-access-alert--danger {
-    background: color-mix(in srgb, var(--danger-500, #ef4444) 10%, var(--tala-surface));
-    border-color: color-mix(in srgb, var(--danger-600, #dc2626) 38%, var(--tala-edge));
+    background: var(--tala-status-danger-bg);
+    border-color: var(--tala-status-danger-border);
 }
-.tala-access-alert--danger .tala-access-alert__icon {
+.tala-access-alert--danger .tala-access-alert__icon,
+.tala-access-alert--danger .tala-access-alert__title {
     color: var(--tala-status-danger-fg);
 }
 .tala-access-alert--info {

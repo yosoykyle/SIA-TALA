@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Terms\Schemas;
 
 use App\Models\AcademicYear;
 use App\Models\Term;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
@@ -183,15 +184,27 @@ class TermForm
                                 ->validatedWhenNotDehydrated(false)
                                 ->required()
                                 ->after('starts_on')
+                                ->validationMessages([
+                                    'after' => 'Term end date must be after start date.',
+                                ])
                                 ->rules([
                                     self::academicYearBoundRule('end'),
+                                    self::minimumDurationRule(),
+                                    self::siblingOverlapRule(),
                                     fn (?Term $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-                                        if ($record !== null || blank($value)) {
+                                        if (blank($value)) {
                                             return;
                                         }
-                                        $today = CarbonImmutable::today(config('app.display_timezone', 'Asia/Manila'))->startOfDay();
-                                        if (CarbonImmutable::parse((string) $value)->startOfDay()->lt($today)) {
-                                            $fail('New operational terms cannot end in the past (before '.$today->format('M j, Y').'). In-progress terms whose start date is earlier are still allowed.');
+                                        if ($record !== null) {
+                                            if ($record->state === Term::StateClosed) {
+                                                return;
+                                            }
+                                            if ($record->ends_on !== null && DisplayDate::parseDate((string) $value)?->toDateString() === $record->ends_on->toDateString()) {
+                                                return;
+                                            }
+                                        }
+                                        if (($error = self::pastEndDateError((string) $value)) !== null) {
+                                            $fail($error);
                                         }
                                     },
                                 ]),
@@ -280,5 +293,113 @@ class TermForm
                 $fail("The term {$label} date must be within {$academicYear->displayLabel()}.");
             };
         };
+    }
+
+    public static function minimumDurationRule(): Closure
+    {
+        return function (Get $get): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                $startsOn = $get('starts_on');
+                $type = (string) ($get('type') ?? '');
+
+                if (blank($startsOn) || blank($value)) {
+                    return;
+                }
+
+                $error = self::minimumDurationError($type, (string) $startsOn, (string) $value);
+                if ($error !== null) {
+                    $fail($error);
+                }
+            };
+        };
+    }
+
+    public static function siblingOverlapRule(?int $ignoreTermId = null): Closure
+    {
+        return function (Get $get, ?Term $record = null) use ($ignoreTermId): Closure {
+            return function (string $attribute, mixed $value, Closure $fail) use ($get, $record, $ignoreTermId): void {
+                $academicYearId = $get('academic_year_id');
+                $startsOn = $get('starts_on');
+
+                if (blank($academicYearId) || blank($startsOn) || blank($value)) {
+                    return;
+                }
+
+                $error = self::siblingOverlapError(
+                    (int) $academicYearId,
+                    (string) $startsOn,
+                    (string) $value,
+                    $ignoreTermId ?? $record?->id,
+                );
+                if ($error !== null) {
+                    $fail($error);
+                }
+            };
+        };
+    }
+
+    public static function pastEndDateError(string $endsOn): ?string
+    {
+        $today = DisplayDate::today();
+        $parsedEnd = DisplayDate::parseDate($endsOn);
+        if ($parsedEnd !== null && $parsedEnd->lt($today)) {
+            return sprintf(
+                'Operational terms cannot end in the past (before %s). In-progress terms whose start date is earlier are still allowed.',
+                $today->format('M j, Y'),
+            );
+        }
+
+        return null;
+    }
+
+    public static function minimumDurationError(string $type, string $startsOn, string $endsOn): ?string
+    {
+        $start = CarbonImmutable::parse($startsOn)->startOfDay();
+        $end = CarbonImmutable::parse($endsOn)->startOfDay();
+
+        if ($end->lte($start)) {
+            return null;
+        }
+
+        $daySpan = $start->diffInDays($end);
+
+        if (in_array($type, [Term::TypeFirstSemester, Term::TypeSecondSemester], true) && $daySpan < 7) {
+            return 'Regular semesters must span at least 7 days between the start and end dates.';
+        }
+
+        if ($type === Term::TypeSpecialTerm && $daySpan < 2) {
+            return 'Special terms must span more than 1 day between the start and end dates.';
+        }
+
+        return null;
+    }
+
+    public static function siblingOverlapError(int $academicYearId, string $startsOn, string $endsOn, ?int $ignoreTermId = null): ?string
+    {
+        $start = CarbonImmutable::parse($startsOn)->startOfDay();
+        $end = CarbonImmutable::parse($endsOn)->startOfDay();
+
+        if ($end->lte($start)) {
+            return null;
+        }
+
+        $overlapping = Term::query()
+            ->where('academic_year_id', $academicYearId)
+            ->when($ignoreTermId !== null, fn ($query) => $query->whereKeyNot($ignoreTermId))
+            ->whereDate('starts_on', '<=', $end->toDateString())
+            ->whereDate('ends_on', '>=', $start->toDateString())
+            ->orderBy('starts_on')
+            ->first();
+
+        if (! $overlapping instanceof Term) {
+            return null;
+        }
+
+        return sprintf(
+            'These dates overlap with %s (%s to %s) in this academic year.',
+            $overlapping->typeLabel(),
+            $overlapping->starts_on->format('M j, Y'),
+            $overlapping->ends_on->format('M j, Y'),
+        );
     }
 }

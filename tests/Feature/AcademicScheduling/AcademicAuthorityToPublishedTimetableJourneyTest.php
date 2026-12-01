@@ -859,7 +859,7 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
         $faculty = User::factory()->create(['status' => User::StatusActive]);
         $faculty->assignRole(User::StaffRoleFaculty);
         $registrar = $this->registrar();
-        app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, '2026-07-15 09:00:00', 'Approved availability deadline', null, 0);
+        app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, now()->addWeeks(2)->format('Y-m-d 09:00:00'), 'Approved availability deadline', null, 0);
 
         $requests = app(FacultyAvailabilityRequestService::class)->request($package, [$faculty->id], $registrar);
         app(FacultyAvailabilityRequestService::class)->request($package, [$faculty->id], $registrar);
@@ -911,7 +911,7 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
         $faculty = User::factory()->create(['status' => User::StatusActive]);
         $faculty->assignRole(User::StaffRoleFaculty);
         $registrar = $this->registrar();
-        app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, '2026-07-15 09:00:00', 'Approved availability deadline', null, 0);
+        app(RecordFacultyAvailabilityDeadline::class)->execute($term, $registrar, now()->addWeeks(2)->format('Y-m-d 09:00:00'), 'Approved availability deadline', null, 0);
 
         $event = app(FacultyAvailabilityRequestService::class)
             ->request($package, [$faculty->id], $registrar)
@@ -934,6 +934,31 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
 
     private function completeCalendar(TermCalendarPackage $package): void
     {
+        $ayStart = now()->startOfMonth()->subMonth()->toDateString();
+        $ayEnd = now()->startOfMonth()->addMonths(10)->toDateString();
+        $termStart = now()->startOfMonth()->toDateString();
+        $termEnd = now()->startOfMonth()->addMonths(4)->toDateString();
+
+        $package->loadMissing('term.academicYear');
+        if ($package->term?->academicYear !== null) {
+            $package->term->academicYear->forceFill([
+                'starts_on' => $ayStart,
+                'ends_on' => $ayEnd,
+            ])->save();
+        }
+        if ($package->term !== null) {
+            $package->term->forceFill([
+                'starts_on' => $termStart,
+                'ends_on' => $termEnd,
+            ])->save();
+        }
+        $package->forceFill([
+            'administrative_starts_on' => $termStart,
+            'administrative_ends_on' => $termEnd,
+            'classes_start_on' => now()->startOfMonth()->addDays(5)->toDateString(),
+            'classes_end_on' => now()->startOfMonth()->addMonths(3)->toDateString(),
+        ])->save();
+
         foreach (['Enrollment', 'ExaminationPeriod', 'GradeEntry'] as $index => $windowType) {
             TermCalendarWindow::factory()->for($package, 'package')->create([
                 'window_type' => $windowType,

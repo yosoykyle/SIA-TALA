@@ -36,8 +36,9 @@ class StoreRegistrationCreditEvaluation
         if ($entries->count() !== count($entryIds)) {
             throw ValidationException::withMessages(['credited_curriculum_entry_ids' => 'Choose each credited subject once from the selected curriculum.']);
         }
-        if (trim($authorityReference) === '' || mb_strlen($authorityReference) > 255 || $approvedOn->startOfDay()->isAfter(today())) {
-            throw ValidationException::withMessages(['authority_reference' => 'Record the approval reference and an approval date that is not in the future.']);
+        $manilaToday = CarbonImmutable::today((string) config('app.display_timezone', 'Asia/Manila'))->toDateString();
+        if (trim($authorityReference) === '' || mb_strlen($authorityReference) > 255 || $approvedOn->toDateString() > $manilaToday) {
+            throw ValidationException::withMessages(['authority_reference' => 'Record the approval reference and an external approval date that is not in the future (Philippine Time).']);
         }
 
         $lines = [];
