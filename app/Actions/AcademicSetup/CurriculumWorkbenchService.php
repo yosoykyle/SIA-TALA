@@ -108,11 +108,13 @@ class CurriculumWorkbenchService
     ): Program {
         Gate::forUser($actor)->authorize('update', $program);
 
-        $maxPlacedYear = (int) $lockedCurriculum->entries()->max('year_level');
+        $maxPlacedYear = (int) CurriculumEntry::query()
+            ->whereHas('curriculumVersion', fn ($query) => $query->where('program_id', $program->id))
+            ->max('year_level');
 
         if ($maxPlacedYear > $years) {
             throw ValidationException::withMessages([
-                'duration_years' => "Year {$maxPlacedYear} still has subjects in this study plan. Move or remove them before shortening the program.",
+                'duration_years' => "Year {$maxPlacedYear} still has subjects placed in this program's curricula. Move or remove them before shortening the program.",
             ]);
         }
 

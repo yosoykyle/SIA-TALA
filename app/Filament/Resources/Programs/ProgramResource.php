@@ -61,6 +61,21 @@ class ProgramResource extends Resource
             ->schema(fn (Schema $schema): Schema => ProgramForm::configure($schema))
             ->modalWidth(Width::TwoExtraLarge)->stickyModalHeader()->stickyModalFooter()->createAnother()
             ->createAnotherAction(fn (Action $action): Action => $action->label('Create and add another'))
+            ->after(function (Program $record): void {
+                $actor = auth()->user();
+
+                activity()
+                    ->performedOn($record)
+                    ->causedBy($actor)
+                    ->event('program_created')
+                    ->withProperties([
+                        'program_code' => $record->code,
+                        'program_name' => $record->name,
+                        'duration_years' => $record->duration_years,
+                        'is_active' => (bool) $record->is_active,
+                    ])
+                    ->log('Program created');
+            })
             ->successRedirectUrl(fn (Program $record): string => static::getUrl('view', ['record' => $record]));
     }
 

@@ -97,7 +97,7 @@ class PublicGatewayController extends Controller
         }
 
         foreach ([
-            'programs' => fn () => Program::query()->where('is_active', true)->orderBy('code')->get(),
+            'programs' => fn () => Program::query()->where('is_active', true)->orderBy('name')->orderBy('code')->get(),
             'notices' => fn () => PublicNotice::query()->effective()->orderBy('display_order')->orderBy('id')->get(),
             'calendarTerms' => fn () => $academicCalendar->get(),
             'faqEntries' => fn () => FaqEntry::query()->publishedOrdered()->get(),
@@ -121,8 +121,14 @@ class PublicGatewayController extends Controller
         $data['totalProgramCount'] = $allActivePrograms->count();
         $data['openProgramCount'] = $allActivePrograms->whereIn('id', $data['acceptingProgramIds'])->count();
         $data['notOpenProgramCount'] = $data['totalProgramCount'] - $data['openProgramCount'];
-        $data['programDurations'] = $allActivePrograms->pluck('duration_years')->unique()->sort()->values();
+        $data['programDurations'] = $allActivePrograms
+            ->pluck('duration_years')
+            ->filter(fn (mixed $years): bool => is_int($years) && $years > 0)
+            ->unique()
+            ->sort()
+            ->values();
         $data['programDurationCounts'] = $allActivePrograms
+            ->filter(fn (Program $program): bool => is_int($program->duration_years) && $program->duration_years > 0)
             ->groupBy('duration_years')
             ->map(fn (Collection $group): int => $group->count())
             ->all();

@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Programs\ProgramResource;
+use App\Filament\Resources\Programs\Schemas\ProgramForm;
 use App\Filament\Resources\Programs\Tables\ProgramsTable;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
@@ -12,13 +13,11 @@ use App\Models\Program;
 use App\Models\Term;
 use App\Models\TermCohort;
 use App\Models\User;
+use App\Support\ProgramNameFormatter;
 use BackedEnum;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Grid;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
@@ -406,52 +405,21 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
             ->modalHeading('Add program')
             ->modalDescription('Create a degree or diploma program, then set up its study plans and batches.')
             ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
             ->modalSubmitActionLabel('Add program')
             ->modalCancelActionLabel('Cancel')
-            ->schema([
-                Grid::make(['default' => 1, 'sm' => 4])
-                    ->schema([
-                        TextInput::make('code')
-                            ->label('Program code')
-                            ->placeholder('e.g., BSIT')
-                            ->required()
-                            ->maxLength(64)
-                            ->unique(table: Program::class, column: 'code', ignoreRecord: false)
-                            ->columnSpan(['default' => 1, 'sm' => 1])
-                            ->dehydrateStateUsing(fn (?string $state): ?string => $state === null ? null : strtoupper(trim($state))),
-                        TextInput::make('name')
-                            ->label('Program name')
-                            ->placeholder('e.g., Bachelor of Science in Information Technology')
-                            ->required()
-                            ->maxLength(255)
-                            ->columnSpan(['default' => 1, 'sm' => 3]),
-                        TextInput::make('duration_years')
-                            ->label('Max year')
-                            ->integer()
-                            ->default(4)
-                            ->minValue(1)
-                            ->maxValue(5)
-                            ->step(1)
-                            ->required()
-                            ->columnSpan(['default' => 1, 'sm' => 2])
-                            ->helperText('Program length from 1 to 5 years.'),
-                        Textarea::make('description')
-                            ->label('Program description')
-                            ->placeholder('e.g., Prepares students for software development, networking, and IT systems administration.')
-                            ->helperText('Displayed to prospective applicants on the public school page and program overview.')
-                            ->maxLength(2000)
-                            ->rows(3)
-                            ->columnSpanFull(),
-                    ]),
-            ])
+            ->schema(ProgramForm::components(includeActiveToggle: false))
             ->action(function (array $data): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User && $actor->can('create', Program::class) && ! $this->isReadOnly(), 403);
 
+                $description = ProgramNameFormatter::normalizeWhitespace(isset($data['description']) ? (string) $data['description'] : null);
+
                 $program = Program::query()->create([
-                    'code' => strtoupper(trim((string) $data['code'])),
-                    'name' => trim((string) $data['name']),
-                    'description' => filled($data['description'] ?? null) ? trim((string) $data['description']) : null,
+                    'code' => ProgramNameFormatter::normalizeCode((string) $data['code']),
+                    'name' => ProgramNameFormatter::normalizeWhitespace((string) $data['name']),
+                    'description' => $description !== '' ? $description : null,
                     'duration_years' => (int) $data['duration_years'],
                     'is_active' => true,
                 ]);

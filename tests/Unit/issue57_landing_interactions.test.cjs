@@ -175,7 +175,7 @@ function navigationWith({ hash = '', hasNavbarBar = true, innerWidth = 1280 } = 
             closest() { return this; },
         };
     };
-    const home = makeLink('#top', 24, 60);
+    const navTrackHandlers = new Map();
     const noticesLink = makeLink('#notices', 96, 110);
     const programsLink = makeLink('#programs', 218, 90);
     const toggle = makeLink('');
@@ -186,15 +186,24 @@ function navigationWith({ hash = '', hasNavbarBar = true, innerWidth = 1280 } = 
     const navIndicator = { style: { transform: '', width: '', opacity: '0' } };
     const navList = {
         getBoundingClientRect: () => ({ left: 20, width: 320 }),
+        querySelector: () => null,
+        addEventListener: () => {},
+    };
+    const navTrack = {
+        getBoundingClientRect: () => ({ left: 20, width: 320 }),
         querySelector: (selector) => selector === '[data-nav-indicator]' ? navIndicator : null,
-        addEventListener: (event, listener) => register(navListHandlers, event, listener),
+        addEventListener: (event, listener) => register(navTrackHandlers, event, listener),
     };
     const navigation = {
         classList: { contains: (name) => name === 'show' && shown },
-        querySelector: (selector) => selector === '.navbar-nav' ? navList : home,
-        querySelectorAll: () => [home, noticesLink, programsLink],
+        querySelector: (selector) => {
+            if (selector === '.landing-nav-track') { return navTrack; }
+            if (selector === '.navbar-nav') { return navList; }
+            return noticesLink;
+        },
+        querySelectorAll: () => [noticesLink, programsLink],
         addEventListener: (event, listener) => register(navigationHandlers, event, listener),
-        contains: (element) => [home, noticesLink, programsLink].includes(element),
+        contains: (element) => [noticesLink, programsLink].includes(element),
     };
     const navbar = {
         querySelector: (selector) => {
@@ -230,11 +239,11 @@ function navigationWith({ hash = '', hasNavbarBar = true, innerWidth = 1280 } = 
     vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
 
     return {
-        current: () => [home, noticesLink, programsLink].find((link) => link.attributes.has('aria-current'))?.hash,
+        current: () => [noticesLink, programsLink].find((link) => link.attributes.has('aria-current'))?.hash,
         goHome: () => { window.location.hash = '#top'; emit(windowHandlers, 'hashchange'); },
         scrollToPrograms: () => { topOffset = -700; programsOffset = 0; emit(windowHandlers, 'scroll'); },
-        hoverPrograms: () => emit(navListHandlers, 'pointerover', { target: programsLink }),
-        leaveNav: () => emit(navListHandlers, 'pointerleave'),
+        hoverPrograms: () => emit(navTrackHandlers, 'pointerover', { target: programsLink }),
+        leaveNav: () => emit(navTrackHandlers, 'pointerleave'),
         open: () => { shown = true; navbarHeight = 320; emit(navigationHandlers, 'shown.bs.collapse'); },
         resize: (nextWidth) => {
             if (nextWidth !== undefined) {
@@ -248,32 +257,32 @@ function navigationWith({ hash = '', hasNavbarBar = true, innerWidth = 1280 } = 
         indicator: () => ({ ...navIndicator.style }),
         toggleLabel: () => toggle.attributes.get('aria-label'),
         focus: () => document.activeElement,
-        home,
+        firstNavLink: noticesLink,
         toggle,
         notices,
     };
 }
 
-test('the nested Announcements destination has the current cue until Home or a later section is reached', () => {
+test('the nested Announcements destination has the current cue until #top or a later section is reached', () => {
     const navigation = navigationWith({ hash: '#notices' });
     assert.equal(navigation.current(), '#notices');
     navigation.goHome();
-    assert.equal(navigation.current(), '#top');
+    assert.equal(navigation.current(), undefined);
 
     const announcements = navigationWith({ hash: '#notices' });
     announcements.scrollToPrograms();
     assert.equal(announcements.current(), '#programs');
 });
 
-test('sliding nav indicator tracks active section and hovered desktop link, and hides on mobile', () => {
+test('sliding nav indicator hides at #top, tracks hovered and active desktop section links, and hides on mobile', () => {
     const navigation = navigationWith({ innerWidth: 1280 });
-    assert.deepEqual(navigation.indicator(), { transform: 'translateX(4px)', width: '60px', opacity: '1' });
+    assert.equal(navigation.indicator().opacity, '0');
 
     navigation.hoverPrograms();
     assert.deepEqual(navigation.indicator(), { transform: 'translateX(198px)', width: '90px', opacity: '1' });
 
     navigation.leaveNav();
-    assert.deepEqual(navigation.indicator(), { transform: 'translateX(4px)', width: '60px', opacity: '1' });
+    assert.equal(navigation.indicator().opacity, '0');
 
     navigation.scrollToPrograms();
     assert.deepEqual(navigation.indicator(), { transform: 'translateX(198px)', width: '90px', opacity: '1' });
@@ -290,7 +299,7 @@ test('opening and closing mobile navigation keeps masthead height stable and res
         navigation.resize();
         assert.equal(navigation.height(), '80px');
         assert.equal(navigation.toggleLabel(), 'Close navigation menu');
-        assert.equal(navigation.focus(), navigation.home);
+        assert.equal(navigation.focus(), navigation.firstNavLink);
         navigation.escape();
         assert.equal(navigation.height(), '80px');
         assert.equal(navigation.toggleLabel(), 'Open navigation menu');
@@ -899,6 +908,105 @@ test('clicking a[href="#top"] scrolls to top 0 even when scrolled down on a stic
     assert.equal(prevented, true);
     assert.deepEqual(scrollCalls, [{ top: 0, left: 0, behavior: 'smooth' }]);
     assert.deepEqual(replacedUrls, ['/#top']);
+});
+
+test('clicking crest a[data-landing-home-link] on / smoothly scrolls to top, clears hash, and hides nav indicator', () => {
+    const docHandlers = new Map();
+    const scrollCalls = [];
+    const replacedUrls = [];
+    let collapseHideCount = 0;
+    const programsLink = {
+        hash: '#programs',
+        attributes: new Map([['aria-current', 'location']]),
+        getAttribute: (name) => name === 'aria-current' ? 'location' : null,
+        setAttribute(name, value) { this.attributes.set(name, value); },
+        removeAttribute(name) { this.attributes.delete(name); },
+        getBoundingClientRect: () => ({ left: 200, width: 80 }),
+    };
+    const navIndicator = { style: { transform: 'translateX(180px)', width: '80px', opacity: '1' } };
+    const navTrack = {
+        getBoundingClientRect: () => ({ left: 20, width: 320 }),
+        querySelector: (selector) => selector === '[data-nav-indicator]' ? navIndicator : null,
+        addEventListener: () => {},
+    };
+    const navigation = {
+        classList: { contains: (name) => name === 'show' },
+        querySelector: (selector) => selector === '.landing-nav-track' ? navTrack : null,
+        querySelectorAll: () => [programsLink],
+        addEventListener: () => {},
+    };
+    const topSection = { id: 'top', offsetTop: 0, getBoundingClientRect: () => ({ top: -window.scrollY }) };
+    const programsSection = { id: 'programs', offsetTop: 500, getBoundingClientRect: () => ({ top: 500 - window.scrollY }) };
+    const crestLink = {
+        pathname: '/',
+        closest: (selector) => selector === 'a[data-landing-home-link]' ? crestLink : null,
+    };
+    const window = {
+        scrollY: 1200,
+        innerWidth: 1200,
+        innerHeight: 800,
+        location: { pathname: '/', search: '', hash: '#programs' },
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        scrollTo: (options) => {
+            scrollCalls.push({ top: options.top, left: options.left, behavior: options.behavior });
+            window.scrollY = options.top;
+            window.location.hash = '';
+        },
+        history: {
+            state: null,
+            replaceState: (state, title, url) => replacedUrls.push(url),
+        },
+        bootstrap: {
+            Collapse: {
+                getOrCreateInstance: () => ({ hide: () => { collapseHideCount += 1; } }),
+            },
+        },
+        addEventListener: () => {},
+    };
+    const document = {
+        readyState: 'loading',
+        documentElement: makeDocumentElement(),
+        addEventListener: (event, listener) => {
+            if (event === 'DOMContentLoaded') {
+                listener();
+            } else {
+                docHandlers.set(event, [...(docHandlers.get(event) ?? []), listener]);
+            }
+        },
+        querySelector: () => null,
+        querySelectorAll: (selector) => selector === 'main section[id]' ? [topSection, programsSection] : [],
+        getElementById: (id) => id === 'navbarNav' ? navigation : null,
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), {
+        window,
+        document,
+        URLSearchParams,
+        CSS: { supports: () => false },
+    });
+
+    let modifiedPrevented = false;
+    (docHandlers.get('click') ?? []).forEach((fn) => fn({
+        target: crestLink,
+        button: 0,
+        metaKey: true,
+        preventDefault: () => { modifiedPrevented = true; },
+    }));
+    assert.equal(modifiedPrevented, false);
+
+    let prevented = false;
+    (docHandlers.get('click') ?? []).forEach((fn) => fn({
+        target: crestLink,
+        button: 0,
+        preventDefault: () => { prevented = true; },
+    }));
+
+    assert.equal(prevented, true);
+    assert.equal(collapseHideCount, 1);
+    assert.deepEqual(scrollCalls, [{ top: 0, left: 0, behavior: 'smooth' }]);
+    assert.deepEqual(replacedUrls, ['/']);
+    assert.equal(programsLink.attributes.has('aria-current'), false);
+    assert.equal(navIndicator.style.opacity, '0');
 });
 
 test('navbar contrast updates skip .landing-nav-track pill links over Google Maps while updating bare targets', () => {

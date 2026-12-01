@@ -144,7 +144,7 @@
         <x-tala-progressive-blur class="landing-navbar-blur" />
 
         <div class="container landing-navbar__bar" data-navbar-bar>
-            <a class="navbar-brand landing-brand" href="{{ url('/') }}" aria-label="Servitech Institute Asia Inc. home">
+            <a class="navbar-brand landing-brand" href="{{ url('/') }}" data-landing-home-link aria-label="Servitech Institute Asia Inc. home">
                 <img src="{{ asset('images/brand/servitech-crest-outlined-192.webp') }}" alt="" aria-hidden="true" class="tala-crest-outlined landing-brand-crest" width="40" height="40" decoding="async">
                 <span class="landing-brand-text" data-navbar-contrast-target>
                     <span class="landing-brand-name">Servitech Institute Asia</span>
@@ -153,51 +153,47 @@
 
             <div class="landing-navbar__right">
                 <div class="collapse navbar-collapse" id="navbarNav">
-                    <ul class="navbar-nav landing-nav-track">
+                    <div class="landing-nav-track">
                         <span class="landing-nav-indicator" data-nav-indicator aria-hidden="true"></span>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#top">
-                                <x-filament::icon icon="heroicon-o-home" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>Home</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#notices">
-                                <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>Announcements</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#calendar">
-                                <x-filament::icon icon="heroicon-o-calendar-days" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>Calendar</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#about">
-                                <x-filament::icon icon="heroicon-o-building-library" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>About</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#programs">
-                                <x-filament::icon icon="heroicon-o-academic-cap" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>Programs</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#faq">
-                                <x-filament::icon icon="heroicon-o-question-mark-circle" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>FAQ</span>
-                            </a>
-                        </li>
-                        <li class="nav-item">
-                            <a class="nav-link" data-navbar-contrast-target href="#location">
-                                <x-filament::icon icon="heroicon-o-map-pin" class="tala-public-icon nav-link__icon" aria-hidden="true" />
-                                <span>Visit</span>
-                            </a>
-                        </li>
-                    </ul>
+                        <ul class="navbar-nav">
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#notices">
+                                    <x-filament::icon icon="heroicon-o-megaphone" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>Announcements</span>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#calendar">
+                                    <x-filament::icon icon="heroicon-o-calendar-days" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>Calendar</span>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#about">
+                                    <x-filament::icon icon="heroicon-o-building-library" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>About</span>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#programs">
+                                    <x-filament::icon icon="heroicon-o-academic-cap" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>Programs</span>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#faq">
+                                    <x-filament::icon icon="heroicon-o-question-mark-circle" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>FAQ</span>
+                                </a>
+                            </li>
+                            <li class="nav-item">
+                                <a class="nav-link" data-navbar-contrast-target href="#location">
+                                    <x-filament::icon icon="heroicon-o-map-pin" class="tala-public-icon nav-link__icon" aria-hidden="true" />
+                                    <span>Visit</span>
+                                </a>
+                            </li>
+                        </ul>
+                    </div>
                 </div>
 
                 <div class="landing-navbar__actions">
@@ -814,6 +810,9 @@
                     @foreach ($programs as $program)
                         @php
                             $isAccepting = in_array($program->id, $acceptingProgramIds, true);
+                            $durationYears = is_numeric($program->duration_years) && (int) $program->duration_years > 0
+                                ? (int) $program->duration_years
+                                : null;
                         @endphp
                         <li
                             class="program-row bento-card {{ $isAccepting ? 'program-row--open' : '' }}"
@@ -821,27 +820,32 @@
                             data-spotlight
                             data-program-card
                             data-program-id="{{ $program->id }}"
-                            data-duration="{{ $program->duration_years }}"
+                            data-duration="{{ $durationYears ?? '' }}"
                             data-availability="{{ $isAccepting ? 'open' : 'enquire' }}"
                         >
                             <div class="program-row__banner">
-                                <span class="program-availability {{ $isAccepting ? 'is-open' : '' }}">
-                                    <x-filament::icon :icon="$isAccepting ? 'heroicon-o-check-circle' : 'heroicon-o-calendar-days'" class="tala-public-icon" aria-hidden="true" />
-                                    <span>{{ $isAccepting ? 'Applications open' : 'Not currently open' }}</span>
-                                </span>
+                                <div class="program-row__header-top">
+                                    <h3 class="program-row__title">{{ $program->name }}</h3>
+                                    <span class="program-availability {{ $isAccepting ? 'is-open' : '' }}">
+                                        <x-filament::icon :icon="$isAccepting ? 'heroicon-o-check-circle' : 'heroicon-o-calendar-days'" class="tala-public-icon" aria-hidden="true" />
+                                        <span>{{ $isAccepting ? 'Applications open' : 'Not currently open' }}</span>
+                                    </span>
+                                </div>
                                 <x-filament::icon icon="heroicon-o-academic-cap" class="program-row__mark" aria-hidden="true" />
-                                <p class="program-duration">{{ $program->duration_years }} {{ Str::plural('year', $program->duration_years) }}</p>
-                                <ol class="program-path" aria-hidden="true">
-                                    @for ($year = 1; $year <= $program->duration_years; $year++)
-                                        <li><span>{{ $year }}</span></li>
-                                    @endfor
-                                    <li class="program-path__end"><span><x-filament::icon icon="heroicon-m-check" class="tala-public-icon" /></span></li>
-                                </ol>
+                                @if ($durationYears !== null)
+                                    <div class="program-row__length">
+                                        <p class="program-duration">{{ $durationYears }} {{ Str::plural('year', $durationYears) }}</p>
+                                        <ol @class(['program-path', 'program-path--compact' => $durationYears > 5]) aria-hidden="true">
+                                            @for ($year = 1; $year <= $durationYears; $year++)
+                                                <li><span>{{ $year }}</span></li>
+                                            @endfor
+                                            <li class="program-path__end"><span><x-filament::icon icon="heroicon-s-academic-cap" class="tala-public-icon" /></span></li>
+                                        </ol>
+                                    </div>
+                                @endif
                             </div>
 
                             <div class="program-row__body">
-                                <h3 class="program-row__title">{{ $program->name }}</h3>
-
                                 @if (filled($program->description))
                                     <p class="program-summary">{{ $program->description }}</p>
                                 @endif
@@ -1230,6 +1234,9 @@
     @foreach ($programs as $program)
         @php
             $isAccepting = in_array($program->id, $acceptingProgramIds, true);
+            $modalDurationYears = is_numeric($program->duration_years) && (int) $program->duration_years > 0
+                ? (int) $program->duration_years
+                : null;
         @endphp
         <div class="modal fade tala-info-modal program-detail-modal" id="programDetailModal-{{ $program->id }}" tabindex="-1" aria-labelledby="program-detail-title-{{ $program->id }}" aria-hidden="true" data-program-detail-modal="{{ $program->id }}">
             <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -1242,24 +1249,28 @@
                     </div>
                     <div class="modal-body">
                         <dl class="program-facts">
-                            <div class="program-fact"><dt>Program length:&nbsp;</dt><dd>{{ $program->duration_years }} {{ Str::plural('year', $program->duration_years) }}</dd></div>
+                            @if ($modalDurationYears !== null)
+                                <div class="program-fact"><dt>Program length:&nbsp;</dt><dd>{{ $modalDurationYears }} {{ Str::plural('year', $modalDurationYears) }}</dd></div>
+                            @endif
                             <div class="program-fact"><dt>Admissions:&nbsp;</dt><dd>{{ $isAccepting ? 'Applications open' : 'Not currently open for online applications' }}</dd></div>
                         </dl>
                         @if (filled($program->description))
                             <p class="program-modal-description">{{ $program->description }}</p>
                         @endif
+                        @if (in_array($applyMode, ['continue', 'view'], true) && filled($applyEntryData['notice'] ?? null))
+                            <p class="program-modal-description">{{ $applyEntryData['notice'] }}</p>
+                        @endif
                         <p>Contact Admissions for course and qualification details and the requirements for your Student type.</p>
-                        <div class="modal-action-list">
-                            @if ($isAccepting && $applicantEntryReady && in_array($applyMode, ['guest', 'start'], true))
-                                <a class="btn btn-primary-custom" href="{{ route('public.apply', ['program' => $program->id]) }}">Apply for {{ $program->name }}</a>
-                            @elseif (in_array($applyMode, ['continue', 'view'], true))
-                                <a class="btn btn-primary-custom" href="{{ $applyUrl }}">{{ $applyLabel }}</a>
-                                <p class="program-modal-description">{{ $applyEntryData['notice'] }}</p>
-                            @else
-                                <a class="btn btn-secondary-custom" href="{{ route('home', ['modal' => 'support']) }}">Contact Admissions</a>
-                            @endif
-                            <a class="btn btn-secondary-custom" href="{{ route('home', $programFilters) }}#programs" data-bs-dismiss="modal" data-program-modal-back>Back to all programs</a>
-                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        @if ($isAccepting && $applicantEntryReady && in_array($applyMode, ['guest', 'start'], true))
+                            <a class="btn btn-primary-custom" href="{{ route('public.apply', ['program' => $program->id]) }}">Apply for {{ $program->name }}</a>
+                        @elseif (in_array($applyMode, ['continue', 'view'], true))
+                            <a class="btn btn-primary-custom" href="{{ $applyUrl }}">{{ $applyLabel }}</a>
+                        @else
+                            <a class="btn btn-secondary-custom" href="{{ route('home', ['modal' => 'support']) }}">Contact Admissions</a>
+                        @endif
+                        <a class="btn btn-secondary-custom" href="{{ route('home', $programFilters) }}#programs" data-bs-dismiss="modal" data-program-modal-back>Back to all programs</a>
                     </div>
                 </div>
             </div>
@@ -1277,21 +1288,21 @@
                 </div>
                 <div class="modal-body">
                     <p>Contact Servitech for admissions, campus location, account access, privacy questions, or accessibility assistance.</p>
-                    <div class="modal-action-list">
-                        @if ($officialReferences['support'])
-                            <a class="btn btn-secondary-custom" href="{{ $officialReferences['support'] }}" target="_blank" rel="noopener noreferrer">
-                                <x-filament::icon icon="heroicon-o-chat-bubble-left-right" class="tala-public-icon" aria-hidden="true" />
-                                <span>Open Servitech Facebook</span>
-                                <x-filament::icon icon="heroicon-o-arrow-top-right-on-square" class="tala-public-icon" aria-hidden="true" />
-                                <span class="visually-hidden">(opens in a new tab)</span>
-                            </a>
-                        @endif
-                        <a class="btn btn-secondary-custom" href="{{ $officialReferences['support_phone_uri'] }}">
-                            <x-filament::icon icon="heroicon-o-phone" class="tala-public-icon" aria-hidden="true" />
-                            <span>Call {{ $officialReferences['support_phone'] }}</span>
-                        </a>
-                    </div>
                     <p class="modal-note mb-0">These are the school’s public contact channels. Response times depend on the school.</p>
+                </div>
+                <div class="modal-footer">
+                    @if ($officialReferences['support'])
+                        <a class="btn btn-secondary-custom" href="{{ $officialReferences['support'] }}" target="_blank" rel="noopener noreferrer">
+                            <x-filament::icon icon="heroicon-o-chat-bubble-left-right" class="tala-public-icon" aria-hidden="true" />
+                            <span>Open Servitech Facebook</span>
+                            <x-filament::icon icon="heroicon-o-arrow-top-right-on-square" class="tala-public-icon" aria-hidden="true" />
+                            <span class="visually-hidden">(opens in a new tab)</span>
+                        </a>
+                    @endif
+                    <a class="btn btn-secondary-custom" href="{{ $officialReferences['support_phone_uri'] }}">
+                        <x-filament::icon icon="heroicon-o-phone" class="tala-public-icon" aria-hidden="true" />
+                        <span>Call {{ $officialReferences['support_phone'] }}</span>
+                    </a>
                 </div>
             </div>
         </div>
@@ -1308,7 +1319,9 @@
                 </div>
                 <div class="modal-body privacy-notice-copy">
                     @include('components.tala-privacy-notice-content')
-                    <button type="button" class="btn btn-secondary-custom mt-3" data-bs-toggle="modal" data-bs-target="#supportModal">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary-custom" data-bs-toggle="modal" data-bs-target="#supportModal">
                         <x-filament::icon icon="heroicon-o-lifebuoy" class="tala-public-icon" aria-hidden="true" />
                         <span>Contact Support</span>
                     </button>
@@ -1334,7 +1347,9 @@
                         <li>Public and authentication content is designed for mobile widths, 200% zoom and reflow, high-contrast preferences, and reduced motion. Ambient motion on this page stays still automatically when reduced motion is requested.</li>
                     </ul>
                     <p class="mb-0">If you encounter an access barrier, use the Support contact paths on this page and describe the page, task, and problem.</p>
-                    <button type="button" class="btn btn-secondary-custom mt-3" data-bs-toggle="modal" data-bs-target="#supportModal">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary-custom" data-bs-toggle="modal" data-bs-target="#supportModal">
                         <x-filament::icon icon="heroicon-o-lifebuoy" class="tala-public-icon" aria-hidden="true" />
                         <span>Contact Support</span>
                     </button>

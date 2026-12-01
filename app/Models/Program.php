@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\ProgramNameFormatter;
 use Database\Factories\ProgramFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -53,14 +54,30 @@ class Program extends Model
         return parent::refresh();
     }
 
+    protected static function booted(): void
+    {
+        static::saving(function (Program $program): void {
+            if (is_string($program->code)) {
+                $program->code = ProgramNameFormatter::normalizeCode($program->code);
+            }
+
+            if (is_string($program->name)) {
+                $program->name = ProgramNameFormatter::normalizeWhitespace($program->name);
+            }
+
+            if (is_string($program->description)) {
+                $normalizedDescription = ProgramNameFormatter::normalizeWhitespace($program->description);
+                $program->description = $normalizedDescription !== '' ? $normalizedDescription : null;
+            }
+        });
+    }
+
     /**
-     * Applicant-facing program name without the leading "Diploma in"; official records and outputs keep the full name.
+     * Applicant-facing program name keeps the normalized full official name consistently across all surfaces.
      */
     public static function applicantName(string $name): string
     {
-        $shortened = preg_replace('/^Diploma in\s+/i', '', $name);
-
-        return filled($shortened) ? $shortened : $name;
+        return ProgramNameFormatter::normalizeWhitespace($name);
     }
 
     /**

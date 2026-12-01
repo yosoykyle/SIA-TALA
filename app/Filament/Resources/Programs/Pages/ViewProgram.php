@@ -156,13 +156,69 @@ class ViewProgram extends ViewRecord
                 ->icon(Heroicon::OutlinedPencilSquare)
                 ->modal()
                 ->modalHeading('Edit program details')
-                ->modalDescription('Update program code, name, max year, or active status.')
+                ->modalDescription('Update program code, name, length, description, or active status.')
                 ->modalWidth(Width::TwoExtraLarge)
                 ->stickyModalHeader()
                 ->stickyModalFooter()
                 ->schema(fn (Schema $schema): Schema => ProgramForm::configure($schema))
                 ->authorize(fn (): bool => $this->canManage())
-                ->visible(fn (): bool => $this->canManage()),
+                ->visible(fn (): bool => $this->canManage())
+                ->using(function (Program $record, array $data): Program {
+                    $actor = $this->actor();
+                    abort_unless($this->canManage(), 403);
+
+                    $wasActive = (bool) $record->is_active;
+                    $previous = $record->only(['code', 'name', 'description', 'duration_years', 'is_active']);
+
+                    $record->update($data);
+                    $fresh = $record->fresh();
+
+                    if ($fresh instanceof Program) {
+                        $this->record = $fresh;
+                        $updated = $fresh->only(['code', 'name', 'description', 'duration_years', 'is_active']);
+
+                        activity()
+                            ->performedOn($fresh)
+                            ->causedBy($actor)
+                            ->event('program_updated')
+                            ->withProperties([
+                                'program_code' => $fresh->code,
+                                'program_name' => $fresh->name,
+                                'duration_years' => $fresh->duration_years,
+                                'previous' => $previous,
+                                'updated' => $updated,
+                            ])
+                            ->log('Program updated');
+
+                        if ($wasActive && ! $fresh->is_active) {
+                            activity()
+                                ->performedOn($fresh)
+                                ->causedBy($actor)
+                                ->event('program_deactivated')
+                                ->withProperties([
+                                    'program_code' => $fresh->code,
+                                    'program_name' => $fresh->name,
+                                    'source' => 'edit_program_details',
+                                ])
+                                ->log('Program deactivated');
+                        } elseif (! $wasActive && $fresh->is_active) {
+                            activity()
+                                ->performedOn($fresh)
+                                ->causedBy($actor)
+                                ->event('program_reactivated')
+                                ->withProperties([
+                                    'program_code' => $fresh->code,
+                                    'program_name' => $fresh->name,
+                                    'source' => 'edit_program_details',
+                                ])
+                                ->log('Program reactivated');
+                        }
+
+                        return $fresh;
+                    }
+
+                    return $record;
+                }),
             Action::make('deactivateProgram')
                 ->label('Deactivate')
                 ->color('gray')

@@ -269,8 +269,13 @@ const initPublicLanding = () => {
     updateNavbarHeight();
     window.addEventListener('resize', updateNavbarHeight);
 
+    const closeNavigation = () => {
+        if (navigation && window.bootstrap?.Collapse) {
+            window.bootstrap.Collapse.getOrCreateInstance(navigation, { toggle: false }).hide();
+        }
+    };
+
     if (navigation && navigationToggle && window.bootstrap?.Collapse) {
-        const closeNavigation = () => window.bootstrap.Collapse.getOrCreateInstance(navigation, { toggle: false }).hide();
         let navigationDestination = null;
 
         navigation.addEventListener('shown.bs.collapse', () => {
@@ -310,12 +315,16 @@ const initPublicLanding = () => {
     }
 
     const navigationLinks = navigation ? [...navigation.querySelectorAll('a[href^="#"]')] : [];
+    const navTrack = navigation?.querySelector?.('.landing-nav-track') ?? null;
     const navList = navigation?.querySelector?.('.navbar-nav') ?? null;
-    const navIndicator = navList?.querySelector?.('[data-nav-indicator]') ?? null;
+    const navIndicator = navTrack?.querySelector?.('[data-nav-indicator]')
+        ?? navList?.querySelector?.('[data-nav-indicator]')
+        ?? null;
+    const indicatorContainer = navTrack ?? navList;
     let hoveredNavLink = null;
 
     const updateNavIndicator = () => {
-        if (!navList || !navIndicator) {
+        if (!indicatorContainer || !navIndicator) {
             return;
         }
 
@@ -329,12 +338,12 @@ const initPublicLanding = () => {
             ?? navigationLinks.find((link) => link.getAttribute?.('aria-current') === 'location' || link.attributes?.has?.('aria-current'))
             ?? null;
 
-        if (!activeLink || !navList.getBoundingClientRect || !activeLink.getBoundingClientRect) {
+        if (!activeLink || !indicatorContainer.getBoundingClientRect || !activeLink.getBoundingClientRect) {
             navIndicator.style.opacity = '0';
             return;
         }
 
-        const listRect = navList.getBoundingClientRect();
+        const listRect = indicatorContainer.getBoundingClientRect();
         const linkRect = activeLink.getBoundingClientRect();
 
         if (linkRect.width > 0) {
@@ -347,7 +356,7 @@ const initPublicLanding = () => {
         }
     };
 
-    if (navList && navIndicator) {
+    if (indicatorContainer && navIndicator) {
         let indicatorFrame = null;
         const scheduleNavIndicatorUpdate = () => {
             if (indicatorFrame !== null || typeof window.requestAnimationFrame !== 'function') {
@@ -363,14 +372,14 @@ const initPublicLanding = () => {
             });
         };
 
-        navList.addEventListener?.('pointerover', (event) => {
+        indicatorContainer.addEventListener?.('pointerover', (event) => {
             const link = event.target?.closest?.('a[href^="#"]');
             if (link && navigationLinks.includes(link)) {
                 hoveredNavLink = link;
                 updateNavIndicator();
             }
         });
-        navList.addEventListener?.('pointerleave', () => {
+        indicatorContainer.addEventListener?.('pointerleave', () => {
             hoveredNavLink = null;
             updateNavIndicator();
         });
@@ -414,8 +423,8 @@ const initPublicLanding = () => {
                 ?? pageSections[0];
         }
 
-        const currentHash = currentSection?.id === 'top' && window.location.hash === '#notices'
-            ? '#notices'
+        const currentHash = currentSection?.id === 'top'
+            ? (window.location.hash === '#notices' ? '#notices' : '')
             : currentSection ? `#${currentSection.id}` : '';
 
         if (force || currentHash !== lastActiveHash) {
@@ -750,7 +759,7 @@ const initPublicLanding = () => {
     const blurStripTarget = bottomBlurStrip ?? document.documentElement;
     const heroProgressTarget = heroContainer ?? document.documentElement;
 
-    const scrollToTopDestination = ({ updateHistory = true } = {}) => {
+    const scrollToTopDestination = ({ updateHistory = true, hash = '#top' } = {}) => {
         window.scrollTo?.({
             top: 0,
             left: 0,
@@ -761,12 +770,29 @@ const initPublicLanding = () => {
             window.history.replaceState(
                 window.history.state,
                 '',
-                `${window.location.pathname}${window.location.search ?? ''}#top`
+                `${window.location.pathname}${window.location.search ?? ''}${hash}`
             );
         }
     };
 
     document.addEventListener('click', (event) => {
+        const homeLink = event.target?.closest?.('a[data-landing-home-link]');
+        if (homeLink) {
+            if (event.defaultPrevented || event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+                return;
+            }
+            const currentPathname = window.location?.pathname ?? '/';
+            if (!homeLink.pathname || homeLink.pathname === currentPathname) {
+                event.preventDefault?.();
+                if (navigation?.classList?.contains?.('show')) {
+                    closeNavigation();
+                }
+                scrollToTopDestination({ updateHistory: true, hash: '' });
+                updateActiveNavigation({ force: true });
+                return;
+            }
+        }
+
         const topLink = event.target?.closest?.('a[href="#top"]');
 
         if (!topLink) {
@@ -774,7 +800,7 @@ const initPublicLanding = () => {
         }
 
         event.preventDefault?.();
-        scrollToTopDestination({ updateHistory: true });
+        scrollToTopDestination({ updateHistory: true, hash: '#top' });
     });
 
     window.addEventListener('hashchange', () => {

@@ -1612,7 +1612,7 @@ class Application extends Page
     }
 
     /**
-     * Applicants choose from short program names; Registrar-assisted entry keeps the full official names.
+     * Applicants and Registrar-assisted entry both present normalized full official program names.
      *
      * @return array<int, string>
      */

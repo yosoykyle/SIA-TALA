@@ -14,15 +14,12 @@
     ])
 >
     <div class="tala-program-card__body">
-        <div class="tala-program-card__head">
-            <div class="tala-program-card__meta">
-                <x-filament::badge color="gray" size="sm" class="font-mono">
-                    {{ $card['code'] }}
-                </x-filament::badge>
-                <span class="tala-program-card__duration tabular-nums">
-                    {{ $card['duration_years'] }} {{ \Illuminate\Support\Str::plural('year', $card['duration_years']) }}
-                </span>
-            </div>
+        <header class="tala-program-card__head">
+            <h2 class="tala-program-card__title">
+                <a href="{{ $card['details_url'] }}">
+                    {{ $card['name'] }}
+                </a>
+            </h2>
 
             <x-filament::badge
                 :color="$card['is_active'] ? 'success' : 'gray'"
@@ -31,13 +28,16 @@
             >
                 {{ $card['is_active'] ? 'Active' : 'Inactive' }}
             </x-filament::badge>
-        </div>
+        </header>
 
-        <h2 class="tala-program-card__title">
-            <a href="{{ $card['details_url'] }}">
-                {{ $card['name'] }}
-            </a>
-        </h2>
+        <div class="tala-program-card__meta">
+            <x-filament::badge color="gray" size="sm" class="font-mono">
+                {{ $card['code'] }}
+            </x-filament::badge>
+            <span class="tala-program-card__duration tabular-nums">
+                {{ $card['duration_years'] }} {{ \Illuminate\Support\Str::plural('year', $card['duration_years']) }}
+            </span>
+        </div>
 
         <p class="tala-program-card__meta-line tabular-nums">
             <span>{{ $card['running_years_label'] }}</span>

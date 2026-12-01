@@ -344,14 +344,14 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $this->home($admittedOwner, $admitted->fresh())->assertSee('Step 5 of 5');
     }
 
-    public function test_registrar_assisted_entry_lists_full_program_names_while_applicants_see_short_ones(): void
+    public function test_registrar_assisted_entry_and_applicant_portal_both_list_full_official_program_names(): void
     {
         [$application] = $this->application(submitted: false);
         $application->program->update(['name' => 'Diploma in Information Technology']);
         $application->admissionCycle->programs()->syncWithoutDetaching([$application->program_id => ['accepts_first_year' => true, 'accepts_transferee' => true]]);
         $options = fn (string $page): array => (new \ReflectionMethod($page, 'programOptions'))->invoke(new $page, $application->admission_cycle_id, $application->application_path);
 
-        $this->assertSame('Information Technology', $options(Application::class)[$application->program_id]);
+        $this->assertSame('Diploma in Information Technology', $options(Application::class)[$application->program_id]);
         $this->assertSame('Diploma in Information Technology', $options(AssistedAdmissionApplication::class)[$application->program_id]);
     }
 
@@ -408,18 +408,17 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
             ->assertDontSee('target="_blank" rel="noopener noreferrer">Privacy Notice', false);
     }
 
-    public function test_applicants_see_program_names_without_the_diploma_prefix(): void
+    public function test_applicants_see_consistent_normalized_full_official_program_names(): void
     {
         [$application, $applicant] = $this->application(submitted: false);
         $application->program->update(['name' => 'Diploma in Information Technology']);
 
         $this->home($applicant, $application->fresh())
-            ->assertSee('Information Technology')
-            ->assertDontSee('Diploma in Information Technology');
+            ->assertSee('Diploma in Information Technology');
 
-        $this->assertSame('Tourism and Hospitality Management Services', Program::applicantName('Diploma in Tourism and Hospitality Management Services'));
+        $this->assertSame('Diploma in Tourism and Hospitality Management Services', Program::applicantName('Diploma in Tourism and Hospitality Management Services'));
         $this->assertSame('Bachelor of Science in Nursing', Program::applicantName('Bachelor of Science in Nursing'));
-        $this->assertSame('Diploma in', Program::applicantName('Diploma in'));
+        $this->assertSame('Certificate in Hotel & Restaurant Operations', Program::applicantName("  Certificate   in\u{00A0}Hotel & Restaurant Operations  "));
     }
 
     public function test_requirements_checklist_follows_the_application_requirement_set(): void

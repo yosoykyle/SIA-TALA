@@ -55,9 +55,10 @@
 
 :root.dark,
 :root[data-bs-theme="dark"] {
-    --landing-canvas: var(--tala-canvas, #151619);
-    --landing-surface: var(--tala-surface, #27282c);
-    --landing-surface-sunken: var(--tala-surface-sunken, #1b1c20);
+    --landing-canvas: var(--tala-canvas, #111215);
+    --landing-surface: var(--tala-surface, #1b1c20);
+    --landing-surface-raised: var(--tala-surface-raised, #222328);
+    --landing-surface-sunken: var(--tala-surface-sunken, #15161a);
     --landing-edge: rgb(255 255 255 / 10%);
     --landing-edge-strong: rgb(255 255 255 / 18%);
     --landing-optical-outline: oklch(1 0 0 / 0.1);
@@ -981,12 +982,20 @@ select:focus-visible,
         position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 0.125rem;
         padding: 0.25rem;
         border-radius: 999px;
         background-color: var(--landing-surface-sunken);
         border: 1px solid var(--landing-edge-strong);
         box-shadow: inset 0 1px 2px rgb(9 9 11 / 5%), 0 1px 2px rgb(9 9 11 / 4%);
+    }
+
+    .landing-nav-track .navbar-nav {
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 0.125rem;
     }
 
     :root.dark .landing-nav-track,
@@ -1013,7 +1022,7 @@ select:focus-visible,
 
     :root.dark .landing-nav-indicator,
     :root[data-bs-theme="dark"] .landing-nav-indicator {
-        background-color: var(--tala-surface-raised, #303237);
+        background-color: var(--landing-surface-raised);
         border-color: rgb(255 255 255 / 14%);
         box-shadow: 0 1px 4px rgb(0 0 0 / 36%);
     }
@@ -3014,7 +3023,7 @@ button.text-link {
 
 :root.dark .program-segmented__input:checked + .program-segmented__pill,
 :root[data-bs-theme="dark"] .program-segmented__input:checked + .program-segmented__pill {
-    background-color: var(--tala-surface-raised, #303237);
+    background-color: var(--landing-surface-raised);
     border-color: rgb(255 255 255 / 16%);
     box-shadow: 0 1px 4px rgb(0 0 0 / 34%);
 }
@@ -3256,9 +3265,23 @@ html.has-program-filter-js .program-filters__submit {
     gap: var(--tala-section-gap, 1rem);
 }
 
+@supports (grid-template-rows: subgrid) {
+    .program-list {
+        grid-auto-rows: auto;
+    }
+
+    .program-row:not([hidden]) {
+        display: grid;
+        grid-template-rows: subgrid;
+        grid-row: span 3;
+        row-gap: 0;
+    }
+}
+
 .program-row__banner {
     position: relative;
     display: grid;
+    align-content: start;
     justify-items: start;
     gap: 0.75rem;
     padding: 1.25rem;
@@ -3275,21 +3298,41 @@ html.has-program-filter-js .program-filters__submit {
         var(--landing-surface-sunken);
 }
 
+.program-row__header-top {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem 0.75rem;
+    inline-size: 100%;
+}
+
 .program-row__mark {
     position: absolute;
-    inset-block-start: -0.75rem;
-    inset-inline-end: -0.75rem;
-    width: 7.5rem;
-    height: 7.5rem;
+    inset-block-start: -1rem;
+    inset-inline-end: -1rem;
+    width: 6.5rem;
+    height: 6.5rem;
     color: var(--landing-accent);
-    opacity: 0.14;
+    opacity: 0.08;
     rotate: 12deg;
     pointer-events: none;
+}
+
+.program-row__length {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    gap: 0.5rem;
+    inline-size: 100%;
 }
 
 /* Each program draws its own length: one stop per recorded year, then completion. */
 .program-path {
     display: flex;
+    align-items: center;
     width: 100%;
     margin: 0;
     padding: 0;
@@ -3299,6 +3342,7 @@ html.has-program-filter-js .program-filters__submit {
 .program-path li {
     position: relative;
     flex: 1 1 0;
+    min-inline-size: 0;
 }
 
 .program-path li:not(.program-path__end)::after {
@@ -3327,6 +3371,41 @@ html.has-program-filter-js .program-filters__submit {
     font-variant-numeric: tabular-nums;
 }
 
+.program-path--compact span {
+    width: 1.5rem;
+    height: 1.5rem;
+    font-size: 0.75rem;
+}
+
+.program-path--compact li:not(.program-path__end)::after {
+    inset-inline: 1.5rem 0;
+}
+
+@media (max-width: 26rem) {
+    .program-path span {
+        width: 1.5rem;
+        height: 1.5rem;
+        font-size: 0.75rem;
+    }
+
+    .program-path li:not(.program-path__end)::after {
+        inset-inline: 1.5rem 0;
+    }
+
+    .program-path--compact {
+        flex-wrap: wrap;
+        gap: 0.375rem 0.25rem;
+    }
+
+    .program-path--compact li {
+        flex: 0 0 auto;
+    }
+
+    .program-path--compact li:not(.program-path__end)::after {
+        display: none;
+    }
+}
+
 .program-path__end span {
     background-color: var(--landing-accent);
     color: var(--landing-surface);
@@ -3337,6 +3416,11 @@ html.has-program-filter-js .program-filters__submit {
     height: 1rem;
 }
 
+.program-path--compact .tala-public-icon {
+    width: 0.875rem;
+    height: 0.875rem;
+}
+
 .program-row__body {
     display: flex;
     flex: 1 1 auto;
@@ -3345,13 +3429,18 @@ html.has-program-filter-js .program-filters__submit {
     padding: 1.125rem 1.25rem;
 }
 
+.program-row__body:empty {
+    padding: 0;
+    min-block-size: 0;
+}
+
 .program-duration {
     margin: 0;
     color: var(--tala-ink);
-    font-size: 2rem;
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    line-height: 1;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
     font-variant-numeric: tabular-nums;
 }
 
@@ -3359,6 +3448,7 @@ html.has-program-filter-js .program-filters__submit {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
+    flex: none;
     padding: 0.1875rem 0.625rem;
     border-radius: 999px;
     background-color: var(--landing-surface);
@@ -3375,13 +3465,16 @@ html.has-program-filter-js .program-filters__submit {
 }
 
 .program-row__title {
-    margin: 0.125rem 0 0;
+    flex: 1 1 12rem;
+    min-inline-size: 0;
+    margin: 0;
     color: var(--tala-ink);
-    font-size: 1.25rem;
+    font-size: clamp(1.1875rem, 1.05rem + 0.35vw, 1.375rem);
     font-weight: 700;
     letter-spacing: -0.015em;
     line-height: 1.3;
-    text-wrap: pretty;
+    text-wrap: balance;
+    overflow-wrap: break-word;
 }
 
 .program-summary {
@@ -3394,11 +3487,15 @@ html.has-program-filter-js .program-filters__submit {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 2;
     line-clamp: 2;
-    overflow: clip;
+    overflow: hidden;
 }
 
 .program-row__footer {
     padding: 0 1.25rem 1.25rem;
+}
+
+.program-row__body:empty + .program-row__footer {
+    padding-block-start: 1.125rem;
 }
 
 .program-read-more {
@@ -3409,8 +3506,10 @@ html.has-program-filter-js .program-filters__submit {
     transition: transform 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.program-read-more:hover .tala-public-icon {
-    transform: translateX(3px);
+@media (hover: hover) {
+    .program-read-more:hover .tala-public-icon {
+        transform: translateX(3px);
+    }
 }
 
 .program-empty {
@@ -4375,6 +4474,7 @@ html.has-program-filter-js .program-filters__submit {
     border-radius: var(--tala-radius-lg);
     box-shadow: var(--tala-rim-inset), var(--tala-shadow-overlay);
     color: var(--tala-ink);
+    overflow: hidden;
 }
 
 .tala-info-modal .modal-header,
@@ -4395,6 +4495,28 @@ html.has-program-filter-js .program-filters__submit {
 
 .tala-info-modal .modal-body > :last-child {
     margin-bottom: 0;
+}
+
+.tala-info-modal .modal-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.75rem;
+    padding: 1rem clamp(1.25rem, 3vw, 2rem);
+    background-color: var(--landing-surface-sunken);
+    border-top: 1px solid var(--landing-edge);
+}
+
+.tala-info-modal .modal-footer > * {
+    margin: 0;
+}
+
+@media (max-width: 40rem) {
+    .tala-info-modal .modal-footer > .btn {
+        inline-size: 100%;
+        justify-content: center;
+    }
 }
 
 .tala-info-modal .btn-close {
