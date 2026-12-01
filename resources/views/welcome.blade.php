@@ -126,7 +126,13 @@
             ];
         @endphp
         <div class="hero-gravity-fx" data-hero-gravity-fx aria-hidden="true">
-            <span class="hero-gravity-ring" data-hero-gravity-ring></span>
+            <span class="hero-gravity-ring" data-hero-gravity-ring>
+                <svg class="hero-gravity-ring__progress" viewBox="0 0 120 120" focusable="false">
+                    <circle class="hero-gravity-ring__track" cx="60" cy="60" r="54" />
+                    <circle class="hero-gravity-ring__arc" data-hero-singularity-arc cx="60" cy="60" r="54" />
+                </svg>
+                <span class="hero-singularity-core" data-hero-singularity-core></span>
+            </span>
             @foreach ($burstSparkPool as [$sShape, $sTone, $sSize])
                 <span
                     class="hero-burst-spark"
@@ -140,7 +146,7 @@
         </div>
     </div>
 
-    <nav class="navbar navbar-expand-lg fixed-top bg-transparent" aria-label="Primary navigation">
+    <nav class="navbar navbar-expand-lg fixed-top bg-transparent" data-singularity-target="nav" aria-label="Primary navigation">
         <x-tala-progressive-blur class="landing-navbar-blur" />
 
         <div class="container landing-navbar__bar" data-navbar-bar>
@@ -231,6 +237,7 @@
                 <div class="hero-monolith">
                     <img
                         class="school-identity-crest tala-crest-outlined"
+                        data-singularity-target="crest"
                         src="{{ asset('images/brand/servitech-crest-outlined-320.webp') }}"
                         srcset="{{ asset('images/brand/servitech-crest-outlined-320.webp') }} 1x, {{ asset('images/brand/servitech-crest-outlined-640.webp') }} 2x"
                         width="320"
@@ -241,11 +248,11 @@
                         decoding="async"
                     >
 
-                    <h1 class="display-headline" id="hero-title">Servitech<br>Institute Asia Inc.</h1>
+                    <h1 class="display-headline" id="hero-title" data-singularity-target="headline">Servitech<br>Institute Asia Inc.</h1>
 
-                    <p class="hero-lead">Explore the school’s programs, find live admission schedules, and plan your visit to Servitech.</p>
+                    <p class="hero-lead" data-singularity-target="lead">Explore the school’s programs, find live admission schedules, and plan your visit to Servitech.</p>
 
-                    <div class="hero-actions">
+                    <div class="hero-actions" data-singularity-target="actions">
                         @if ($showApply)
                             <a class="btn btn-primary-custom btn-hero-primary" href="{{ $applyUrl }}">
                                 <span>{{ $applyLabel }}</span>
@@ -263,7 +270,7 @@
                         </a>
                     </div>
 
-                    <dl class="hero-facts" aria-label="Institutional facts">
+                    <dl class="hero-facts" data-singularity-target="facts" aria-label="Institutional facts">
                         <div class="hero-fact">
                             <dt>Established</dt>
                             <dd>2017</dd>
@@ -279,7 +286,7 @@
                     </dl>
                 </div>
 
-                <a class="hero-scroll-cue" href="#notices">
+                <a class="hero-scroll-cue" data-singularity-target="scroll-cue" href="#notices">
                     <span>Scroll to explore</span>
                     <x-filament::icon icon="heroicon-o-chevron-down" class="tala-public-icon" aria-hidden="true" />
                 </a>
@@ -287,7 +294,7 @@
         </section>
 
         <div class="landing-content-sheet">
-            <div class="landing-content-sheet__handle">
+            <div class="landing-content-sheet__handle" data-singularity-target="sheet-handle">
                 <button
                     type="button"
                     class="sheet-drag-handle"
@@ -1355,6 +1362,48 @@
                     </button>
                 </div>
             </div>
+        </div>
+    </div>
+
+    <div class="hero-singularity-backdrop" data-hero-singularity-void aria-hidden="true">
+        <canvas class="hero-singularity-canvas" data-hero-singularity-canvas></canvas>
+    </div>
+    <span class="hero-singularity-flash" data-hero-singularity-flash aria-hidden="true"></span>
+    <span class="hero-singularity-shockwave" data-hero-singularity-shockwave aria-hidden="true"></span>
+
+    <div
+        class="hero-singularity-stage"
+        data-hero-singularity-stage
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="hero-singularity-quote-text"
+        hidden
+    >
+        <div class="hero-singularity-constellation-copy">
+            <blockquote class="hero-singularity-quote">
+                <p class="hero-singularity-quote__text" id="hero-singularity-quote-text" data-singularity-quote></p>
+                <footer class="hero-singularity-quote__meta">
+                    <cite class="hero-singularity-quote__author" data-singularity-author></cite>
+                </footer>
+            </blockquote>
+        </div>
+
+        <div class="hero-singularity-whisper" data-hero-singularity-controls>
+            <button type="button" class="hero-singularity-whisper__action hero-singularity-whisper__release" data-singularity-release>
+                <span>Click anywhere to return</span>
+            </button>
+            <span class="hero-singularity-whisper__dot" aria-hidden="true">·</span>
+            <button type="button" class="hero-singularity-whisper__action" data-singularity-next>
+                <x-filament::icon icon="heroicon-o-sparkles" class="tala-public-icon" aria-hidden="true" />
+                <span>Next star</span>
+                <span class="hero-singularity-whisper__counter tabular-nums" data-singularity-counter aria-live="polite"></span>
+            </button>
+            <span class="hero-singularity-whisper__dot" aria-hidden="true">·</span>
+            <button type="button" class="hero-singularity-whisper__action hero-singularity-sound-btn" data-singularity-sound aria-pressed="true" aria-label="Toggle cosmic sound">
+                <x-filament::icon icon="heroicon-o-speaker-wave" class="tala-public-icon hero-singularity-sound-btn__on" aria-hidden="true" />
+                <x-filament::icon icon="heroicon-o-speaker-x-mark" class="tala-public-icon hero-singularity-sound-btn__off" aria-hidden="true" />
+                <span data-singularity-sound-label>Sound on</span>
+            </button>
         </div>
     </div>
 

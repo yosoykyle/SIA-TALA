@@ -9,11 +9,15 @@
 
     <script>
         (function () {
+            var stored = null;
+            try {
+                stored = window.localStorage && window.localStorage.getItem('theme');
+            } catch (_) {}
             var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-            var theme = prefersDark ? 'dark' : 'light';
+            var theme = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
             var root = document.documentElement;
             root.setAttribute('data-bs-theme', theme);
-            root.classList.toggle('dark', prefersDark);
+            root.classList.toggle('dark', theme === 'dark');
             root.style.colorScheme = theme;
         })();
     </script>

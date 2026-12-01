@@ -577,32 +577,10 @@ const initPublicLanding = () => {
     });
     window.addEventListener('scroll', () => scheduleNavbarContrastUpdate(), { passive: true });
 
-    const suppressThemeTransitions = () => {
-        const style = document.createElement?.('style');
+    let themeTransitionTimer = null;
 
-        if (!style || !document.head) {
-            return;
-        }
-
-        style.textContent = '*, *::before, *::after { transition: none !important; }';
-        document.head.appendChild(style);
-        window.getComputedStyle?.(document.documentElement)?.getPropertyValue?.('opacity');
-
-        if (typeof window.requestAnimationFrame === 'function') {
-            window.requestAnimationFrame(() => {
-                style.remove?.();
-            });
-        } else {
-            style.remove?.();
-        }
-    };
-
-    const applyTheme = (isDark, { suppressTransitions = false } = {}) => {
+    const applyThemeDom = (isDark) => {
         const theme = isDark ? 'dark' : 'light';
-
-        if (suppressTransitions) {
-            suppressThemeTransitions();
-        }
 
         document.documentElement?.setAttribute?.('data-bs-theme', theme);
         document.documentElement?.classList?.toggle?.('dark', isDark);
@@ -616,10 +594,86 @@ const initPublicLanding = () => {
         }
     };
 
-    applyTheme(colorScheme.matches);
+    const applyTheme = (isDark, { animate = false } = {}) => {
+        const root = document.documentElement;
+
+        if (!animate || reducedMotion.matches) {
+            applyThemeDom(isDark);
+            return;
+        }
+
+        if (typeof document.startViewTransition === 'function') {
+            root?.classList?.add?.('is-theme-view-transition');
+            try {
+                const transition = document.startViewTransition(() => {
+                    applyThemeDom(isDark);
+                });
+                const cleanup = () => {
+                    root?.classList?.remove?.('is-theme-view-transition');
+                };
+                if (typeof transition?.finished?.then === 'function') {
+                    transition.finished.then(cleanup, cleanup);
+                } else {
+                    cleanup();
+                }
+            } catch {
+                root?.classList?.remove?.('is-theme-view-transition');
+                applyThemeDom(isDark);
+            }
+            return;
+        }
+
+        if (themeTransitionTimer !== null) {
+            window.clearTimeout?.(themeTransitionTimer);
+            themeTransitionTimer = null;
+        }
+
+        root?.classList?.add?.('is-theme-transitioning');
+        applyThemeDom(isDark);
+
+        if (typeof window.setTimeout === 'function') {
+            themeTransitionTimer = window.setTimeout(() => {
+                themeTransitionTimer = null;
+                root?.classList?.remove?.('is-theme-transitioning');
+            }, 380);
+        } else {
+            root?.classList?.remove?.('is-theme-transitioning');
+        }
+    };
+
+    const readStoredTheme = () => {
+        try {
+            const stored = window.localStorage?.getItem?.('theme');
+            return stored === 'dark' || stored === 'light' ? stored : null;
+        } catch {
+            return null;
+        }
+    };
+
+    const resolveEffectiveDark = (systemMatches = colorScheme.matches) => {
+        const stored = readStoredTheme();
+        if (stored === 'dark') {
+            return true;
+        }
+        if (stored === 'light') {
+            return false;
+        }
+        return Boolean(systemMatches);
+    };
+
+    applyTheme(resolveEffectiveDark(colorScheme.matches));
 
     colorScheme.addEventListener('change', (event) => {
-        applyTheme(event.matches, { suppressTransitions: true });
+        if (readStoredTheme() === null) {
+            applyTheme(Boolean(event.matches), { animate: true });
+        }
+    });
+
+    window.addEventListener('storage', (event) => {
+        if (event && event.key !== null && event.key !== 'theme') {
+            return;
+        }
+        applyTheme(resolveEffectiveDark(colorScheme.matches), { animate: true });
     });
 
     const spotlightCards = [...document.querySelectorAll('[data-spotlight]')];
@@ -1889,14 +1943,317 @@ const initPublicLanding = () => {
         ...(document.querySelectorAll?.('.landing-ambient .tala-ambient-trinket') ?? []),
     ];
     const gravityAuroras = [...(document.querySelectorAll?.('.landing-ambient .tala-ambient-glow, .landing-aurora-blob') ?? [])];
+    const ambientStageEl = document.querySelector?.('.landing-ambient-stage') ?? null;
     const gravityRing = document.querySelector?.('[data-hero-gravity-ring]') ?? null;
+    const singularityArc = document.querySelector?.('[data-hero-singularity-arc]') ?? null;
+    const singularityCore = document.querySelector?.('[data-hero-singularity-core]') ?? null;
+    const singularityVoid = document.querySelector?.('[data-hero-singularity-void]') ?? null;
+    const singularityCanvas = document.querySelector?.('[data-hero-singularity-canvas]') ?? null;
+    const singularityFlash = document.querySelector?.('[data-hero-singularity-flash]') ?? null;
+    const singularityShockwave = document.querySelector?.('[data-hero-singularity-shockwave]') ?? null;
+    const singularityStage = document.querySelector?.('[data-hero-singularity-stage]') ?? null;
+    const singularityControls = document.querySelector?.('[data-hero-singularity-controls]') ?? null;
+    const singularityQuoteEl = document.querySelector?.('[data-singularity-quote]') ?? null;
+    const singularityAuthorEl = document.querySelector?.('[data-singularity-author]') ?? null;
+    const singularityCounterEl = document.querySelector?.('[data-singularity-counter]') ?? null;
+    const singularityReleaseBtn = document.querySelector?.('[data-singularity-release]') ?? null;
+    const singularityNextBtn = document.querySelector?.('[data-singularity-next]') ?? null;
+    const singularitySoundBtn = document.querySelector?.('[data-singularity-sound]') ?? null;
+    const singularitySoundLabel = document.querySelector?.('[data-singularity-sound-label]') ?? null;
+    const singularityTargetEls = [...(document.querySelectorAll?.('[data-singularity-target]') ?? [])];
     const burstSparkEls = [...(document.querySelectorAll?.('[data-hero-burst-spark]') ?? [])];
+
+    // DevTools Console Easter Egg for curious students and developers (browser-only)
+    if (
+        typeof window !== 'undefined'
+        && typeof window.location?.protocol === 'string'
+        && window.location.protocol.startsWith('http')
+        && typeof console !== 'undefined'
+        && typeof console.log === 'function'
+    ) {
+        console.log(
+            '%c Servitech Institute Asia Inc. %c TALA %c\nCurious mind spotted. Welcome behind the curtain.\nPsst — try pressing and holding an open space on the hero canvas for 3 seconds.',
+            'background:#2f7d3b;color:#ffffff;font-weight:700;padding:4px 8px;border-radius:4px 0 0 4px;',
+            'background:#d4a017;color:#18181b;font-weight:700;padding:4px 8px;border-radius:0 4px 4px 0;',
+            'color:#71717a;font-size:12px;line-height:1.6;',
+        );
+    }
+
+    const createSingularityAudio = () => {
+        const storageKey = 'tala-landing-sound';
+        const readMuted = () => {
+            try {
+                return window.localStorage?.getItem?.(storageKey) === 'muted';
+            } catch {
+                return false;
+            }
+        };
+        const writeMuted = (value) => {
+            try {
+                window.localStorage?.setItem?.(storageKey, value ? 'muted' : 'on');
+            } catch {
+                // Ignore storage unavailability
+            }
+        };
+
+        let muted = readMuted();
+        let ctx = null;
+        let swellNodes = null;
+
+        const ensureContext = () => {
+            if (muted) {
+                return null;
+            }
+
+            const AudioCtor = window.AudioContext || window.webkitAudioContext;
+            if (typeof AudioCtor !== 'function') {
+                return null;
+            }
+
+            try {
+                if (!ctx) {
+                    ctx = new AudioCtor();
+                }
+                if (ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+                    ctx.resume().catch(() => {});
+                }
+                return ctx;
+            } catch {
+                return null;
+            }
+        };
+
+        const stopSwell = (fadeSeconds = 0.14) => {
+            if (!swellNodes || !ctx) {
+                swellNodes = null;
+                return;
+            }
+
+            const active = swellNodes;
+            swellNodes = null;
+
+            try {
+                const now = ctx.currentTime;
+                active.gain.gain.cancelScheduledValues(now);
+                active.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fadeSeconds * 0.35));
+                const stopAt = now + fadeSeconds + 0.05;
+                active.oscA.stop(stopAt);
+                active.oscB.stop(stopAt);
+            } catch {
+                // Ignore already-stopped oscillators
+            }
+        };
+
+        const startOrUpdateSwell = (progress) => {
+            if (muted) {
+                stopSwell(0.08);
+                return;
+            }
+
+            const audio = ensureContext();
+            if (!audio) {
+                return;
+            }
+
+            const clamped = Math.min(1, Math.max(0, progress));
+
+            try {
+                const now = audio.currentTime;
+
+                if (!swellNodes) {
+                    const filter = audio.createBiquadFilter();
+                    filter.type = 'lowpass';
+                    filter.frequency.setValueAtTime(320, now);
+                    filter.Q.setValueAtTime(2.4, now);
+
+                    const gain = audio.createGain();
+                    gain.gain.setValueAtTime(0.0001, now);
+
+                    const oscA = audio.createOscillator();
+                    oscA.type = 'sine';
+                    oscA.frequency.setValueAtTime(110, now);
+
+                    const oscB = audio.createOscillator();
+                    oscB.type = 'triangle';
+                    oscB.frequency.setValueAtTime(165, now);
+
+                    oscA.connect(filter);
+                    oscB.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(audio.destination);
+
+                    oscA.start(now);
+                    oscB.start(now);
+
+                    swellNodes = { oscA, oscB, filter, gain };
+                }
+
+                const baseFreq = 110 + (clamped * 110);
+                const fifthFreq = baseFreq * 1.5;
+                const cutoff = 320 + (clamped * 1180);
+                const targetGain = 0.012 + (clamped * 0.058);
+
+                swellNodes.oscA.frequency.setTargetAtTime(baseFreq, now, 0.06);
+                swellNodes.oscB.frequency.setTargetAtTime(fifthFreq, now, 0.06);
+                swellNodes.filter.frequency.setTargetAtTime(cutoff, now, 0.06);
+                swellNodes.gain.gain.setTargetAtTime(targetGain, now, 0.08);
+            } catch {
+                stopSwell(0.05);
+            }
+        };
+
+        const playTone = (freq, delaySeconds, durationSeconds, peakGain, type = 'sine') => {
+            const audio = ensureContext();
+            if (!audio) {
+                return;
+            }
+
+            try {
+                const startAt = audio.currentTime + delaySeconds;
+                const osc = audio.createOscillator();
+                const gain = audio.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, startAt);
+
+                gain.gain.setValueAtTime(0.0001, startAt);
+                gain.gain.linearRampToValueAtTime(peakGain, startAt + 0.025);
+                gain.gain.exponentialRampToValueAtTime(0.0001, startAt + durationSeconds);
+
+                osc.connect(gain);
+                gain.connect(audio.destination);
+
+                osc.start(startAt);
+                osc.stop(startAt + durationSeconds + 0.03);
+            } catch {
+                // Ignore Web Audio errors on restricted devices
+            }
+        };
+
+        const playLockChord = () => {
+            stopSwell(0.18);
+            if (muted) {
+                return;
+            }
+            // Warm Cmaj9 crystalline convergence chord
+            playTone(261.63, 0.00, 1.35, 0.048, 'sine');
+            playTone(329.63, 0.04, 1.25, 0.038, 'sine');
+            playTone(392.00, 0.08, 1.20, 0.034, 'triangle');
+            playTone(587.33, 0.13, 1.10, 0.024, 'sine');
+        };
+
+        const playReleaseChime = () => {
+            stopSwell(0.08);
+            if (muted) {
+                return;
+            }
+
+            const audio = ensureContext();
+            if (audio && typeof audio.createBuffer === 'function') {
+                try {
+                    const duration = 0.28;
+                    const bufferLength = Math.floor(audio.sampleRate * duration);
+                    const buffer = audio.createBuffer(1, bufferLength, audio.sampleRate);
+                    const data = buffer.getChannelData(0);
+                    for (let i = 0; i < bufferLength; i += 1) {
+                        data[i] = (Math.random() * 2) - 1;
+                    }
+
+                    const noise = audio.createBufferSource();
+                    noise.buffer = buffer;
+
+                    const filter = audio.createBiquadFilter();
+                    filter.type = 'bandpass';
+                    filter.frequency.setValueAtTime(920, audio.currentTime);
+                    filter.Q.setValueAtTime(1.2, audio.currentTime);
+
+                    const gain = audio.createGain();
+                    gain.gain.setValueAtTime(0.0001, audio.currentTime);
+                    gain.gain.linearRampToValueAtTime(0.026, audio.currentTime + 0.04);
+                    gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + duration);
+
+                    noise.connect(filter);
+                    filter.connect(gain);
+                    gain.connect(audio.destination);
+                    noise.start(audio.currentTime);
+                    noise.stop(audio.currentTime + duration + 0.02);
+                } catch {
+                    // Ignore optional noise breath error
+                }
+            }
+
+            // Ascending fifth shimmer on supernova release
+            playTone(392.00, 0.00, 0.85, 0.038, 'sine');
+            playTone(587.33, 0.05, 0.85, 0.032, 'sine');
+            playTone(783.99, 0.10, 0.90, 0.024, 'triangle');
+        };
+
+        const playQuoteTick = () => {
+            if (muted) {
+                return;
+            }
+            playTone(523.25, 0, 0.22, 0.03, 'sine');
+        };
+
+        return {
+            isMuted: () => muted,
+            setMuted: (nextMuted) => {
+                muted = Boolean(nextMuted);
+                writeMuted(muted);
+                if (muted) {
+                    stopSwell(0.08);
+                } else {
+                    playQuoteTick();
+                }
+                return muted;
+            },
+            startOrUpdateSwell,
+            stopSwell,
+            playLockChord,
+            playReleaseChime,
+            playQuoteTick,
+        };
+    };
+
+    const singularityQuotes = [
+        {
+            text: 'Nothing in life is to be feared, it is only to be understood. Now is the time to understand more, so that we may fear less.',
+            author: 'Marie Curie',
+        },
+        {
+            text: 'All human beings by nature desire to know.',
+            author: 'Aristotle',
+        },
+        {
+            text: 'Without education and liberty, which are the soil and the sun of man, no reform is possible, no measure can give the result desired.',
+            author: 'José Rizal',
+        },
+        {
+            text: 'Somewhere, something incredible is waiting to be known.',
+            author: 'Carl Sagan',
+        },
+        {
+            text: 'As long as you live, keep learning how to live.',
+            author: 'Seneca',
+        },
+        {
+            text: 'Study hard what interests you the most in the most undisciplined, irreverent and original manner possible.',
+            author: 'Richard Feynman',
+        },
+        {
+            text: 'If I have seen further, it is by standing on the shoulders of giants.',
+            author: 'Isaac Newton',
+        },
+    ];
 
     if (heroSection && (gravityTrinkets.length > 0 || gravityAuroras.length > 0) && typeof window.requestAnimationFrame === 'function') {
         const interactiveSelector = 'a, button, input, select, textarea, label, [role="button"], .navbar, .sheet-drag-handle';
         const goldenAngle = 2.399963229728653;
         const holdThresholdMs = 150;
+        const deepPullStartMs = 1300;
+        const singularityLockMs = 2850;
+        const singularityArcCircumference = 339.292;
         const moveCancelPx = 12;
+        const singularityAudio = createSingularityAudio();
 
         const bodies = gravityTrinkets.map((el, index) => ({
             el,
@@ -1929,6 +2286,471 @@ const initPublicLanding = () => {
             orbitRadius: 36 + (index * 18),
         }));
 
+        const createConstellationField = () => {
+            const ctx = typeof singularityCanvas?.getContext === 'function'
+                ? singularityCanvas.getContext('2d')
+                : null;
+            let width = window.innerWidth || 1280;
+            let height = window.innerHeight || 800;
+            let stars = [];
+            let burstParticles = [];
+            let meteor = null;
+            let nextMeteorAt = 3.2;
+            let ignitionAge = 0;
+            let cursorX = null;
+            let cursorY = null;
+            let exploding = false;
+            let fadeAlpha = 1;
+            let themeMix = 1; // 0 = light mode, 1 = dark mode
+
+            const isDarkTheme = () => (
+                document.documentElement?.classList?.contains?.('dark')
+                || document.documentElement?.getAttribute?.('data-bs-theme') === 'dark'
+            );
+
+            const mixChannel = (lightVal, darkVal, mix) => Math.round(lightVal + ((darkVal - lightVal) * mix));
+
+            // Astronomical spectral star classes (zero green), adapting between Light and Dark sky
+            const starPalettes = [
+                { light: [37, 99, 235], dark: [147, 197, 253] },   // 0: Blue-white (O/B)
+                { light: [30, 27, 75], dark: [248, 250, 252] },    // 1: Pure starlight (A)
+                { light: [124, 58, 237], dark: [196, 181, 253] },  // 2: Cosmic violet
+                { light: [180, 83, 9], dark: [253, 230, 138] },    // 3: Champagne gold (F/G)
+                { light: [190, 24, 93], dark: [251, 182, 206] },   // 4: Rose-quartz
+                { light: [194, 65, 12], dark: [253, 186, 116] },   // 5: Warm coral-peach (K/M)
+            ];
+
+            const resize = () => {
+                width = window.innerWidth || 1280;
+                height = window.innerHeight || 800;
+                if (!singularityCanvas || !ctx) {
+                    return;
+                }
+                const dpr = Math.min(2, window.devicePixelRatio || 1);
+                singularityCanvas.width = Math.round(width * dpr);
+                singularityCanvas.height = Math.round(height * dpr);
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            };
+
+            const spawnBurstParticles = (ox, oy, count = 28) => {
+                burstParticles = Array.from({ length: count }, (_, idx) => {
+                    const angle = ((Math.PI * 2 * idx) / count) + ((Math.random() - 0.5) * 0.28);
+                    const speed = 240 + (Math.random() * 520);
+                    return {
+                        x: ox,
+                        y: oy,
+                        prevX: ox,
+                        prevY: oy,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        age: 0,
+                        life: 0.45 + (Math.random() * 0.4),
+                        size: 1.2 + (Math.random() * 1.4),
+                        paletteIndex: idx % starPalettes.length,
+                    };
+                });
+            };
+
+            const seed = (originX, originY) => {
+                if (!ctx) {
+                    return;
+                }
+                resize();
+                exploding = false;
+                fadeAlpha = 1;
+                ignitionAge = 0;
+                meteor = null;
+                nextMeteorAt = 2.6 + (Math.random() * 2.4);
+                themeMix = isDarkTheme() ? 1 : 0;
+                const ox = originX ?? (width * 0.5);
+                const oy = originY ?? (height * 0.5);
+                const total = width < 640 ? 64 : 108;
+                const nodeCount = Math.round(total * 0.42);
+                const beaconCount = Math.min(10, Math.round(nodeCount * 0.24));
+                stars = Array.from({ length: total }, (_, idx) => {
+                    const isNode = idx < nodeCount;
+                    const isBeacon = idx < beaconCount;
+                    const paletteIndex = (idx * 5 + (isNode ? 0 : 2)) % starPalettes.length;
+                    const driftAngle = (idx * goldenAngle) + (Math.random() * 0.4);
+                    const speed = isNode ? (5 + (Math.random() * 9)) : (2 + (Math.random() * 5));
+                    const targetX = Math.random() * width;
+                    const targetY = Math.random() * height;
+                    const birthAngle = (idx * goldenAngle) + (Math.random() * 0.6);
+                    const birthRadius = 2 + (Math.random() * 16);
+                    const startX = ox + (Math.cos(birthAngle) * birthRadius);
+                    const startY = oy + (Math.sin(birthAngle) * birthRadius);
+                    const dx = targetX - startX;
+                    const dy = targetY - startY;
+                    const dist = Math.hypot(dx, dy);
+                    return {
+                        x: startX,
+                        y: startY,
+                        startX,
+                        startY,
+                        targetX,
+                        targetY,
+                        swirlSign: idx % 2 === 0 ? 1 : -1,
+                        swirlAmp: Math.min(34, dist * 0.14),
+                        born: false,
+                        vx: Math.cos(driftAngle) * speed,
+                        vy: Math.sin(driftAngle) * speed,
+                        driftVx: Math.cos(driftAngle) * speed,
+                        driftVy: Math.sin(driftAngle) * speed,
+                        radius: isBeacon
+                            ? (2.15 + (Math.random() * 1.15))
+                            : (isNode ? (1.35 + (Math.random() * 1.25)) : (0.65 + (Math.random() * 0.85))),
+                        isNode,
+                        isBeacon,
+                        paletteIndex,
+                        phase: Math.random() * Math.PI * 2,
+                        twinkleSpeed: 1.1 + (Math.random() * 1.8),
+                    };
+                });
+                spawnBurstParticles(ox, oy, width < 640 ? 20 : 30);
+            };
+
+            const pulse = (originX, originY) => {
+                const ox = originX ?? (width * 0.5);
+                const oy = originY ?? (height * 0.5);
+                stars.forEach((star) => {
+                    const dx = star.x - ox;
+                    const dy = star.y - oy;
+                    const dist = Math.max(40, Math.hypot(dx, dy));
+                    const nudge = 28 / Math.sqrt(dist * 0.04);
+                    star.vx += (dx / dist) * nudge * 0.45;
+                    star.vy += (dy / dist) * nudge * 0.45;
+                });
+            };
+
+            const explode = (originX, originY) => {
+                exploding = true;
+                meteor = null;
+                const ox = originX ?? (width * 0.5);
+                const oy = originY ?? (height * 0.5);
+                stars.forEach((star) => {
+                    star.born = true;
+                    const dx = star.x - ox;
+                    const dy = star.y - oy;
+                    const dist = Math.max(18, Math.hypot(dx, dy));
+                    const speed = 260 + (Math.random() * 340);
+                    star.vx = (dx / dist) * speed;
+                    star.vy = (dy / dist) * speed;
+                });
+                spawnBurstParticles(ox, oy, width < 640 ? 18 : 26);
+            };
+
+            const clear = () => {
+                stars = [];
+                burstParticles = [];
+                meteor = null;
+                ignitionAge = 0;
+                exploding = false;
+                fadeAlpha = 0;
+                cursorX = null;
+                cursorY = null;
+                if (ctx && singularityCanvas) {
+                    ctx.clearRect(0, 0, width, height);
+                }
+            };
+
+            const step = (dt, now) => {
+                if (!ctx || (stars.length === 0 && burstParticles.length === 0)) {
+                    return false;
+                }
+
+                ignitionAge += dt;
+
+                if (exploding) {
+                    fadeAlpha = Math.max(0, fadeAlpha - (dt * 1.8));
+                    if (fadeAlpha <= 0.01 && burstParticles.length === 0) {
+                        clear();
+                        return false;
+                    }
+                }
+
+                const targetMix = isDarkTheme() ? 1 : 0;
+                themeMix += (targetMix - themeMix) * Math.min(1, dt * 4.8);
+
+                ctx.clearRect(0, 0, width, height);
+
+                const linkDist = width < 640 ? 128 : 172;
+                const linkDistSq = linkDist * linkDist;
+                const cursorLinkDistSq = 185 * 185;
+                const drag = exploding ? Math.exp(-1.5 * dt) : Math.exp(-0.22 * dt);
+                const burstDuration = 0.92;
+                const birthProgress = Math.min(1, ignitionAge / burstDuration);
+                const birthEase = 1 - Math.pow(1 - birthProgress, 3);
+                const linkReveal = exploding ? 1 : Math.min(1, Math.max(0, (ignitionAge - 0.16) / 0.52));
+
+                const starColors = starPalettes.map((pal) => [
+                    mixChannel(pal.light[0], pal.dark[0], themeMix),
+                    mixChannel(pal.light[1], pal.dark[1], themeMix),
+                    mixChannel(pal.light[2], pal.dark[2], themeMix),
+                ]);
+
+                const cursorLineR = mixChannel(79, 253, themeMix);
+                const cursorLineG = mixChannel(70, 230, themeMix);
+                const cursorLineB = mixChannel(229, 138, themeMix);
+                const lineStrengthScale = 0.24 + (themeMix * 0.13);
+
+                for (let i = 0; i < stars.length; i += 1) {
+                    const s = stars[i];
+                    if (!exploding && !s.born && birthProgress < 1) {
+                        const dx = s.targetX - s.startX;
+                        const dy = s.targetY - s.startY;
+                        const dist = Math.hypot(dx, dy) || 1;
+                        const perpX = (-dy / dist) * s.swirlSign;
+                        const perpY = (dx / dist) * s.swirlSign;
+                        const swirlOffset = Math.sin(birthProgress * Math.PI) * s.swirlAmp * (1 - birthProgress);
+                        s.x = s.startX + (dx * birthEase) + (perpX * swirlOffset);
+                        s.y = s.startY + (dy * birthEase) + (perpY * swirlOffset);
+                        continue;
+                    }
+
+                    if (!s.born) {
+                        s.born = true;
+                        s.x = s.targetX;
+                        s.y = s.targetY;
+                        s.vx = s.driftVx;
+                        s.vy = s.driftVy;
+                    }
+
+                    s.x += s.vx * dt;
+                    s.y += s.vy * dt;
+                    if (!exploding) {
+                        // Gentle zero-g drift with soft speed floor
+                        s.vx *= drag;
+                        s.vy *= drag;
+                        const speed = Math.hypot(s.vx, s.vy);
+                        if (speed < 4) {
+                            const angle = s.phase + (now * 0.00025);
+                            s.vx += Math.cos(angle) * 2.2 * dt;
+                            s.vy += Math.sin(angle) * 2.2 * dt;
+                        }
+                        if (s.x < -20) { s.x = width + 20; }
+                        if (s.x > width + 20) { s.x = -20; }
+                        if (s.y < -20) { s.y = height + 20; }
+                        if (s.y > height + 20) { s.y = -20; }
+                    } else {
+                        s.vx *= drag;
+                        s.vy *= drag;
+                    }
+                }
+
+                // Draw spectral constellation threads between guide stars
+                if (linkReveal > 0.01) {
+                    ctx.lineWidth = 0.85;
+                    for (let i = 0; i < stars.length; i += 1) {
+                        const a = stars[i];
+                        if (!a.isNode) {
+                            continue;
+                        }
+                        const colA = starColors[a.paletteIndex] ?? starColors[0];
+
+                        for (let j = i + 1; j < stars.length; j += 1) {
+                            const b = stars[j];
+                            if (!b.isNode) {
+                                continue;
+                            }
+
+                            const dx = a.x - b.x;
+                            const dy = a.y - b.y;
+                            const distSq = (dx * dx) + (dy * dy);
+                            if (distSq > linkDistSq) {
+                                continue;
+                            }
+
+                            const colB = starColors[b.paletteIndex] ?? starColors[0];
+                            const lineR = (colA[0] + colB[0]) >> 1;
+                            const lineG = (colA[1] + colB[1]) >> 1;
+                            const lineB = (colA[2] + colB[2]) >> 1;
+                            const strength = 1 - (Math.sqrt(distSq) / linkDist);
+                            const shimmer = 0.72 + (0.28 * Math.sin((now * 0.0014) + a.phase + b.phase));
+                            const lineAlpha = strength * strength * lineStrengthScale * shimmer * fadeAlpha * linkReveal;
+                            ctx.strokeStyle = `rgba(${lineR}, ${lineG}, ${lineB}, ${lineAlpha.toFixed(3)})`;
+                            ctx.beginPath();
+                            ctx.moveTo(a.x, a.y);
+                            ctx.lineTo(b.x, b.y);
+                            ctx.stroke();
+                        }
+
+                        if (!exploding && cursorX !== null && cursorY !== null) {
+                            const cdx = a.x - cursorX;
+                            const cdy = a.y - cursorY;
+                            const cDistSq = (cdx * cdx) + (cdy * cdy);
+                            if (cDistSq < cursorLinkDistSq) {
+                                const cStrength = 1 - (Math.sqrt(cDistSq) / 185);
+                                const cAlpha = cStrength * (0.24 + (themeMix * 0.14)) * fadeAlpha * linkReveal;
+                                ctx.strokeStyle = `rgba(${cursorLineR}, ${cursorLineG}, ${cursorLineB}, ${cAlpha.toFixed(3)})`;
+                                ctx.beginPath();
+                                ctx.moveTo(a.x, a.y);
+                                ctx.lineTo(cursorX, cursorY);
+                                ctx.stroke();
+                            }
+                        }
+                    }
+                }
+
+                // Draw spectral stars & layered luminous halos (zero gradient allocations)
+                for (let i = 0; i < stars.length; i += 1) {
+                    const s = stars[i];
+                    const twinkle = 0.62 + (0.38 * Math.sin((now * 0.0018 * s.twinkleSpeed) + s.phase));
+                    const alpha = Math.min(1, twinkle * fadeAlpha);
+                    const col = starColors[s.paletteIndex] ?? starColors[0];
+                    const r = col[0];
+                    const g = col[1];
+                    const b = col[2];
+
+                    if (s.isNode) {
+                        const outerAlpha = alpha * (0.14 + (themeMix * 0.08));
+                        ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${outerAlpha.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.radius * 3.8, 0, Math.PI * 2);
+                        ctx.fill();
+
+                        const innerR = themeMix > 0.5 ? Math.round((r + 255) * 0.5) : r;
+                        const innerG = themeMix > 0.5 ? Math.round((g + 255) * 0.5) : g;
+                        const innerB = themeMix > 0.5 ? Math.round((b + 255) * 0.5) : b;
+                        const innerAlpha = alpha * (0.28 - (themeMix * 0.04));
+                        ctx.fillStyle = `rgba(${innerR}, ${innerG}, ${innerB}, ${innerAlpha.toFixed(3)})`;
+                        ctx.beginPath();
+                        ctx.arc(s.x, s.y, s.radius * 1.9, 0, Math.PI * 2);
+                        ctx.fill();
+                    }
+
+                    if (s.isBeacon) {
+                        const flareLen = s.radius * 4.4;
+                        const flareAlpha = alpha * (0.34 + (themeMix * 0.22));
+                        ctx.strokeStyle = `rgba(${r}, ${g}, ${b}, ${flareAlpha.toFixed(3)})`;
+                        ctx.lineWidth = 0.75;
+                        ctx.beginPath();
+                        ctx.moveTo(s.x - flareLen, s.y);
+                        ctx.lineTo(s.x + flareLen, s.y);
+                        ctx.moveTo(s.x, s.y - flareLen);
+                        ctx.lineTo(s.x, s.y + flareLen);
+                        ctx.stroke();
+                    }
+
+                    ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Render Big Bang / Supernova burst sparks with short luminous streak trails
+                const burstDrag = Math.exp(-3.4 * dt);
+                for (let i = burstParticles.length - 1; i >= 0; i -= 1) {
+                    const p = burstParticles[i];
+                    p.age += dt;
+                    if (p.age >= p.life) {
+                        burstParticles.splice(i, 1);
+                        continue;
+                    }
+                    p.prevX = p.x;
+                    p.prevY = p.y;
+                    p.vx *= burstDrag;
+                    p.vy *= burstDrag;
+                    p.x += p.vx * dt;
+                    p.y += p.vy * dt;
+
+                    const lifeRatio = 1 - (p.age / p.life);
+                    const pAlpha = Math.pow(lifeRatio, 1.35);
+                    const col = starColors[p.paletteIndex] ?? starColors[0];
+                    ctx.strokeStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${(pAlpha * 0.78).toFixed(3)})`;
+                    ctx.lineWidth = p.size * 1.15;
+                    ctx.beginPath();
+                    ctx.moveTo(p.prevX, p.prevY);
+                    ctx.lineTo(p.x, p.y);
+                    ctx.stroke();
+
+                    ctx.fillStyle = `rgba(${col[0]}, ${col[1]}, ${col[2]}, ${pAlpha.toFixed(3)})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * 0.72, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Occasional gentle shooting star across the upper sky once settled
+                if (!exploding && ignitionAge > 1.6) {
+                    if (!meteor && ignitionAge >= nextMeteorAt) {
+                        const startX = width * (0.12 + (Math.random() * 0.68));
+                        const startY = height * (0.08 + (Math.random() * 0.28));
+                        const angle = 0.36 + (Math.random() * 0.26);
+                        const speed = 560 + (Math.random() * 220);
+                        meteor = {
+                            x: startX,
+                            y: startY,
+                            vx: Math.cos(angle) * speed,
+                            vy: Math.sin(angle) * speed,
+                            age: 0,
+                            life: 0.62,
+                        };
+                        nextMeteorAt = ignitionAge + 3.2 + (Math.random() * 2.8);
+                    }
+
+                    if (meteor) {
+                        meteor.age += dt;
+                        if (meteor.age >= meteor.life) {
+                            meteor = null;
+                        } else {
+                            meteor.x += meteor.vx * dt;
+                            meteor.y += meteor.vy * dt;
+                            const mRatio = meteor.age / meteor.life;
+                            const mAlpha = Math.sin(mRatio * Math.PI) * fadeAlpha;
+                            const tailX = meteor.x - (meteor.vx * 0.08);
+                            const tailY = meteor.y - (meteor.vy * 0.08);
+                            const mr = mixChannel(79, 254, themeMix);
+                            const mg = mixChannel(70, 240, themeMix);
+                            const mb = mixChannel(229, 138, themeMix);
+
+                            ctx.strokeStyle = `rgba(${mr}, ${mg}, ${mb}, ${(mAlpha * 0.55).toFixed(3)})`;
+                            ctx.lineWidth = 1.4;
+                            ctx.beginPath();
+                            ctx.moveTo(tailX, tailY);
+                            ctx.lineTo(meteor.x, meteor.y);
+                            ctx.stroke();
+
+                            ctx.fillStyle = `rgba(${mr}, ${mg}, ${mb}, ${(mAlpha * 0.92).toFixed(3)})`;
+                            ctx.beginPath();
+                            ctx.arc(meteor.x, meteor.y, 1.8, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                }
+
+                return true;
+            };
+
+            return {
+                seed,
+                resize,
+                pulse,
+                explode,
+                clear,
+                step,
+                setCursor: (x, y) => { cursorX = x; cursorY = y; },
+                isActive: () => stars.length > 0 || burstParticles.length > 0,
+            };
+        };
+
+        const constellation = createConstellationField();
+
+        const singularityTargets = singularityTargetEls.map((el, index) => ({
+            el,
+            homeX: 0,
+            homeY: 0,
+            x: 0,
+            y: 0,
+            vx: 0,
+            vy: 0,
+            scale: 1,
+            vscale: 0,
+            rot: 0,
+            vrot: 0,
+            opacity: 1,
+            pullFactor: 0.84 + ((index % 3) * 0.05),
+            twistDeg: (index % 2 === 0 ? 1 : -1) * (11 + ((index % 4) * 4)),
+        }));
+
         const sparks = burstSparkEls.map((el) => ({
             el,
             active: false,
@@ -1942,21 +2764,29 @@ const initPublicLanding = () => {
             life: 0.75,
         }));
 
-        let gravityState = 'idle'; // 'idle' | 'gathering' | 'burst' | 'returning'
+        let gravityState = 'idle'; // 'idle' | 'gathering' | 'suspended' | 'burst' | 'returning'
         let pendingPointerId = null;
         let activePointerId = null;
         let holdStartTimer = null;
+        let quoteSwapTimer = null;
+        let afterglowTimer = null;
+        let ignitionTimer = null;
+        let shockwaveTimer = null;
+        let targetReturnTimer = null;
         let downX = 0;
         let downY = 0;
         let pointerX = 0;
         let pointerY = 0;
         let engageAt = 0;
+        let suspendedAt = 0;
         let burstAt = 0;
         let burstDurationMs = 460;
         let lastFrameAt = 0;
         let gravityRafId = null;
         let ringOpacity = 0;
         let ringScale = 0.4;
+        let deepProgress = 0;
+        let currentQuoteIndex = -1;
 
         const canRunHeroGravity = () => !reducedMotion.matches && !forcedColors.matches && !document.hidden;
 
@@ -1965,6 +2795,127 @@ const initPublicLanding = () => {
                 window.clearTimeout?.(holdStartTimer);
                 holdStartTimer = null;
             }
+        };
+
+        const clearQuoteSwapTimer = () => {
+            if (quoteSwapTimer !== null) {
+                window.clearTimeout?.(quoteSwapTimer);
+                quoteSwapTimer = null;
+            }
+        };
+
+        const clearAfterglowTimer = () => {
+            if (afterglowTimer !== null) {
+                window.clearTimeout?.(afterglowTimer);
+                afterglowTimer = null;
+            }
+        };
+
+        const clearIgnitionTimer = () => {
+            if (ignitionTimer !== null) {
+                window.clearTimeout?.(ignitionTimer);
+                ignitionTimer = null;
+            }
+        };
+
+        const clearTargetReturnTimer = () => {
+            if (targetReturnTimer !== null) {
+                window.clearTimeout?.(targetReturnTimer);
+                targetReturnTimer = null;
+            }
+        };
+
+        const triggerCosmicAfterglow = () => {
+            clearAfterglowTimer();
+            heroSection.classList?.add?.('is-singularity-afterglow');
+            ambientStageEl?.classList?.add?.('is-singularity-afterglow');
+            afterglowTimer = window.setTimeout?.(() => {
+                afterglowTimer = null;
+                heroSection.classList?.remove?.('is-singularity-afterglow');
+                ambientStageEl?.classList?.remove?.('is-singularity-afterglow');
+            }, 2900) ?? null;
+        };
+
+        const fireShockwave = (originX, originY, mode = 'release') => {
+            if (!singularityShockwave && !singularityFlash) {
+                return;
+            }
+            if (shockwaveTimer !== null) {
+                window.clearTimeout?.(shockwaveTimer);
+                shockwaveTimer = null;
+            }
+            const isIgnition = mode === 'ignition';
+            const swX = `${originX.toFixed(1)}px`;
+            const swY = `${originY.toFixed(1)}px`;
+
+            [singularityShockwave, singularityFlash].forEach((el) => {
+                if (!el) {
+                    return;
+                }
+                el.style?.setProperty?.('--sw-x', swX);
+                el.style?.setProperty?.('--sw-y', swY);
+                el.classList?.toggle?.('is-ignition', isIgnition);
+                el.classList?.remove?.('is-firing');
+                void el.offsetWidth;
+                el.classList?.add?.('is-firing');
+            });
+
+            shockwaveTimer = window.setTimeout?.(() => {
+                shockwaveTimer = null;
+                [singularityShockwave, singularityFlash].forEach((el) => {
+                    el?.classList?.remove?.('is-firing');
+                    el?.classList?.remove?.('is-ignition');
+                });
+            }, 820) ?? null;
+        };
+
+        const syncSoundButton = () => {
+            if (!singularitySoundBtn) {
+                return;
+            }
+
+            const soundOn = !singularityAudio.isMuted();
+            singularitySoundBtn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+            if (singularitySoundLabel) {
+                singularitySoundLabel.textContent = soundOn ? 'Sound on' : 'Muted';
+            }
+        };
+
+        const renderSingularityQuote = (index, animate = false) => {
+            const total = singularityQuotes.length;
+            const safeIndex = ((index % total) + total) % total;
+            currentQuoteIndex = safeIndex;
+            const entry = singularityQuotes[safeIndex];
+
+            const applyText = () => {
+                if (singularityQuoteEl) {
+                    singularityQuoteEl.textContent = `“${entry.text}”`;
+                }
+                if (singularityAuthorEl) {
+                    singularityAuthorEl.textContent = `— ${entry.author}`;
+                }
+                if (singularityCounterEl) {
+                    singularityCounterEl.textContent = `${safeIndex + 1} / ${total}`;
+                }
+            };
+
+            clearQuoteSwapTimer();
+
+            if (animate && singularityQuoteEl) {
+                singularityQuoteEl.classList?.add?.('is-swapping');
+                quoteSwapTimer = window.setTimeout?.(() => {
+                    quoteSwapTimer = null;
+                    applyText();
+                    singularityQuoteEl.classList?.remove?.('is-swapping');
+                }, 150) ?? null;
+                if (quoteSwapTimer === null) {
+                    applyText();
+                    singularityQuoteEl.classList?.remove?.('is-swapping');
+                }
+                return;
+            }
+
+            applyText();
         };
 
         const syncBodyToDom = (body) => {
@@ -1982,6 +2933,61 @@ const initPublicLanding = () => {
             aurora.el.style?.setProperty?.('--gscale', aurora.scale.toFixed(3));
         };
 
+        const syncSingularityTargetToDom = (target, active) => {
+            if (!active) {
+                target.el.classList?.remove?.('is-singularity-active');
+                target.el.style?.removeProperty?.('--sgx');
+                target.el.style?.removeProperty?.('--sgy');
+                target.el.style?.removeProperty?.('--sgscale');
+                target.el.style?.removeProperty?.('--sgrot');
+                target.el.style?.removeProperty?.('--sgopacity');
+                return;
+            }
+
+            target.el.classList?.add?.('is-singularity-active');
+            target.el.style?.setProperty?.('--sgx', `${target.x.toFixed(1)}px`);
+            target.el.style?.setProperty?.('--sgy', `${target.y.toFixed(1)}px`);
+            target.el.style?.setProperty?.('--sgscale', target.scale.toFixed(3));
+            target.el.style?.setProperty?.('--sgrot', `${target.rot.toFixed(1)}deg`);
+            target.el.style?.setProperty?.('--sgopacity', target.opacity.toFixed(3));
+        };
+
+        const syncSingularityChrome = () => {
+            if (gravityRing) {
+                if (deepProgress > 0.005) {
+                    const offset = singularityArcCircumference * (1 - deepProgress);
+                    gravityRing.style?.setProperty?.('--sg-arc-opacity', Math.min(1, deepProgress * 2.4).toFixed(3));
+                    gravityRing.style?.setProperty?.('--sg-arc-offset', offset.toFixed(2));
+                    gravityRing.style?.setProperty?.('--sg-core-opacity', Math.min(1, deepProgress * 1.15).toFixed(3));
+                    gravityRing.style?.setProperty?.('--sg-core-scale', (0.28 + (deepProgress * 0.92)).toFixed(3));
+                } else {
+                    gravityRing.style?.setProperty?.('--sg-arc-opacity', '0');
+                    gravityRing.style?.setProperty?.('--sg-arc-offset', singularityArcCircumference.toFixed(2));
+                    gravityRing.style?.setProperty?.('--sg-core-opacity', '0');
+                    gravityRing.style?.setProperty?.('--sg-core-scale', '0.25');
+                }
+            }
+
+            if (singularityArc && deepProgress > 0.005) {
+                const offset = singularityArcCircumference * (1 - deepProgress);
+                singularityArc.style.strokeDashoffset = offset.toFixed(2);
+            } else if (singularityArc) {
+                singularityArc.style.strokeDashoffset = singularityArcCircumference.toFixed(2);
+            }
+
+            if (singularityCore) {
+                singularityCore.style.opacity = deepProgress > 0.005 ? Math.min(1, deepProgress * 1.15).toFixed(3) : '0';
+            }
+
+            if (singularityVoid) {
+                singularityVoid.style?.setProperty?.('--sg-origin-x', `${pointerX.toFixed(1)}px`);
+                singularityVoid.style?.setProperty?.('--sg-origin-y', `${pointerY.toFixed(1)}px`);
+                const voidOpacity = gravityState === 'suspended' ? 1 : 0;
+                singularityVoid.style.opacity = voidOpacity > 0.01 ? voidOpacity.toFixed(3) : '0';
+                singularityVoid.classList?.toggle?.('is-active', gravityState === 'suspended');
+            }
+        };
+
         const syncRingToDom = () => {
             if (!gravityRing) {
                 return;
@@ -1996,19 +3002,40 @@ const initPublicLanding = () => {
             gravityRing.style.transform = `translate3d(${pointerX.toFixed(1)}px, ${pointerY.toFixed(1)}px, 0) scale(${ringScale.toFixed(3)})`;
         };
 
+        const hideSingularityStage = () => {
+            clearIgnitionTimer();
+            document.body?.classList?.remove?.('is-singularity-suspended');
+            if (singularityStage) {
+                singularityStage.classList?.remove?.('is-visible');
+                singularityStage.hidden = true;
+            }
+            if (singularityVoid) {
+                singularityVoid.classList?.remove?.('is-active');
+                singularityVoid.classList?.remove?.('is-igniting');
+            }
+        };
+
         const resetAllToIdle = () => {
             clearHoldTimer();
+            clearQuoteSwapTimer();
+            clearIgnitionTimer();
+            clearTargetReturnTimer();
+            singularityAudio.stopSwell(0.08);
+            constellation.clear();
             pendingPointerId = null;
             activePointerId = null;
             gravityState = 'idle';
+            deepProgress = 0;
             if (gravityRafId !== null) {
                 window.cancelAnimationFrame?.(gravityRafId);
                 gravityRafId = null;
             }
             heroSection.classList?.remove?.('is-gravity-holding');
             fgTrinketsContainer?.classList?.remove?.('is-gravity-active');
+            hideSingularityStage();
             ringOpacity = 0;
             syncRingToDom();
+            syncSingularityChrome();
 
             bodies.forEach((body) => {
                 body.x = 0;
@@ -2036,6 +3063,22 @@ const initPublicLanding = () => {
                 aurora.el.style?.removeProperty?.('--gx');
                 aurora.el.style?.removeProperty?.('--gy');
                 aurora.el.style?.removeProperty?.('--gscale');
+            });
+
+            singularityTargets.forEach((target) => {
+                target.x = 0;
+                target.y = 0;
+                target.vx = 0;
+                target.vy = 0;
+                target.scale = 1;
+                target.vscale = 0;
+                target.rot = 0;
+                target.vrot = 0;
+                target.opacity = 1;
+                target.el.classList?.remove?.('is-singularity-pre-return');
+                target.el.classList?.remove?.('is-singularity-returning');
+                target.el.style?.removeProperty?.('--sg-delay');
+                syncSingularityTargetToDom(target, false);
             });
 
             sparks.forEach((spark) => {
@@ -2066,6 +3109,17 @@ const initPublicLanding = () => {
                     aurora.homeY = (window.innerHeight || 800) * 0.5;
                 }
             });
+
+            singularityTargets.forEach((target) => {
+                const rect = target.el.getBoundingClientRect?.();
+                if (rect && (rect.width > 0 || rect.height > 0)) {
+                    target.homeX = rect.left + (rect.width / 2) - target.x;
+                    target.homeY = rect.top + (rect.height / 2) - target.y;
+                } else {
+                    target.homeX = (window.innerWidth || 1280) * 0.5;
+                    target.homeY = (window.innerHeight || 800) * 0.45;
+                }
+            });
         };
 
         const triggerFireworksSparks = (originX, originY, charge) => {
@@ -2093,26 +3147,199 @@ const initPublicLanding = () => {
             });
         };
 
+        const enterSuspendedSingularity = () => {
+            gravityState = 'suspended';
+            suspendedAt = nowMs();
+            activePointerId = null;
+            pendingPointerId = null;
+            deepProgress = 1;
+            heroSection.classList?.remove?.('is-gravity-holding');
+            document.body?.classList?.add?.('is-singularity-suspended');
+
+            singularityTargets.forEach((target) => {
+                target.x = (pointerX - target.homeX) * target.pullFactor;
+                target.y = (pointerY - target.homeY) * target.pullFactor;
+                target.scale = 0.14;
+                target.rot = target.twistDeg;
+                target.opacity = 0;
+                syncSingularityTargetToDom(target, true);
+            });
+
+            constellation.seed(pointerX, pointerY);
+            syncSingularityChrome();
+            if (singularityVoid) {
+                clearIgnitionTimer();
+                singularityVoid.classList?.remove?.('is-igniting');
+                void singularityVoid.offsetWidth;
+                singularityVoid.classList?.add?.('is-igniting');
+                ignitionTimer = window.setTimeout?.(() => {
+                    ignitionTimer = null;
+                    singularityVoid.classList?.remove?.('is-igniting');
+                }, 640) ?? null;
+            }
+            fireShockwave(pointerX, pointerY, 'ignition');
+            singularityAudio.playLockChord();
+            syncSoundButton();
+            renderSingularityQuote(currentQuoteIndex + 1, false);
+
+            if (singularityStage) {
+                singularityStage.hidden = false;
+                singularityStage.classList?.add?.('is-visible');
+                window.requestAnimationFrame?.(() => {
+                    singularityReleaseBtn?.focus?.({ preventScroll: true });
+                });
+            }
+        };
+
+        const fireSupernovaRelease = (charge, originX, originY, withReleaseAudio, fromSuspended = false) => {
+            gravityState = 'burst';
+            burstAt = nowMs();
+            burstDurationMs = Math.round(fromSuspended ? 680 : (380 + (charge * 220)));
+            deepProgress = 0;
+            heroSection.classList?.remove?.('is-gravity-holding');
+            hideSingularityStage();
+            syncSingularityChrome();
+
+            if (fromSuspended) {
+                fireShockwave(originX, originY, 'release');
+                constellation.explode(originX, originY);
+                triggerCosmicAfterglow();
+            }
+
+            if (withReleaseAudio) {
+                singularityAudio.playReleaseChime();
+            } else {
+                singularityAudio.stopSwell(0.12);
+            }
+
+            const burstPower = 380 + (charge * 560);
+
+            bodies.forEach((body, index) => {
+                const screenX = body.homeX + body.x;
+                const screenY = body.homeY + body.y;
+                const dx = screenX - originX;
+                const dy = screenY - originY;
+                const dist = Math.hypot(dx, dy);
+                const fallbackAngle = index * goldenAngle;
+                const nx = dist > 2 ? (dx / dist) : Math.cos(fallbackAngle);
+                const ny = dist > 2 ? (dy / dist) : Math.sin(fallbackAngle);
+                const variance = 0.78 + ((index % 5) * 0.12);
+
+                body.vx = nx * burstPower * variance;
+                body.vy = (ny * burstPower * variance) - (65 + charge * 85);
+                body.vrot = (index % 2 === 0 ? 1 : -1) * (170 + charge * 220);
+                body.scale = 1.16 + (charge * 0.18);
+            });
+
+            const auroraBurstPower = 180 + (charge * 280);
+
+            auroraBodies.forEach((aurora, index) => {
+                const dx = (aurora.homeX + aurora.x) - originX;
+                const dy = (aurora.homeY + aurora.y) - originY;
+                const dist = Math.hypot(dx, dy);
+                const fallbackAngle = index * 2.0943951023931953;
+                const nx = dist > 2 ? (dx / dist) : Math.cos(fallbackAngle);
+                const ny = dist > 2 ? (dy / dist) : Math.sin(fallbackAngle);
+
+                aurora.vx = nx * auroraBurstPower;
+                aurora.vy = ny * auroraBurstPower;
+                aurora.vscale = 0.9 + (charge * 0.85);
+            });
+
+            if (fromSuspended) {
+                clearTargetReturnTimer();
+                singularityTargets.forEach((target, index) => {
+                    target.x = 0;
+                    target.y = 0;
+                    target.vx = 0;
+                    target.vy = 0;
+                    target.scale = 1;
+                    target.vscale = 0;
+                    target.rot = 0;
+                    target.vrot = 0;
+                    target.opacity = 1;
+                    syncSingularityTargetToDom(target, false);
+                    target.el.classList?.remove?.('is-singularity-returning');
+                    target.el.style?.setProperty?.('--sg-delay', `${index * 22}ms`);
+                    target.el.classList?.add?.('is-singularity-pre-return');
+                });
+                void heroSection.offsetWidth;
+                window.requestAnimationFrame?.(() => {
+                    singularityTargets.forEach((target) => {
+                        target.el.classList?.remove?.('is-singularity-pre-return');
+                        target.el.classList?.add?.('is-singularity-returning');
+                    });
+                });
+                targetReturnTimer = window.setTimeout?.(() => {
+                    targetReturnTimer = null;
+                    singularityTargets.forEach((target) => {
+                        target.el.classList?.remove?.('is-singularity-pre-return');
+                        target.el.classList?.remove?.('is-singularity-returning');
+                        target.el.style?.removeProperty?.('--sg-delay');
+                    });
+                }, 960) ?? null;
+            } else {
+                singularityTargets.forEach((target) => {
+                    if (
+                        Math.abs(target.x) > 0.5
+                        || Math.abs(target.y) > 0.5
+                        || target.scale < 0.995
+                        || target.opacity < 0.995
+                    ) {
+                        target.vx = -target.x * 1.4;
+                        target.vy = -target.y * 1.4;
+                        target.vscale = (1 - target.scale) * 2.4;
+                        target.vrot = -target.rot * 2.2;
+                        syncSingularityTargetToDom(target, true);
+                    }
+                });
+            }
+
+            triggerFireworksSparks(originX, originY, charge);
+            startGravityLoop();
+        };
+
         const stepGravityLoop = (timestamp) => {
             const now = typeof timestamp === 'number' ? timestamp : nowMs();
             const dt = Math.min(0.05, Math.max(0.004, (now - lastFrameAt) / 1000));
             lastFrameAt = now;
 
             if (gravityState === 'gathering') {
-                const charge = Math.min(1, Math.max(0, (now - engageAt) / 1400));
-                const tighten = 1 - (charge * 0.58);
-                const pullStiffness = 28 + (charge * 46);
+                const elapsedMs = Math.max(0, now - engageAt);
+                const charge = Math.min(1, elapsedMs / 1400);
+                const nextDeep = elapsedMs >= deepPullStartMs
+                    ? Math.min(1, (elapsedMs - deepPullStartMs) / (singularityLockMs - deepPullStartMs))
+                    : 0;
+                deepProgress = nextDeep;
+
+                const tighten = 1 - (charge * 0.58) - (deepProgress * 0.24);
+                const pullStiffness = 28 + (charge * 46) + (deepProgress * 34);
                 const damping = Math.exp(-7.5 * dt);
-                const auroraStiffness = 14 + (charge * 22);
+                const auroraStiffness = 14 + (charge * 22) + (deepProgress * 14);
                 const auroraDamping = Math.exp(-5.4 * dt);
 
-                ringOpacity = 0.24 + (charge * 0.52);
-                ringScale = 0.55 + (charge * 0.72) + (Math.sin(now / 150) * 0.06);
+                ringOpacity = 0.24 + (charge * 0.52) + (deepProgress * 0.22);
+                ringScale = 0.55 + (charge * 0.72) - (deepProgress * 0.22) + (Math.sin(now / 150) * 0.06);
                 syncRingToDom();
+                syncSingularityChrome();
+
+                if (deepProgress > 0) {
+                    singularityAudio.startOrUpdateSwell(deepProgress);
+                    const pull = Math.pow(deepProgress, 1.5);
+
+                    singularityTargets.forEach((target) => {
+                        target.x = (pointerX - target.homeX) * pull * target.pullFactor;
+                        target.y = (pointerY - target.homeY) * pull * target.pullFactor;
+                        target.scale = 1 - (pull * 0.86);
+                        target.rot = pull * target.twistDeg;
+                        target.opacity = Math.max(0, 1 - Math.pow(pull, 2.1));
+                        syncSingularityTargetToDom(target, true);
+                    });
+                }
 
                 bodies.forEach((body) => {
-                    body.orbitAngle += body.orbitSpeed * (1 + charge * 2.1) * dt;
-                    const radius = body.orbitBaseRadius * tighten;
+                    body.orbitAngle += body.orbitSpeed * (1 + (charge * 2.1) + (deepProgress * 2.4)) * dt;
+                    const radius = Math.max(10, body.orbitBaseRadius * tighten);
                     const desiredScreenX = pointerX + (Math.cos(body.orbitAngle) * radius);
                     const desiredScreenY = pointerY + (Math.sin(body.orbitAngle) * radius);
                     const targetX = desiredScreenX - body.homeX;
@@ -2122,23 +3349,64 @@ const initPublicLanding = () => {
                     body.vy = (body.vy + ((targetY - body.y) * pullStiffness * dt)) * damping;
                     body.x += body.vx * dt;
                     body.y += body.vy * dt;
-                    body.rot += body.orbitSpeed * 38 * dt;
-                    body.scale = 1 + (charge * 0.24);
+                    body.rot += body.orbitSpeed * (38 + (deepProgress * 84)) * dt;
+                    body.scale = 1 + (charge * 0.24) - (deepProgress * 0.26);
                     syncBodyToDom(body);
                 });
 
                 auroraBodies.forEach((aurora) => {
-                    aurora.orbitAngle += 0.65 * (1 + charge * 1.4) * dt;
-                    const radius = aurora.orbitRadius * (1 - (charge * 0.5));
+                    aurora.orbitAngle += 0.65 * (1 + (charge * 1.4) + (deepProgress * 1.2)) * dt;
+                    const radius = aurora.orbitRadius * (1 - (charge * 0.5) - (deepProgress * 0.28));
                     const targetX = (pointerX + (Math.cos(aurora.orbitAngle) * radius)) - aurora.homeX;
                     const targetY = (pointerY + (Math.sin(aurora.orbitAngle) * radius)) - aurora.homeY;
-                    const targetScale = 1 - (charge * 0.34);
+                    const targetScale = 1 - (charge * 0.34) - (deepProgress * 0.22);
 
                     aurora.vx = (aurora.vx + ((targetX - aurora.x) * auroraStiffness * dt)) * auroraDamping;
                     aurora.vy = (aurora.vy + ((targetY - aurora.y) * auroraStiffness * dt)) * auroraDamping;
                     aurora.x += aurora.vx * dt;
                     aurora.y += aurora.vy * dt;
                     aurora.scale += (targetScale - aurora.scale) * Math.min(1, dt * 6);
+                    syncAuroraToDom(aurora);
+                });
+
+                if (elapsedMs >= singularityLockMs) {
+                    enterSuspendedSingularity();
+                }
+            } else if (gravityState === 'suspended') {
+                const centerX = (window.innerWidth || 1280) * 0.5;
+                const centerY = (window.innerHeight || 800) * 0.5;
+                const calmStiffness = 10;
+                const calmDamping = Math.exp(-5.5 * dt);
+
+                ringOpacity = Math.max(0, ringOpacity - (dt * 2.5));
+                syncRingToDom();
+                constellation.step(dt, now);
+
+                bodies.forEach((body, index) => {
+                    body.orbitAngle += body.orbitSpeed * 0.38 * dt;
+                    const radius = 190 + ((index * 23) % 140);
+                    const targetX = (centerX + (Math.cos(body.orbitAngle) * radius)) - body.homeX;
+                    const targetY = (centerY + (Math.sin(body.orbitAngle) * radius * 0.68)) - body.homeY;
+
+                    body.vx = (body.vx + ((targetX - body.x) * calmStiffness * dt)) * calmDamping;
+                    body.vy = (body.vy + ((targetY - body.y) * calmStiffness * dt)) * calmDamping;
+                    body.x += body.vx * dt;
+                    body.y += body.vy * dt;
+                    body.rot += body.orbitSpeed * 12 * dt;
+                    body.scale += (0.88 - body.scale) * Math.min(1, dt * 4);
+                    syncBodyToDom(body);
+                });
+
+                auroraBodies.forEach((aurora) => {
+                    aurora.orbitAngle += 0.22 * dt;
+                    const targetX = (centerX + (Math.cos(aurora.orbitAngle) * 110)) - aurora.homeX;
+                    const targetY = (centerY + (Math.sin(aurora.orbitAngle) * 80)) - aurora.homeY;
+
+                    aurora.vx = (aurora.vx + ((targetX - aurora.x) * 6 * dt)) * calmDamping;
+                    aurora.vy = (aurora.vy + ((targetY - aurora.y) * 6 * dt)) * calmDamping;
+                    aurora.x += aurora.vx * dt;
+                    aurora.y += aurora.vy * dt;
+                    aurora.scale += (0.82 - aurora.scale) * Math.min(1, dt * 3);
                     syncAuroraToDom(aurora);
                 });
             } else if (gravityState === 'burst' || gravityState === 'returning') {
@@ -2151,6 +3419,8 @@ const initPublicLanding = () => {
                 const trinketDamping = Math.exp(-(2.5 + (2.4 * smoothReturn)) * dt);
                 const auroraSpringK = 8.2 * smoothReturn;
                 const auroraDamping = Math.exp(-(2.1 + (2.0 * smoothReturn)) * dt);
+                const targetSpringK = 26;
+                const targetDamping = Math.exp(-7.2 * dt);
                 const gravityAccel = 190 * burstWeight;
                 let allSettled = smoothReturn >= 0.99;
 
@@ -2200,6 +3470,46 @@ const initPublicLanding = () => {
                     syncAuroraToDom(aurora);
                 });
 
+                singularityTargets.forEach((target) => {
+                    const isDisplaced = Math.abs(target.x) > 0.5
+                        || Math.abs(target.y) > 0.5
+                        || Math.abs(target.scale - 1) > 0.008
+                        || Math.abs(target.rot) > 0.4
+                        || target.opacity < 0.992
+                        || Math.abs(target.vx) > 5
+                        || Math.abs(target.vy) > 5;
+
+                    if (!isDisplaced) {
+                        if (target.el.classList?.contains?.('is-singularity-active')) {
+                            target.x = 0;
+                            target.y = 0;
+                            target.vx = 0;
+                            target.vy = 0;
+                            target.scale = 1;
+                            target.vscale = 0;
+                            target.rot = 0;
+                            target.vrot = 0;
+                            target.opacity = 1;
+                            syncSingularityTargetToDom(target, false);
+                        }
+                        return;
+                    }
+
+                    allSettled = false;
+                    target.vx = (target.vx + (-target.x * targetSpringK * dt)) * targetDamping;
+                    target.vy = (target.vy + (-target.y * targetSpringK * dt)) * targetDamping;
+                    target.vscale = (target.vscale + ((1 - target.scale) * targetSpringK * dt)) * targetDamping;
+                    target.vrot = (target.vrot + (-target.rot * targetSpringK * dt)) * targetDamping;
+                    target.x += target.vx * dt;
+                    target.y += target.vy * dt;
+                    target.scale = Math.max(0.1, target.scale + (target.vscale * dt));
+                    target.rot += target.vrot * dt;
+                    target.opacity = Math.min(1, target.opacity + ((1 - target.opacity) * Math.min(1, dt * 5.2)));
+                    syncSingularityTargetToDom(target, true);
+                });
+
+                constellation.step(dt, now);
+
                 if (elapsedMs >= burstDurationMs) {
                     gravityState = 'returning';
                 }
@@ -2211,7 +3521,7 @@ const initPublicLanding = () => {
                     }
                 });
 
-                if (allSettled && !anySparkAlive && ringOpacity <= 0.01) {
+                if (allSettled && !anySparkAlive && !constellation.isActive() && ringOpacity <= 0.01) {
                     resetAllToIdle();
                     return;
                 }
@@ -2258,7 +3568,7 @@ const initPublicLanding = () => {
         };
 
         const engageGathering = () => {
-            if (!canRunHeroGravity() || pendingPointerId === null) {
+            if (!canRunHeroGravity() || pendingPointerId === null || gravityState === 'suspended') {
                 return;
             }
 
@@ -2266,6 +3576,7 @@ const initPublicLanding = () => {
             pendingPointerId = null;
             gravityState = 'gathering';
             engageAt = nowMs();
+            deepProgress = 0;
             heroSection.classList?.add?.('is-gravity-holding');
             fgTrinketsContainer?.classList?.add?.('is-gravity-active');
             snapshotRestingHomes();
@@ -2281,52 +3592,82 @@ const initPublicLanding = () => {
             }
 
             const charge = Math.min(1, Math.max(0.18, (nowMs() - engageAt) / 1400));
+            const hadDeepPull = deepProgress > 0.04;
             activePointerId = null;
-            gravityState = 'burst';
-            burstAt = nowMs();
-            burstDurationMs = Math.round(380 + (charge * 180));
-            heroSection.classList?.remove?.('is-gravity-holding');
-
-            const burstPower = 380 + (charge * 520);
-
-            bodies.forEach((body, index) => {
-                const screenX = body.homeX + body.x;
-                const screenY = body.homeY + body.y;
-                const dx = screenX - pointerX;
-                const dy = screenY - pointerY;
-                const dist = Math.hypot(dx, dy);
-                const fallbackAngle = index * goldenAngle;
-                const nx = dist > 2 ? (dx / dist) : Math.cos(fallbackAngle);
-                const ny = dist > 2 ? (dy / dist) : Math.sin(fallbackAngle);
-                const variance = 0.78 + ((index % 5) * 0.12);
-
-                body.vx = nx * burstPower * variance;
-                body.vy = (ny * burstPower * variance) - (65 + charge * 85);
-                body.vrot = (index % 2 === 0 ? 1 : -1) * (170 + charge * 220);
-                body.scale = 1.16 + (charge * 0.18);
-            });
-
-            const auroraBurstPower = 180 + (charge * 280);
-
-            auroraBodies.forEach((aurora, index) => {
-                const dx = (aurora.homeX + aurora.x) - pointerX;
-                const dy = (aurora.homeY + aurora.y) - pointerY;
-                const dist = Math.hypot(dx, dy);
-                const fallbackAngle = index * 2.0943951023931953;
-                const nx = dist > 2 ? (dx / dist) : Math.cos(fallbackAngle);
-                const ny = dist > 2 ? (dy / dist) : Math.sin(fallbackAngle);
-
-                aurora.vx = nx * auroraBurstPower;
-                aurora.vy = ny * auroraBurstPower;
-                aurora.vscale = 0.9 + (charge * 0.85);
-            });
-
-            triggerFireworksSparks(pointerX, pointerY, charge);
-            startGravityLoop();
+            fireSupernovaRelease(charge, pointerX, pointerY, hadDeepPull);
         };
 
+        const releaseSingularitySupernova = (originX, originY) => {
+            if (gravityState !== 'suspended') {
+                return;
+            }
+
+            const ox = typeof originX === 'number' && Number.isFinite(originX)
+                ? originX
+                : ((window.innerWidth || 1280) * 0.5);
+            const oy = typeof originY === 'number' && Number.isFinite(originY)
+                ? originY
+                : ((window.innerHeight || 800) * 0.48);
+            fireSupernovaRelease(1, ox, oy, true, true);
+        };
+
+        singularityReleaseBtn?.addEventListener?.('click', (event) => {
+            event?.stopPropagation?.();
+            releaseSingularitySupernova(event?.clientX, event?.clientY);
+        });
+        singularityNextBtn?.addEventListener?.('click', (event) => {
+            event?.stopPropagation?.();
+            if (gravityState !== 'suspended') {
+                return;
+            }
+            singularityAudio.playQuoteTick();
+            constellation.pulse(event?.clientX, event?.clientY);
+            renderSingularityQuote(currentQuoteIndex + 1, true);
+        });
+        singularitySoundBtn?.addEventListener?.('click', (event) => {
+            event?.stopPropagation?.();
+            singularityAudio.setMuted(!singularityAudio.isMuted());
+            syncSoundButton();
+        });
+        singularityStage?.addEventListener?.('click', (event) => {
+            if (gravityState !== 'suspended') {
+                return;
+            }
+            if ((nowMs() - suspendedAt) < 320) {
+                return;
+            }
+            if (singularityControls && event?.target && singularityControls.contains?.(event.target)) {
+                return;
+            }
+            releaseSingularitySupernova(event?.clientX, event?.clientY);
+        });
+        singularityVoid?.addEventListener?.('click', (event) => {
+            if (gravityState === 'suspended' && (nowMs() - suspendedAt) >= 320) {
+                releaseSingularitySupernova(event?.clientX, event?.clientY);
+            }
+        });
+        window.addEventListener('pointermove', (event) => {
+            if (gravityState === 'suspended') {
+                constellation.setCursor(event.clientX ?? null, event.clientY ?? null);
+            }
+        }, { passive: true });
+        window.addEventListener('resize', () => {
+            if (gravityState === 'suspended') {
+                constellation.resize();
+            }
+        }, { passive: true });
+        document.addEventListener?.('keydown', (event) => {
+            if (gravityState !== 'suspended') {
+                return;
+            }
+            if (event.key === 'Escape' || (event.key === ' ' && !singularityControls?.contains?.(event.target))) {
+                event.preventDefault?.();
+                releaseSingularitySupernova();
+            }
+        });
+
         heroSection.addEventListener?.('pointerdown', (event) => {
-            if (!canRunHeroGravity()) {
+            if (!canRunHeroGravity() || gravityState === 'suspended') {
                 return;
             }
 
@@ -2387,14 +3728,19 @@ const initPublicLanding = () => {
 
         window.addEventListener('pointerup', handlePointerRelease);
         window.addEventListener('pointercancel', handlePointerRelease);
-        window.addEventListener('blur', resetAllToIdle);
+        window.addEventListener('blur', () => {
+            singularityAudio.stopSwell(0.08);
+            if (gravityState !== 'suspended') {
+                resetAllToIdle();
+            }
+        });
         window.addEventListener('scroll', () => {
             if (pendingPointerId !== null) {
                 clearHoldTimer();
                 pendingPointerId = null;
             }
 
-            if (gravityState !== 'idle' && (window.scrollY || 0) > (window.innerHeight || 800) * 0.75) {
+            if (gravityState !== 'idle' && gravityState !== 'suspended' && (window.scrollY || 0) > (window.innerHeight || 800) * 0.75) {
                 resetAllToIdle();
             }
         }, { passive: true });

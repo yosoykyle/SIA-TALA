@@ -315,76 +315,96 @@ test('following an anchor closes mobile navigation and focuses the destination a
     assert.equal(navigation.focus(), navigation.notices);
 });
 
-test('automatic OS theme sync updates data-bs-theme, .dark class, colorScheme, and navbar contrast without localStorage', () => {
-    let colorSchemeListener = null;
-    let headStyleAppended = false;
-    let headStyleRemoved = false;
-    const frames = [];
-    const contrastTarget = {
-        attrs: new Map(),
-        getBoundingClientRect: () => ({ left: 100, top: 20, width: 60, height: 30 }),
-        setAttribute: (name, value) => contrastTarget.attrs.set(name, value),
-    };
-    const themedSurface = { matches: () => false, getAttribute: () => 'theme' };
-    const navbar = {
-        contains: (element) => element === contrastTarget,
-        querySelector: () => null,
-        querySelectorAll: (selector) => selector === '[data-navbar-contrast-target]' ? [contrastTarget] : [],
-        getBoundingClientRect: () => ({ bottom: 80, height: 80 }),
-        addEventListener: () => {},
-    };
-    const documentElement = makeDocumentElement({ theme: 'light' });
-    const window = {
-        location: { hash: '', search: '' },
-        innerWidth: 1280,
-        innerHeight: 800,
-        matchMedia: (query) => ({
-            matches: false,
-            addEventListener: (event, listener) => {
-                if (query.includes('dark') && event === 'change') {
-                    colorSchemeListener = listener;
+test('automatic OS theme sync updates data-bs-theme, .dark class, colorScheme, and navbar contrast with smooth transitions', () => {
+    const runScenario = ({ withViewTransition = false } = {}) => {
+        let colorSchemeListener = null;
+        const timers = [];
+        const frames = [];
+        let viewTransitionCalled = 0;
+        let finishTransition = null;
+        const contrastTarget = {
+            attrs: new Map(),
+            getBoundingClientRect: () => ({ left: 100, top: 20, width: 60, height: 30 }),
+            setAttribute: (name, value) => contrastTarget.attrs.set(name, value),
+        };
+        const themedSurface = { matches: () => false, getAttribute: () => 'theme' };
+        const navbar = {
+            contains: (element) => element === contrastTarget,
+            querySelector: () => null,
+            querySelectorAll: (selector) => selector === '[data-navbar-contrast-target]' ? [contrastTarget] : [],
+            getBoundingClientRect: () => ({ bottom: 80, height: 80 }),
+            addEventListener: () => {},
+        };
+        const documentElement = makeDocumentElement({ theme: 'light' });
+        const window = {
+            location: { hash: '', search: '' },
+            innerWidth: 1280,
+            innerHeight: 800,
+            matchMedia: (query) => ({
+                matches: false,
+                addEventListener: (event, listener) => {
+                    if (query.includes('dark') && event === 'change') {
+                        colorSchemeListener = listener;
+                    }
+                },
+            }),
+            setTimeout: (fn) => { timers.push(fn); return timers.length; },
+            clearTimeout: () => {},
+            requestAnimationFrame: (callback) => { frames.push(callback); return frames.length; },
+            addEventListener: () => {},
+        };
+        const document = {
+            readyState: 'loading',
+            documentElement,
+            startViewTransition: withViewTransition
+                ? (cb) => {
+                    viewTransitionCalled += 1;
+                    cb();
+                    return {
+                        finished: {
+                            then: (onFulfilled) => { finishTransition = onFulfilled; },
+                        },
+                    };
                 }
-            },
-        }),
-        getComputedStyle: () => ({ getPropertyValue: () => '1' }),
-        requestAnimationFrame: (callback) => { frames.push(callback); return frames.length; },
-        addEventListener: () => {},
+                : undefined,
+            addEventListener: (event, listener) => { if (event === 'DOMContentLoaded') { listener(); } },
+            querySelector: (selector) => selector === '.navbar' ? navbar : null,
+            querySelectorAll: () => [],
+            elementsFromPoint: () => [contrastTarget, { closest: () => themedSurface }],
+            getElementById: () => null,
+        };
+        const flushFrames = () => { while (frames.length) { frames.shift()(); } };
+
+        vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+        flushFrames();
+
+        assert.equal(documentElement.getAttribute('data-bs-theme'), 'light');
+        assert.equal(documentElement.classList.contains('dark'), false);
+        assert.equal(documentElement.style.colorScheme, 'light');
+        assert.equal(contrastTarget.attrs.get('data-navbar-foreground'), 'black');
+
+        colorSchemeListener({ matches: true });
+        assert.equal(documentElement.getAttribute('data-bs-theme'), 'dark');
+        assert.equal(documentElement.classList.contains('dark'), true);
+        assert.equal(documentElement.style.colorScheme, 'dark');
+        flushFrames();
+        assert.equal(contrastTarget.attrs.get('data-navbar-foreground'), 'white');
+
+        if (withViewTransition) {
+            assert.equal(viewTransitionCalled, 1);
+            assert.equal(documentElement.classList.contains('is-theme-view-transition'), true);
+            finishTransition();
+            assert.equal(documentElement.classList.contains('is-theme-view-transition'), false);
+        } else {
+            assert.equal(documentElement.classList.contains('is-theme-transitioning'), true);
+            assert.equal(timers.length, 1);
+            timers.shift()();
+            assert.equal(documentElement.classList.contains('is-theme-transitioning'), false);
+        }
     };
-    const document = {
-        readyState: 'loading',
-        documentElement,
-        head: {
-            appendChild: (node) => {
-                headStyleAppended = true;
-                node.remove = () => { headStyleRemoved = true; };
-            },
-        },
-        createElement: () => ({ textContent: '' }),
-        addEventListener: (event, listener) => { if (event === 'DOMContentLoaded') { listener(); } },
-        querySelector: (selector) => selector === '.navbar' ? navbar : null,
-        querySelectorAll: () => [],
-        elementsFromPoint: () => [contrastTarget, { closest: () => themedSurface }],
-        getElementById: () => null,
-    };
-    const flushFrames = () => { while (frames.length) { frames.shift()(); } };
 
-    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
-    flushFrames();
-
-    assert.equal(documentElement.getAttribute('data-bs-theme'), 'light');
-    assert.equal(documentElement.classList.contains('dark'), false);
-    assert.equal(documentElement.style.colorScheme, 'light');
-    assert.equal(contrastTarget.attrs.get('data-navbar-foreground'), 'black');
-
-    colorSchemeListener({ matches: true });
-    assert.equal(headStyleAppended, true);
-    assert.equal(documentElement.getAttribute('data-bs-theme'), 'dark');
-    assert.equal(documentElement.classList.contains('dark'), true);
-    assert.equal(documentElement.style.colorScheme, 'dark');
-
-    flushFrames();
-    assert.equal(headStyleRemoved, true);
-    assert.equal(contrastTarget.attrs.get('data-navbar-foreground'), 'white');
+    runScenario({ withViewTransition: false });
+    runScenario({ withViewTransition: true });
 });
 
 test('cursor spotlight updates --mouse-x and --mouse-y percentages on hover-capable motion-enabled devices', () => {
@@ -1759,4 +1779,372 @@ test('hero press-and-hold gravity gathers trinkets, fires fireworks burst on rel
     assert.equal(ctx.auroraBlob.props.has('--gx'), false);
     assert.equal(ctx.auroraBlob.props.has('--gscale'), false);
     assert.equal(ctx.ring.style.opacity, '0');
+});
+
+test('hero deep-hold singularity collapses hero targets, stays suspended on release with rotating quotes and mute toggle, and springs home on release or Escape', () => {
+    const heroHandlers = new Map();
+    const windowHandlers = new Map();
+    const docHandlers = new Map();
+    const heroClasses = makeClassList();
+    const fgClasses = makeClassList();
+    const bodyClasses = makeClassList();
+    const voidClasses = makeClassList();
+    const stageClasses = makeClassList();
+    const quoteClasses = makeClassList();
+    const storage = new Map();
+    const timers = new Map();
+    let nextTimerId = 1;
+    const frames = [];
+    let now = 2000;
+    let releaseFocused = false;
+
+    const makePullElement = (left, top, width = 200, height = 60) => {
+        const props = new Map();
+        const classList = makeClassList();
+        return {
+            props,
+            classList,
+            getBoundingClientRect: () => ({ left, top, width, height }),
+            style: {
+                opacity: '1',
+                setProperty: (k, v) => props.set(k, v),
+                removeProperty: (k) => props.delete(k),
+            },
+            querySelector: () => null,
+        };
+    };
+
+    const trinket = makePullElement(90, 140, 20, 20);
+    const aurora = makePullElement(120, 100, 120, 120);
+    const crestTarget = makePullElement(540, 100, 200, 200);
+    const headlineTarget = makePullElement(440, 320, 400, 90);
+    const ringProps = new Map();
+    const ring = {
+        style: {
+            opacity: '0',
+            transform: '',
+            setProperty: (k, v) => ringProps.set(k, v),
+        },
+    };
+    const arc = { style: { strokeDashoffset: '339.292' } };
+    const core = { style: { opacity: '0' } };
+    const voidProps = new Map();
+    const voidEl = {
+        classList: voidClasses,
+        offsetWidth: 0,
+        style: {
+            opacity: '0',
+            setProperty: (k, v) => voidProps.set(k, v),
+        },
+        addEventListener: (e, fn) => voidEl.handlers.set(e, fn),
+        handlers: new Map(),
+    };
+    const spark = { style: { opacity: '0', transform: '' } };
+    const quoteEl = { textContent: '', classList: quoteClasses };
+    const authorEl = { textContent: '' };
+    const counterEl = { textContent: '' };
+    const soundLabelEl = { textContent: 'Sound on' };
+    const buttonHandlers = new Map();
+    const soundAttrs = new Map([['aria-pressed', 'true']]);
+    const releaseBtn = {
+        focus: () => { releaseFocused = true; },
+        addEventListener: (e, fn) => buttonHandlers.set(`release:${e}`, fn),
+    };
+    const nextBtn = {
+        addEventListener: (e, fn) => buttonHandlers.set(`next:${e}`, fn),
+    };
+    const soundBtn = {
+        setAttribute: (k, v) => soundAttrs.set(k, v),
+        getAttribute: (k) => soundAttrs.get(k),
+        addEventListener: (e, fn) => buttonHandlers.set(`sound:${e}`, fn),
+    };
+    const flashProps = new Map();
+    const flashClasses = makeClassList();
+    const flashEl = {
+        classList: flashClasses,
+        offsetWidth: 0,
+        style: { setProperty: (k, v) => flashProps.set(k, v) },
+    };
+    const shockwaveProps = new Map();
+    const shockwaveClasses = makeClassList();
+    const shockwaveEl = {
+        classList: shockwaveClasses,
+        offsetWidth: 0,
+        style: { setProperty: (k, v) => shockwaveProps.set(k, v) },
+    };
+    const controlsEl = { contains: (node) => node === releaseBtn || node === nextBtn || node === soundBtn };
+    const stageEl = {
+        hidden: true,
+        classList: stageClasses,
+        addEventListener: (e, fn) => buttonHandlers.set(`stage:${e}`, fn),
+    };
+    const ambientStageEl = { classList: makeClassList() };
+    const fgContainer = {
+        classList: fgClasses,
+        querySelectorAll: (selector) => (selector === '.landing-fg-trinket' ? [trinket] : []),
+    };
+    const heroSection = {
+        offsetWidth: 1280,
+        classList: heroClasses,
+        addEventListener: (e, fn) => heroHandlers.set(e, fn),
+    };
+
+    const window = {
+        scrollY: 0,
+        innerWidth: 1280,
+        innerHeight: 800,
+        location: { hash: '', search: '', protocol: 'file:' },
+        localStorage: {
+            getItem: (k) => storage.get(k) ?? null,
+            setItem: (k, v) => storage.set(k, String(v)),
+        },
+        performance: { now: () => now },
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        setTimeout: (fn) => {
+            const id = nextTimerId;
+            nextTimerId += 1;
+            timers.set(id, fn);
+            return id;
+        },
+        clearTimeout: (id) => { timers.delete(id); },
+        requestAnimationFrame: (fn) => { frames.push(fn); return frames.length; },
+        cancelAnimationFrame: () => { frames.length = 0; },
+        addEventListener: (e, fn) => {
+            if (!windowHandlers.has(e)) { windowHandlers.set(e, []); }
+            windowHandlers.get(e).push(fn);
+        },
+    };
+    const document = {
+        readyState: 'loading',
+        hidden: false,
+        body: { classList: bodyClasses },
+        documentElement: makeDocumentElement(),
+        addEventListener: (event, listener) => {
+            if (event === 'DOMContentLoaded') {
+                listener();
+                return;
+            }
+            if (!docHandlers.has(event)) { docHandlers.set(event, []); }
+            docHandlers.get(event).push(listener);
+        },
+        querySelector: (selector) => ({
+            '.hero-section': heroSection,
+            '.landing-ambient-stage': ambientStageEl,
+            '[data-trinkets-fg]': fgContainer,
+            '[data-hero-gravity-ring]': ring,
+            '[data-hero-singularity-arc]': arc,
+            '[data-hero-singularity-core]': core,
+            '[data-hero-singularity-void]': voidEl,
+            '[data-hero-singularity-flash]': flashEl,
+            '[data-hero-singularity-shockwave]': shockwaveEl,
+            '[data-hero-singularity-stage]': stageEl,
+            '[data-hero-singularity-controls]': controlsEl,
+            '[data-singularity-quote]': quoteEl,
+            '[data-singularity-author]': authorEl,
+            '[data-singularity-counter]': counterEl,
+            '[data-singularity-release]': releaseBtn,
+            '[data-singularity-next]': nextBtn,
+            '[data-singularity-sound]': soundBtn,
+            '[data-singularity-sound-label]': soundLabelEl,
+        }[selector] ?? null),
+        querySelectorAll: (selector) => ({
+            '[data-hero-burst-spark]': [spark],
+            '[data-singularity-target]': [crestTarget, headlineTarget],
+            '.landing-ambient .tala-ambient-glow, .landing-aurora-blob': [aurora],
+        }[selector] ?? []),
+        getElementById: () => null,
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+
+    const stepFrames = (count, stepMs = 40) => {
+        for (let i = 0; i < count; i += 1) {
+            const fn = frames.shift();
+            if (!fn) { break; }
+            now += stepMs;
+            fn(now);
+        }
+    };
+
+    const flushTimers = () => {
+        while (timers.size > 0) {
+            const [id, fn] = timers.entries().next().value;
+            timers.delete(id);
+            fn();
+        }
+    };
+
+    // Start holding at pointer (300, 400)
+    heroHandlers.get('pointerdown')({ pointerId: 9, button: 0, clientX: 300, clientY: 400, target: { closest: () => null } });
+    now += 160;
+    flushTimers();
+
+    // Mid deep-pull (~2100ms elapsed since engageAt): targets actively bend/pull inward with no premature backdrop bleed-in
+    stepFrames(52, 40);
+    assert.equal(crestTarget.classList.contains('is-singularity-active'), true);
+    assert.ok(parseFloat(crestTarget.props.get('--sgscale')) < 0.85);
+    assert.ok(parseFloat(arc.style.strokeDashoffset) < 339.292);
+    assert.equal(voidEl.style.opacity, '0');
+    assert.equal(stageEl.hidden, true);
+
+    // Continue past 2850ms (~3.0s total) -> Big Bang ignition explosion locks suspended singularity
+    stepFrames(24, 40);
+    assert.equal(stageEl.hidden, false);
+    assert.equal(stageClasses.contains('is-visible'), true);
+    assert.equal(bodyClasses.contains('is-singularity-suspended'), true);
+    assert.equal(voidClasses.contains('is-active'), true);
+    assert.equal(voidClasses.contains('is-igniting'), true);
+    assert.equal(shockwaveClasses.contains('is-firing'), true);
+    assert.equal(shockwaveClasses.contains('is-ignition'), true);
+    assert.equal(flashClasses.contains('is-firing'), true);
+    assert.equal(flashClasses.contains('is-ignition'), true);
+    assert.equal(releaseFocused, true);
+    assert.match(quoteEl.textContent, /Nothing in life is to be feared/);
+    assert.equal(authorEl.textContent, '— Marie Curie');
+    assert.equal(counterEl.textContent, '1 / 7');
+
+    // Releasing pointer does NOT auto-release suspended singularity
+    windowHandlers.get('pointerup').forEach((fn) => fn({ pointerId: 9 }));
+    assert.equal(stageEl.hidden, false);
+    assert.equal(stageClasses.contains('is-visible'), true);
+
+    // Cycle to next quote
+    buttonHandlers.get('next:click')();
+    flushTimers();
+    assert.match(quoteEl.textContent, /All human beings by nature desire to know/);
+    assert.equal(authorEl.textContent, '— Aristotle');
+    assert.equal(counterEl.textContent, '2 / 7');
+
+    // Toggle sound mute -> persists to localStorage
+    buttonHandlers.get('sound:click')();
+    assert.equal(soundAttrs.get('aria-pressed'), 'false');
+    assert.equal(soundLabelEl.textContent, 'Muted');
+    assert.equal(storage.get('tala-landing-sound'), 'muted');
+
+    // Click anywhere in open space after 320ms grace window -> Supernova release shockwave + flash + zero-jitter CSS blur-in return + afterglow
+    now += 400;
+    buttonHandlers.get('stage:click')({ target: stageEl, clientX: 520, clientY: 310 });
+    assert.equal(stageEl.hidden, true);
+    assert.equal(bodyClasses.contains('is-singularity-suspended'), false);
+    assert.equal(voidClasses.contains('is-igniting'), false);
+    assert.equal(shockwaveClasses.contains('is-firing'), true);
+    assert.equal(shockwaveClasses.contains('is-ignition'), false);
+    assert.equal(flashClasses.contains('is-firing'), true);
+    assert.equal(flashClasses.contains('is-ignition'), false);
+    assert.equal(heroClasses.contains('is-singularity-afterglow'), true);
+    assert.equal(ambientStageEl.classList.contains('is-singularity-afterglow'), true);
+    assert.equal(crestTarget.classList.contains('is-singularity-active'), false);
+    assert.equal(crestTarget.classList.contains('is-singularity-pre-return'), true);
+    assert.equal(crestTarget.props.has('--sg-delay'), true);
+
+    stepFrames(2, 16);
+    assert.equal(crestTarget.classList.contains('is-singularity-pre-return'), false);
+    assert.equal(crestTarget.classList.contains('is-singularity-returning'), true);
+
+    stepFrames(6, 32);
+    assert.ok(parseFloat(spark.style.opacity) > 0);
+    stepFrames(260, 32);
+    flushTimers();
+    assert.equal(crestTarget.classList.contains('is-singularity-active'), false);
+    assert.equal(crestTarget.classList.contains('is-singularity-returning'), false);
+    assert.equal(crestTarget.props.has('--sg-delay'), false);
+    assert.equal(crestTarget.props.has('--sgx'), false);
+    assert.equal(headlineTarget.props.has('--sgscale'), false);
+    assert.equal(heroClasses.contains('is-singularity-afterglow'), false);
+    assert.equal(ambientStageEl.classList.contains('is-singularity-afterglow'), false);
+    assert.equal(voidClasses.contains('is-igniting'), false);
+    assert.equal(shockwaveClasses.contains('is-firing'), false);
+    assert.equal(shockwaveClasses.contains('is-ignition'), false);
+    assert.equal(flashClasses.contains('is-firing'), false);
+    assert.equal(flashClasses.contains('is-ignition'), false);
+    assert.equal(voidEl.style.opacity, '0');
+
+    // Trigger again and verify Escape dismisses cleanly
+    heroHandlers.get('pointerdown')({ pointerId: 10, button: 0, clientX: 640, clientY: 360, target: { closest: () => null } });
+    now += 160;
+    flushTimers();
+    stepFrames(76, 40);
+    assert.equal(stageEl.hidden, false);
+    assert.equal(counterEl.textContent, '3 / 7');
+
+    let escaped = false;
+    docHandlers.get('keydown').forEach((fn) => fn({ key: 'Escape', preventDefault: () => { escaped = true; } }));
+    assert.equal(escaped, true);
+    assert.equal(stageEl.hidden, true);
+});
+
+test('landing theme honors Filament localStorage theme preference, storage sync, and system fallback', () => {
+    let colorSchemeListener = null;
+    const windowHandlers = new Map();
+    const storage = new Map([['theme', 'dark']]);
+    const timers = new Map();
+    let nextTimerId = 1;
+    const documentElement = makeDocumentElement();
+
+    const window = {
+        location: { hash: '', search: '' },
+        localStorage: {
+            getItem: (key) => storage.get(key) ?? null,
+            setItem: (key, value) => storage.set(key, String(value)),
+        },
+        matchMedia: (query) => ({
+            matches: false,
+            addEventListener: (_event, listener) => {
+                if (query.includes('prefers-color-scheme')) {
+                    colorSchemeListener = listener;
+                }
+            },
+        }),
+        setTimeout: (fn) => {
+            const id = nextTimerId;
+            nextTimerId += 1;
+            timers.set(id, fn);
+            return id;
+        },
+        clearTimeout: (id) => { timers.delete(id); },
+        addEventListener: (event, fn) => {
+            if (!windowHandlers.has(event)) { windowHandlers.set(event, []); }
+            windowHandlers.get(event).push(fn);
+        },
+    };
+    const document = {
+        readyState: 'loading',
+        documentElement,
+        addEventListener: (event, listener) => { if (event === 'DOMContentLoaded') { listener(); } },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        getElementById: () => null,
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams });
+
+    // Explicit Filament 'dark' in localStorage overrides light OS preference
+    assert.equal(documentElement.getAttribute('data-bs-theme'), 'dark');
+    assert.equal(documentElement.classList.contains('dark'), true);
+    assert.equal(documentElement.style.colorScheme, 'dark');
+
+    // OS change does not override explicit stored theme
+    colorSchemeListener({ matches: false });
+    assert.equal(documentElement.getAttribute('data-bs-theme'), 'dark');
+    assert.equal(documentElement.classList.contains('dark'), true);
+
+    // Cross-tab storage event switching to 'light' triggers smooth transition
+    storage.set('theme', 'light');
+    windowHandlers.get('storage').forEach((fn) => fn({ key: 'theme' }));
+    assert.equal(documentElement.classList.contains('is-theme-transitioning'), true);
+    assert.equal(documentElement.getAttribute('data-bs-theme'), 'light');
+    assert.equal(documentElement.classList.contains('dark'), false);
+    assert.equal(documentElement.style.colorScheme, 'light');
+    timers.forEach((fn) => fn());
+    timers.clear();
+    assert.equal(documentElement.classList.contains('is-theme-transitioning'), false);
+
+    // Switching back to 'system' restores OS fallback on subsequent OS theme change
+    storage.set('theme', 'system');
+    windowHandlers.get('storage').forEach((fn) => fn({ key: 'theme' }));
+    assert.equal(documentElement.getAttribute('data-bs-theme'), 'light');
+    colorSchemeListener({ matches: true });
+    assert.equal(documentElement.getAttribute('data-bs-theme'), 'dark');
+    assert.equal(documentElement.classList.contains('dark'), true);
+    assert.equal(documentElement.style.colorScheme, 'dark');
 });
