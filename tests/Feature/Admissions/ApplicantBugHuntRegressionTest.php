@@ -539,9 +539,9 @@ class ApplicantBugHuntRegressionTest extends TestCase
             ->assertSessionMissing('url.intended');
     }
 
-    public function test_admission_evidence_viewer_rejects_unsaved_evidence_and_avoids_double_escaping_aria_label(): void
+    public function test_admission_evidence_viewer_rejects_unsaved_evidence_and_escapes_aria_label(): void
     {
-        $requirement = new AdmissionRequirement(['label' => 'ALS A&E Certificate']);
+        $requirement = new AdmissionRequirement(['label' => 'ALS "A&E" Certificate']);
         $missing = new DocumentEvidence;
         $missing->exists = false;
         $missing->id = null;
@@ -552,7 +552,7 @@ class ApplicantBugHuntRegressionTest extends TestCase
             fn (): DocumentEvidence => $missing,
         );
 
-        $this->assertSame('View ALS A&E Certificate private copy', $action->getExtraAttributes()['aria-label']);
+        $this->assertSame(e('View ALS "A&E" Certificate private copy'), $action->getExtraAttributes()['aria-label']);
 
         try {
             $action->getModalContent();

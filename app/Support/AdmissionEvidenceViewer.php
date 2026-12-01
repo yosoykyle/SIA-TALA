@@ -71,7 +71,7 @@ class AdmissionEvidenceViewer
     public static function privateCopyName(Action $action, Closure $resolveEvidence): Action
     {
         return $action->extraAttributes(fn (Action $action): array => [
-            'aria-label' => 'View '.self::title($action->evaluate($resolveEvidence)).' private copy',
+            'aria-label' => e('View '.self::title($action->evaluate($resolveEvidence)).' private copy'),
         ]);
     }
 

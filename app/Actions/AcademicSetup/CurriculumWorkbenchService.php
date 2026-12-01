@@ -1640,7 +1640,7 @@ class CurriculumWorkbenchService
                 Rule::requiredIf(($data['scheduling_treatment'] ?? null) === CourseSpecification::SchedulingRecurring),
                 Rule::prohibitedIf(($data['scheduling_treatment'] ?? null) === CourseSpecification::SchedulingExternallyArranged),
             ],
-            'components.*.component_type' => ['required', Rule::in(array_keys(CourseComponent::typeOptions()))],
+            'components.*.component_type' => ['required', 'distinct', Rule::in(array_keys(CourseComponent::typeOptions()))],
             'components.*.weekly_contact_hours' => ['required', 'numeric', 'gt:0'],
             'components.*.meeting_pattern' => ['required', Rule::in(array_keys(CourseComponent::meetingPatternOptions()))],
             'components.*.room_type_default' => ['nullable', Rule::in(array_keys(CourseComponent::roomTypeOptions()))],
@@ -1650,6 +1650,8 @@ class CurriculumWorkbenchService
             'components.*.requires_consecutive_block' => ['required', 'boolean'],
             'components.*.same_faculty' => ['required', 'boolean'],
             'components.*.sequence' => ['required', 'integer', 'min:1', 'max:65535'],
+        ], [
+            'components.*.component_type.distinct' => 'Each class format can be used only once per subject.',
         ])->validate();
 
         return [

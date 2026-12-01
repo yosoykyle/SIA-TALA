@@ -181,14 +181,14 @@ class Requirements extends Page implements HasTable
                     ->label('View copy')
                     ->color('gray')->outlined()->button()
                     ->icon('heroicon-o-eye')
-                    ->extraAttributes(fn (AdmissionRequirement $record): array => ['aria-label' => 'View '.$record->label.' private copy'])
+                    ->extraAttributes(fn (AdmissionRequirement $record): array => ['aria-label' => e('View '.$record->label.' private copy')])
                     ->visible(fn (AdmissionRequirement $record): bool => AdmissionEvidenceViewer::canView($row($record)['evidence'] ?? null)),
                     fn (AdmissionRequirement $record): ?DocumentEvidence => $row($record)['evidence'] ?? null),
                 Action::make('downloadReviewCopy')
                     ->label('Download private copy')
                     ->color('gray')->outlined()->button()
                     ->icon('heroicon-o-arrow-down-tray')
-                    ->extraAttributes(fn (AdmissionRequirement $record): array => ['aria-label' => 'Download '.$record->label.' private copy'])
+                    ->extraAttributes(fn (AdmissionRequirement $record): array => ['aria-label' => e('Download '.$record->label.' private copy')])
                     ->visible(fn (AdmissionRequirement $record): bool => ($row($record)['evidence'] ?? null) instanceof DocumentEvidence)
                     ->url(fn (AdmissionRequirement $record): ?string => ($row($record)['evidence'] ?? null) instanceof DocumentEvidence
                         ? route('admissions.evidence.download', ['evidence' => $row($record)['evidence']])

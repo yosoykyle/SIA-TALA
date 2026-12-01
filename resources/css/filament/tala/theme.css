@@ -4973,7 +4973,7 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
     .tala-doc-tiles--grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .tala-doc-tile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.75rem 1rem; padding: 0.875rem 1rem; border: 1px solid var(--tala-edge); border-radius: 0.75rem; background: var(--tala-surface); }
-.tala-doc-tile--onsite { border-style: dashed; }
+/* On-site papers use the same solid border as uploaded copies; their state text marks physical hand-over (#119). */
 .tala-doc-tile__art { display: grid; place-items: center; inline-size: 2.5rem; block-size: 2.5rem; border-radius: 0.625rem; background: var(--tala-surface-sunken); color: var(--tala-muted); }
 .tala-doc-tile__art .fi-icon { inline-size: 1.25rem; block-size: 1.25rem; }
 .tala-doc-tile--success .tala-doc-tile__art { background: var(--tala-brand-tint); color: var(--tala-brand-foreground); }
