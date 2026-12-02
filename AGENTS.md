@@ -203,9 +203,9 @@ If canonical docs conflict with proven, passing code, stop and report the discre
 - `COMPLETION_AND_PUBLISH` (`Commit`, `Complete #NN`, `Publish #NN`): Create bounded local commit(s); push solo work to `origin/main` or concurrent work to an Issue branch + PR (`Closes #NN`). Never force-push, merge PRs, or deploy without explicit authorization.
 
 ## Working Mode & Verification
-- **Mode-agnostic:** Work solo, in parallel swarms, or via any agent harness/mode the developer chooses.
-- **Git hygiene:** Solo untracked work operates directly on `main`. Tracked concurrent work uses a branch + PR.
-- **Verification:** Run the project formatter and affected tests (or link/diff checks for docs) to reach a clean, reviewable baseline. Final functional and UX acceptance belongs to humans (developers, QA, and clients).
+- **Harness-agnostic onboarding:** At session start, read `AGENTS.md`, `TALA-Development-Workflow.md`, and `.ai/rules/index.md`; check `git fetch origin`, `git status -sb`, `gh issue list --state open`, and `gh pr list --state open`; activate available semantic/framework tools and skills in the current harness.
+- **Git hygiene (Solo vs. Concurrent):** Operate directly on `main` only when no open teammate PR or overlapping active branch exists and the developer authorizes `main`; otherwise use a dedicated branch + PR (`Closes #NN`).
+- **Pre-push gate & verification:** Run the formatter, affected tests, CI runtime parity checks (PHP 8.2, `npm run build` for UI assets, `git diff --check` for LF), a concise diff review, and a Light/Dark browser smoke check for UI work when available. When publishing is authorized and checks are green with no new trade-offs, proceed cleanly and include a concise **how to spot-check** handoff. Final functional and UX acceptance belongs to humans (developers, QA, and clients).
 
 ## Human Gates
 Stop and ask before:

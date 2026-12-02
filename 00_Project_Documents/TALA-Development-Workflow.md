@@ -25,7 +25,18 @@ Use the document that owns the question; do not duplicate rules across files:
 
 ---
 
-## 2. Permission Boundaries
+## 2. Start-of-Session Onboarding (Harness-Agnostic)
+
+Developers switch between agent harnesses (Antigravity, Codex, Claude Code, Cursor, or CLI). Anchor every session identically using capabilities rather than tool-specific rituals:
+
+1. **Read authority pointers:** Read [`AGENTS.md`](../AGENTS.md), this document, and `.ai/rules/index.md` (when present) before planning or editing.
+2. **Check live repo & team state:** Run `git fetch origin`, `git status -sb`, `git log -5 --oneline`, `gh issue list --state open`, and `gh pr list --state open` to spot active teammate work, open PRs, and Issue ownership boundaries.
+3. **Activate available harness tools:** Enable semantic code search, framework docs, and relevant domain skills available in the active harness (e.g., Serena, Laravel Boost, project skills); fall back cleanly to standard CLI tools when a harness does not expose them.
+4. **Align ambiguity upfront:** When a task has material product, authority, or architecture forks, surface them cleanly (e.g., via interactive Q&A / `/grill-me`) before mutating files.
+
+---
+
+## 3. Permission Boundaries
 
 Work operates under three explicit permission boundaries. A single user request may authorize multiple phases (e.g., implement, commit, and push), while a read-only request remains read-only.
 
@@ -37,7 +48,7 @@ Work operates under three explicit permission boundaries. A single user request 
 
 ---
 
-## 3. Human Gates
+## 4. Human Gates
 
 Stop and ask for confirmation before proceeding when an action involves:
 
@@ -50,24 +61,30 @@ Stop and ask for confirmation before proceeding when an action involves:
 
 ---
 
-## 4. Git & GitHub Workflow
+## 5. Git & GitHub Workflow
 
-- **Solo / Clear Direct Work:** Work directly on `main` without creating extra branches, worktrees, or GitHub Issues unless requested.
-- **Tracked Work (`#NN`):** Read the named GitHub Issue before editing. Keep scope bounded to that Issue.
-  - **Concurrent work:** Use a dedicated branch and open a PR containing `Closes #NN` rather than pushing directly to `main`.
+Decide between direct `main` work and a branch + PR using live repo state (`git fetch origin` + `gh pr list --state open`), not guesswork:
+
+- **Solo Mode (Direct on `main`):** When no open teammate PR or active remote branch overlaps the target scope and the developer authorizes working on `main`, work directly on `main` without creating extra branches, worktrees, or shadow Issues.
+- **Concurrent Mode (Branch + PR):** When another developer has an open PR or active branch overlapping scope (or when the developer requests PR review), use a dedicated branch and open a PR containing `Closes #NN` rather than pushing directly to `main`.
+- **Tracked Work (`#NN`):** Read the named GitHub Issue before editing and keep scope bounded to that Issue.
   - **GitHub Projects (`TALA Development`):** When GitHub lifecycle updates are authorized, use the standard statuses (`Todo` -> `In Progress` -> `Done`, or `Canceled` with rationale). Do not invent custom statuses or local shadow task queues.
-- **Resumption after interruption:** Re-anchor from live Git state (`git status`, `git log`), the active Issue (if tracked), and recent context before making changes.
+- **Resumption after interruption:** Re-anchor from live Git state (`git status`, `git log`), active Issues/PRs, and recent context before making changes.
 
 ---
 
-## 5. Verification & Human Acceptance
+## 6. Verification, Pre-Push Gate & Human Acceptance
 
-Automated checks and human acceptance serve different roles:
+Automated checks, pre-push review, and human acceptance serve distinct roles:
 
-- **Developer / Agent Baseline (Required before handoff):**
-  - **Code changes:** Run the project's configured formatter on changed files and run the narrowest set of affected tests to confirm the work is clean, regression-free, and ready for review.
+- **Developer / Agent Baseline (Required before commit/push):**
+  - **Code changes:** Run the project formatter (`vendor/bin/pint --dirty --format agent`) and affected tests (or full suite for cross-cutting changes), verify CI runtime parity (check `.github/workflows/ci.yml` target PHP/Node versions, e.g., PHP 8.2 in CI even if local PHP is newer), run `npm run build` whenever CSS/JS/Blade assets change, and confirm LF line endings via `git diff --check`.
   - **Documentation-only changes:** Verify relative links, anchors, and `git diff --check`; application servers and test suites are not required.
+  - **Pre-push diff & live smoke check:** Perform a concise diff sanity/security review before committing, plus a Light/Dark browser smoke check for UI/UX changes when the active harness provides browser tooling (note explicitly if skipped).
+- **Escalate-Only Pause vs. Autonomous Publish:**
+  - When publishing was explicitly authorized, key decisions are already aligned, and all baseline checks pass cleanly, proceed to commit, push, Issue update, and CI monitoring without unnecessary friction.
+  - Pause before committing/pushing **only** if an unexpected regression, unresolved trade-off, scope expansion, or visual/UX judgment call surfaced during execution.
 - **Human Final Verification (QA & Client):**
-  - Green tests and formatters establish *technical readiness*, not final product acceptance.
-  - Present what was changed, what checks ran, how to review/experience the change, and any known limitations so **humans (developers, QA, and clients)** can perform final verification and sign-off.
-- **Multi-agent / Delegated Work:** If a developer or harness delegates work to subagents or parallel workers, keep local changes reviewed and verified before presenting consolidated results to the user.
+  - Green tests, formatters, and CI establish *technical readiness*, not final product acceptance.
+  - End handoffs with what changed, what checks/CI ran, a concise **how to spot-check** guide, and any known limitations so **humans (developers, QA, and clients)** can perform final verification and sign-off.
+- **Multi-agent / Delegated Work:** When delegating to subagents or parallel swarms, assign disjoint file ownership, review consolidated diffs, and verify the integrated baseline before handoff or publish.
