@@ -11,6 +11,7 @@ use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
 use App\Support\DisplayDate;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,8 @@ class RecordApprovedCoverage
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
             throw new AuthorizationException('Only Accounting staff may record Approved Coverage.');
         }
+
+        SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
         $today = DisplayDate::todayString();
 
         Validator::make($data, [
@@ -39,6 +42,7 @@ class RecordApprovedCoverage
 
         return DB::transaction(function () use ($account, $obligation, $data, $actor): ApprovedCoverage {
             $lockedAccount = TermAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $lockedAccount);
             $lockedObligation = AssessmentObligation::query()->with('assessment')->whereKey($obligation->id)->lockForUpdate()->firstOrFail();
             $superseded = isset($data['supersedes_coverage_id'])
                 ? ApprovedCoverage::query()->whereKey((int) $data['supersedes_coverage_id'])->lockForUpdate()->first()

@@ -281,8 +281,12 @@ final class Issue93PrintOutputsStandardsTest extends TestCase
     {
         $accounting = User::factory()->create(['name' => 'Acct Officer', 'status' => User::StatusActive]);
         $accounting->assignRole(User::StaffRoleAccounting);
+        $accounting->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $accounting->saveAppAuthenticationRecoveryCodes(['print-acct-code']);
         $registrar = User::factory()->create(['name' => 'Reg Officer', 'status' => User::StatusActive]);
         $registrar->assignRole(User::StaffRoleRegistrar);
+        $registrar->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $registrar->saveAppAuthenticationRecoveryCodes(['print-reg-code']);
         $studentUser = User::factory()->create(['name' => 'Maria Santos', 'status' => User::StatusActive]);
         $studentUser->assignRole('student');
 
@@ -432,8 +436,12 @@ final class Issue93PrintOutputsStandardsTest extends TestCase
     {
         $registrar = User::factory()->create(['status' => User::StatusActive]);
         $registrar->assignRole(User::StaffRoleRegistrar);
+        $registrar->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $registrar->saveAppAuthenticationRecoveryCodes(['print-sched-reg-code']);
         $faculty = User::factory()->create(['name' => 'Prof. Cruz', 'status' => User::StatusActive]);
         $faculty->assignRole(User::StaffRoleFaculty);
+        $faculty->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $faculty->saveAppAuthenticationRecoveryCodes(['print-sched-fac-code']);
         $studentUser = User::factory()->create(['name' => 'Student One', 'status' => User::StatusActive]);
         $studentUser->assignRole('student');
 

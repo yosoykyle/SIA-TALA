@@ -612,6 +612,8 @@ class Issue93Checkpoint3OversightTest extends TestCase
             'name' => $firstName.' Staff',
         ] : []);
         $user->assignRole($roles);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['oversight-staff-code']);
 
         return $user;
     }

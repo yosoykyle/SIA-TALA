@@ -68,7 +68,7 @@ class ApplicantEntryGate
             return ['mode' => self::ModeGuest, 'label' => 'Apply', 'url' => $applyUrl, 'notice' => null];
         }
 
-        if (! $user->hasRole('applicant') || $user->hasAnyRole(['student', ...User::staffRoleNames()])) {
+        if (! $user->hasAssignedRole('applicant') || $user->hasAnyAssignedRole(['student', ...User::staffRoleNames()])) {
             return ['mode' => self::ModeHidden, 'label' => '', 'url' => null, 'notice' => null];
         }
 

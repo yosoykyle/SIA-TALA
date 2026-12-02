@@ -37,7 +37,10 @@ class ResetUserPassword implements ResetsUserPasswords
 
     public function completeRecovery(User $user): void
     {
-        if ($user->email_verified_at === null && $user->hasRole('student') && ! $user->isStaffCapable()) {
+        // Student onboarding/activation links use password recovery to activate Student Hub accounts.
+        // Applicant and applicant+staff recovery deliberately keeps email_verified_at null until
+        // explicit email verification completes (see Issue64PublicEntryAccessTest).
+        if ($user->email_verified_at === null && $user->hasAssignedRole('student') && ! $user->isStaffCapable()) {
             $user->forceFill(['email_verified_at' => now()])->save();
         }
 

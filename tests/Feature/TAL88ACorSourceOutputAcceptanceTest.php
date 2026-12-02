@@ -610,6 +610,8 @@ final class TAL88ACorSourceOutputAcceptanceTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['tal88a-staff-code']);
 
         return $user;
     }

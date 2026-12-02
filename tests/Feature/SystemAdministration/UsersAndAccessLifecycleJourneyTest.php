@@ -54,6 +54,8 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
         $actor = $this->administrator();
         $target = User::factory()->create();
         $target->assignRole([User::StaffRoleFaculty, User::StaffRoleAccounting]);
+        $target->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $target->saveAppAuthenticationRecoveryCodes(['target-code']);
         DB::table('sessions')->insert([
             'id' => 'clinic1-lifecycle-session',
             'user_id' => $target->id,
@@ -853,6 +855,8 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
             'status' => User::StatusActive,
         ]);
         $staff->assignRole(User::StaffRoleFaculty);
+        $staff->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $staff->saveAppAuthenticationRecoveryCodes(['staff-code']);
 
         $learner = User::factory()->create([
             'name' => 'Lester Learner',

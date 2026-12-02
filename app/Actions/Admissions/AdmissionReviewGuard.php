@@ -6,6 +6,7 @@ use App\Models\AdmissionApplication;
 use App\Models\AdmissionApplicationEvent;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -23,6 +24,7 @@ class AdmissionReviewGuard
             if (! $actor->hasRole(User::StaffRoleRegistrar) || ! $actor->canAuthenticate() || ! $actor->can('approve-documents')) {
                 throw new AuthorizationException('Only an authorized Registrar may start review.');
             }
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
             if ($locked->application_state !== AdmissionApplication::StateSubmitted
                 || $locked->current_submission_version_id === null
                 || $locked->current_submission_version_id !== $expectedSubmissionVersionId) {

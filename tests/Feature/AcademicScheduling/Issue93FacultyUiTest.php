@@ -420,6 +420,8 @@ class Issue93FacultyUiTest extends TestCase
 
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['faculty-ui-code']);
 
         return $user;
     }

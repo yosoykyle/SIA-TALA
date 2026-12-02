@@ -89,6 +89,9 @@ class Application extends Page
     #[Url(as: 'program')]
     public ?int $entryProgramId = null;
 
+    #[Url(as: 'new')]
+    public bool $startNewApplication = false;
+
     #[Locked]
     public ?int $mountedSubmissionVersionId = null;
 
@@ -129,12 +132,14 @@ class Application extends Page
         if ($this->sourceApplicationId === null && $owner instanceof User && $owner->is($this->actingUser())) {
             $existing = app(ApplicantEntryGate::class)->openCycleApplication($owner);
             if ($existing instanceof AdmissionApplication) {
-                if (! in_array($existing->application_state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true)) {
+                if (in_array($existing->application_state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true)
+                    && app(AdmissionDeadlineStatus::class)->for($existing)['status'] !== AdmissionDeadlineStatus::Closed) {
+                    $this->sourceApplicationId = $existing->id;
+                } elseif (! (static::isTerminalApplication($existing) && static::openCycleWithoutApplication($owner) instanceof AdmissionCycle)) {
                     $this->redirect($this->nonDraftRedirectUrl($existing));
 
                     return;
                 }
-                $this->sourceApplicationId = $existing->id;
             }
         }
 
@@ -161,24 +166,111 @@ class Application extends Page
 
     public static function getNavigationUrl(): string
     {
-        $query = AdmissionApplication::query()->canonical()->where('user_id', Auth::id());
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            return static::getUrl(panel: 'applicant');
+        }
+
+        $query = AdmissionApplication::query()->canonical()->with('admissionCycle')->where('user_id', $user->id);
         $sourceId = request()->integer('application');
-        $application = $sourceId > 0
-            ? $query->find($sourceId)
-            : $query->latest('updated_at')->latest('id')->first();
+        $openCycleApplication = static::latestOpenCycleApplication($user);
+
+        if ($sourceId > 0) {
+            $sourceApplication = (clone $query)->find($sourceId);
+            if ($sourceApplication instanceof AdmissionApplication && static::applicationIsEditable($sourceApplication)) {
+                return static::getUrl(['application' => $sourceApplication->id], panel: 'applicant');
+            }
+
+            $application = $openCycleApplication instanceof AdmissionApplication && ! static::isTerminalApplication($openCycleApplication)
+                ? $openCycleApplication
+                : ($sourceApplication ?? $query->latest('updated_at')->latest('id')->first());
+        } else {
+            $application = $openCycleApplication instanceof AdmissionApplication && ! static::isTerminalApplication($openCycleApplication)
+                ? $openCycleApplication
+                : $query->latest('updated_at')->latest('id')->first();
+        }
 
         if (! $application instanceof AdmissionApplication) {
             return static::getUrl(panel: 'applicant');
         }
 
-        return in_array($application->application_state, [
-            AdmissionApplication::StateDraft,
-            AdmissionApplication::StateActionNeeded,
-        ], true) || $application->allowsSubmittedEdit()
+        if (static::isTerminalApplication($application) && static::openCycleWithoutApplication($user) instanceof AdmissionCycle) {
+            return static::getUrl(['new' => 1], panel: 'applicant');
+        }
+
+        return static::applicationIsEditable($application)
             ? static::getUrl(['application' => $application->id], panel: 'applicant')
             : ($application->current_submission_version_id !== null
                 ? SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id], panel: 'applicant')
                 : Dashboard::getUrl(panel: 'applicant'));
+    }
+
+    /** @return Builder<AdmissionCycle> */
+    public static function openAdmissionCyclesQuery(): Builder
+    {
+        return AdmissionCycle::query()
+            ->where('state', AdmissionCycle::StatePublished)
+            ->where('opens_at', '<=', now())
+            ->where('closes_at', '>', now())
+            ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now()));
+    }
+
+    public static function openCycleWithoutApplication(User $user): ?AdmissionCycle
+    {
+        return static::openAdmissionCyclesQuery()
+            ->whereDoesntHave('applications', fn (Builder $query): Builder => $query->canonical()->where('user_id', $user->id))
+            ->orderBy('closes_at')
+            ->first();
+    }
+
+    private static function latestOpenCycleApplication(User $user): ?AdmissionApplication
+    {
+        return AdmissionApplication::query()
+            ->canonical()
+            ->with('admissionCycle')
+            ->where('user_id', $user->id)
+            ->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle
+                ->where('state', AdmissionCycle::StatePublished)
+                ->where('opens_at', '<=', now())
+                ->where('closes_at', '>', now())
+                ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now())))
+            ->orderByRaw('case when application_state in (?, ?) then 0 else 1 end', [
+                AdmissionApplication::StateDraft,
+                AdmissionApplication::StateActionNeeded,
+            ])
+            ->orderByRaw('case when application_state in (?, ?) then 1 else 0 end', [
+                AdmissionApplication::StateNotAdmitted,
+                AdmissionApplication::StateWithdrawn,
+            ])
+            ->latest('updated_at')
+            ->latest('id')
+            ->first();
+    }
+
+    private static function isTerminalApplication(AdmissionApplication $application): bool
+    {
+        if (in_array($application->application_state, [
+            AdmissionApplication::StateNotAdmitted,
+            AdmissionApplication::StateWithdrawn,
+        ], true)) {
+            return true;
+        }
+
+        $deadline = app(AdmissionDeadlineStatus::class)->for($application);
+
+        return in_array($deadline['status'], [
+            AdmissionDeadlineStatus::Closed,
+            AdmissionDeadlineStatus::Expired,
+        ], true);
+    }
+
+    private static function applicationIsEditable(AdmissionApplication $application): bool
+    {
+        return (in_array($application->application_state, [
+            AdmissionApplication::StateDraft,
+            AdmissionApplication::StateActionNeeded,
+        ], true) && app(AdmissionDeadlineStatus::class)->for($application)['status'] !== AdmissionDeadlineStatus::Closed)
+            || $application->allowsSubmittedEdit();
     }
 
     protected function getHeaderActions(): array
@@ -992,11 +1084,8 @@ class Application extends Page
 
     public function admissionsAreOpen(): bool
     {
-        return AdmissionCycle::query()
+        return static::openAdmissionCyclesQuery()
             ->when(($this->currentApplication() instanceof AdmissionApplication ? $this->currentApplication()->admission_cycle_id : ($this->data['admission_cycle_id'] ?? null)), fn (Builder $query, int $cycleId): Builder => $query->whereKey($cycleId))
-            ->where('state', AdmissionCycle::StatePublished)
-            ->where('opens_at', '<=', now())
-            ->where('closes_at', '>', now())
             ->exists();
     }
 

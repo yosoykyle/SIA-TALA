@@ -1723,6 +1723,8 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             'email_verified_at' => now(),
         ]);
         $accounting->assignRole(User::StaffRoleAccounting);
+        $accounting->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $accounting->saveAppAuthenticationRecoveryCodes(['workbench-staff-code']);
 
         return $accounting;
     }

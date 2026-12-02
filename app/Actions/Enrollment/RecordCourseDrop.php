@@ -13,6 +13,7 @@ use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationLateAuthority;
 use App\Models\TermAccount;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -38,8 +39,11 @@ class RecordCourseDrop
             throw new AuthorizationException('Only authorized Registrar staff may record a Course Drop.');
         }
 
+        SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
+
         $drop = DB::transaction(function () use ($enrollment, $course, $actor, $reason, $authorityReference, $lateAuthority): CourseDropRecord {
             $lockedEnrollment = Enrollment::query()->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $lockedEnrollment);
             $lockedCourse = CourseEnrollment::query()->whereKey($course->id)->lockForUpdate()->firstOrFail();
             $currentCor = CorVersion::query()->whereKey($lockedEnrollment->current_cor_version_id)->lockForUpdate()->first();
 

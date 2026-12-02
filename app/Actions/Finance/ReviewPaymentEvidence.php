@@ -10,6 +10,7 @@ use App\Models\PaymentEvidenceVersion;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
@@ -34,6 +35,7 @@ class ReviewPaymentEvidence
         try {
             $payment = DB::transaction(function () use ($evidence, $actor, $actualVerifiedAmount, $externalCheckReference, &$created): Payment {
                 $account = TermAccount::query()->whereKey($evidence->term_account_id)->lockForUpdate()->firstOrFail();
+                SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
                 $locked = PaymentEvidenceVersion::query()->where('term_account_id', $account->id)->whereKey($evidence->id)->lockForUpdate()->firstOrFail();
                 $existing = Payment::query()->where('payment_evidence_version_id', $locked->id)->lockForUpdate()->first();
                 if ($existing instanceof Payment) {
@@ -169,6 +171,8 @@ class ReviewPaymentEvidence
 
         $rejected = DB::transaction(function () use ($evidence, $actor, $safeReason): PaymentEvidenceVersion {
             $locked = PaymentEvidenceVersion::query()->whereKey($evidence->id)->lockForUpdate()->firstOrFail();
+            $account = TermAccount::query()->whereKey($locked->term_account_id)->lockForUpdate()->firstOrFail();
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
             if ($locked->state !== PaymentEvidenceVersion::StateSubmitted) {
                 throw ValidationException::withMessages(['evidence' => 'Only submitted evidence may be rejected.']);
             }

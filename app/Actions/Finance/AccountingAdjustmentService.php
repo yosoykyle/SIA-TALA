@@ -8,6 +8,7 @@ use App\Models\LedgerEntry;
 use App\Models\StudentProfile;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -29,6 +30,13 @@ class AccountingAdjustmentService
     {
         if (! $this->canPostAccountingAdjustment($actor)) {
             throw new AuthorizationException('Only authorized Accounting users can post accounting adjustments.');
+        }
+
+        if (filled($data['student_profile_id'] ?? null)) {
+            $targetProfile = StudentProfile::query()->find((int) $data['student_profile_id']);
+            if ($targetProfile instanceof StudentProfile) {
+                SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $targetProfile);
+            }
         }
 
         $adjustmentType = (string) ($data['adjustment_type'] ?? '');
@@ -67,7 +75,12 @@ class AccountingAdjustmentService
                 ->lockForUpdate()
                 ->findOrFail((int) ($data['student_profile_id'] ?? 0));
 
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $studentProfile);
+
             $enrollment = $this->resolveEnrollment($studentProfile, $data);
+            if ($enrollment instanceof Enrollment) {
+                SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
+            }
             $termId = $this->resolveTermId($enrollment, $data);
             $sourceLedgerEntry = $this->resolveSourceLedgerEntry($studentProfile, $enrollment, $termId, $data, $adjustmentType);
             $ledgerAmount = $this->ledgerAmountFor($adjustmentType, $data, $sourceLedgerEntry);

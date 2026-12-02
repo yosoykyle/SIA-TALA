@@ -438,6 +438,8 @@ class CompletionToStandardTorJourneyTest extends TestCase
         Role::query()->firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['standard-tor-code']);
 
         return $user;
     }

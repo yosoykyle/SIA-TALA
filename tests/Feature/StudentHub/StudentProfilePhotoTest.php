@@ -116,6 +116,8 @@ class StudentProfilePhotoTest extends TestCase
 
         $staff = User::factory()->create(['status' => User::StatusActive]);
         $staff->assignRole(Role::findOrCreate(User::StaffRoleAccounting, 'web'));
+        $staff->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $staff->saveAppAuthenticationRecoveryCodes(['photo-staff-code']);
         $staffPhotoPath = 'profile-photos/'.$staff->id.'/staff.png';
         Storage::disk('local')->put($staffPhotoPath, UploadedFile::fake()->image('staff.png', 120, 120)->get());
         $staff->forceFill(['avatar_path' => $staffPhotoPath])->save();

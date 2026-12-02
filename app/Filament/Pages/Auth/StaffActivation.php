@@ -55,6 +55,9 @@ class StaffActivation extends SimplePage
     public bool $isUsable = false;
 
     #[Locked]
+    public bool $requiresPassword = true;
+
+    #[Locked]
     public ?string $invitedName = null;
 
     #[Locked]
@@ -86,13 +89,17 @@ class StaffActivation extends SimplePage
 
         $this->token = $token;
 
-        $invitedUser = $invitation->relationLoaded('user')
-            ? $invitation->user
-            : ($invitation->user_id ? $invitation->user : null);
+        $invitedUser = $invitation->user_id
+            ? User::query()->with('staffAccessProfile')->find($invitation->user_id)
+            : null;
 
-        if ($invitedUser instanceof User) {
-            $invitedUser->loadMissing('staffAccessProfile');
+        if ($invitedUser instanceof User && $invitedUser->status === User::StatusDisabled) {
+            $this->markInvitationUnusable();
+
+            return;
         }
+
+        $this->requiresPassword = ! ($invitedUser instanceof User && $invitedUser->password !== null);
 
         $this->invitedName = $invitedUser instanceof User && filled($invitedUser->name)
             ? (string) $invitedUser->name
@@ -138,6 +145,10 @@ class StaffActivation extends SimplePage
             return null;
         }
 
+        if (! $this->requiresPassword) {
+            return 'Your existing Servitech password stays unchanged. Confirm below to activate Staff access and set up your authenticator app.';
+        }
+
         return 'Set your password below. You will set up authenticator-app MFA on the next step.';
     }
 
@@ -146,8 +157,13 @@ class StaffActivation extends SimplePage
         return $schema
             ->statePath('data')
             ->components([
-                $this->getPasswordFormComponent(),
-                $this->getPasswordConfirmationFormComponent(),
+                $this->getPasswordFormComponent()
+                    ->visible(fn (): bool => $this->requiresPassword)
+                    ->required(fn (): bool => $this->requiresPassword)
+                    ->dehydrated(fn (): bool => $this->requiresPassword),
+                $this->getPasswordConfirmationFormComponent()
+                    ->visible(fn (): bool => $this->requiresPassword)
+                    ->required(fn (): bool => $this->requiresPassword),
             ]);
     }
 
@@ -199,10 +215,12 @@ class StaffActivation extends SimplePage
         try {
             $this->rateLimit(5, decaySeconds: 60, method: 'activate');
         } catch (TooManyRequestsException $exception) {
-            $this->data = [
-                'password' => null,
-                'passwordConfirmation' => null,
-            ];
+            $this->data = $this->requiresPassword
+                ? [
+                    'password' => null,
+                    'passwordConfirmation' => null,
+                ]
+                : [];
             $this->form->fill($this->data);
             $this->resetErrorBag();
             $this->resetValidation();
@@ -226,7 +244,12 @@ class StaffActivation extends SimplePage
         $service = app(StaffInvitationService::class);
 
         try {
-            $user = $service->activate($invitation, $this->token, (string) $validated['password'], now());
+            $user = $service->activate(
+                $invitation,
+                $this->token,
+                $this->requiresPassword ? (string) ($validated['password'] ?? '') : null,
+                now(),
+            );
         } catch (ValidationException $exception) {
             if (array_key_exists('invitation', $exception->errors())) {
                 $this->markInvitationUnusable();
@@ -259,8 +282,14 @@ class StaffActivation extends SimplePage
         $staffContext = collect($invitation->staff_roles)
             ->first(fn (string $role): bool => in_array($role, $user->roles->pluck('name')->all(), true));
 
+        $resolver = app(WorkspaceContextResolver::class);
+
         if (is_string($staffContext)) {
-            app(WorkspaceContextResolver::class)->select($user, $staffContext);
+            $resolver->select($user, $staffContext);
+        }
+
+        if (filled($user->two_factor_secret) && $user->two_factor_recovery_codes_acknowledged_at !== null) {
+            return redirect()->to($resolver->destinationFor($user, is_string($staffContext) ? $staffContext : null) ?? route('workspace-chooser'));
         }
 
         return redirect()->route('filament.admin.auth.multi-factor-authentication.set-up-required');
@@ -319,7 +348,7 @@ class StaffActivation extends SimplePage
     public function getActivateFormAction(): Action
     {
         return Action::make('activate')
-            ->label('Activate account')
+            ->label(fn (): string => $this->requiresPassword ? 'Activate account' : 'Confirm and activate account')
             ->submit('activate');
     }
 
@@ -343,6 +372,10 @@ class StaffActivation extends SimplePage
 
     protected function getRateLimitCountdownSummary(): ?string
     {
+        if (! $this->requiresPassword) {
+            return 'To protect staff accounts, please wait until the timer finishes before confirming activation again.';
+        }
+
         return 'To protect staff accounts, please wait until the timer finishes before submitting your password again.';
     }
 
@@ -354,6 +387,7 @@ class StaffActivation extends SimplePage
     private function markInvitationUnusable(): void
     {
         $this->isUsable = false;
+        $this->requiresPassword = true;
         $this->token = '';
         $this->invitedName = null;
         $this->invitedEmail = null;

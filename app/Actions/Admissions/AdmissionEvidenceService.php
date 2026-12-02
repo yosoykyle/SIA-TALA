@@ -10,6 +10,7 @@ use App\Models\ApplicationCorrectionRequest;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\DocumentEvidence;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -54,7 +55,7 @@ class AdmissionEvidenceService
         if ($this->disk === 'public' || config("filesystems.disks.{$this->disk}.visibility") === 'public') {
             throw ValidationException::withMessages(['evidence' => 'Private upload storage is unavailable. Contact support.']);
         }
-        $this->authorize($application, $actor);
+        $this->authorize($application, $actor, write: true);
         $this->validateFile($file);
         $checksum = hash_file('sha256', $file->getRealPath());
         $path = null;
@@ -62,7 +63,7 @@ class AdmissionEvidenceService
         try {
             return DB::transaction(function () use ($application, $requirement, $actor, $file, $submissionVersion, $predecessor, $submittedCommit, $checksum, &$path): DocumentEvidence {
                 $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
-                $this->authorize($locked, $actor);
+                $this->authorize($locked, $actor, write: true);
                 if ($locked->current_submission_version_id !== $application->current_submission_version_id) {
                     throw ValidationException::withMessages(['evidence' => 'The application changed. Reload the current requirements before replacing a copy.']);
                 }
@@ -197,11 +198,11 @@ class AdmissionEvidenceService
 
     public function discardTemporaryEvidence(AdmissionApplication $application, User $actor): void
     {
-        $this->authorize($application, $actor);
+        $this->authorize($application, $actor, write: true);
 
         DB::transaction(function () use ($application, $actor): void {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
-            $this->authorize($locked, $actor);
+            $this->authorize($locked, $actor, write: true);
 
             if ($locked->application_state !== AdmissionApplication::StateDraft
                 || $locked->current_submission_version_id !== null
@@ -242,16 +243,20 @@ class AdmissionEvidenceService
         }, attempts: 3);
     }
 
-    private function authorize(AdmissionApplication $application, User $actor): void
+    private function authorize(AdmissionApplication $application, User $actor, bool $write = false): void
     {
         $actor = $actor->fresh();
         if (! $actor instanceof User) {
             throw new AuthorizationException('The account is unavailable.');
         }
-        $ownsApplication = $application->user_id === $actor->id
-            && $actor->hasRole('applicant')
+        $ownsApplication = (int) $application->user_id === (int) $actor->id
+            && ($write ? $actor->hasRole('applicant') : $actor->hasAssignedRole('applicant'))
             && $actor->canAuthenticate() && $actor->hasVerifiedEmail();
-        $isRegistrar = $actor->hasRole(User::StaffRoleRegistrar)
+        if ($write && ! $ownsApplication && SeparationOfDuties::isOwnApplication($actor, $application) && $actor->hasRole(User::StaffRoleRegistrar)) {
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
+        }
+        $isRegistrar = ! SeparationOfDuties::isOwnApplication($actor, $application)
+            && $actor->hasRole(User::StaffRoleRegistrar)
             && $actor->canAuthenticate() && $actor->hasVerifiedEmail()
             && $actor->can('approve-documents');
 
@@ -289,12 +294,17 @@ class AdmissionEvidenceService
         User $actor,
         bool $submittedCommit,
     ): void {
-        if ($actor->hasRole(User::StaffRoleRegistrar)
-            && ($actor->id !== $application->user_id || ! $actor->hasRole('applicant'))) {
-            if ($application->application_state !== AdmissionApplication::StateDraft || $application->current_submission_version_id !== null) {
+        $actingAsApplicant = (int) $actor->id === (int) $application->user_id
+            && $actor->hasRole('applicant')
+            && $actor->hasAssignedRole('applicant');
+
+        if (! $actingAsApplicant) {
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
+
+            if ($actor->hasRole(User::StaffRoleRegistrar)
+                && ($application->application_state !== AdmissionApplication::StateDraft || $application->current_submission_version_id !== null)) {
                 throw ValidationException::withMessages(['evidence' => 'Registrar assistance may upload copies to an unsubmitted Draft only. Submitted corrections belong to the Applicant.']);
             }
-
         }
 
         if ($application->application_state === AdmissionApplication::StateDraft) {

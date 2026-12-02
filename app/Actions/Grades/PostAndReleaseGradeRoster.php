@@ -9,6 +9,7 @@ use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterVersion;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -33,10 +34,12 @@ class PostAndReleaseGradeRoster
 
         $released = DB::transaction(function () use ($roster, $actor, $authority, $expectedVersion): GradeRoster {
             $locked = GradeRoster::query()->with([
-                'rows' => fn ($query) => $query->where('is_current_membership', true)->with('courseEnrollment.enrollment'),
+                'rows' => fn ($query) => $query->where('is_current_membership', true)->with('courseEnrollment.enrollment.studentProfile'),
                 'teachingAssignment',
                 'termOffering.term',
             ])->lockForUpdate()->findOrFail($roster->id);
+
+            SeparationOfDuties::authorizeNotSelfGradeRoster($actor, $locked);
 
             $this->sources->assertExpectedVersion($locked, $expectedVersion);
 

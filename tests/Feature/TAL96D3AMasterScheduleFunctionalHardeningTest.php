@@ -662,6 +662,10 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        if (! in_array($role, ['student', 'applicant'], true)) {
+            $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+            $user->saveAppAuthenticationRecoveryCodes(['master-schedule-code']);
+        }
 
         return $user;
     }

@@ -1428,6 +1428,8 @@ class MultiProcessConcurrencyJourneyTest extends TestCase
             'username' => "staff_{$role}_{$unique}",
         ]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['conc-staff-code']);
         $this->registerCleanup(fn () => $user->forceDelete());
 
         return $user;

@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Enrollment;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 
 class EnrollmentPolicy
 {
@@ -53,12 +54,15 @@ class EnrollmentPolicy
 
     public function assess(User $user, Enrollment $enrollment): bool
     {
-        return $user->canAuthenticate() && $user->hasRole(User::StaffRoleAccounting);
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $user->canAuthenticate()
+            && $user->hasRole(User::StaffRoleAccounting);
     }
 
     public function confirmPayment(User $user, Enrollment $enrollment): bool
     {
-        return $user->can('process-payments');
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $user->can('process-payments');
     }
 
     public function viewStatement(User $user, Enrollment $enrollment): bool
@@ -69,25 +73,32 @@ class EnrollmentPolicy
 
     public function markHardCopyReceived(User $user, Enrollment $enrollment): bool
     {
-        return $this->canAny($user, [
-            'approve-documents',
-            'evaluate-transferees',
-        ]);
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $this->canAny($user, [
+                'approve-documents',
+                'evaluate-transferees',
+            ]);
     }
 
     public function confirmPlacement(User $user, Enrollment $enrollment): bool
     {
-        return $user->canAuthenticate() && $user->hasRole(User::StaffRoleRegistrar);
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $user->canAuthenticate()
+            && $user->hasRole(User::StaffRoleRegistrar);
     }
 
     public function refreshGates(User $user, Enrollment $enrollment): bool
     {
-        return $user->canAuthenticate() && $user->hasRole(User::StaffRoleRegistrar);
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $user->canAuthenticate()
+            && $user->hasRole(User::StaffRoleRegistrar);
     }
 
     public function officiallyEnroll(User $user, Enrollment $enrollment): bool
     {
-        return $user->canAuthenticate() && $user->hasRole(User::StaffRoleRegistrar);
+        return ! SeparationOfDuties::isOwnEnrollment($user, $enrollment)
+            && $user->canAuthenticate()
+            && $user->hasRole(User::StaffRoleRegistrar);
     }
 
     /**

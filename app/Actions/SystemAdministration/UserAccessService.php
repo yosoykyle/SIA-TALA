@@ -82,8 +82,21 @@ class UserAccessService
             $normalizedAuthority = filled($authority) ? trim((string) $authority) : '';
             $normalizedEvidence = filled($evidenceReference) ? trim((string) $evidenceReference) : null;
 
+            $hasPendingInvitation = $locked->staffInvitations()
+                ->whereNull('accepted_at')
+                ->whereNull('superseded_by_id')
+                ->exists();
+            $needsStaffMfaSetup = $locked->isStaffCapable()
+                && (blank($locked->getAppAuthenticationSecret()) || $locked->two_factor_recovery_codes_acknowledged_at === null);
+
+            $restoredStatus = match (true) {
+                $locked->password === null && $hasPendingInvitation => User::StatusInvitationPending,
+                $needsStaffMfaSetup => User::StatusVerificationRequired,
+                default => User::StatusActive,
+            };
+
             $locked->forceFill([
-                'status' => User::StatusActive,
+                'status' => $restoredStatus,
                 'disabled_at' => null,
                 'disabled_by' => null,
                 'disabled_reason' => null,
@@ -93,6 +106,7 @@ class UserAccessService
 
             $this->audit($actor, $locked, 'staff_account_reactivated', $reason, $normalizedAuthority, [
                 'contexts_restored' => $locked->roles()->pluck('name')->all(),
+                'restored_status' => $restoredStatus,
                 'evidence_reference' => $normalizedEvidence,
             ]);
             $this->notifyAccessChangeAfterCommit($locked, 'Your TALA account was reactivated with its previously authorized contexts.');
@@ -107,7 +121,7 @@ class UserAccessService
         $this->authorizeAdministrator($actor);
         $roles = array_values(array_unique($roles));
 
-        if ($roles === [] || array_diff($roles, User::staffRoleNames()) !== []) {
+        if (array_diff($roles, User::staffRoleNames()) !== []) {
             throw ValidationException::withMessages([
                 'roles' => 'Select one or more approved Staff roles.',
             ]);
@@ -125,8 +139,15 @@ class UserAccessService
             }
 
             $before = $locked->roles()->whereIn('name', User::staffRoleNames())->pluck('name')->all();
+            $learnerRoles = $locked->roles()->whereIn('name', ['applicant', 'student'])->pluck('name')->all();
 
-            if ($locked->hasRole(User::StaffRoleSystemSuperAdmin)
+            if ($roles === [] && $learnerRoles === []) {
+                throw ValidationException::withMessages([
+                    'roles' => 'Select one or more approved Staff roles. Accounts without a Student or Applicant role cannot have all Staff roles removed.',
+                ]);
+            }
+
+            if ($locked->hasAssignedRole(User::StaffRoleSystemSuperAdmin)
                 && ! in_array(User::StaffRoleSystemSuperAdmin, $roles, true)
                 && $this->activeAdministratorCount() <= 1) {
                 throw ValidationException::withMessages([
@@ -138,8 +159,11 @@ class UserAccessService
                 throw new AuthorizationException('Administrators cannot change their own Staff access.');
             }
 
-            $learnerRoles = $locked->roles()->whereIn('name', ['applicant', 'student'])->pluck('name')->all();
             $locked->syncRoles([...$learnerRoles, ...$roles]);
+
+            if ($roles === [] && $locked->status === User::StatusVerificationRequired) {
+                $locked->forceFill(['status' => User::StatusActive])->save();
+            }
 
             $normalizedAuthority = filled($authority) ? trim((string) $authority) : '';
             $normalizedEvidence = filled($evidenceReference) ? trim((string) $evidenceReference) : null;
@@ -149,7 +173,12 @@ class UserAccessService
                 'after_contexts' => $roles,
                 'evidence_reference' => $normalizedEvidence,
             ]);
-            $this->notifyAccessChangeAfterCommit($locked, 'Your authorized TALA Staff contexts changed. Review your Profile after signing in.');
+            $this->notifyAccessChangeAfterCommit(
+                $locked,
+                $roles === []
+                    ? 'Your TALA Staff workspace access was removed. Your authorized learner workspaces remain active.'
+                    : 'Your authorized TALA Staff contexts changed. Review your Profile after signing in.',
+            );
 
             return $locked->refresh();
         });

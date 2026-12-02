@@ -4,6 +4,7 @@ namespace App\Filament\Student\Pages;
 
 use App\Actions\Academics\AcademicEnrollmentGuidance;
 use App\Actions\Academics\IrregularStudentReasons;
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\CancelRegistrationCase;
 use App\Actions\Enrollment\ConfirmRegistrationProposal;
 use App\Actions\Enrollment\RegistrationEntryContext;
@@ -175,6 +176,7 @@ class Enrollment extends Page
                     $this->resetEnrollmentCache();
                     $updatedCase = $this->currentEnrollment()?->fresh();
                     if ($updatedCase?->canonical_outcome === EnrollmentRecord::OutcomeOfficiallyEnrolled) {
+                        $this->syncGraduatedWorkspaceContext();
                         Notification::make()->title('Officially enrolled')->body('Your subjects are confirmed and your Certificate of Registration is ready.')->success()->send();
                     } else {
                         Notification::make()->title('Subjects confirmed')->body('Check the next enrollment step below.')->success()->send();
@@ -353,7 +355,7 @@ class Enrollment extends Page
                 ->where('is_current', true)->where('status', CourseEnrollment::StatusActive)
                 ->with(['termOffering.curriculumEntry.courseSpecification.course', 'section'])->get() : collect(),
             'latestEvidence' => $case?->termAccount?->latestPaymentEvidenceVersion,
-            'isStudent' => $this->actor()->hasRole('student'),
+            'isStudent' => $this->actor()->hasAssignedRole('student'),
             'irregularRequest' => (! $official && $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised)
                 ? IrregularEnrollmentRequest::query()->where('enrollment_id', $case->id)->first()
                 : null,
@@ -386,6 +388,24 @@ class Enrollment extends Page
         $this->currentEnrollmentResolved = true;
 
         return $this->cachedCurrentEnrollment;
+    }
+
+    private function syncGraduatedWorkspaceContext(): void
+    {
+        $actor = $this->actor();
+        $actor->unsetRelation('roles')->unsetRelation('studentProfile');
+
+        $resolver = app(WorkspaceContextResolver::class);
+        $wasApplicantContext = session(WorkspaceContextResolver::SessionKey) === 'applicant';
+        $available = $resolver->availableContexts($actor);
+
+        if (! array_key_exists('student', $available)) {
+            return;
+        }
+
+        if ($wasApplicantContext || ($resolver->selected($actor) === null && count($available) === 1)) {
+            $resolver->select($actor, 'student');
+        }
     }
 
     private function resetEnrollmentCache(): void

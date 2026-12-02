@@ -139,6 +139,11 @@ class AcademicCalendarPanelTest extends TestCase
         $user = User::factory()->create(['status' => User::StatusActive, 'email_verified_at' => now()]);
         $user->assignRole(Role::findOrCreate($role, 'web'));
 
+        if (! in_array($role, ['student', 'applicant'], true)) {
+            $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+            $user->saveAppAuthenticationRecoveryCodes(['calendar-code']);
+        }
+
         return $user;
     }
 

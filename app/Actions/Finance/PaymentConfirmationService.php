@@ -12,6 +12,7 @@ use App\Models\StudentProfile;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -49,6 +50,11 @@ class PaymentConfirmationService
     ): array {
         if (! $actor->canProcessPayments()) {
             throw new AuthorizationException('Only Accounting/Cashier can confirm payments.');
+        }
+
+        $targetEnrollment = Enrollment::query()->with('studentProfile')->find($enrollmentId);
+        if ($targetEnrollment instanceof Enrollment) {
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $targetEnrollment);
         }
 
         $normalizedAmount = $this->money->normalize($amount);
@@ -119,6 +125,8 @@ class PaymentConfirmationService
                 ->with(['studentProfile.user', 'term'])
                 ->lockForUpdate()
                 ->findOrFail($enrollmentId);
+
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
 
             $studentProfile = $enrollment->student_profile_id !== null
                 ? StudentProfile::query()->lockForUpdate()->findOrFail($enrollment->student_profile_id)

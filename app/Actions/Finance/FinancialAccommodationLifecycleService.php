@@ -4,6 +4,7 @@ namespace App\Actions\Finance;
 
 use App\Models\FinancialAccommodation;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -21,6 +22,7 @@ class FinancialAccommodationLifecycleService
         User $actor,
         ?CarbonImmutable $transitionedAt = null,
     ): FinancialAccommodation {
+        SeparationOfDuties::authorizeNotSelfFinancialAccommodation($actor, $financialAccommodation);
         Gate::forUser($actor)->authorize('transition', $financialAccommodation);
 
         $normalizedReason = trim($reason);
@@ -39,6 +41,7 @@ class FinancialAccommodationLifecycleService
             $locked = FinancialAccommodation::query()
                 ->lockForUpdate()
                 ->findOrFail($financialAccommodation->getKey());
+            SeparationOfDuties::authorizeNotSelfFinancialAccommodation($actor, $locked);
             $statusBefore = $locked->status;
 
             if (! array_key_exists($targetStatus, $locked->transitionStatusOptions())) {

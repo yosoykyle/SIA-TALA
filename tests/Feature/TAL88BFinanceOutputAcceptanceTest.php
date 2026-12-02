@@ -361,6 +361,8 @@ final class TAL88BFinanceOutputAcceptanceTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole(User::StaffRoleAccounting);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['tal88b-staff-code']);
 
         return $user;
     }

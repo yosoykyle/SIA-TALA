@@ -2,10 +2,12 @@
 
 namespace App\Queries\Admissions;
 
+use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Models\AdmissionApplication;
 use App\Models\Enrollment;
 use App\Models\Payment;
 use App\Models\RegistrarEnrollmentClearance;
+use App\Models\TermAccount;
 use Carbon\CarbonInterface;
 
 /**
@@ -25,7 +27,10 @@ class AdmissionDeadlineStatus
 
     public const KindPayment = 'payment';
 
-    public function __construct(private readonly ReadyApplicantProjectionQuery $readiness) {}
+    public function __construct(
+        private readonly ReadyApplicantProjectionQuery $readiness,
+        private readonly EnrollmentPaymentRequirementProjection $paymentRequirements,
+    ) {}
 
     /**
      * @return array{status: string|null, kind: string|null, deadline: CarbonInterface|null, reason: string|null}
@@ -45,6 +50,7 @@ class AdmissionDeadlineStatus
         }
 
         $enrollment = Enrollment::query()
+            ->with('termAccount')
             ->where('admission_application_id', $application->id)
             ->whereNull('cancelled_at')
             ->latest('id')
@@ -83,12 +89,16 @@ class AdmissionDeadlineStatus
         }
 
         $deadline = $this->paymentDeadline($application);
-        $paymentVerified = $enrollment?->termAccount !== null && $enrollment->termAccount->payments()
-            ->where('state', Payment::StatePosted)
-            ->whereNotNull('verified_at')
-            ->exists();
+        $paymentSatisfied = $enrollment instanceof Enrollment && (
+            $enrollment->termAccount?->state === TermAccount::StateCleared
+            || $this->paymentRequirements->forEnrollment($enrollment)['state'] === 'Cleared'
+            || ($enrollment->termAccount !== null && $enrollment->termAccount->payments()
+                ->where('state', Payment::StatePosted)
+                ->whereNotNull('verified_at')
+                ->exists())
+        );
 
-        return $deadline !== null && $deadline->isPast() && ! $paymentVerified
+        return $deadline !== null && $deadline->isPast() && ! $paymentSatisfied
             ? [
                 'status' => self::Expired,
                 'kind' => self::KindPayment,

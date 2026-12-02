@@ -178,11 +178,21 @@ class Clinic1ContextualAccessJourneyTest extends TestCase
     {
         $user = User::factory()->create(['password' => 'a secure password 2026']);
         $user->assignRole([User::StaffRoleRegistrar, User::StaffRoleAccounting]);
+        $provider = app(TalaAppAuthentication::class)->recoverable();
+        $secret = $provider->generateSecret();
+        $provider->saveSecret($user, $secret);
+        $user->saveAppAuthenticationRecoveryCodes(['chooser-code']);
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
-        Livewire::test(ContextualLogin::class)
+        $login = Livewire::test(ContextualLogin::class)
             ->set('data.email', $user->email)
             ->set('data.password', 'a secure password 2026')
+            ->call('authenticate')
+            ->assertHasNoErrors();
+
+        $this->assertNotNull($login->get('userUndertakingMultiFactorAuthentication'));
+
+        $login->set('data.multiFactor.app.code', $provider->getCurrentCode($user, $secret))
             ->call('authenticate')
             ->assertHasNoErrors()
             ->assertRedirect(route('workspace-chooser'));

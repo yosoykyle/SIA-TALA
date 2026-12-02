@@ -6,6 +6,7 @@ use App\Models\Enrollment;
 use App\Models\EnrollmentException;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,8 @@ class RecordAcademicException
             throw new AuthorizationException('Only authorized Registrar or Academic Head staff may record approved academic exceptions.');
         }
 
+        SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
+
         $recordedAt ??= CarbonImmutable::now();
         $exceptionType = (string) ($data['exception_type'] ?? '');
 
@@ -55,6 +58,7 @@ class RecordAcademicException
                 ->with('studentProfile')
                 ->lockForUpdate()
                 ->findOrFail($enrollment->id);
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $lockedEnrollment);
             $targetOffering = TermOffering::query()
                 ->whereKey((int) $data['target_term_offering_id'])
                 ->where('term_id', $lockedEnrollment->term_id)

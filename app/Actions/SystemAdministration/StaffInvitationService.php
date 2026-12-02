@@ -3,10 +3,13 @@
 namespace App\Actions\SystemAdministration;
 
 use App\Data\StaffInvitationResult;
+use App\Models\AdmissionApplication;
+use App\Models\Enrollment;
 use App\Models\OperationalEvent;
 use App\Models\StaffInvitation;
 use App\Models\User;
 use App\Notifications\StaffInvitationNotification;
+use App\Queries\Admissions\AdmissionDeadlineStatus;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +60,9 @@ class StaffInvitationService
                     'email_verified_at' => null,
                     'status' => User::StatusInvitationPending,
                 ]);
+            } else {
+                $this->assertExistingAccountEligibleForInvitation($user);
+                $this->backfillBlankUserName($user, $validated);
             }
 
             $user->staffAccessProfile()->updateOrCreate(
@@ -72,6 +78,12 @@ class StaffInvitationService
                 ],
             );
             $result = $this->createInvitation($user, $actor, $validated);
+
+            $user->staffInvitations()
+                ->whereKeyNot($result->invitation->id)
+                ->whereNull('accepted_at')
+                ->whereNull('superseded_by_id')
+                ->update(['superseded_by_id' => $result->invitation->id]);
 
             activity()
                 ->performedOn($user)
@@ -243,16 +255,12 @@ class StaffInvitationService
         return $result->invitation;
     }
 
-    public function activate(StaffInvitation $invitation, #[\SensitiveParameter] string $token, #[\SensitiveParameter] string $password, Carbon $acceptedAt): User
+    public function activate(StaffInvitation $invitation, #[\SensitiveParameter] string $token, #[\SensitiveParameter] ?string $password, Carbon $acceptedAt): User
     {
-        Validator::make(['password' => $password], [
-            'password' => ['required', 'string', Password::min(15)->max(64)->uncompromised()],
-        ])->validate();
-
         return DB::transaction(function () use ($invitation, $token, $password, $acceptedAt): User {
             $locked = StaffInvitation::query()->lockForUpdate()->findOrFail($invitation->id);
 
-            if (! $this->isUsable($locked, $token, $acceptedAt)) {
+            if (! $this->isTokenAndStateUsable($locked, $token, $acceptedAt)) {
                 throw ValidationException::withMessages([
                     'invitation' => 'This activation link is expired or no longer valid. Request a new invitation.',
                 ]);
@@ -260,14 +268,33 @@ class StaffInvitationService
 
             $user = User::query()->lockForUpdate()->findOrFail($locked->user_id);
 
+            if ($user->status === User::StatusDisabled) {
+                throw ValidationException::withMessages([
+                    'invitation' => 'This account is currently disabled. Contact a System Administrator before activating staff access.',
+                ]);
+            }
+
+            $isPendingStaffInvite = $this->isPendingUnactivatedInviteAccount($user);
+
+            if ($user->email_verified_at === null && ! $isPendingStaffInvite) {
+                throw ValidationException::withMessages([
+                    'invitation' => 'This account must verify its email address before staff access can be activated.',
+                ]);
+            }
+
             if ($user->password === null) {
-                $user->password = Hash::make($password);
+                Validator::make(['password' => $password], [
+                    'password' => ['required', 'string', Password::min(15)->max(64)->uncompromised()],
+                ])->validate();
+
+                $user->password = Hash::make((string) $password);
             }
 
             $user->assignRole($locked->staff_roles);
+            $hasConfirmedMfa = filled($user->two_factor_secret) && $user->two_factor_recovery_codes_acknowledged_at !== null;
             $user->forceFill([
                 'email_verified_at' => $user->email_verified_at ?? $acceptedAt,
-                'status' => User::StatusVerificationRequired,
+                'status' => $hasConfirmedMfa ? User::StatusActive : User::StatusVerificationRequired,
             ])->save();
             $locked->update(['accepted_at' => $acceptedAt]);
 
@@ -283,10 +310,126 @@ class StaffInvitationService
 
     public function isUsable(StaffInvitation $invitation, #[\SensitiveParameter] string $token, Carbon $at): bool
     {
+        if (! $this->isTokenAndStateUsable($invitation, $token, $at)) {
+            return false;
+        }
+
+        $invitedUser = $invitation->user_id
+            ? User::query()->find($invitation->user_id)
+            : null;
+
+        return ! ($invitedUser instanceof User && $invitedUser->status === User::StatusDisabled);
+    }
+
+    private function isTokenAndStateUsable(StaffInvitation $invitation, #[\SensitiveParameter] string $token, Carbon $at): bool
+    {
         return $invitation->accepted_at === null
             && $invitation->superseded_by_id === null
             && $invitation->expires_at->greaterThanOrEqualTo($at)
             && hash_equals($invitation->token_digest, hash('sha256', $token));
+    }
+
+    private function assertExistingAccountEligibleForInvitation(User $user): void
+    {
+        if ($user->status === User::StatusDisabled) {
+            throw ValidationException::withMessages([
+                'email' => 'This account is currently disabled. Review and reactivate the account before sending a staff invitation.',
+            ]);
+        }
+
+        $isPendingStaffInvite = $this->isPendingUnactivatedInviteAccount($user);
+
+        if ($user->email_verified_at === null && ! $isPendingStaffInvite) {
+            throw ValidationException::withMessages([
+                'email' => 'This email belongs to an unverified account. The account owner must verify their email address before receiving a staff invitation.',
+            ]);
+        }
+
+        if (! $isPendingStaffInvite && ! in_array($user->status, [User::StatusActive, User::StatusVerificationRequired], true)) {
+            throw ValidationException::withMessages([
+                'email' => 'This account is not active. Review and restore the account before sending a staff invitation.',
+            ]);
+        }
+
+        if ($this->hasActiveInProgressApplication($user)) {
+            throw ValidationException::withMessages([
+                'email' => 'This account has an active admission application. Complete enrollment or withdraw the application before granting Staff access.',
+            ]);
+        }
+    }
+
+    private function isPendingUnactivatedInviteAccount(User $user): bool
+    {
+        return $user->status === User::StatusInvitationPending
+            && $user->password === null
+            && $user->last_successful_sign_in_at === null
+            && ! $user->staffInvitations()->whereNotNull('accepted_at')->exists();
+    }
+
+    private function hasActiveInProgressApplication(User $user): bool
+    {
+        $applications = $user->admissionApplications()
+            ->canonical()
+            ->whereIn('application_state', [
+                AdmissionApplication::StateDraft,
+                AdmissionApplication::StateSubmitted,
+                AdmissionApplication::StateActionNeeded,
+                AdmissionApplication::StateAdmitted,
+            ])
+            ->with('admissionCycle')
+            ->get();
+
+        if ($applications->isEmpty()) {
+            return false;
+        }
+
+        $deadlineStatus = app(AdmissionDeadlineStatus::class);
+
+        foreach ($applications as $application) {
+            $officiallyEnrolled = Enrollment::query()
+                ->where('admission_application_id', $application->id)
+                ->whereNull('cancelled_at')
+                ->whereNotNull('officially_enrolled_at')
+                ->exists();
+
+            if ($officiallyEnrolled) {
+                continue;
+            }
+
+            $derivedStatus = $deadlineStatus->for($application)['status'];
+
+            if (in_array($derivedStatus, [AdmissionDeadlineStatus::Closed, AdmissionDeadlineStatus::Expired], true)) {
+                continue;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $validated */
+    private function backfillBlankUserName(User $user, array $validated): void
+    {
+        if (filled($user->first_name) && filled($user->last_name) && filled($user->name)) {
+            return;
+        }
+
+        $namePayload = User::staffNamePayload(
+            filled($user->first_name) ? (string) $user->first_name : (string) $validated['first_name'],
+            filled($user->middle_name) ? (string) $user->middle_name : ($validated['middle_name'] ?? null),
+            filled($user->last_name) ? (string) $user->last_name : (string) $validated['last_name'],
+            $validated['suffix'] ?? null,
+        );
+
+        $user->forceFill([
+            'first_name' => $namePayload['first_name'],
+            'middle_name' => $namePayload['middle_name'],
+            'last_name' => $namePayload['last_name'],
+            'name' => filled($user->name) && filled($user->first_name) && filled($user->last_name)
+                ? $user->name
+                : $namePayload['name'],
+        ])->save();
     }
 
     private function emailRule(): string

@@ -228,9 +228,29 @@ class Dashboard extends BaseDashboard implements HasTable
             ])
             ->where('user_id', Auth::id());
 
-        return $this->requestCache['currentApplication'] = $this->sourceApplicationId !== null
-            ? $query->findOrFail($this->sourceApplicationId)
-            : $query->latest('updated_at')->first();
+        if ($this->sourceApplicationId !== null) {
+            return $this->requestCache['currentApplication'] = $query->findOrFail($this->sourceApplicationId);
+        }
+
+        $openCycleIds = Application::openAdmissionCyclesQuery()->pluck('id');
+
+        if ($openCycleIds->isNotEmpty()) {
+            $openApplication = (clone $query)
+                ->whereIn('admission_cycle_id', $openCycleIds)
+                ->orderByRaw('case when application_state in (?, ?) then 1 else 0 end', [
+                    AdmissionApplication::StateNotAdmitted,
+                    AdmissionApplication::StateWithdrawn,
+                ])
+                ->latest('updated_at')
+                ->latest('id')
+                ->first();
+
+            if ($openApplication instanceof AdmissionApplication) {
+                return $this->requestCache['currentApplication'] = $openApplication;
+            }
+        }
+
+        return $this->requestCache['currentApplication'] = $query->latest('updated_at')->latest('id')->first();
     }
 
     public function registrationCase(): ?Enrollment
@@ -315,15 +335,31 @@ class Dashboard extends BaseDashboard implements HasTable
                 ];
             }
 
+            $nextCycle = $this->nextOpenCycleWithoutApplication();
+            $newApplicationAction = $nextCycle instanceof AdmissionCycle
+                ? ['label' => 'Start new application', 'url' => Application::getUrl(['new' => 1], panel: 'applicant')]
+                : null;
+            $nextCycleNote = $nextCycle instanceof AdmissionCycle
+                ? " {$nextCycle->label} is now open — you can start a new application with this account."
+                : '';
+
             return match (true) {
-                $finalNotice['tone'] === 'danger' => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'danger', 'badge' => 'Final', 'badgeColor' => 'danger', 'action' => null, 'open' => false],
-                $deadline['status'] === AdmissionDeadlineStatus::Expired => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'warning', 'badge' => 'Expired', 'badgeColor' => 'warning', 'action' => null, 'open' => false],
-                default => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'warning', 'badge' => 'Closed', 'badgeColor' => 'gray', 'action' => null, 'open' => false],
+                $finalNotice['tone'] === 'danger' => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'].$nextCycleNote, 'tone' => 'danger', 'badge' => 'Final', 'badgeColor' => 'danger', 'action' => $newApplicationAction, 'open' => $newApplicationAction !== null],
+                $deadline['status'] === AdmissionDeadlineStatus::Expired => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'].$nextCycleNote, 'tone' => 'warning', 'badge' => 'Expired', 'badgeColor' => 'warning', 'action' => $newApplicationAction, 'open' => $newApplicationAction !== null],
+                default => ['title' => $finalNotice['title'], 'body' => $finalNotice['body'], 'tone' => 'warning', 'badge' => 'Closed', 'badgeColor' => 'gray', 'action' => $newApplicationAction, 'open' => $newApplicationAction !== null],
             };
         }
 
         if ($application->application_state === AdmissionApplication::StateWithdrawn) {
-            return ['title' => 'Application withdrawn', 'body' => $this->statusExplanation($application), 'tone' => 'neutral', 'badge' => 'Withdrawn', 'badgeColor' => 'gray', 'action' => null, 'open' => false];
+            $nextCycle = $this->nextOpenCycleWithoutApplication();
+            $newApplicationAction = $nextCycle instanceof AdmissionCycle
+                ? ['label' => 'Start new application', 'url' => Application::getUrl(['new' => 1], panel: 'applicant')]
+                : null;
+            $nextCycleNote = $nextCycle instanceof AdmissionCycle
+                ? " {$nextCycle->label} is now open — you can start a new application with this account."
+                : '';
+
+            return ['title' => 'Application withdrawn', 'body' => $this->statusExplanation($application).$nextCycleNote, 'tone' => 'neutral', 'badge' => 'Withdrawn', 'badgeColor' => 'gray', 'action' => $newApplicationAction, 'open' => $newApplicationAction !== null];
         }
 
         if ($application->application_state === AdmissionApplication::StateAdmitted) {
@@ -564,13 +600,23 @@ class Dashboard extends BaseDashboard implements HasTable
         return $this->requestCache['onSiteItems.'.$application->id] ??= app(Requirements::class)->onSiteItems($application);
     }
 
+    private function nextOpenCycleWithoutApplication(): ?AdmissionCycle
+    {
+        if (array_key_exists('nextOpenCycleWithoutApplication', $this->requestCache)) {
+            return $this->requestCache['nextOpenCycleWithoutApplication'];
+        }
+
+        $user = Auth::user();
+        if (! $user instanceof User) {
+            return $this->requestCache['nextOpenCycleWithoutApplication'] = null;
+        }
+
+        return $this->requestCache['nextOpenCycleWithoutApplication'] = Application::openCycleWithoutApplication($user);
+    }
+
     public function admissionsAreOpen(): bool
     {
-        return AdmissionCycle::query()
-            ->where('state', AdmissionCycle::StatePublished)
-            ->where('opens_at', '<=', now())
-            ->where('closes_at', '>', now())
-            ->exists();
+        return Application::openAdmissionCyclesQuery()->exists();
     }
 
     /**
@@ -618,7 +664,12 @@ class Dashboard extends BaseDashboard implements HasTable
         $deadline = $this->deadlineStatus($application);
 
         if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
-            return ['tone' => 'neutral', 'title' => 'Application closed', 'body' => $deadline['reason'].' Applications cannot be moved to another term. Create a new account to apply when the next admission period opens.'];
+            $nextCycle = $this->nextOpenCycleWithoutApplication();
+            $guidance = $nextCycle instanceof AdmissionCycle
+                ? " {$nextCycle->label} is now open — you can start a new application with this account."
+                : ' Sign in with this account when the next admission period opens to start a new application.';
+
+            return ['tone' => 'neutral', 'title' => 'Application closed', 'body' => $deadline['reason'].' Applications cannot be moved to another term.'.$guidance];
         }
 
         if ($deadline['status'] === AdmissionDeadlineStatus::Expired) {
@@ -739,7 +790,11 @@ class Dashboard extends BaseDashboard implements HasTable
         $deadline = $this->deadlineStatus($application);
 
         if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
-            return 'The admission period ended before this application was finished. Create a new account for a later term.';
+            $nextCycle = $this->nextOpenCycleWithoutApplication();
+
+            return $nextCycle instanceof AdmissionCycle
+                ? "The admission period ended before this application was finished. {$nextCycle->label} is now open — you can start a new application with this account."
+                : 'The admission period ended before this application was finished. Sign in with this account when the next admission period opens to start a new application.';
         }
 
         if ($deadline['status'] === AdmissionDeadlineStatus::Expired) {
@@ -1094,7 +1149,11 @@ class Dashboard extends BaseDashboard implements HasTable
     {
         $deadline = $this->deadlineStatus($application);
         if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
-            return 'Create a new account to apply when the next admission period opens.';
+            $nextCycle = $this->nextOpenCycleWithoutApplication();
+
+            return $nextCycle instanceof AdmissionCycle
+                ? "Start a new application for {$nextCycle->label} using this account."
+                : 'Sign in with this account when the next admission period opens to start a new application.';
         }
         if ($deadline['status'] === AdmissionDeadlineStatus::Expired) {
             return 'Contact Admissions support to ask the Registrar for a new deadline.';

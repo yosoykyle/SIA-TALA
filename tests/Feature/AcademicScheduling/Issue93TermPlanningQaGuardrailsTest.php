@@ -59,6 +59,8 @@ class Issue93TermPlanningQaGuardrailsTest extends TestCase
 
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['qa-guardrail-code']);
         $this->actingAs($user)->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleRegistrar]);
 
         return $user;

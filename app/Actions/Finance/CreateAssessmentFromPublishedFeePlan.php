@@ -34,6 +34,7 @@ class CreateAssessmentFromPublishedFeePlan
         private readonly IssueRegistrationProposal $issuer,
         private readonly RegistrationReadinessQuery $readiness,
         private readonly FeePlanCalculator $calculator,
+        private readonly TermAccountProjection $accountProjection,
     ) {}
 
     public const NotSentReasonPrefix = 'Subjects were not sent to the student after the assessment: ';
@@ -134,6 +135,8 @@ class CreateAssessmentFromPublishedFeePlan
             }
         } elseif (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
             throw new AuthorizationException('Only Accounting staff may record an authorized individual assessment.');
+        } elseif ($this->isSelfEnrollment($enrollment, $actor)) {
+            throw new AuthorizationException('You cannot review, approve, or process your own institutional record. Another authorized staff member must handle it.');
         }
         $account = TermAccount::query()->firstOrCreate(
             ['enrollment_id' => $enrollment->id],
@@ -253,12 +256,23 @@ class CreateAssessmentFromPublishedFeePlan
                 'superseded_by_assessment_id' => $assessment->id,
             ]);
         }
-        $account->update(['state' => TermAccount::StateOpen]);
 
         $assessment = $assessment->load(['lines', 'obligations', 'termAccount']);
-        $this->notifyIfActionRequired($assessment);
+        $accountPosition = $this->accountProjection->forAccount($account);
         $proposal = $enrollment->currentProposalVersion;
-        $requirement = $this->paymentRequirement->forEnrollment($enrollment);
+        $requirement = $this->paymentRequirement->forEnrollment(
+            $enrollment,
+            position: $accountPosition,
+            activeAssessment: $assessment,
+        );
+        $account->update([
+            'state' => $accountPosition['state'] === 'Cleared'
+                && $requirement['state'] === 'Cleared'
+                && $requirement['satisfaction_basis'] === 'NoPaymentRequired'
+                ? TermAccount::StateCleared
+                : TermAccount::StateOpen,
+        ]);
+        $this->notifyIfActionRequired($assessment);
         if ($proposal?->purpose === RegistrationProposalVersion::PurposeInitial && $proposal->state === RegistrationProposalVersion::StateDraft
             && $requirement['state'] !== 'Unavailable') {
             try {
@@ -329,11 +343,30 @@ class CreateAssessmentFromPublishedFeePlan
 
     private function authorizePublishedAssessment(Enrollment $enrollment, User $actor): void
     {
+        $isSelf = $this->isSelfEnrollment($enrollment, $actor);
+        $actingAsAccounting = $actor->hasRole(User::StaffRoleAccounting);
+        $actingAsRegistrar = $actor->hasRole(User::StaffRoleRegistrar);
+
+        if ($isSelf && ($actingAsAccounting || $actingAsRegistrar)) {
+            throw new AuthorizationException('You cannot review, approve, or process your own institutional record. Another authorized staff member must handle it.');
+        }
+
         $automatic = $enrollment->canonical_outcome === Enrollment::OutcomeInProgress
             && $enrollment->selection_basis === Enrollment::SelectionStandardCurriculum
-            && ((int) $enrollment->credential_user_id === (int) $actor->id || $actor->hasRole(User::StaffRoleRegistrar));
-        if (! $actor->canAuthenticate() || (! $actor->hasRole(User::StaffRoleAccounting) && ! $automatic)) {
+            && (($isSelf && ! $actingAsAccounting && ! $actingAsRegistrar)
+                || ($actingAsRegistrar && ! $isSelf));
+
+        if (! $actor->canAuthenticate() || (! ($actingAsAccounting && ! $isSelf) && ! $automatic)) {
             throw new AuthorizationException('Accounting records assessments; an eligible standard case may automatically consume its published Fee Plan.');
         }
+    }
+
+    private function isSelfEnrollment(Enrollment $enrollment, User $actor): bool
+    {
+        $subjectUserId = $enrollment->credential_user_id
+            ?? $enrollment->studentProfile?->user_id
+            ?? $enrollment->studentProfile()->value('user_id');
+
+        return $subjectUserId !== null && (int) $actor->id === (int) $subjectUserId;
     }
 }

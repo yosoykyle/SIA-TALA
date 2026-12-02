@@ -268,6 +268,9 @@ class ApplicantPanelProvider extends PanelProvider
                 RedirectGraduatedApplicantToStudentHub::class,
                 Authenticate::class,
                 EnforceCanonicalSessionPolicy::class,
+            ])
+            ->persistentMiddleware([
+                RedirectGraduatedApplicantToStudentHub::class,
             ]);
     }
 }

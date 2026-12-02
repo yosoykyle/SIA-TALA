@@ -425,7 +425,8 @@ class ViewAdmissionApplication extends ViewRecord
                             ->required()->maxLength(255),
                     ])
                     ->visible(fn (): bool => $this->canReview()
-                        && $this->application()->application_state === AdmissionApplication::StateWithdrawn)
+                        && $this->application()->application_state === AdmissionApplication::StateWithdrawn
+                        && ! $this->isAdmissionPeriodClosed())
                     ->action(fn (array $data, Action $action): mixed => $this->runAction(function (User $actor) use ($data): void {
                         app(ChangeAdmissionApplicationLifecycle::class)->reopen(
                             $this->application(),
@@ -1514,6 +1515,14 @@ class ViewAdmissionApplication extends ViewRecord
     private function isClosed(): bool
     {
         return $this->deadlineStatus()['status'] === AdmissionDeadlineStatus::Closed;
+    }
+
+    private function isAdmissionPeriodClosed(): bool
+    {
+        $periodEndsAt = $this->application()->admissionCycle?->period_ends_at;
+
+        return $this->isClosed()
+            || ($periodEndsAt !== null && $periodEndsAt->isPast());
     }
 
     private function readinessIsCleared(): bool

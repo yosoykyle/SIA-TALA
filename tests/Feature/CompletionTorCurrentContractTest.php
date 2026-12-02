@@ -657,6 +657,8 @@ class CompletionTorCurrentContractTest extends TestCase
         Role::findOrCreate($role, 'web');
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['tor-contract-code']);
 
         return $user;
     }

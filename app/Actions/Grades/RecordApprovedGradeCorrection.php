@@ -8,6 +8,7 @@ use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRosterRow;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -29,6 +30,8 @@ class RecordApprovedGradeCorrection
             throw new AuthorizationException('Only Registrar staff can record posted grade corrections.');
         }
 
+        SeparationOfDuties::authorizeNotSelfGradeRosterRow($actor, $row);
+
         $reason = trim($reason);
 
         if ($reason === '') {
@@ -36,7 +39,12 @@ class RecordApprovedGradeCorrection
         }
 
         return DB::transaction(function () use ($row, $correctedCode, $reason, $actor, $commandKey, $expectedEventId): GradeRosterRow {
-            $locked = GradeRosterRow::query()->lockForUpdate()->findOrFail($row->id);
+            $locked = GradeRosterRow::query()
+                ->with('courseEnrollment.enrollment.studentProfile')
+                ->lockForUpdate()
+                ->findOrFail($row->id);
+
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($actor, $locked);
 
             if ($locked->released_at === null) {
                 throw new RuntimeException('Only released rows can receive posted corrections.');

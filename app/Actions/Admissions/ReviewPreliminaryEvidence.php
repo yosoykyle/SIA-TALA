@@ -7,6 +7,7 @@ use App\Models\DocumentEvidence;
 use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -26,7 +27,10 @@ class ReviewPreliminaryEvidence
         ?int $expectedSubmissionVersionId = null,
         bool $notifyApplicant = true,
     ): PreliminaryEvidenceReview {
-        $this->authorize($actor);
+        $subjectUserId = $evidence->admission_application_id !== null
+            ? AdmissionApplication::query()->whereKey($evidence->admission_application_id)->value('user_id')
+            : null;
+        $this->authorize($actor, $subjectUserId !== null ? (int) $subjectUserId : null);
         $expectedSubmissionVersionId ??= $evidence->admissionApplication?->current_submission_version_id;
         $validated = Validator::make([
             'result' => $result,
@@ -53,6 +57,7 @@ class ReviewPreliminaryEvidence
             $expectedSubmissionVersionId,
         ): PreliminaryEvidenceReview {
             $application = AdmissionApplication::query()->lockForUpdate()->findOrFail($evidence->admission_application_id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
             $application->assertReviewSource($actor, $expectedSubmissionVersionId);
             $lockedEvidence = DocumentEvidence::query()->lockForUpdate()->findOrFail($evidence->id);
 
@@ -107,12 +112,14 @@ class ReviewPreliminaryEvidence
         }, attempts: 3);
     }
 
-    private function authorize(User $actor): void
+    private function authorize(User $actor, ?int $subjectUserId = null): void
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)
             || ! $actor->canAuthenticate()
             || ! $actor->can('approve-documents')) {
             throw new AuthorizationException('Only an authorized Registrar may review preliminary evidence.');
         }
+
+        SeparationOfDuties::authorizeNotSelf($actor, $subjectUserId);
     }
 }

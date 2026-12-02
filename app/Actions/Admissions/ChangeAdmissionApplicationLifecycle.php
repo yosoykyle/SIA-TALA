@@ -9,6 +9,7 @@ use App\Models\OperationalEvent;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -42,7 +43,7 @@ class ChangeAdmissionApplicationLifecycle
         string $reason,
         string $authorityReference,
     ): AdmissionApplication {
-        $this->authorizeRegistrar($actor);
+        $this->authorizeRegistrar($actor, $application);
 
         return $this->withdraw($application, $actor, $reason, $authorityReference, false);
     }
@@ -53,11 +54,12 @@ class ChangeAdmissionApplicationLifecycle
         string $reason,
         string $authorityReference,
     ): AdmissionApplication {
-        $this->authorizeRegistrar($actor);
+        $this->authorizeRegistrar($actor, $application);
         $validated = $this->validateEvidence($reason, $authorityReference, requireReason: true);
 
         return DB::transaction(function () use ($application, $actor, $validated): AdmissionApplication {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
             $this->assertRegistrationNotStarted($locked);
 
             if ($locked->application_state !== AdmissionApplication::StateWithdrawn) {
@@ -67,10 +69,18 @@ class ChangeAdmissionApplicationLifecycle
             }
 
             $cycle = AdmissionCycle::query()->findOrFail($locked->admission_cycle_id);
+            $locked->setRelation('admissionCycle', $cycle);
 
             if ($cycle->state !== AdmissionCycle::StatePublished) {
                 throw ValidationException::withMessages([
                     'admission_cycle_id' => 'The governing Admission Cycle does not permit reopening.',
+                ]);
+            }
+
+            if (app(AdmissionDeadlineStatus::class)->for($locked)['status'] === AdmissionDeadlineStatus::Closed
+                || ($cycle->period_ends_at !== null && $cycle->period_ends_at->isPast())) {
+                throw ValidationException::withMessages([
+                    'admission_cycle_id' => 'The admission period has ended. A withdrawn application from a closed admission period cannot be reopened.',
                 ]);
             }
 
@@ -114,6 +124,9 @@ class ChangeAdmissionApplicationLifecycle
 
         return DB::transaction(function () use ($application, $actor, $validated, $selfService): AdmissionApplication {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            if (! $selfService) {
+                SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
+            }
             $locked->loadMissing('admissionCycle');
             $deadline = app(AdmissionDeadlineStatus::class)->for($locked);
             if ($deadline['status'] === AdmissionDeadlineStatus::Closed) {
@@ -175,13 +188,15 @@ class ChangeAdmissionApplicationLifecycle
         }
     }
 
-    private function authorizeRegistrar(User $actor): void
+    private function authorizeRegistrar(User $actor, AdmissionApplication $application): void
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)
             || ! $actor->canAuthenticate()
             || ! $actor->can('approve-documents')) {
             throw new AuthorizationException('Only an authorized Registrar may record or reopen an offline withdrawal.');
         }
+
+        SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
     }
 
     /** @return array{reason: string|null, authority_reference: string|null} */

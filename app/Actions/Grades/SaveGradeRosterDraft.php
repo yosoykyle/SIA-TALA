@@ -5,6 +5,7 @@ namespace App\Actions\Grades;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\GradeRoster;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -27,7 +28,12 @@ class SaveGradeRosterDraft
     ): GradeRoster {
         return DB::transaction(function () use ($roster, $rows, $expectedLockVersion, $expectedMembershipSignature, $actor): GradeRoster {
             $locked = GradeRoster::query()
-                ->with(['rows' => fn ($query) => $query->where('is_current_membership', true)->orderBy('id'), 'teachingAssignment'])
+                ->with([
+                    'rows' => fn ($query) => $query->where('is_current_membership', true)
+                        ->with('courseEnrollment.enrollment.studentProfile')
+                        ->orderBy('id'),
+                    'teachingAssignment',
+                ])
                 ->lockForUpdate()
                 ->findOrFail($roster->id);
             $assignment = $locked->teachingAssignment;
@@ -38,6 +44,8 @@ class SaveGradeRosterDraft
                 || (int) $assignment->faculty_user_id !== (int) $actor->id) {
                 throw new RuntimeException('Only the current designated Faculty can save this roster draft.');
             }
+
+            SeparationOfDuties::authorizeNotSelfGradeRoster($actor, $locked);
 
             if (! in_array($locked->state, [GradeRoster::StateDraft, GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
                 throw new RuntimeException('This roster is locked against draft changes.');

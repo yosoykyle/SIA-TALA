@@ -438,6 +438,8 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
             'status' => User::StatusActive,
         ]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['sched-edge-code']);
 
         return $user;
     }

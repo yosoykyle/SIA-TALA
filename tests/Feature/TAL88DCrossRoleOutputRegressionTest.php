@@ -400,6 +400,8 @@ final class TAL88DCrossRoleOutputRegressionTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['tal88d-staff-code']);
 
         return $user;
     }

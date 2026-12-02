@@ -8,7 +8,9 @@ use App\Filament\Pages\FacultyOverview;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\AdmissionApplication;
+use App\Models\AdmissionCycle;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
 class WorkspaceContextResolver
@@ -108,17 +110,39 @@ class WorkspaceContextResolver
 
     private function applicantContextIsCurrent(User $user): bool
     {
+        if (! $user->hasAssignedRole('applicant')) {
+            return false;
+        }
+
         if (! $user->hasAccessibleStudentProfile()) {
             return true;
         }
 
+        $now = now();
+
         return $user->admissionApplications()
             ->canonical()
-            ->whereIn('application_state', [
-                AdmissionApplication::StateDraft,
-                AdmissionApplication::StateSubmitted,
-                AdmissionApplication::StateActionNeeded,
-            ])
+            ->where(function (Builder $query) use ($now): void {
+                $query->where(function (Builder $draft) use ($now): void {
+                    $draft->where('application_state', AdmissionApplication::StateDraft)
+                        ->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle
+                            ->where('state', AdmissionCycle::StatePublished)
+                            ->where('opens_at', '<=', $now)
+                            ->where('closes_at', '>', $now)
+                            ->where(fn (Builder $period): Builder => $period
+                                ->whereNull('period_ends_at')
+                                ->orWhere('period_ends_at', '>', $now)));
+                })->orWhere(function (Builder $inReview) use ($now): void {
+                    $inReview->whereIn('application_state', [
+                        AdmissionApplication::StateSubmitted,
+                        AdmissionApplication::StateActionNeeded,
+                    ])->whereHas('admissionCycle', fn (Builder $cycle): Builder => $cycle
+                        ->where('state', '!=', AdmissionCycle::StateCancelled)
+                        ->where(fn (Builder $period): Builder => $period
+                            ->whereNull('period_ends_at')
+                            ->orWhere('period_ends_at', '>', $now)));
+                });
+            })
             ->exists();
     }
 

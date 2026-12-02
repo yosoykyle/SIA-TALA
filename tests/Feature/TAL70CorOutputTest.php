@@ -616,6 +616,8 @@ final class TAL70CorOutputTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['cor-staff-code']);
 
         return $user;
     }

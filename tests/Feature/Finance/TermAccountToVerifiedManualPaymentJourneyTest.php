@@ -2150,6 +2150,8 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
     {
         $accounting = User::factory()->create(['status' => User::StatusActive]);
         $accounting->assignRole(User::StaffRoleAccounting);
+        $accounting->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $accounting->saveAppAuthenticationRecoveryCodes(['finance-staff-code']);
 
         return $accounting;
     }

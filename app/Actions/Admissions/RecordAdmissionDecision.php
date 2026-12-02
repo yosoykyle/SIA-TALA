@@ -12,6 +12,7 @@ use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\User;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +38,7 @@ class RecordAdmissionDecision
         ?int $expectedCurrentDecisionId = null,
         ?int $expectedSubmissionVersionId = null,
     ): AdmissionDecision {
-        $this->authorize($actor);
+        $this->authorize($actor, $application);
         $expectedSubmissionVersionId ??= $application->current_submission_version_id;
         $validated = Validator::make([
             'decision' => $decision,
@@ -62,6 +63,7 @@ class RecordAdmissionDecision
             $expectedSubmissionVersionId,
         ): AdmissionDecision {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
             if ($locked->current_submission_version_id !== $expectedSubmissionVersionId) {
                 throw ValidationException::withMessages([
                     'decision' => 'The submitted version changed. Refresh and review the current version before recording a decision.',
@@ -207,13 +209,15 @@ class RecordAdmissionDecision
         }, attempts: 3);
     }
 
-    private function authorize(User $actor): void
+    private function authorize(User $actor, AdmissionApplication $application): void
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)
             || ! $actor->canAuthenticate()
             || ! $actor->can('approve-documents')) {
             throw new AuthorizationException('Only an authorized Registrar may record an admission decision.');
         }
+
+        SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
     }
 
     private function assertPreliminaryReviewComplete(AdmissionApplication $application): void

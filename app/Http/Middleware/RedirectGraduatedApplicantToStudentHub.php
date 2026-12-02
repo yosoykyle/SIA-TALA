@@ -23,7 +23,7 @@ class RedirectGraduatedApplicantToStudentHub
         if (! $user instanceof User
             || $panel === null
             || $panel->getId() !== 'applicant'
-            || ! $request->isMethod('GET')
+            || (! $request->isMethod('GET') && ! $request->hasHeader('X-Livewire'))
             || $request->routeIs('filament.applicant.auth.*')) {
             return $next($request);
         }
@@ -40,8 +40,17 @@ class RedirectGraduatedApplicantToStudentHub
         }
 
         $selected = $resolver->selected($user);
-        if ($selected !== null && $selected !== 'applicant') {
+
+        if ($selected === 'student') {
+            return redirect()->to($resolver->destinationFor($user, 'student') ?? '/student');
+        }
+
+        if ($selected !== null) {
             return $next($request);
+        }
+
+        if (count($available) > 1) {
+            return redirect()->route('workspace-chooser');
         }
 
         return redirect()->to($resolver->select($user, 'student'));

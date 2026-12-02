@@ -9,6 +9,7 @@ use App\Models\OfficialCredentialResult;
 use App\Models\OperationalEvent;
 use App\Models\User;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -36,7 +37,7 @@ class RecordOfficialCredentialResult
         ?CarbonInterface $exceptionExpiresAt = null,
         ?int $expectedCurrentResultId = null,
     ): OfficialCredentialResult {
-        $this->authorize($actor);
+        $this->authorize($actor, $application);
         $validated = Validator::make([
             'result' => $result,
             'source_reference' => filled($sourceReference) ? trim((string) $sourceReference) : null,
@@ -79,6 +80,7 @@ class RecordOfficialCredentialResult
             $expectedCurrentResultId,
         ): OfficialCredentialResult {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
             $locked->assertReviewSource($actor, $application->current_submission_version_id);
 
             if ($locked->application_state !== AdmissionApplication::StateAdmitted) {
@@ -176,12 +178,14 @@ class RecordOfficialCredentialResult
         }, attempts: 3);
     }
 
-    private function authorize(User $actor): void
+    private function authorize(User $actor, AdmissionApplication $application): void
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)
             || ! $actor->canAuthenticate()
             || ! $actor->can('approve-documents')) {
             throw new AuthorizationException('Only an authorized Registrar may record official credential outcomes.');
         }
+
+        SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
     }
 }

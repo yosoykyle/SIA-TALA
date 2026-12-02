@@ -285,6 +285,8 @@ class ApplicationToReadinessJourneyTest extends TestCase
 
         $registrar = User::factory()->create(['status' => User::StatusActive]);
         $registrar->assignRole(User::StaffRoleRegistrar);
+        $registrar->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $registrar->saveAppAuthenticationRecoveryCodes(['readiness-reg-code']);
 
         $this->actingAs($registrar)
             ->get(route('admissions.application.acknowledgment', [

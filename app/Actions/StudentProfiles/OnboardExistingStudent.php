@@ -255,6 +255,9 @@ class OnboardExistingStudent
 
                 Role::findOrCreate('student', 'web');
                 $user->assignRole('student');
+                if ($user->hasAssignedRole('applicant')) {
+                    $user->removeRole('applicant');
+                }
 
                 $openIntakes = ApplicantIntake::query()
                     ->where('user_id', $user->id)

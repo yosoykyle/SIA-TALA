@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\AdmissionApplication;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 
 class AdmissionApplicationPolicy
 {
@@ -38,7 +39,8 @@ class AdmissionApplicationPolicy
 
     public function review(User $user, AdmissionApplication $application): bool
     {
-        return $this->viewAny($user)
+        return ! SeparationOfDuties::isOwnApplication($user, $application)
+            && $this->viewAny($user)
             && $user->can('approve-documents')
             && $application->application_state !== AdmissionApplication::StateDraft;
     }
@@ -61,7 +63,10 @@ class AdmissionApplicationPolicy
 
     public function withdraw(User $user, AdmissionApplication $application): bool
     {
-        return $application->user_id === $user->id || $this->review($user, $application);
+        return ($application->user_id === $user->id
+            && $user->hasRole('applicant')
+            && $user->canAuthenticate())
+            || $this->review($user, $application);
     }
 
     public function delete(User $user, AdmissionApplication $application): bool

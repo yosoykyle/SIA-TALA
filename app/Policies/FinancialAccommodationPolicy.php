@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\FinancialAccommodation;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 
 class FinancialAccommodationPolicy
 {
@@ -29,7 +30,8 @@ class FinancialAccommodationPolicy
 
     public function transition(User $user, FinancialAccommodation $financialAccommodation): bool
     {
-        return $user->canProcessPayments();
+        return ! SeparationOfDuties::isOwnFinancialAccommodation($user, $financialAccommodation)
+            && $user->canProcessPayments();
     }
 
     public function delete(User $user, FinancialAccommodation $financialAccommodation): bool

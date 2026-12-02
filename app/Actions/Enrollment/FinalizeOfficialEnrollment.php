@@ -16,6 +16,7 @@ use App\Models\TermAccount;
 use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -41,6 +42,8 @@ class FinalizeOfficialEnrollment
         ?CarbonImmutable $recordedAt = null,
         ?int $expectedProposalVersionId = null,
     ): Enrollment {
+        $this->assertNotSelfFinalization($enrollment, $actor);
+
         Gate::forUser($actor)->authorize('officiallyEnroll', $enrollment);
 
         return $this->finalize(
@@ -102,6 +105,10 @@ class FinalizeOfficialEnrollment
                 ->whereKey($enrollment->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            if (! $isAutomatic) {
+                $this->assertNotSelfFinalization($locked, $actor);
+            }
 
             if ($expectedProposalVersionId !== null
                 && (int) $locked->current_proposal_version_id !== $expectedProposalVersionId) {
@@ -330,6 +337,10 @@ class FinalizeOfficialEnrollment
                 }
             }
 
+            if ($enrollment->admission_application_id !== null) {
+                $this->graduateUserToStudentRole($enrollment->credentialUser);
+            }
+
             return $existing;
         }
 
@@ -361,7 +372,6 @@ class FinalizeOfficialEnrollment
             'address' => $identity['address'],
         ]);
 
-        Role::findOrCreate('student', 'web');
         $enrollment->credentialUser->forceFill([
             'status' => User::StatusActive,
             'username' => $studentNumber,
@@ -369,9 +379,39 @@ class FinalizeOfficialEnrollment
             'middle_name' => $identity['middle_name'],
             'last_name' => $identity['last_name'],
         ])->save();
-        $enrollment->credentialUser->assignRole('student');
+        $this->graduateUserToStudentRole($enrollment->credentialUser);
 
         return $profile;
+    }
+
+    /**
+     * Grant the Student role, retire any Applicant role, and clear cached session roles if acting for self.
+     */
+    private function graduateUserToStudentRole(User $user): void
+    {
+        Role::findOrCreate('student', 'web');
+        if (! $user->hasAssignedRole('student')) {
+            $user->assignRole('student');
+        }
+        if ($user->hasAssignedRole('applicant')) {
+            $user->removeRole('applicant');
+        }
+
+        if (auth()->check() && (int) auth()->id() === (int) $user->id) {
+            auth()->user()?->unsetRelation('roles')->unsetRelation('studentProfile');
+        }
+    }
+
+    /**
+     * Prevent staff actors from manually finalizing their own enrollment record.
+     */
+    private function assertNotSelfFinalization(Enrollment $enrollment, User $actor): void
+    {
+        $subjectUserId = $enrollment->credential_user_id ?? $enrollment->studentProfile?->user_id;
+
+        if ($subjectUserId !== null && (int) $actor->id === (int) $subjectUserId) {
+            throw new AuthorizationException('You cannot review, approve, or process your own institutional record. Another authorized staff member must handle it.');
+        }
     }
 
     /**

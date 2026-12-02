@@ -23,6 +23,12 @@ class ContextualFilamentLoginResponse implements LoginResponse
 
         session()->forget('url.intended');
 
+        if (! $user->hasVerifiedEmail()) {
+            session()->forget([WorkspaceContextResolver::SessionKey, 'tala.requested_context']);
+
+            return redirect()->route($this->verificationPromptRoute($user));
+        }
+
         $requested = session()->pull('tala.requested_context');
         $available = $this->contexts->availableContexts($user);
         $this->contexts->explainUnavailableEntry(is_string($requested) ? $requested : null, $available);
@@ -50,5 +56,15 @@ class ContextualFilamentLoginResponse implements LoginResponse
         }
 
         return redirect()->route('workspace-chooser');
+    }
+
+    private function verificationPromptRoute(User $user): string
+    {
+        return match (true) {
+            $user->hasAnyAssignedRole(User::staffRoleNames()) => 'filament.admin.auth.email-verification.prompt',
+            $user->hasAssignedRole('student') => 'filament.student.auth.email-verification.prompt',
+            $user->hasAssignedRole('applicant') => 'filament.applicant.auth.email-verification.prompt',
+            default => 'filament.applicant.auth.email-verification.prompt',
+        };
     }
 }

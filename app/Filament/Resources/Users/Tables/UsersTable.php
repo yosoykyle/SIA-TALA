@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Users\Tables;
 
+use App\Actions\Authentication\DispatchPasswordRecovery;
 use App\Actions\Authentication\StaffMfaService;
 use App\Actions\SystemAdministration\StaffInvitationService;
 use App\Actions\SystemAdministration\UserAccessService;
@@ -697,11 +698,56 @@ class UsersTable
                 $livewire,
                 'Sends a password reset email without changing current credentials, roles, or account state.',
             ))
-            ->visible(fn (?User $record, $livewire): bool => self::resolveUserRecord($record, $livewire)?->password !== null)
-            ->action(function (?User $record, $livewire): void {
+            ->visible(function (?User $record, $livewire): bool {
                 $target = self::resolveUserRecord($record, $livewire);
-                abort_unless($target instanceof User, 404);
-                Password::sendResetLink(['email' => $target->email]);
+
+                return $target instanceof User
+                    && $target->password !== null
+                    && $target->status !== User::StatusDisabled
+                    && $target->canAuthenticate();
+            })
+            ->action(function (?User $record, $livewire, Action $action): void {
+                $actor = auth()->user();
+                $target = self::resolveUserRecord($record, $livewire);
+                abort_unless($actor instanceof User && $target instanceof User, 403);
+
+                if ($target->password === null || $target->status === User::StatusDisabled || ! $target->canAuthenticate()) {
+                    Notification::make()
+                        ->title('Password reset link unavailable')
+                        ->body('A password reset link cannot be sent for this account in its current state.')
+                        ->danger()
+                        ->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
+                $status = app(DispatchPasswordRecovery::class)->sendViaBroker(
+                    ['email' => $target->email],
+                    expectedUser: $target,
+                );
+
+                if ($status === Password::RESET_THROTTLED) {
+                    Notification::make()
+                        ->title('Please wait before requesting another link')
+                        ->body('A password reset link was recently requested for this account. Wait a moment before trying again.')
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                if ($status !== Password::RESET_LINK_SENT) {
+                    Notification::make()
+                        ->title('Password reset link could not be sent')
+                        ->body('No recovery email was dispatched. Check the account status and email settings.')
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
                 Notification::make()->title('Password reset link sent')->success()->send();
             });
     }
@@ -829,7 +875,11 @@ class UsersTable
                         ->label('Assigned staff roles')
                         ->options(User::staffRoleOptions())
                         ->multiple()
-                        ->required()
+                        ->required(function (?User $record, $livewire): bool {
+                            $target = self::resolveUserRecord($record, $livewire);
+
+                            return ! ($target instanceof User && $target->hasAnyAssignedRole(['applicant', 'student']));
+                        })
                         ->disabled(function (?User $record, $livewire): bool {
                             $target = self::resolveUserRecord($record, $livewire);
                             $actor = auth()->user();
@@ -841,9 +891,15 @@ class UsersTable
                             $target = self::resolveUserRecord($record, $livewire);
                             $actor = auth()->user();
 
-                            return $actor instanceof User && $target instanceof User && $actor->is($target)
-                                ? 'You cannot change your own staff roles.'
-                                : 'Replaces this account’s current Staff workspaces.';
+                            if ($actor instanceof User && $target instanceof User && $actor->is($target)) {
+                                return 'You cannot change your own staff roles.';
+                            }
+
+                            if ($target instanceof User && $target->hasAnyAssignedRole(['applicant', 'student'])) {
+                                return 'Replaces this account’s current Staff workspaces. Clear all Staff roles to return this account to learner-only access.';
+                            }
+
+                            return 'Replaces this account’s current Staff workspaces.';
                         }),
                     TextInput::make('staff_identifier')
                         ->label('Staff ID')
@@ -980,7 +1036,7 @@ class UsersTable
                 }
 
                 $summary = array_values(array_filter([
-                    $rolesChanged ? 'Staff roles updated.' : null,
+                    $rolesChanged ? ($requestedRoles === [] ? 'Staff roles removed; learner access preserved.' : 'Staff roles updated.') : null,
                     $staffIdChanged ? 'Staff ID updated.' : null,
                     $emailChanged ? 'Email verification requested; the current sign-in email stays active until verified.' : null,
                 ]));

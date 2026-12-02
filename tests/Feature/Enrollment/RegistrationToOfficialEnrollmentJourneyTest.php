@@ -294,7 +294,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $this->assertMatchesRegularExpression('/^SIA-\d{4}-\d{4}$/', $official->studentProfile->student_number);
         $this->assertSame($official->studentProfile->first_name, $application->user->fresh()->first_name);
         $this->assertTrue($application->user->fresh()->hasRole('student'));
-        $this->assertTrue($application->user->fresh()->hasRole('applicant'));
+        $this->assertFalse($application->user->fresh()->hasAssignedRole('applicant'));
         $this->assertSame(1, CourseEnrollment::query()->where('enrollment_id', $official->id)->where('is_current', true)->count());
         $this->assertSame(1, $official->corVersions()->count());
         if ($credited !== null) {
@@ -4589,6 +4589,8 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         $user = User::factory()->create(['status' => User::StatusActive]);
         $user->assignRole($role);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['registration-staff-code']);
 
         return $user;
     }

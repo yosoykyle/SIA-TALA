@@ -27,6 +27,8 @@ use App\Http\Controllers\TranscriptSnapshotController;
 use App\Http\Controllers\UnofficialStudentRecordController;
 use App\Http\Controllers\WorkspaceContextController;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
+use App\Http\Middleware\EnsureAccountEmailIsVerified;
+use App\Http\Middleware\EnsureStaffMfaIsEnabled;
 use Filament\Facades\Filament;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
@@ -60,9 +62,19 @@ Route::get('/staff-email-change/{change}', StaffEmailChangeController::class)
     ->middleware('throttle:5,1')
     ->name('staff-email-changes.verify');
 
-Route::middleware('auth')->group(function () use ($signInPanel): void {
+$protectedRouteMiddleware = [
+    'auth',
+    EnforceCanonicalSessionPolicy::class,
+    EnsureAccountEmailIsVerified::class,
+    EnsureStaffMfaIsEnabled::class,
+];
+
+Route::middleware('auth')->group(function (): void {
     Route::post('/sign-in/sign-out', [AuthenticatedSessionController::class, 'destroy'])
         ->name('auth.sign-out');
+});
+
+Route::middleware($protectedRouteMiddleware)->group(function () use ($signInPanel): void {
     Route::get('/account/profile-photo', [StudentProfilePhotoController::class, 'forAccount'])
         ->name('account.profile-photo');
     Route::get('/student/profile-photo', StudentProfilePhotoController::class)
@@ -88,7 +100,7 @@ foreach (['admin', 'student', 'applicant'] as $panelId) {
 }
 
 Route::get('/academic-calendar-panel', AcademicCalendarPanelController::class)
-    ->middleware(['auth', EnforceCanonicalSessionPolicy::class])
+    ->middleware($protectedRouteMiddleware)
     ->name('academic-calendar.panel');
 
 Route::post('/session/continue', [SessionActivityController::class, 'continue'])
@@ -98,10 +110,10 @@ Route::post('/session/expire', [SessionActivityController::class, 'expire'])
     ->name('session.expire');
 
 Route::get('/outputs/cor/{enrollment}', CorPrintController::class)
-    ->middleware('auth')
+    ->middleware($protectedRouteMiddleware)
     ->name('cor.print');
 
-Route::middleware('auth')->group(function (): void {
+Route::middleware($protectedRouteMiddleware)->group(function (): void {
     Route::get(
         '/outputs/applications/{application}/acknowledgment/{version}',
         AdmissionApplicationAcknowledgmentController::class,

@@ -10,6 +10,7 @@ use App\Models\ApplicationCorrectionItem;
 use App\Models\ApplicationCorrectionRequest;
 use App\Models\OperationalEvent;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -35,7 +36,7 @@ class RequestAdmissionCorrection
         ?string $targetApplicationPath = null,
         ?int $expectedTargetRequirementSetId = null,
     ): ApplicationCorrectionRequest {
-        $this->authorize($actor);
+        $this->authorize($actor, $application);
         $validated = Validator::make([
             'scopes' => $scopes,
             'applicant_instruction' => trim($applicantInstruction),
@@ -59,6 +60,7 @@ class RequestAdmissionCorrection
 
         return DB::transaction(function () use ($application, $actor, $validated, $dueAt, $expectedSubmissionVersionId, $targetApplicationPath, $expectedTargetRequirementSetId): ApplicationCorrectionRequest {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
 
             if ($locked->current_submission_version_id !== $expectedSubmissionVersionId) {
                 throw ValidationException::withMessages([
@@ -185,13 +187,15 @@ class RequestAdmissionCorrection
         }, attempts: 3);
     }
 
-    private function authorize(User $actor): void
+    private function authorize(User $actor, AdmissionApplication $application): void
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)
             || ! $actor->canAuthenticate()
             || ! $actor->can('approve-documents')) {
             throw new AuthorizationException('Only an authorized Registrar may request an application correction.');
         }
+
+        SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
     }
 
     /** @return array{requirement_set_id: int, scopes: list<array{type: string, key: string, admission_requirement_id: int|null}>} */

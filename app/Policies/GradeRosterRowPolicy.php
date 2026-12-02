@@ -5,6 +5,7 @@ namespace App\Policies;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 
 class GradeRosterRowPolicy
 {
@@ -20,7 +21,8 @@ class GradeRosterRowPolicy
     {
         $gradeRosterRow->loadMissing('roster');
 
-        return (int) $gradeRosterRow->roster->faculty_user_id === (int) $user->id
+        return ! SeparationOfDuties::isOwnGradeRosterRow($user, $gradeRosterRow)
+            && (int) $gradeRosterRow->roster->faculty_user_id === (int) $user->id
             && $user->hasRole(User::StaffRoleFaculty);
     }
 
@@ -28,7 +30,8 @@ class GradeRosterRowPolicy
     {
         $gradeRosterRow->loadMissing('roster');
 
-        return $user->hasRole(User::StaffRoleRegistrar)
+        return ! SeparationOfDuties::isOwnGradeRosterRow($user, $gradeRosterRow)
+            && $user->hasRole(User::StaffRoleRegistrar)
             && $gradeRosterRow->roster->state === GradeRoster::StateReleased
             && $gradeRosterRow->current_outcome_code === 'INC';
     }
@@ -37,7 +40,8 @@ class GradeRosterRowPolicy
     {
         $gradeRosterRow->loadMissing('roster');
 
-        return $user->hasRole(User::StaffRoleRegistrar)
+        return ! SeparationOfDuties::isOwnGradeRosterRow($user, $gradeRosterRow)
+            && $user->hasRole(User::StaffRoleRegistrar)
             && $gradeRosterRow->roster->state === GradeRoster::StateReleased
             && $gradeRosterRow->released_at !== null;
     }

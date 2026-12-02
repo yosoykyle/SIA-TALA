@@ -11,6 +11,7 @@ use App\Models\OperationalEvent;
 use App\Models\RegistrarEnrollmentClearance;
 use App\Models\User;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -41,6 +42,8 @@ class RecordRegistrarEnrollmentClearance
             throw new AuthorizationException('Only an authorized Registrar may record enrollment clearance.');
         }
 
+        SeparationOfDuties::authorizeNotSelfApplication($actor, $application);
+
         $validated = Validator::make([
             'result' => $result, 'external_checks_confirmed' => $externalChecksConfirmed,
             'safe_instruction' => filled($safeInstruction) ? trim($safeInstruction) : null,
@@ -56,6 +59,7 @@ class RecordRegistrarEnrollmentClearance
 
         return DB::transaction(function () use ($application, $actor, $validated, $expectedCurrentClearanceId, $expectedDecisionId, $expectedSubmissionVersionId): RegistrarEnrollmentClearance {
             $locked = AdmissionApplication::query()->lockForUpdate()->findOrFail($application->id);
+            SeparationOfDuties::authorizeNotSelfApplication($actor, $locked);
             $locked->assertReviewSource($actor, $expectedSubmissionVersionId);
             $decision = $locked->decisions()->whereDoesntHave('successor')->lockForUpdate()->first();
             $current = $locked->enrollmentClearances()->whereDoesntHave('successor')->lockForUpdate()->first();
