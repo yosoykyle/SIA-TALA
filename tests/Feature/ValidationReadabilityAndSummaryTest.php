@@ -11,6 +11,7 @@ use App\Models\Term;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
+use Filament\Notifications\NotificationMailbox;
 use Filament\Pages\BasePage;
 use Filament\Support\Colors\Color;
 use Filament\Support\Facades\FilamentColor;
@@ -158,7 +159,9 @@ class ValidationReadabilityAndSummaryTest extends TestCase
 
         (BasePage::$reportValidationErrorUsing)($exception);
 
-        $notifications = session('filament.notifications', []);
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
         $this->assertCount(1, $notifications);
         $this->assertSame('Please fix 2 issues before continuing', $notifications[0]['title']);
         $this->assertSame('persistent', $notifications[0]['duration']);

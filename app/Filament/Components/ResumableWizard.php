@@ -54,9 +54,9 @@ class ResumableWizard extends Wizard
     }
 
     #[ExposedLivewireMethod]
-    public function nextStep(int $currentStepIndex): void
+    public function nextStep(mixed $currentStepIndex = null, mixed $currentStepKey = null): void
     {
-        parent::nextStep($currentStepIndex);
+        parent::nextStep($currentStepIndex, $currentStepKey);
 
         $this->dispatchReachedStep();
     }

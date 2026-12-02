@@ -39,6 +39,7 @@ use App\Models\TermOffering;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Hidden;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -952,8 +953,10 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
                 'authority_reference' => 'Valid authority reference',
             ]);
 
-        // 1. Verify user-facing notification in session before assertNotified pulls it
-        $notifications = session('filament.claimed_notifications') ?? session('filament.notifications') ?? [];
+        // 1. Verify user-facing notification in mailbox before checking content
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
         $this->assertNotEmpty($notifications);
         $notification = collect($notifications)->firstWhere('title', 'Registration not started');
         $this->assertNotNull($notification);
@@ -963,7 +966,8 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
         );
         $this->assertStringNotContainsString($injectedSecret, json_encode($notifications));
 
-        // 2. Filament notification assertion
+        // 2. Re-queue and run Filament notification assertion
+        $mailbox->push($notification);
         $test->assertNotified('Registration not started');
 
         // 3. Verify the unexpected exception was reported via Laravel exception handling

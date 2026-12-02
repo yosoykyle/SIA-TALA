@@ -24,6 +24,7 @@ use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
 use Filament\Actions\ActionGroup;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Collection;
@@ -248,10 +249,9 @@ final class TAL87DOfficialEnrollmentTest extends TestCase
 
     private function assertSessionNotification(string $title, string $body): void
     {
-        $notifications = collect([
-            ...session()->get('filament.claimed_notifications', []),
-            ...session()->get('filament.notifications', []),
-        ]);
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = collect($mailbox->pull());
 
         $this->assertTrue(
             $notifications->contains(fn (array $notification): bool => ($notification['title'] ?? null) === $title

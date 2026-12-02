@@ -325,6 +325,10 @@ class ListEnrollments extends ListRecords
     {
         $this->normalizeAccountingTab();
 
+        if ($property === 'activeTab') {
+            unset($this->cachedSchemas['content']);
+        }
+
         if ($this->isAccounting() && (in_array($property, ['activeTab', 'tableSearch', 'tableRecordsPerPage'], true) || str_starts_with($property, 'tableFilters'))) {
             $this->selectedAccountingId = null;
             $this->accountingSection = 'work';

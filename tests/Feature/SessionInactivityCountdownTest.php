@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\StudentProfile;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
@@ -87,8 +88,11 @@ final class SessionInactivityCountdownTest extends TestCase
             ->withSession(['tala.last_activity_at' => now()->subMinutes($idleMinutes)->timestamp])
             ->post(route('session.continue'))
             ->assertRedirect(route('public.sign-in'))
-            ->assertSessionMissing('tala.last_activity_at')
-            ->assertSessionHas('filament.notifications.0.title', 'Your session ended due to inactivity');
+            ->assertSessionMissing('tala.last_activity_at');
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
+        $this->assertSame('Your session ended due to inactivity', $notifications[0]['title'] ?? null);
         $this->assertGuest();
     }
 
@@ -100,8 +104,8 @@ final class SessionInactivityCountdownTest extends TestCase
             ->assertRedirect(route('public.sign-in'));
 
         $this->assertGuest();
-        $this->get(route('public.sign-in'))->assertOk()->assertSee('Your session ended due to inactivity');
-        $this->get(route('public.sign-in'))->assertOk()->assertDontSee('Your session ended due to inactivity');
+        $this->get(route('public.sign-in'), ['Sec-Fetch-Dest' => 'document'])->assertOk()->assertSee('Your session ended due to inactivity');
+        $this->get(route('public.sign-in'), ['Sec-Fetch-Dest' => 'document'])->assertOk()->assertDontSee('Your session ended due to inactivity');
     }
 
     public function test_continuing_requires_a_signed_in_person(): void
@@ -114,8 +118,11 @@ final class SessionInactivityCountdownTest extends TestCase
     {
         $this->actingAs($this->student())
             ->post(route('session.expire'))
-            ->assertRedirect(route('public.sign-in'))
-            ->assertSessionHas('filament.notifications.0.title', 'Your session ended due to inactivity');
+            ->assertRedirect(route('public.sign-in'));
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
+        $this->assertSame('Your session ended due to inactivity', $notifications[0]['title'] ?? null);
         $this->assertGuest();
     }
 

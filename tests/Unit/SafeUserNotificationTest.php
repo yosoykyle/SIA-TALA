@@ -7,6 +7,7 @@ namespace Tests\Unit;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
 use App\Models\User;
 use App\Support\SafeUserNotification;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\ValidationException;
@@ -65,7 +66,7 @@ class SafeUserNotificationTest extends TestCase
 
     public function test_send_validation_error_defaults_to_persistent_and_formats_multiple_errors(): void
     {
-        session()->forget('filament.notifications');
+        app(NotificationMailbox::class)->pull();
 
         $exception = ValidationException::withMessages([
             'program_id' => ['Choose a program.'],
@@ -79,7 +80,9 @@ class SafeUserNotificationTest extends TestCase
             exception: $exception,
         );
 
-        $notifications = session('filament.notifications', []);
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
         $this->assertCount(1, $notifications);
         $this->assertSame('Draft was not saved', $notifications[0]['title']);
         $this->assertSame('persistent', $notifications[0]['duration']);
@@ -90,7 +93,7 @@ class SafeUserNotificationTest extends TestCase
 
     public function test_extracts_humanized_validation_items_and_deduplicates_reporting_per_exception(): void
     {
-        session()->forget('filament.notifications');
+        app(NotificationMailbox::class)->pull();
 
         $exception = ValidationException::withMessages([
             'mountedActions.0.data.starts_on' => ['Select a valid start date.'],
@@ -137,7 +140,9 @@ class SafeUserNotificationTest extends TestCase
         $this->assertSame(2, $component->dispatched[0]['params']['count']);
         $this->assertTrue($component->dispatched[0]['params']['hasOrphanKeys']);
 
-        $notifications = session('filament.notifications', []);
+        $mailbox = app(NotificationMailbox::class);
+        $mailbox->flush();
+        $notifications = $mailbox->pull();
         $this->assertCount(1, $notifications);
         $this->assertSame('persistent', $notifications[0]['duration']);
     }
