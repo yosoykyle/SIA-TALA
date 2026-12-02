@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Enrollments\Pages;
 
 use App\Models\User;
+use Livewire\Attributes\Locked;
 
 class AccountingAccountInspector extends ViewEnrollment
 {
@@ -32,6 +33,9 @@ class AccountingAccountInspector extends ViewEnrollment
     public $defaultTableActionRecord = null;
 
     public $defaultTableActionArguments = null;
+
+    #[Locked]
+    public $defaultActionComponent = null;
 
     /**
      * Keep nested inspector pagination state component-local so it does not push

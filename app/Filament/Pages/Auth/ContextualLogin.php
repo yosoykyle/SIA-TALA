@@ -333,6 +333,27 @@ class ContextualLogin extends Login
         ]);
     }
 
+    protected function isMultiFactorChallengeSubmissionRateLimited(): bool
+    {
+        $mfaUser = $this->getUserUndertakingMultiFactorAuthentication();
+
+        if (! $mfaUser instanceof Authenticatable) {
+            return parent::isMultiFactorChallengeSubmissionRateLimited();
+        }
+
+        $rateLimitingKey = $this->multiFactorRateLimitingKey($mfaUser);
+
+        if (RateLimiter::tooManyAttempts($rateLimitingKey, maxAttempts: 5)) {
+            $this->triggerMfaRateLimitCountdown($rateLimitingKey);
+            $this->resetErrorBag();
+            $this->resetValidation();
+
+            return true;
+        }
+
+        return false;
+    }
+
     protected function isMultiFactorChallengeRateLimited(Authenticatable $user): bool
     {
         $rateLimitingKey = $this->multiFactorRateLimitingKey($user);

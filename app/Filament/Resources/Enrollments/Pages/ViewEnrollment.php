@@ -2459,8 +2459,9 @@ class ViewEnrollment extends ViewRecord
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->icon('heroicon-o-check-circle')
-            ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting)
-                && $this->selectedPaymentProof() !== null)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->visible(fn (): bool => $this->isAccountingActor()
+                && ($this->selectedPaymentProof() !== null || $this->isRestoredMountedAction('verifyPaymentEvidence')))
             ->fillForm(fn (): array => ['evidence_id' => $this->selectedPaymentProof()?->id,
                 'actual_verified_amount' => $this->selectedPaymentProof()?->claimed_amount])
             ->schema([
@@ -3161,8 +3162,9 @@ class ViewEnrollment extends ViewRecord
             ->stickyModalFooter()
             ->icon('heroicon-o-x-circle')
             ->color('danger')
-            ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting)
-                && $this->selectedPaymentProof() !== null)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->visible(fn (): bool => $this->isAccountingActor()
+                && ($this->selectedPaymentProof() !== null || $this->isRestoredMountedAction('rejectPaymentEvidence')))
             ->fillForm(fn (): array => ['evidence_id' => $this->selectedPaymentProof()?->id])
             ->schema([
                 $this->selectedProofField(),
@@ -4759,6 +4761,21 @@ class ViewEnrollment extends ViewRecord
     private function selectedProofField(): Hidden
     {
         return Hidden::make('evidence_id')->required()->in(fn (): array => [$this->selectedPaymentProof()?->id]);
+    }
+
+    /**
+     * Keep an already-open modal reachable long enough for validation to report
+     * when its underlying submitted proof was reviewed elsewhere while mounted.
+     */
+    private function isRestoredMountedAction(string $name): bool
+    {
+        if ($this->originallyMountedActionIndex === null || blank($this->mountedActions ?? [])) {
+            return false;
+        }
+
+        return collect($this->mountedActions)
+            ->slice(0, $this->originallyMountedActionIndex + 1)
+            ->contains(fn (array $mounted): bool => ($mounted['name'] ?? null) === $name);
     }
 
     private function boundSubmittedProof(int $proofId): PaymentEvidenceVersion

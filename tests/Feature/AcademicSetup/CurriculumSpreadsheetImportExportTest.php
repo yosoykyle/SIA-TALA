@@ -7,8 +7,10 @@ use App\Actions\AcademicSetup\CurriculumSpreadsheetImportService;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
 use App\Actions\AcademicSetup\CurriculumVersionLifecycleService;
 use App\Actions\Authentication\WorkspaceContextResolver;
+use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Courses\Pages\ImportCatalogSubjects;
 use App\Filament\Resources\Courses\Pages\ListCourses;
+use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
 use App\Filament\Resources\CurriculumVersions\Pages\ImportCurriculumSpreadsheet;
 use App\Filament\Resources\CurriculumVersions\Pages\ReviewCurriculumVersion;
 use App\Models\Course;
@@ -481,20 +483,25 @@ final class CurriculumSpreadsheetImportExportTest extends TestCase
             (string) file_get_contents($catalogCsvPath),
         );
 
-        $listCourses = Livewire::test(ListCourses::class)
+        Livewire::test(ListCourses::class)
             ->assertActionVisible('importSubjects')
+            ->assertActionHasUrl('importSubjects', CourseResource::getUrl('import'))
             ->assertActionVisible('exportXlsx')
-            ->assertActionVisible('exportCsv')
-            ->callAction('importSubjects', data: [
-                'file' => $catalogUpload,
-                'skip_blocked' => true,
-            ])
-            ->assertHasNoActionErrors();
+            ->assertActionVisible('exportCsv');
+
+        $importCatalog = Livewire::test(ImportCatalogSubjects::class)
+            ->set('uploadedFile', $catalogUpload)
+            ->call('goToStep', 3)
+            ->call('commitImport')
+            ->assertRedirect(CourseResource::getUrl('index'));
 
         $this->assertDatabaseHas('courses', ['code' => 'CAT-201']);
         $this->assertDatabaseHas('courses', ['code' => 'CAT-202']);
-        $this->assertNotNull($listCourses->get('lastSkippedImportCsvPath'));
-        $this->tempPaths[] = (string) $listCourses->get('lastSkippedImportCsvPath');
+        $this->assertNotNull($importCatalog->get('lastSkippedImportCsvPath'));
+        $this->tempPaths[] = (string) $importCatalog->get('lastSkippedImportCsvPath');
+
+        $listCourses = Livewire::test(ListCourses::class)
+            ->assertActionVisible('downloadSkippedRowsCsv');
 
         $templateResponse = $listCourses->instance()->downloadTemplate('xlsx');
         $this->tempPaths[] = $templateResponse->getFile()->getPathname();
@@ -522,18 +529,25 @@ final class CurriculumSpreadsheetImportExportTest extends TestCase
             (string) file_get_contents($curriculumCsvPath),
         );
 
-        $draftPage = Livewire::test(ReviewCurriculumVersion::class, ['record' => $draftCurriculum->getRouteKey()])
+        Livewire::test(ReviewCurriculumVersion::class, ['record' => $draftCurriculum->getRouteKey()])
             ->assertActionVisible('importSpreadsheet')
+            ->assertActionHasUrl('importSpreadsheet', CurriculumVersionResource::getUrl('import', ['record' => $draftCurriculum]))
             ->assertActionVisible('exportXlsx')
-            ->assertActionVisible('exportCsv')
-            ->callAction('importSpreadsheet', data: [
-                'file' => $curriculumUpload,
-                'skip_blocked' => true,
-            ])
-            ->assertHasNoActionErrors();
+            ->assertActionVisible('exportCsv');
+
+        Livewire::test(ImportCurriculumSpreadsheet::class, ['record' => $draftCurriculum->getRouteKey()])
+            ->set('uploadedFile', $curriculumUpload)
+            ->call('goToStep', 3)
+            ->call('commitImport')
+            ->assertRedirect(CurriculumVersionResource::getUrl('review', [
+                'record' => $draftCurriculum,
+                'programId' => $program->id,
+            ]));
 
         $draftCurriculum->refresh();
         $this->assertCount(2, $draftCurriculum->entries);
+
+        $draftPage = Livewire::test(ReviewCurriculumVersion::class, ['record' => $draftCurriculum->getRouteKey()]);
         $this->assertContains(2, $draftPage->get('enabledSummerYears'));
 
         $curriculumExportXlsx = $draftPage->instance()->exportCurriculumSpreadsheet('xlsx');

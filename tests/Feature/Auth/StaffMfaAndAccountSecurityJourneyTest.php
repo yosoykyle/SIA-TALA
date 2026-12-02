@@ -651,7 +651,12 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             ->assertHasNoFormErrors();
 
         $this->assertSame('current-learner@example.test', $applicant->fresh()->email);
-        Notification::assertSentTo($applicant, NoticeOfEmailChangeRequest::class);
+        Notification::assertSentOnDemand(
+            NoticeOfEmailChangeRequest::class,
+            fn (NoticeOfEmailChangeRequest $notification, array $channels, object $notifiable): bool => in_array('mail', $channels, true)
+                && ($notifiable->routes['mail'] ?? null) === 'current-learner@example.test'
+                && $notification->newEmail === 'successor-learner@example.test',
+        );
         Notification::assertSentOnDemand(VerifyEmailChange::class);
     }
 
@@ -1141,7 +1146,12 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
             'subject_id' => $applicant->id,
             'event' => 'password_changed',
         ]);
-        Notification::assertSentTo($applicant, NoticeOfEmailChangeRequest::class);
+        Notification::assertSentOnDemand(
+            NoticeOfEmailChangeRequest::class,
+            fn (NoticeOfEmailChangeRequest $notification, array $channels, object $notifiable): bool => in_array('mail', $channels, true)
+                && ($notifiable->routes['mail'] ?? null) === 'unchanged-or-email@example.test'
+                && $notification->newEmail === 'successor-only@example.test',
+        );
         Notification::assertSentOnDemand(VerifyEmailChange::class);
     }
 

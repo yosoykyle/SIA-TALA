@@ -546,7 +546,11 @@ class FacultyGradeRoster extends Page
                 ->label('Export class list')
                 ->modalHeading('Export class list')
                 ->record(fn (): GradeRoster => $this->selectedRosterOrFail())
-                ->visible(fn (): bool => $this->hasCurrentRosterLearners()),
+                ->authorize(fn (): bool => $this->selectedRoster() instanceof GradeRoster
+                    && Auth::user()?->can('view', $this->selectedRoster()) === true)
+                ->visible(fn (): bool => $this->hasCurrentRosterLearners()
+                    || ($this->isRestoredMountedAction('downloadRoster')
+                        && ($this->selectedRoster()?->rows()->where('is_current_membership', true)->exists() ?? false))),
         ];
     }
 
@@ -781,6 +785,21 @@ class FacultyGradeRoster extends Page
         $snapshot = $this->classMembership();
 
         return $snapshot !== null && $snapshot['isCurrent'] && $snapshot['count'] > 0;
+    }
+
+    /**
+     * Keep an already-open modal reachable long enough for ExportClassRosterAction
+     * to detect stale membership (409) and show the refresh state instead of unmounting.
+     */
+    private function isRestoredMountedAction(string $name): bool
+    {
+        if ($this->originallyMountedActionIndex === null || blank($this->mountedActions ?? [])) {
+            return false;
+        }
+
+        return collect($this->mountedActions)
+            ->slice(0, $this->originallyMountedActionIndex + 1)
+            ->contains(fn (array $mounted): bool => ($mounted['name'] ?? null) === $name);
     }
 
     public function canEditSelectedRoster(): bool

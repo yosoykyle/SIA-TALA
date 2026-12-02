@@ -8,6 +8,7 @@ use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
 use App\Actions\Scheduling\ScheduleGenerationService;
 use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\MyAvailability;
+use App\Filament\Pages\TermTimetable;
 use App\Filament\Resources\ScheduleGenerationRuns\Pages\ListScheduleGenerationRuns;
 use App\Filament\Resources\ScheduleGenerationRuns\Pages\ViewScheduleGenerationRun;
 use App\Filament\Resources\SchedulingDemands\Pages\ListSchedulingDemands;
@@ -34,7 +35,10 @@ use App\Models\SectionDeliveryGroup;
 use App\Models\SectionMeeting;
 use App\Models\StudentProfile;
 use App\Models\Term;
+use App\Models\TermCalendarPackage;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
+use App\Models\TermTeachingGridRow;
 use App\Models\User;
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Notification;
@@ -125,21 +129,27 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
             )
             ->assertDontSee('solver-token.json');
 
+        Livewire::actingAs($registrar)
+            ->test(ListScheduleGenerationRuns::class, ['termId' => $term->id])
+            ->assertActionHasUrl('dispatchSolverRun', TermTimetable::getUrl(['termId' => $term->id]));
+
+        $readyTerm = $this->readyTermForGeneration($registrar);
+
         $this->mock(ScheduleGenerationService::class)
             ->shouldReceive('generate')->once()
             ->andThrow(new RuntimeException('https://private-solver.example.test'));
 
-        Livewire::actingAs($registrar)
-            ->test(ListScheduleGenerationRuns::class)
-            ->callAction('dispatchSolverRun', data: ['term_id' => $term->id])
-            ->assertNotified(
-                Notification::make()
-                    ->title('Timetable generation failed')
-                    ->body('TALA could not queue the timetable request. Try again or ask the System Administrator to review the application log.')
-                    ->danger()
-                    ->persistent(),
-            )
+        $component = Livewire::actingAs($registrar)
+            ->test(TermTimetable::class, ['termId' => $readyTerm->id, 'viewTab' => 'generate'])
+            ->assertActionEnabled('generateTimetable')
+            ->callAction('generateTimetable')
+            ->assertDispatched('open-modal', id: 'timetable-generation-failure')
+            ->assertSee('Timetable could not be generated')
             ->assertDontSee('private-solver.example.test');
+
+        $failure = $component->get('generationFailure');
+        $this->assertSame('Timetable could not be generated', $failure['title']);
+        $this->assertNull($failure['technical']);
     }
 
     #[Test]
@@ -169,22 +179,24 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
                     ->persistent(),
             );
 
+        $readyTerm = $this->readyTermForGeneration($registrar);
+
         $this->mock(ScheduleGenerationService::class)
             ->shouldReceive('generate')->once()
             ->andThrow(ValidationException::withMessages([
                 'term_id' => 'Another queued or dispatching solver run already exists for this term.',
             ]));
 
-        Livewire::actingAs($registrar)
-            ->test(ListScheduleGenerationRuns::class)
-            ->callAction('dispatchSolverRun', data: ['term_id' => $term->id])
-            ->assertNotified(
-                Notification::make()
-                    ->title('Timetable generation blocked')
-                    ->body('Another queued or dispatching solver run already exists for this term.')
-                    ->danger()
-                    ->persistent(),
-            );
+        $component = Livewire::actingAs($registrar)
+            ->test(TermTimetable::class, ['termId' => $readyTerm->id, 'viewTab' => 'generate'])
+            ->assertActionEnabled('generateTimetable')
+            ->callAction('generateTimetable')
+            ->assertDispatched('open-modal', id: 'timetable-generation-failure')
+            ->assertSee('Another queued or dispatching solver run already exists for this term.');
+
+        $failure = $component->get('generationFailure');
+        $this->assertSame('Timetable could not be generated', $failure['title']);
+        $this->assertSame('Another queued or dispatching solver run already exists for this term.', $failure['technical']);
     }
 
     #[Test]
@@ -474,6 +486,90 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         $fixture['timetable']->update(['state' => PublishedTimetableVersion::StateSuperseded]);
         Livewire::actingAs($fixture['faculty'])->test(MyAvailability::class, ['termId' => $fixture['term']->id])->assertDontSee('Some current classes conflict with your updated availability');
         $this->assertDatabaseHas('activity_log', ['event' => 'faculty_availability_revision_required', 'subject_id' => $corrected->id]);
+    }
+
+    private function readyTermForGeneration(User $registrar): Term
+    {
+        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $package = TermCalendarPackage::factory()->for($term)->create([
+            'state' => TermCalendarPackage::StateActive,
+            'activated_at' => now(),
+        ]);
+        TermTeachingGridRow::factory()->for($package, 'package')->create([
+            'day_of_week' => 1,
+            'starts_at' => '07:00:00',
+            'ends_at' => '19:00:00',
+            'breaks' => [],
+        ]);
+        $program = Program::factory()->create(['is_active' => true]);
+        $course = Course::factory()->create(['state' => Course::StateActive]);
+        $specification = CourseSpecification::factory()->for($course)->create([
+            'credit_units' => 3,
+            'scheduling_treatment' => CourseSpecification::SchedulingRecurring,
+            'state' => CourseSpecification::StateActive,
+            'allowed_modalities' => [TermOffering::ModalityFaceToFace],
+        ]);
+        $component = CourseComponent::factory()->for($specification)->create([
+            'component_type' => CourseComponent::TypeLecture,
+            'meeting_pattern' => '2x90',
+            'weekly_contact_hours' => 3,
+            'room_type_default' => CourseComponent::RoomTypeLectureRoom,
+        ]);
+        $curriculum = CurriculumVersion::factory()->for($program)->create(['state' => CurriculumVersion::StateActive]);
+        $entry = CurriculumEntry::factory()
+            ->for($curriculum)
+            ->for($specification, 'courseSpecification')
+            ->create([
+                'year_level' => '1',
+                'term_type' => $term->type,
+            ]);
+        $cohort = TermCohort::factory()->for($term)->for($program)->create([
+            'curriculum_version_id' => $curriculum->id,
+            'confirmed_count' => 30,
+            'confirmed_at' => now(),
+        ]);
+        $offering = TermOffering::factory()->for($term)->for($entry, 'curriculumEntry')->create([
+            'modality' => TermOffering::ModalityFaceToFace,
+            'state' => TermOffering::StatePendingScheduling,
+        ]);
+        $section = Section::factory()->for($offering, 'termOffering')->create([
+            'term_calendar_package_id' => $package->id,
+            'course_specification_id' => $specification->id,
+            'state' => Section::StateOpen,
+            'confirmed_at' => now(),
+            'confirmed_by' => $registrar->id,
+        ]);
+        $section->cohorts()->attach($cohort->id, ['expected_count' => 30]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create([
+            'expected_count' => 30,
+            'modality' => TermOffering::ModalityFaceToFace,
+            'state' => SectionDeliveryGroup::StateReady,
+        ]);
+        SchedulingDemand::factory()
+            ->for($offering, 'termOffering')
+            ->for($component, 'courseComponent')
+            ->for($group, 'sectionDeliveryGroup')
+            ->create([
+                'meeting_count' => 2,
+                'required_duration_minutes' => 90,
+                'modality' => TermOffering::ModalityFaceToFace,
+                'validation_state' => SchedulingDemand::ValidationReadyForReview,
+            ]);
+        $faculty = $this->staff(User::StaffRoleFaculty);
+        FacultyQualification::factory()->for($faculty, 'faculty')->for($course)->create(['is_active' => true]);
+        app(RecordFacultyAvailabilityDeclaration::class)->execute(
+            term: $term,
+            faculty: $faculty,
+            actor: $faculty,
+            availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
+        );
+        Room::factory()->create([
+            'is_active' => true,
+            'room_type' => Room::TypeLectureRoom,
+            'capacity' => 45,
+        ]);
+
+        return $term;
     }
 
     private function createRun(User $registrar, array $diagnostics = []): ScheduleGenerationRun

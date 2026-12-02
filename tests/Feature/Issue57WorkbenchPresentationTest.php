@@ -196,7 +196,14 @@ class Issue57WorkbenchPresentationTest extends TestCase
         $component->searchTable('');
         $records = $component->instance()->getTableRecords();
         $this->assertSame($activity->toDateTimeString(), $records->firstWhere('id', $newer->id)->last_activity_at);
+        $tableColumns = collect($component->get('tableColumns'))
+            ->map(fn (array $column): array => ($column['name'] ?? null) === 'last_activity_at'
+                ? [...$column, 'isToggled' => true]
+                : $column)
+            ->all();
         $component->assertCanSeeTableRecords([$older, $newer], inOrder: true)
+            ->set('tableColumns', $tableColumns)
+            ->call('applyTableColumnManager')
             ->sortTable('last_activity_at', 'desc')
             ->assertCanSeeTableRecords([$newer, $older], inOrder: true)
             ->filterTable('activity_at', ['from' => now()->subDay()->toDateTimeString(), 'until' => now()->toDateTimeString()])

@@ -1508,7 +1508,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                         'title' => $plain['title'],
                         'explanation' => $plain['explanation'],
                         'nextStep' => $plain['nextStep'],
-                        'technical' => $exception->getMessage(),
+                        'technical' => null,
                     ];
                     $this->dispatch('open-modal', id: 'timetable-generation-failure');
                 }

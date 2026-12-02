@@ -1075,31 +1075,41 @@ class ReviewCurriculumVersion extends Page
 
     public function importSpreadsheetAction(): Action
     {
-        return CurriculumSpreadsheetWizard::makeCurriculumImportAction(
-            curriculumResolver: fn (): CurriculumVersion => $this->curriculumVersion(),
-            onSkippedCsvGenerated: function (string $path): void {
-                $this->lastSkippedImportCsvPath = $path;
-            },
-            onCompleted: function (): void {
-                $this->flushRenderCache();
-                $this->getRecord()->refresh();
-                $this->syncYearScaffold();
-                $this->resolveInitialActiveYear();
-                $this->cacheSchema('subjectForm', null);
-            },
-        )->url(function (): ?string {
-            try {
+        return Action::make('importSpreadsheet')
+            ->label('Import from spreadsheet')
+            ->icon(Heroicon::OutlinedArrowUpTray)
+            ->color('gray')
+            ->authorize(function (): bool {
+                $user = auth()->user();
                 $curriculum = $this->curriculumVersion();
 
-                return CurriculumVersionResource::getUrl('import', array_filter([
-                    'record' => $curriculum,
-                    'programId' => $this->programId,
-                    'oversightTermId' => $this->oversightTermId,
-                ], fn (mixed $value): bool => $value !== null));
-            } catch (\Throwable) {
-                return null;
-            }
-        });
+                return $user instanceof User
+                    && $curriculum->isEditableDraft()
+                    && $user->can('update', $curriculum)
+                    && $user->can('create', Course::class);
+            })
+            ->visible(function (): bool {
+                $user = auth()->user();
+                $curriculum = $this->curriculumVersion();
+
+                return $user instanceof User
+                    && $curriculum->isEditableDraft()
+                    && $user->can('update', $curriculum)
+                    && $user->can('create', Course::class);
+            })
+            ->url(function (): ?string {
+                try {
+                    $curriculum = $this->curriculumVersion();
+
+                    return CurriculumVersionResource::getUrl('import', array_filter([
+                        'record' => $curriculum,
+                        'programId' => $this->programId,
+                        'oversightTermId' => $this->oversightTermId,
+                    ], fn (mixed $value): bool => $value !== null));
+                } catch (\Throwable) {
+                    return null;
+                }
+            });
     }
 
     public function exportXlsxAction(): Action

@@ -85,13 +85,15 @@ class ListCourses extends ListRecords
 
     public function importSubjectsAction(): Action
     {
-        return CurriculumSpreadsheetWizard::makeCatalogImportAction(
-            onSkippedCsvGenerated: function (string $path): void {
-                $this->lastSkippedImportCsvPath = $path;
-            },
-        )->url(fn (): string => CourseResource::getUrl('import', array_filter([
-            'oversightTermId' => $this->oversightTermId,
-        ], fn (mixed $value): bool => $value !== null)));
+        return Action::make('importSubjects')
+            ->label('Import subjects')
+            ->icon(Heroicon::OutlinedArrowUpTray)
+            ->color('gray')
+            ->authorize(fn (): bool => auth()->user()?->can('create', Course::class) ?? false)
+            ->visible(fn (): bool => auth()->user()?->can('create', Course::class) ?? false)
+            ->url(fn (): string => CourseResource::getUrl('import', array_filter([
+                'oversightTermId' => $this->oversightTermId,
+            ], fn (mixed $value): bool => $value !== null)));
     }
 
     public function exportXlsxAction(): Action

@@ -37,6 +37,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Field;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -553,12 +554,28 @@ final class Issue93TimetablingPerformanceAndClassEditTest extends TestCase
         ]);
 
         // 1. TermClasses cohorts view & recordCohort modal show curriculum name, never raw ULID version_code.
-        Livewire::withQueryParams(['termId' => $term->id, 'classesView' => 'cohorts'])->test(TermClasses::class)
+        $cohortPage = Livewire::withQueryParams(['termId' => $term->id, 'classesView' => 'cohorts'])->test(TermClasses::class)
             ->assertSee('BSIT Curriculum 2026')
             ->assertDontSee($ulidCode)
             ->mountAction('recordCohort')
-            ->assertMountedActionModalSee('BSIT Curriculum 2026')
             ->assertMountedActionModalDontSee($ulidCode);
+
+        $curriculumBatchFieldKey = null;
+        $cohortPage->assertFormFieldExists('curriculum_batch_key', function (Field $field) use (&$curriculumBatchFieldKey): bool {
+            $curriculumBatchFieldKey = $field->getKey();
+
+            return true;
+        });
+
+        $cohortPage->call('callSchemaComponentMethod', $curriculumBatchFieldKey, 'getOptionsForJs');
+        $rawBatchOptions = data_get($cohortPage->effects, 'returns.0', []);
+        $batchOptionLabels = collect($rawBatchOptions)
+            ->flatMap(fn (array $item): array => array_key_exists('options', $item) ? $item['options'] : [$item])
+            ->pluck('label')
+            ->implode("\n");
+
+        $this->assertStringContainsString('BSIT Curriculum 2026', $batchOptionLabels);
+        $this->assertStringNotContainsString($ulidCode, json_encode($rawBatchOptions, JSON_THROW_ON_ERROR));
 
         // 2. TermClasses loadCurriculumSubjects modal hides manual Class reference input and raw ULID version_code.
         Livewire::withQueryParams(['termId' => $term->id])->test(TermClasses::class)

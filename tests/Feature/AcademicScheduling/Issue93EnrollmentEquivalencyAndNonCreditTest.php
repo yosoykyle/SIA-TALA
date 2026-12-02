@@ -46,6 +46,7 @@ use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Field;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -316,11 +317,25 @@ final class Issue93EnrollmentEquivalencyAndNonCreditTest extends TestCase
             'is_current' => true,
         ]);
 
-        Livewire::actingAs($registrar)
+        $adjustment = Livewire::actingAs($registrar)
             ->test(ViewEnrollment::class, ['record' => $case->fresh()->id])
-            ->mountAction('prepareAdjustmentProposal', ['change_type' => 'Add'])
-            ->assertMountedActionModalSee('GE101-SHARED-C3')
-            ->assertMountedActionModalSee('GE101EQ-SHARED-C3');
+            ->mountAction('prepareAdjustmentProposal', ['change_type' => 'Add']);
+
+        $replacementSectionFieldKey = null;
+        $adjustment->assertFormFieldExists('replacement_section_id', function (Field $field) use (&$replacementSectionFieldKey): bool {
+            $replacementSectionFieldKey = $field->getKey();
+
+            return true;
+        });
+
+        $adjustment->call('callSchemaComponentMethod', $replacementSectionFieldKey, 'getOptionsForJs');
+        $adjustmentOptionLabels = collect(data_get($adjustment->effects, 'returns.0', []))
+            ->flatMap(fn (array $item): array => array_key_exists('options', $item) ? $item['options'] : [$item])
+            ->pluck('label')
+            ->implode("\n");
+
+        $this->assertStringContainsString('GE101-SHARED-C3', $adjustmentOptionLabels);
+        $this->assertStringContainsString('GE101EQ-SHARED-C3', $adjustmentOptionLabels);
     }
 
     #[Test]

@@ -21,6 +21,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
 use Filament\Notifications\Notification;
+use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -59,12 +60,14 @@ class LiveDatabaseNotificationsAndBlockedDraftTest extends TestCase
         $freshId = (string) $user->notifications()->where('id', '!=', $olderId)->value('id');
         $this->assertNotSame('', $freshId);
 
-        // Next poll dispatches a native floating toast via Filament's Notifications session pipeline
+        // Next poll pushes a native floating toast via Filament's NotificationMailbox pipeline
         // with a non-UUID id and auto-dismiss duration.
-        $component->call('$refresh')
-            ->assertDispatched('notificationsSent');
+        $component->call('$refresh');
 
-        $claimed = session()->pull('filament.claimed_notifications') ?? [];
+        $mailbox = app(NotificationMailbox::class);
+        $this->assertTrue($mailbox->hasPendingNotifications());
+        $mailbox->flush();
+        $claimed = $mailbox->pull();
         $this->assertCount(1, $claimed);
         $this->assertSame('live-toast-'.$freshId, $claimed[0]['id'] ?? null);
         $this->assertSame('Draft timetable ready for Second Semester', $claimed[0]['title'] ?? null);
@@ -72,7 +75,8 @@ class LiveDatabaseNotificationsAndBlockedDraftTest extends TestCase
 
         // Subsequent poll does NOT duplicate the same toast.
         $component->call('$refresh')
-            ->assertNotDispatched('notificationsSent');
+            ->assertNotNotified();
+        $this->assertFalse($mailbox->hasPendingNotifications());
 
         // Closing the floating toast does NOT delete the database notification from the user's inbox.
         $component->call('removeNotification', 'live-toast-'.$freshId);
