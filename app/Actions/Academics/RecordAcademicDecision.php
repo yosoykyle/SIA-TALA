@@ -6,6 +6,7 @@ use App\Models\AcademicDecision;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -29,6 +30,8 @@ class RecordAcademicDecision
         if (! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff can record an academic decision.');
         }
+
+        SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
 
         if (! array_key_exists($effect, AcademicDecision::effectOptions())) {
             throw new RuntimeException('Select one accepted academic enrollment effect.');
@@ -54,6 +57,7 @@ class RecordAcademicDecision
 
         return DB::transaction(function () use ($student, $term, $effect, $authorityReference, $authorityDate, $reason, $effectiveFrom, $effectiveUntil, $actor, $standing): AcademicDecision {
             $lockedStudent = StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $lockedStudent);
 
             $priorActiveEffects = AcademicDecision::query()
                 ->where('student_profile_id', $student->id)

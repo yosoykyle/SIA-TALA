@@ -32,8 +32,27 @@ class RecordAdmissionOutcome
             $recorded = app(RecordAdmissionDecision::class)->execute($locked, $actor, $decision, $reason,
                 $authorityReference, $applicantExplanation, $expectedCurrentDecisionId, $expectedSubmissionVersionId);
             if ($papersConfirmed && $decision === AdmissionDecision::DecisionAdmitted) {
-                $current = $application->enrollmentClearances()->whereDoesntHave('successor')->first();
-                app(RecordRegistrarEnrollmentClearance::class)->execute($application->fresh(), $actor, 'Cleared', true,
+                $freshApplication = $locked->fresh(['currentSubmissionVersion.requirementSet.requirements']);
+                $checklist = app(AdmissionPaperChecklist::class);
+                $requiredPaperIds = collect($checklist->categories($freshApplication))
+                    ->flatMap(fn (array $category): array => $category['items'])
+                    ->where('required', true)
+                    ->pluck('id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->values()
+                    ->all();
+
+                if ($requiredPaperIds !== []) {
+                    $checklist->recordPassed(
+                        $freshApplication,
+                        $actor,
+                        $requiredPaperIds,
+                        filled($authorityReference) ? trim($authorityReference) : AdmissionPaperChecklist::PassedAuthority,
+                    );
+                }
+
+                $current = $freshApplication->enrollmentClearances()->whereDoesntHave('successor')->first();
+                app(RecordRegistrarEnrollmentClearance::class)->execute($freshApplication->fresh(), $actor, 'Cleared', true,
                     reason: $current !== null ? $reason : null,
                     authorityReference: $authorityReference, expectedCurrentClearanceId: $current?->id,
                     expectedDecisionId: $recorded->id, expectedSubmissionVersionId: $expectedSubmissionVersionId);

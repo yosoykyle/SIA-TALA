@@ -108,15 +108,7 @@ class ViewFeePlan extends ViewRecord
                     && (strtoupper(trim((string) $charge->code)) === 'TUITION' || str_starts_with(strtolower(trim((string) $charge->label)), 'tuition'))
             );
 
-            $firstObligation = $plan->obligations->sortBy('sequence')->first();
-            $requiresZeroAuthority = false;
-            if ($firstObligation instanceof FeePlanObligation) {
-                $requiresZeroAuthority = match ($firstObligation->allocation_mode) {
-                    FeePlanObligation::AllocationPercentage => (float) ($firstObligation->percentage ?? 0) === 0.0,
-                    FeePlanObligation::AllocationBalance => $fixedTotalCents === 0 && $perUnitRateCents === 0,
-                    default => (float) $firstObligation->amount === 0.0,
-                };
-            }
+            $requiresZeroAuthority = app(PublishFeePlan::class)->requiresZeroEnrollmentAuthority($plan);
 
             return [
                 'reviewed_content_fingerprint' => $plan->contentFingerprint(),

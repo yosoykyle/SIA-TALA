@@ -78,8 +78,9 @@ class CreateFeePlanDraft
         bool $publishContext = false,
         ?Term $term = null,
         bool $enforceFutureDueDates = false,
+        ?FeePlan $exemptPastFromPlan = null,
     ): array {
-        $this->validateRows($charges, $obligations, $term, $enforceFutureDueDates);
+        $this->validateRows($charges, $obligations, $term, $enforceFutureDueDates, $exemptPastFromPlan);
 
         $normalizedCharges = [];
         foreach ($charges as $charge) {
@@ -289,8 +290,13 @@ class CreateFeePlanDraft
     }
 
     /** @param list<array<string,mixed>> $charges @param list<array<string,mixed>> $obligations */
-    public function validateRows(array $charges, array $obligations, ?Term $term = null, bool $enforceFutureDueDates = false): void
-    {
+    public function validateRows(
+        array $charges,
+        array $obligations,
+        ?Term $term = null,
+        bool $enforceFutureDueDates = false,
+        ?FeePlan $exemptPastFromPlan = null,
+    ): void {
         foreach (['charges' => $charges, 'obligations' => $obligations] as $key => $rows) {
             if (collect($rows)->map(fn (array $row): string => mb_strtolower(trim((string) ($row['code'] ?? ''))))->duplicates()->isNotEmpty()) {
                 throw ValidationException::withMessages([$key => 'Use a different code for each '.($key === 'charges' ? 'charge' : 'scheduled payment').'.']);
@@ -307,6 +313,9 @@ class CreateFeePlanDraft
 
         $todayUtc = DisplayDate::startOfDisplayDayUtc(DisplayDate::today());
         $termWindow = $term instanceof Term ? self::termDateWindow($term) : null;
+        if ($exemptPastFromPlan instanceof FeePlan) {
+            $exemptPastFromPlan->loadMissing(['obligations', 'supersedes.obligations']);
+        }
         $previous = null;
 
         foreach ($obligations as $obligation) {
@@ -314,7 +323,22 @@ class CreateFeePlanDraft
             if ($dueAt === null) {
                 throw ValidationException::withMessages(['obligations' => 'Enter a valid payment due date and time.']);
             }
-            if ($enforceFutureDueDates && $todayUtc !== null && $dueAt->lessThan($todayUtc)) {
+            $exemptPastRow = false;
+            if ($enforceFutureDueDates && $exemptPastFromPlan instanceof FeePlan && $todayUtc !== null) {
+                $code = trim((string) ($obligation['code'] ?? ''));
+                if ($code !== '') {
+                    $existing = $exemptPastFromPlan->obligations->firstWhere('code', $code)
+                        ?? $exemptPastFromPlan->supersedes?->obligations->firstWhere('code', $code);
+                    if ($existing instanceof FeePlanObligation && $existing->due_at !== null) {
+                        $existingUtc = CarbonImmutable::instance($existing->due_at)->utc();
+                        if ($existingUtc->lessThan($todayUtc)
+                            && $dueAt->format('Y-m-d H:i') === $existingUtc->format('Y-m-d H:i')) {
+                            $exemptPastRow = true;
+                        }
+                    }
+                }
+            }
+            if ($enforceFutureDueDates && ! $exemptPastRow && $todayUtc !== null && $dueAt->lessThan($todayUtc)) {
                 throw ValidationException::withMessages([
                     'obligations' => 'Payment due dates on a new fee plan cannot be in the past (before '.DisplayDate::today()->format('M j, Y').').',
                 ]);

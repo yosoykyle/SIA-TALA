@@ -9,6 +9,7 @@ use App\Models\AssessmentEffectRevalidation;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -24,8 +25,16 @@ class RevalidateAssessmentEffects
             throw new AuthorizationException('Only Accounting staff may reconcile retained financial effects.');
         }
 
+        $termAccount = $assessment->term_account_id !== null
+            ? ($assessment->relationLoaded('termAccount') ? $assessment->termAccount : TermAccount::query()->find($assessment->term_account_id))
+            : null;
+        if ($termAccount instanceof TermAccount) {
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $termAccount);
+        }
+
         return DB::transaction(function () use ($assessment, $actor, $obligationMapping, $authorityReference): AssessmentEffectRevalidation {
             $account = TermAccount::query()->lockForUpdate()->findOrFail($assessment->term_account_id);
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
             $current = Assessment::query()->with('obligations')->lockForUpdate()->findOrFail($assessment->id);
             if ($current->state !== Assessment::StateActive) {
                 throw ValidationException::withMessages(['reconciliation' => 'Reconcile the current assessment with an Accounting decision.']);

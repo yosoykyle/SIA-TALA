@@ -5,6 +5,7 @@ namespace App\Actions\Finance;
 use App\Models\ApprovedCoverage;
 use App\Models\Assessment;
 use App\Models\Payment;
+use App\Models\PaymentAllocation;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 
@@ -15,7 +16,12 @@ class CanonicalFinanceOutputPresenter
     /** @return array<string, mixed> */
     public function statement(Assessment $assessment, User $actor): array
     {
-        $assessment->loadMissing(['termAccount.credentialUser', 'enrollment.studentProfile.program', 'termAccount.term']);
+        $assessment->loadMissing([
+            'termAccount.credentialUser',
+            'termAccount.term',
+            'enrollment.studentProfile.program',
+            'enrollment.admissionApplication.program',
+        ]);
         $isAccounting = $actor->hasRole(User::StaffRoleAccounting);
         abort_unless($assessment->termAccount !== null && ($isAccounting
             || (int) $assessment->termAccount->credential_user_id === (int) $actor->id), 403);
@@ -23,8 +29,15 @@ class CanonicalFinanceOutputPresenter
         $requestedAssessment = $assessment;
         $assessment = $assessment->termAccount->assessments()->with('lines')
             ->find($position['assessment_id']) ?? $requestedAssessment;
-        $assessment->loadMissing('lines');
+        $assessment->loadMissing([
+            'lines',
+            'termAccount.credentialUser',
+            'termAccount.term',
+            'enrollment.studentProfile.program',
+            'enrollment.admissionApplication.program',
+        ]);
         $account = $requestedAssessment->termAccount;
+        $enrollment = $assessment->enrollment ?? $requestedAssessment->enrollment;
         $account->loadMissing(['payments.reversals', 'coverages']);
         $activity = $account->payments->map(fn (Payment $payment): array => [
             'date' => $payment->state === Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at,
@@ -51,9 +64,11 @@ class CanonicalFinanceOutputPresenter
             'has_current_assessment' => $position['assessment_id'] !== null,
             'activity' => $activity,
             'generated_at' => CarbonImmutable::now(config('app.timezone')),
-            'owner' => $assessment->enrollment?->studentProfile?->user?->getFilamentName() ?? $assessment->termAccount->credentialUser?->getFilamentName() ?? 'Student or applicant account',
-            'student_number' => $assessment->enrollment?->studentProfile?->student_number,
-            'program' => $assessment->enrollment?->studentProfile?->program?->code ?? 'Not assigned',
+            'owner' => $enrollment?->studentProfile?->user?->getFilamentName() ?? $assessment->termAccount->credentialUser?->getFilamentName() ?? 'Student or applicant account',
+            'student_number' => $enrollment?->studentProfile?->student_number,
+            'program' => $enrollment?->studentProfile?->program?->code
+                ?? $enrollment?->admissionApplication?->program?->code
+                ?? 'Not assigned',
             'term' => $assessment->termAccount->term->label,
             'position' => $position,
             'authority_reference' => $assessment->authority_reference,
@@ -70,6 +85,9 @@ class CanonicalFinanceOutputPresenter
             'termAccount.credentialUser',
             'termAccount.term',
             'allocations.assessmentObligation',
+            'allocations.assessmentLine',
+            'allocations.paymentScheduleRow',
+            'allocations.priorBalanceLedgerEntry',
             'reversals',
             'paymentEvidenceVersion',
         ]);
@@ -106,10 +124,15 @@ class CanonicalFinanceOutputPresenter
             ])->all(),
             'reversed_total' => $reversed->isNotEmpty() ? number_format($reversedCents / 100, 2, '.', '') : null,
             'net_amount' => $reversed->isNotEmpty() ? number_format(max(0, $paymentCents - $reversedCents) / 100, 2, '.', '') : null,
-            'allocations' => $payment->allocations->map(fn ($allocation): array => [
-                'target' => $allocation->assessmentObligation->label,
-                'amount' => (string) $allocation->amount,
-            ])->all(),
+            'allocations' => $payment->allocations
+                ->sortBy([['sequence', 'asc'], ['id', 'asc']])
+                ->values()
+                ->map(fn (PaymentAllocation $allocation): array => [
+                    'target' => filled($allocation->assessmentObligation?->label)
+                        ? (string) $allocation->assessmentObligation->label
+                        : $allocation->targetLabel(),
+                    'amount' => (string) $allocation->amount,
+                ])->all(),
             'external_reference' => $this->maskedExternalReference($payment->external_check_reference),
             'disclaimer' => 'This acknowledges a verified posting in TALA. It is not an official receipt or tax document.',
         ];

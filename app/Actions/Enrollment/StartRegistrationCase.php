@@ -13,6 +13,7 @@ use App\Models\Term;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -140,8 +141,12 @@ class StartRegistrationCase
             throw new AuthorizationException('Self-service registration may be started only by the owning learner.');
         }
 
-        if (in_array($startMethod, ['RegistrarAssisted', 'LateAuthority'], true) && ! $actorIsRegistrar) {
-            throw new AuthorizationException('Assisted and late registration methods require authorized Registrar staff.');
+        if (in_array($startMethod, ['RegistrarAssisted', 'LateAuthority'], true)) {
+            if (! $actorIsRegistrar) {
+                throw new AuthorizationException('Assisted and late registration methods require authorized Registrar staff.');
+            }
+
+            SeparationOfDuties::authorizeNotSelf($actor, (int) $credentialUser->id);
         }
 
         if ($term->state === Term::StateClosed) {

@@ -83,6 +83,14 @@ class RecordAdmissionDecision
             }
 
             if ($current instanceof AdmissionDecision
+                && ($locked->application_state === AdmissionApplication::StateNotAdmitted
+                    || $current->decision === AdmissionDecision::DecisionNotAdmitted)) {
+                throw ValidationException::withMessages([
+                    'application_state' => 'A NotAdmitted decision is final and cannot be superseded.',
+                ]);
+            }
+
+            if ($current instanceof AdmissionDecision
                 && blank($validated['authority_reference'])) {
                 throw ValidationException::withMessages([
                     'authority_reference' => 'Enter the separate approval reference for a replacement decision.',
@@ -97,12 +105,9 @@ class RecordAdmissionDecision
             }
 
             if ($current instanceof AdmissionDecision
-                && ! in_array($locked->application_state, [
-                    AdmissionApplication::StateAdmitted,
-                    AdmissionApplication::StateNotAdmitted,
-                ], true)) {
+                && $locked->application_state !== AdmissionApplication::StateAdmitted) {
                 throw ValidationException::withMessages([
-                    'application_state' => 'Only a current decided application can receive a superseding decision.',
+                    'application_state' => 'Only a current Admitted application can receive a superseding decision.',
                 ]);
             }
 

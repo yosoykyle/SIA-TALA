@@ -107,24 +107,29 @@ class PublishFeePlan
         }
     }
 
-    private function requiresZeroEnrollmentAuthority(FeePlan $plan): bool
+    public function requiresZeroEnrollmentAuthority(FeePlan $plan): bool
     {
-        $first = $plan->obligations->first();
+        $plan->loadMissing(['charges', 'obligations']);
+        $first = $plan->obligations->sortBy([['sequence', 'asc'], ['id', 'asc']])->first();
         if (! $first instanceof FeePlanObligation) {
             return false;
         }
 
-        if ($first->allocation_mode === FeePlanObligation::AllocationFixed) {
-            return $this->money->toCents($first->amount) === 0;
+        if ($this->calculator->fixedChargesTotalCents($plan->charges) === 0
+            && $this->calculator->perUnitRateTotalCents($plan->charges) === 0) {
+            return true;
         }
 
-        return $this->calculator->fixedChargesTotalCents($plan->charges) === 0
-            && $this->calculator->perUnitRateTotalCents($plan->charges) === 0;
+        return match ($first->allocation_mode ?? FeePlanObligation::AllocationFixed) {
+            FeePlanObligation::AllocationPercentage => (float) ($first->percentage ?? 0) === 0.0,
+            FeePlanObligation::AllocationBalance => false,
+            default => $this->money->toCents((string) $first->amount) === 0,
+        };
     }
 
     private function assertStructure(FeePlan $plan): void
     {
-        $plan->loadMissing(['charges', 'obligations']);
+        $plan->loadMissing(['charges', 'obligations', 'term.academicYear', 'supersedes.obligations']);
         if ($plan->charges->isEmpty() || $plan->obligations->isEmpty()) {
             throw ValidationException::withMessages(['fee_plan' => 'Add charges and dated payments before requesting approval.']);
         }
@@ -136,7 +141,13 @@ class PublishFeePlan
         }
         $chargesArray = $plan->charges->toArray();
         $obligationsArray = $plan->obligations->toArray();
-        $this->draftCreator->validateRows($chargesArray, $obligationsArray);
+        $this->draftCreator->validateRows(
+            $chargesArray,
+            $obligationsArray,
+            term: $plan->term,
+            enforceFutureDueDates: true,
+            exemptPastFromPlan: $plan->supersedes_fee_plan_id !== null ? $plan->supersedes : null,
+        );
         $enrollmentPayments = $plan->obligations->where('required_for_enrollment', true);
         if ($enrollmentPayments->count() !== 1 || $enrollmentPayments->first()->id !== $plan->obligations->first()->id) {
             throw ValidationException::withMessages(['fee_plan' => 'The first payment must be the only enrollment-required payment.']);

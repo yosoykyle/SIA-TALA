@@ -55,7 +55,9 @@ class ReopenRegistrationCase
                 throw ValidationException::withMessages(['case' => 'The Registration Case changed. Refresh before reopening.']);
             }
 
-            if (! in_array($locked->canonical_outcome, Enrollment::reopenableOutcomes(), true)) {
+            if (! in_array($locked->canonical_outcome, Enrollment::reopenableOutcomes(), true)
+                || $locked->withdrawn_at !== null
+                || $locked->status === 'withdrawn') {
                 throw ValidationException::withMessages(['case' => 'Only a cancelled or not-enrolled case may be reopened.']);
             }
 

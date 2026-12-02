@@ -23,7 +23,11 @@ class UpdateFeePlanDraft
         }
 
         return DB::transaction(function () use ($feePlan, $charges, $obligations, $expectedContentFingerprint): FeePlan {
-            $locked = FeePlan::query()->whereKey($feePlan->id)->lockForUpdate()->firstOrFail();
+            $locked = FeePlan::query()
+                ->with(['term.academicYear', 'obligations', 'supersedes.obligations'])
+                ->whereKey($feePlan->id)
+                ->lockForUpdate()
+                ->firstOrFail();
             if ($expectedContentFingerprint !== null && ! hash_equals($expectedContentFingerprint, $locked->contentFingerprint())) {
                 throw ValidationException::withMessages(['fee_plan' => 'This Fee Plan changed after you opened it. Close this form and review the current version before saving.']);
             }
@@ -31,7 +35,13 @@ class UpdateFeePlanDraft
                 throw ValidationException::withMessages(['charges' => 'Only a Draft Fee Plan with at least one charge and one scheduled payment may be edited.']);
             }
 
-            $normalized = $this->draftCreator->normalizeAndValidate($charges, $obligations);
+            $normalized = $this->draftCreator->normalizeAndValidate(
+                $charges,
+                $obligations,
+                term: $locked->term,
+                enforceFutureDueDates: true,
+                exemptPastFromPlan: $locked->supersedes_fee_plan_id !== null ? $locked : null,
+            );
 
             $locked->charges()->delete();
             $locked->obligations()->delete();

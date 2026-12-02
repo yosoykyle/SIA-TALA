@@ -461,11 +461,9 @@ class UserInfolist
     {
         return match ($record->status) {
             User::StatusInvitationPending => 'Waiting for the staff member to accept the invitation link. Resend the invitation if the previous link expired.',
-            User::StatusVerificationRequired => $record->isStaffCapable() && blank($record->two_factor_confirmed_at)
-                ? 'Staff member must complete authenticator MFA setup on next sign-in.'
-                : 'Waiting for the account owner to verify their email address.',
+            User::StatusVerificationRequired => 'Waiting for the account owner to verify their email address.',
             User::StatusDisabled => 'Sign-in is blocked across all workspaces. Reactivate with documented approval when access should resume.',
-            User::StatusActive => $record->isStaffCapable() && blank($record->two_factor_confirmed_at)
+            User::StatusActive => $record->isStaffCapable() && (blank($record->two_factor_confirmed_at) || $record->two_factor_recovery_codes_acknowledged_at === null)
                 ? 'Active account. Staff member will be prompted to enroll authenticator MFA.'
                 : 'Active and ready for normal sign-in.',
             default => 'Review account status and assigned workspaces before taking action.',

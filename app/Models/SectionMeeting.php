@@ -12,6 +12,8 @@ class SectionMeeting extends Model
 
     public const StateCancelled = 'cancelled';
 
+    public const StateSuperseded = 'superseded';
+
     /**
      * @var list<string>
      */

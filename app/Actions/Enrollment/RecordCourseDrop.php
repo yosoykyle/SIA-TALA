@@ -8,13 +8,17 @@ use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Models\CorVersion;
 use App\Models\CourseDropRecord;
 use App\Models\CourseEnrollment;
+use App\Models\CourseRequirement;
 use App\Models\Enrollment;
+use App\Models\PriorAcademicCredit;
 use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationLateAuthority;
+use App\Models\StudentProfile;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -24,6 +28,7 @@ class RecordCourseDrop
         private readonly CalendarPhaseGateService $calendar,
         private readonly RegistrationNotificationLedger $notifications,
         private readonly SynchronizeOfficialGradeRoster $rosters,
+        private readonly RegistrationAcademicEligibilityQuery $eligibility,
     ) {}
 
     public function execute(
@@ -42,7 +47,7 @@ class RecordCourseDrop
         SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
 
         $drop = DB::transaction(function () use ($enrollment, $course, $actor, $reason, $authorityReference, $lateAuthority): CourseDropRecord {
-            $lockedEnrollment = Enrollment::query()->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
+            $lockedEnrollment = Enrollment::query()->with('studentProfile')->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
             SeparationOfDuties::authorizeNotSelfEnrollment($actor, $lockedEnrollment);
             $lockedCourse = CourseEnrollment::query()->whereKey($course->id)->lockForUpdate()->firstOrFail();
             $currentCor = CorVersion::query()->whereKey($lockedEnrollment->current_cor_version_id)->lockForUpdate()->first();
@@ -74,18 +79,24 @@ class RecordCourseDrop
                 throw ValidationException::withMessages(['late_authority' => 'The late approval is not yet effective, already used, or does not match this subject drop.']);
             }
 
-            if (CourseEnrollment::query()
+            $remainingActiveCourses = CourseEnrollment::query()
+                ->with('termOffering.curriculumEntry.courseSpecification')
                 ->where('enrollment_id', $lockedEnrollment->id)
                 ->where('is_current', true)
                 ->where('status', CourseEnrollment::StatusActive)
+                ->whereKeyNot($lockedCourse->id)
                 ->lockForUpdate()
-                ->count() <= 1) {
+                ->get();
+
+            if ($lockedCourse->status !== CourseEnrollment::StatusActive || $remainingActiveCourses->isEmpty()) {
                 throw ValidationException::withMessages(['drop' => 'Dropping the final active course requires a full program withdrawal rather than a Course Drop.']);
             }
 
             if ($lockedCourse->gradeRosterRow()->whereNotNull('released_at')->exists()) {
                 throw ValidationException::withMessages(['drop' => 'A released academic result requires the controlled academic-record correction workflow before Course Drop.']);
             }
+
+            $this->assertRemainingCorequisitesSatisfied($lockedEnrollment, $remainingActiveCourses);
 
             $lockedCourse->update(['is_current' => false, 'status' => CourseEnrollment::StatusDropped, 'effective_until' => now(), 'dropped_at' => now(), 'status_reason' => $reason]);
             $lockedEnrollment->termAccount()->update(['state' => TermAccount::StateOpen]);
@@ -141,5 +152,74 @@ class RecordCourseDrop
         $this->notifications->recordCourseDrop($drop);
 
         return $drop;
+    }
+
+    /** @param Collection<int, CourseEnrollment> $remainingActiveCourses */
+    private function assertRemainingCorequisitesSatisfied(Enrollment $enrollment, Collection $remainingActiveCourses): void
+    {
+        $remainingSpecificationIds = $remainingActiveCourses
+            ->pluck('termOffering.curriculumEntry.course_specification_id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        if ($remainingSpecificationIds->isEmpty()) {
+            return;
+        }
+
+        $requirements = CourseRequirement::query()
+            ->with('relatedCourse')
+            ->whereIn('course_specification_id', $remainingSpecificationIds)
+            ->where('state', CourseRequirement::StateActive)
+            ->where('rule_type', CourseRequirement::TypeCorequisite)
+            ->get()
+            ->groupBy(fn (CourseRequirement $requirement): string => $requirement->course_specification_id.':'.$requirement->group_key);
+
+        if ($requirements->isEmpty()) {
+            return;
+        }
+
+        $remainingCourseIds = $remainingActiveCourses
+            ->pluck('termOffering.curriculumEntry.courseSpecification.course_id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        $satisfiedCourseIds = collect();
+        $profile = $enrollment->studentProfile;
+
+        if ($profile instanceof StudentProfile) {
+            $priorPassedCourseIds = PriorAcademicCredit::query()
+                ->active()
+                ->where('student_profile_id', $profile->id)
+                ->with('courseSpecification')
+                ->get()
+                ->filter(fn (PriorAcademicCredit $credit): bool => $credit->isPassing())
+                ->pluck('courseSpecification.course_id')
+                ->filter()
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values();
+
+            $satisfiedCourseIds = $this->eligibility->satisfiedCourseIds($profile)
+                ->merge($this->eligibility->expandWithEquivalentCourseIds($priorPassedCourseIds))
+                ->unique()
+                ->values();
+        }
+
+        foreach ($requirements as $alternatives) {
+            $passes = $alternatives->contains(fn (CourseRequirement $requirement): bool => $remainingCourseIds->contains((int) $requirement->related_course_id)
+                || $satisfiedCourseIds->contains((int) $requirement->related_course_id));
+
+            if (! $passes) {
+                $codes = $alternatives->pluck('relatedCourse.code')->filter()->implode(' or ');
+
+                throw ValidationException::withMessages([
+                    'drop' => 'Dropping this subject would leave a remaining active subject missing its required corequisite'.($codes !== '' ? ": {$codes}" : '').'.',
+                ]);
+            }
+        }
     }
 }

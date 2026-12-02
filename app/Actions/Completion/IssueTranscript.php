@@ -8,6 +8,7 @@ use App\Models\TranscriptIssuanceEvent;
 use App\Models\TranscriptRequest;
 use App\Models\TranscriptSnapshot;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -30,12 +31,18 @@ class IssueTranscript
             throw new AuthorizationException('Only Registrar staff may issue the official TOR.');
         }
 
+        $request->loadMissing('studentProfile');
+        if ($request->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $request->studentProfile);
+        }
+
         return DB::transaction(function () use ($request, $actor, $authorityReference, $previewConfirmation): TranscriptSnapshot {
             $locked = TranscriptRequest::query()
                 ->with(['snapshots.events', 'events'])
                 ->lockForUpdate()
                 ->findOrFail($request->id);
-            StudentProfile::query()->lockForUpdate()->findOrFail($locked->student_profile_id);
+            $studentProfile = StudentProfile::query()->lockForUpdate()->findOrFail($locked->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $studentProfile);
             $confirmation = $previewConfirmation
                 ?? $this->confirmations->latestFor($actor, $locked, TranscriptPreviewConfirmation::OperationIssue);
             if (! is_string($confirmation)) {

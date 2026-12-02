@@ -101,7 +101,7 @@ class StaffInvitationActivationJourneyTest extends TestCase
         $activated = $service->activate($second->invitation, $second->plainTextToken, 'a secure password 2026', now());
         $this->assertTrue(Hash::check('a secure password 2026', (string) $activated->password));
         $this->assertNotNull($activated->email_verified_at);
-        $this->assertSame(User::StatusVerificationRequired, $activated->status);
+        $this->assertSame(User::StatusActive, $activated->status);
         $this->assertTrue($activated->hasAssignedRole(User::StaffRoleFaculty));
         $this->assertNotNull($second->invitation->fresh()->accepted_at);
 
@@ -177,7 +177,7 @@ class StaffInvitationActivationJourneyTest extends TestCase
         $user = $result->invitation->user->fresh();
         $this->assertAuthenticatedAs($user);
         $this->assertTrue(Hash::check('a secure staff passphrase 2026', (string) $user->password));
-        $this->assertSame(User::StatusVerificationRequired, $user->status);
+        $this->assertSame(User::StatusActive, $user->status);
         $this->assertTrue($user->hasAssignedRole(User::StaffRoleFaculty));
         $this->assertSame(User::StaffRoleFaculty, session(WorkspaceContextResolver::SessionKey));
         $this->assertNotNull($result->invitation->fresh()->accepted_at);

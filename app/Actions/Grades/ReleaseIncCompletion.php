@@ -3,13 +3,17 @@
 namespace App\Actions\Grades;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Completion\CompletionReadinessProjection;
+use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
 use App\Models\IncDeadlineAmendment;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -20,6 +24,7 @@ class ReleaseIncCompletion
         private readonly IncDeadlineService $deadlines,
         private readonly OpenRegistrationImpactReviewsForGradeOutcome $impactReviews,
         private readonly AcademicRecordNotificationService $notifications,
+        private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
         private readonly CompletionReadinessProjection $completionReadiness,
     ) {}
 
@@ -29,8 +34,23 @@ class ReleaseIncCompletion
             throw new AuthorizationException('Only Registrar staff can release an INC completion.');
         }
 
-        return DB::transaction(function () use ($submission, $registrar): GradeOutcomeEvent {
-            $submission = IncCompletionSubmission::query()->with('incompleteEvent.row')->lockForUpdate()->findOrFail($submission->id);
+        $submission->loadMissing([
+            'incompleteEvent.row.roster.teachingAssignment',
+            'incompleteEvent.row.courseEnrollment.enrollment.studentProfile',
+        ]);
+
+        if ($submission->incompleteEvent?->row instanceof GradeRosterRow) {
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $submission->incompleteEvent->row);
+        }
+
+        $event = DB::transaction(function () use ($submission, $registrar): GradeOutcomeEvent {
+            $submission = IncCompletionSubmission::query()
+                ->with([
+                    'incompleteEvent.row.roster.teachingAssignment',
+                    'incompleteEvent.row.courseEnrollment.enrollment.studentProfile',
+                ])
+                ->lockForUpdate()
+                ->findOrFail($submission->id);
 
             if ($submission->state === IncCompletionSubmission::StateReleased && $submission->released_event_id !== null) {
                 return GradeOutcomeEvent::query()->findOrFail($submission->released_event_id);
@@ -41,7 +61,11 @@ class ReleaseIncCompletion
             }
 
             $incomplete = $submission->incompleteEvent;
-            $row = GradeRosterRow::query()->lockForUpdate()->findOrFail($incomplete->grade_roster_row_id);
+            $row = GradeRosterRow::query()
+                ->with(['roster.teachingAssignment', 'courseEnrollment.enrollment.studentProfile'])
+                ->lockForUpdate()
+                ->findOrFail($incomplete->grade_roster_row_id);
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $row);
             $controllingResult = GradeOutcomeEvent::query()
                 ->where('grade_roster_row_id', $row->id)
                 ->latest('id')
@@ -93,10 +117,20 @@ class ReleaseIncCompletion
             $this->notifications->recordAfterCommit($event, 'An INC completion result');
             $student = $row->courseEnrollment?->enrollment?->studentProfile;
             if ($student !== null) {
+                $this->transcriptSupersession->execute(
+                    $student,
+                    $registrar,
+                    '',
+                    filled($submission->completion_note) ? (string) $submission->completion_note : 'INC completion released',
+                );
                 $this->completionReadiness->persist($student, $registrar);
             }
 
             return $event;
         }, attempts: 3);
+
+        Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
+
+        return $event;
     }
 }

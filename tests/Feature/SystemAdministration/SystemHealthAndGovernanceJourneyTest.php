@@ -1643,7 +1643,9 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
         $response->sendContent();
         $csv = (string) ob_get_clean();
 
-        $lines = preg_split('/\r\n|\n|\r/', trim($csv)) ?: [];
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csv);
+        $this->assertStringContainsString("\r\n", $csv);
+        $lines = explode("\r\n", trim(substr($csv, 3)));
         $this->assertSame(
             ['Timestamp', 'Category', 'Event', 'Actor', 'Actor role', 'Affected record', 'Activity summary', 'Reference ID'],
             str_getcsv((string) ($lines[0] ?? ''), ',', '"', '\\'),

@@ -1807,14 +1807,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                             }
                         }
 
-                        ScheduleGenerationRun::query()
-                            ->where('term_id', $term->id)
-                            ->whereIn('status', [
-                                ScheduleGenerationRun::StatusQueued,
-                                ScheduleGenerationRun::StatusDispatching,
-                                ScheduleGenerationRun::StatusUnderReview,
-                            ])
-                            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+                        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                         return app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
                     }, attempts: 5);
@@ -1902,14 +1895,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                                 ->delete();
                         }
 
-                        ScheduleGenerationRun::query()
-                            ->where('term_id', $term->id)
-                            ->whereIn('status', [
-                                ScheduleGenerationRun::StatusQueued,
-                                ScheduleGenerationRun::StatusDispatching,
-                                ScheduleGenerationRun::StatusUnderReview,
-                            ])
-                            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+                        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                         activity()
                             ->causedBy($actor)
@@ -2059,14 +2045,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                                 ->delete();
                         }
 
-                        ScheduleGenerationRun::query()
-                            ->where('term_id', $term->id)
-                            ->whereIn('status', [
-                                ScheduleGenerationRun::StatusQueued,
-                                ScheduleGenerationRun::StatusDispatching,
-                                ScheduleGenerationRun::StatusUnderReview,
-                            ])
-                            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+                        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                         activity()
                             ->causedBy($actor)
@@ -2594,14 +2573,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                                 }
                             }
 
-                            ScheduleGenerationRun::query()
-                                ->where('term_id', $term->id)
-                                ->whereIn('status', [
-                                    ScheduleGenerationRun::StatusQueued,
-                                    ScheduleGenerationRun::StatusDispatching,
-                                    ScheduleGenerationRun::StatusUnderReview,
-                                ])
-                                ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+                            ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                             if (TermCalendarPackage::query()->where('term_id', $term->id)->where('state', TermCalendarPackage::StateActive)->exists()) {
                                 app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
@@ -2754,14 +2726,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                             $removedDraftClassesCount++;
                         }
 
-                        ScheduleGenerationRun::query()
-                            ->where('term_id', $term->id)
-                            ->whereIn('status', [
-                                ScheduleGenerationRun::StatusQueued,
-                                ScheduleGenerationRun::StatusDispatching,
-                                ScheduleGenerationRun::StatusUnderReview,
-                            ])
-                            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+                        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                         $reference = $locked->reference;
                         $id = $locked->id;
@@ -3005,14 +2970,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
 
         $section->save();
 
-        ScheduleGenerationRun::query()
-            ->where('term_id', $term->id)
-            ->whereIn('status', [
-                ScheduleGenerationRun::StatusQueued,
-                ScheduleGenerationRun::StatusDispatching,
-                ScheduleGenerationRun::StatusUnderReview,
-            ])
-            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
         $activeComponentIds = $latestActiveSpec?->components?->modelKeys()
             ?? $scopedEntry?->courseSpecification?->components?->modelKeys()

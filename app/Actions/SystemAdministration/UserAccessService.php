@@ -86,12 +86,10 @@ class UserAccessService
                 ->whereNull('accepted_at')
                 ->whereNull('superseded_by_id')
                 ->exists();
-            $needsStaffMfaSetup = $locked->isStaffCapable()
-                && (blank($locked->getAppAuthenticationSecret()) || $locked->two_factor_recovery_codes_acknowledged_at === null);
 
             $restoredStatus = match (true) {
                 $locked->password === null && $hasPendingInvitation => User::StatusInvitationPending,
-                $needsStaffMfaSetup => User::StatusVerificationRequired,
+                $locked->email_verified_at === null => User::StatusVerificationRequired,
                 default => User::StatusActive,
             };
 
@@ -161,7 +159,7 @@ class UserAccessService
 
             $locked->syncRoles([...$learnerRoles, ...$roles]);
 
-            if ($roles === [] && $locked->status === User::StatusVerificationRequired) {
+            if ($roles === [] && $locked->status === User::StatusVerificationRequired && $locked->email_verified_at !== null) {
                 $locked->forceFill(['status' => User::StatusActive])->save();
             }
 

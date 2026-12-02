@@ -73,11 +73,7 @@ class ListUsers extends ListRecords
         }
 
         return match ($this->normalizedQueue()) {
-            'attention' => $query->whereIn('status', [
-                User::StatusInvitationPending,
-                User::StatusVerificationRequired,
-                User::StatusDisabled,
-            ]),
+            'attention' => $query->needsAttention(),
             'staff' => $query->whereHas('roles', fn (Builder $roles): Builder => $roles->whereIn('name', User::staffRoleNames())),
             'multi-role' => $query->has('roles', '>', 1),
             'learners' => $query->whereHas('roles', fn (Builder $roles): Builder => $roles->whereIn('name', ['student', 'applicant'])),

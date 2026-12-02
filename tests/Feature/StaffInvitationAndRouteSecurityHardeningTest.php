@@ -371,7 +371,7 @@ class StaffInvitationAndRouteSecurityHardeningTest extends TestCase
         $this->assertTrue(Hash::check($existingPassword, (string) $student->password));
         $this->assertTrue($student->hasAssignedRole(User::StaffRoleFaculty));
         $this->assertTrue($student->hasAssignedRole('student'));
-        $this->assertSame(User::StatusVerificationRequired, $student->status);
+        $this->assertSame(User::StatusActive, $student->status);
         $this->assertNotNull($result->invitation->fresh()->accepted_at);
     }
 
@@ -449,12 +449,19 @@ class StaffInvitationAndRouteSecurityHardeningTest extends TestCase
         $reactivatedPending = $accessService->reactivate($admin, $pendingUser->fresh(), 'Resuming pending staff onboarding.');
         $this->assertSame(User::StatusInvitationPending, $reactivatedPending->status);
 
-        // 2. Staff without confirmed MFA -> StatusVerificationRequired
-        $noMfaStaff = User::factory()->create(['status' => User::StatusVerificationRequired]);
+        // 2. Verified Staff without confirmed MFA -> StatusActive (MFA remains gated by EnsureStaffMfaIsEnabled)
+        $noMfaStaff = User::factory()->create(['status' => User::StatusActive]);
         $noMfaStaff->assignRole(User::StaffRoleFaculty);
         $accessService->disable($admin, $noMfaStaff, 'Temporarily disabling before MFA enrollment.');
         $reactivatedNoMfa = $accessService->reactivate($admin, $noMfaStaff->fresh(), 'Restoring access for MFA enrollment.');
-        $this->assertSame(User::StatusVerificationRequired, $reactivatedNoMfa->status);
+        $this->assertSame(User::StatusActive, $reactivatedNoMfa->status);
+
+        // 2b. Unverified email account -> StatusVerificationRequired
+        $unverifiedApplicant = User::factory()->unverified()->create(['status' => User::StatusVerificationRequired]);
+        $unverifiedApplicant->assignRole('applicant');
+        $accessService->disable($admin, $unverifiedApplicant, 'Temporarily disabling unverified applicant account.');
+        $reactivatedUnverified = $accessService->reactivate($admin, $unverifiedApplicant->fresh(), 'Restoring unverified applicant account.');
+        $this->assertSame(User::StatusVerificationRequired, $reactivatedUnverified->status);
 
         // 3. MFA-enrolled staff -> StatusActive
         $mfaStaff = User::factory()->create(['status' => User::StatusActive]);

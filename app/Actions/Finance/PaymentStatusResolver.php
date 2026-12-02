@@ -129,7 +129,7 @@ class PaymentStatusResolver
     {
         return match ($status) {
             self::StatusFullPaid => 'success',
-            self::StatusInstallment, self::StatusPaymentPending => 'info',
+            self::StatusInstallment => 'info',
             self::StatusUnpaid, self::StatusPaymentUnderReview => 'warning',
             self::StatusPaymentRejected => 'danger',
             self::StatusPartiallyPaid => 'warning',

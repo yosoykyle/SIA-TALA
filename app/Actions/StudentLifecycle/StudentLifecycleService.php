@@ -6,6 +6,7 @@ use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
 use App\Models\AcademicDecision;
 use App\Models\CalendarEvent;
@@ -25,6 +26,7 @@ use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -39,6 +41,7 @@ class StudentLifecycleService
         private readonly AcademicRecordNotificationService $notifications,
         private readonly OfficialCourseResultProjection $results,
         private readonly CalendarPhaseGateService $calendar,
+        private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
     ) {}
 
     /** @param array<string,mixed> $data @return array<string,mixed> */
@@ -138,8 +141,9 @@ class StudentLifecycleService
     {
         $this->authorizeRegistrar($actor);
 
-        return DB::transaction(function () use ($data, $actor, $suppressNotification): StudentLifecycleChange {
+        $recorded = DB::transaction(function () use ($data, $actor, $suppressNotification): StudentLifecycleChange {
             $student = StudentProfile::query()->lockForUpdate()->findOrFail((int) ($data['student_profile_id'] ?? 0));
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
             $term = Term::query()->lockForUpdate()->findOrFail((int) ($data['term_id'] ?? 0));
             $type = (string) ($data['type'] ?? '');
             $enrollment = $type === StudentLifecycleChange::TypeProgramShift
@@ -205,11 +209,21 @@ class StudentLifecycleService
 
             return $change->refresh();
         }, attempts: 3);
+
+        if ($recorded->state === StudentLifecycleChange::StateApplied) {
+            Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
+        }
+
+        return $recorded;
     }
 
     public function applyProgramShift(StudentLifecycleChange $change, User $actor): StudentLifecycleChange
     {
         $this->authorizeRegistrar($actor);
+        $change->loadMissing('studentProfile');
+        if ($change->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $change->studentProfile);
+        }
 
         return DB::transaction(function () use ($change, $actor): StudentLifecycleChange {
             $locked = StudentLifecycleChange::query()->lockForUpdate()->findOrFail($change->id);
@@ -253,6 +267,7 @@ class StudentLifecycleService
                 }
             }
             $student = StudentProfile::query()->lockForUpdate()->findOrFail($locked->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
             if ($student->blocksEnrollmentByLifecycle()) {
                 throw new StudentLifecycleRuleViolation('Student lifecycle status does not allow a Program Shift.');
             }
@@ -302,9 +317,16 @@ class StudentLifecycleService
     public function cancelProgramShift(StudentLifecycleChange $change, User $actor): StudentLifecycleChange
     {
         $this->authorizeRegistrar($actor);
+        $change->loadMissing('studentProfile');
+        if ($change->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $change->studentProfile);
+        }
 
         return DB::transaction(function () use ($change, $actor): StudentLifecycleChange {
-            $locked = StudentLifecycleChange::query()->lockForUpdate()->findOrFail($change->id);
+            $locked = StudentLifecycleChange::query()->with('studentProfile')->lockForUpdate()->findOrFail($change->id);
+            if ($locked->studentProfile instanceof StudentProfile) {
+                SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $locked->studentProfile);
+            }
             if ($locked->state === StudentLifecycleChange::StateCancelled) {
                 return $locked;
             }
@@ -325,8 +347,12 @@ class StudentLifecycleService
             return $this->applyProgramShift($change, $actor);
         }
         $this->authorizeRegistrar($actor);
+        $change->loadMissing('studentProfile');
+        if ($change->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $change->studentProfile);
+        }
 
-        return DB::transaction(function () use ($change, $actor): StudentLifecycleChange {
+        $applied = DB::transaction(function () use ($change, $actor): StudentLifecycleChange {
             $locked = StudentLifecycleChange::query()->lockForUpdate()->findOrFail($change->id);
             if ($locked->state === StudentLifecycleChange::StateApplied) {
                 return $locked;
@@ -335,6 +361,7 @@ class StudentLifecycleService
                 throw new StudentLifecycleRuleViolation('Only an approval awaiting application may be applied.');
             }
             $student = StudentProfile::query()->lockForUpdate()->findOrFail($locked->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
             if ($locked->isFutureDated()) {
                 throw new StudentLifecycleRuleViolation('This change cannot be applied before its effective date and term.');
             }
@@ -352,6 +379,10 @@ class StudentLifecycleService
 
             return $locked->refresh();
         }, attempts: 3);
+
+        Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
+
+        return $applied;
     }
 
     public function cancel(StudentLifecycleChange $change, User $actor): StudentLifecycleChange
@@ -360,9 +391,16 @@ class StudentLifecycleService
             return $this->cancelProgramShift($change, $actor);
         }
         $this->authorizeRegistrar($actor);
+        $change->loadMissing('studentProfile');
+        if ($change->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $change->studentProfile);
+        }
 
         return DB::transaction(function () use ($change, $actor): StudentLifecycleChange {
-            $locked = StudentLifecycleChange::query()->lockForUpdate()->findOrFail($change->id);
+            $locked = StudentLifecycleChange::query()->with('studentProfile')->lockForUpdate()->findOrFail($change->id);
+            if ($locked->studentProfile instanceof StudentProfile) {
+                SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $locked->studentProfile);
+            }
             if ($locked->state === StudentLifecycleChange::StateCancelled) {
                 return $locked;
             }
@@ -624,7 +662,12 @@ class StudentLifecycleService
         }
 
         if (in_array($type, [StudentLifecycleChange::TypeWithdrawal, StudentLifecycleChange::TypeLeaveOfAbsence, StudentLifecycleChange::TypeTransferOut], true)) {
-            $enrollment?->update(['status' => 'withdrawn', 'withdrawn_at' => now(), 'status_reason' => $change->reason]);
+            $enrollment?->update([
+                'canonical_outcome' => Enrollment::OutcomeNotEnrolled,
+                'status' => 'withdrawn',
+                'withdrawn_at' => now(),
+                'status_reason' => $change->reason,
+            ]);
             $student->update(['lifecycle_status' => $this->profileStatusAfter($type, $student)]);
         }
     }
@@ -639,6 +682,7 @@ class StudentLifecycleService
         $status = $change->type === StudentLifecycleChange::TypeSubjectDrop ? CourseEnrollment::StatusDropped : CourseEnrollment::StatusWithdrawn;
         $course->update([
             'status' => $status,
+            'is_current' => false,
             $status === CourseEnrollment::StatusDropped ? 'dropped_at' : 'withdrawn_at' => now(),
             'status_reason' => $change->reason,
         ]);
@@ -657,6 +701,13 @@ class StudentLifecycleService
                 'recorded_by' => $actor->id, 'released_at' => now(),
                 'source_key' => "lifecycle-change:{$change->id}:course-enrollment:{$course->id}",
             ]);
+
+            $course->loadMissing('enrollment.studentProfile');
+            $change->loadMissing('studentProfile');
+            $student = $course->enrollment?->studentProfile ?? $change->studentProfile;
+            if ($student instanceof StudentProfile) {
+                $this->transcriptSupersession->execute($student, $actor, $change->authority, $change->reason);
+            }
         }
     }
 

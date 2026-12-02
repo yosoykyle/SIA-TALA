@@ -7,6 +7,7 @@ use App\Models\GradeRoster;
 use App\Models\GradeRosterReturnedRow;
 use App\Models\GradeRosterVersion;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -25,6 +26,8 @@ class ReturnGradeRoster
             throw new AuthorizationException('Only Registrar staff can return grade rosters.');
         }
 
+        SeparationOfDuties::authorizeNotSelfGradeRoster($actor, $roster);
+
         $reason = trim($reason);
 
         if (mb_strlen($reason) < 10 || mb_strlen($reason) > 1000) {
@@ -34,6 +37,8 @@ class ReturnGradeRoster
         return DB::transaction(function () use ($roster, $actor, $reason, $rowIds, $expectedVersion): GradeRoster {
             $locked = GradeRoster::query()->with(['rows' => fn ($query) => $query->where('is_current_membership', true)])
                 ->lockForUpdate()->findOrFail($roster->id);
+
+            SeparationOfDuties::authorizeNotSelfGradeRoster($actor, $locked);
 
             $this->sources->assertExpectedVersion($locked, $expectedVersion);
 

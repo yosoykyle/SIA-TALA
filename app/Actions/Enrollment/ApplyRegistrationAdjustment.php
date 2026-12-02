@@ -23,6 +23,7 @@ use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,9 @@ class ApplyRegistrationAdjustment
             || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only authorized Registrar staff may apply an enrollment adjustment.');
         }
+
+        SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
+
         if (! in_array($financialEffect, ['Increase', RegistrationAdjustmentFinanceConfirmation::EffectNoAdditionalCost], true)) {
             throw ValidationException::withMessages(['financial_effect' => 'Record the approved financial-effect classification.']);
         }
@@ -63,6 +67,8 @@ class ApplyRegistrationAdjustment
                 ->whereKey($enrollment->id)
                 ->lockForUpdate()
                 ->firstOrFail();
+
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $locked);
             $proposal = RegistrationProposalVersion::query()
                 ->with(['items.termOffering.curriculumEntry.courseSpecification.course', 'confirmation'])
                 ->whereKey($adjustmentProposal->id)
@@ -310,6 +316,20 @@ class ApplyRegistrationAdjustment
             $snapshot['courses'] = $beforeCourse instanceof CourseEnrollment
                 ? $courses->map(fn (array $row): array => (int) $row['course_enrollment_id'] === (int) $beforeCourse->id ? $replacementSnapshot : $row)->values()->all()
                 : $courses->push($replacementSnapshot)->values()->all();
+            $representedCurriculumLevels = $currentCourses
+                ->toBase()
+                ->reject(fn (CourseEnrollment $course): bool => $beforeCourse instanceof CourseEnrollment && $course->is($beforeCourse))
+                ->map(fn (CourseEnrollment $course): ?string => $course->termOffering?->curriculumEntry?->year_level)
+                ->push($replacement->termOffering->curriculumEntry?->year_level)
+                ->filter(fn (?string $level): bool => filled($level))
+                ->unique()
+                ->values()
+                ->all();
+            $snapshot['represented_curriculum_levels'] = $representedCurriculumLevels !== []
+                ? $representedCurriculumLevels
+                : array_values(array_filter([
+                    data_get($proposal->source_snapshot, 'unit_load.year_level'),
+                ]));
             $snapshot['change'] = ['type' => $change['type'], 'record_id' => $adjustment->id, 'financial_effect' => $financialEffect, 'details' => $changeSnapshot];
             $assessmentId = $successorAssessment instanceof Assessment ? $successorAssessment->id : $currentCor->assessment_id;
             $snapshot['assessment_id'] = $assessmentId;

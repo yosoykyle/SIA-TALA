@@ -4,9 +4,11 @@ namespace App\Actions\Grades;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Models\GradeOutcomeEvent;
+use App\Models\GradeRosterRow;
 use App\Models\IncDeadlineAmendment;
 use App\Models\User;
 use App\Support\DisplayDate;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -32,6 +34,11 @@ class AmendIncDeadline
             throw new AuthorizationException('Only Registrar staff can amend an INC deadline.');
         }
 
+        $incomplete->loadMissing('row.courseEnrollment.enrollment.studentProfile');
+        if ($incomplete->row instanceof GradeRosterRow) {
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $incomplete->row);
+        }
+
         if (blank(trim($reason))) {
             throw new RuntimeException('A reason for changing the INC deadline is required.');
         }
@@ -41,7 +48,13 @@ class AmendIncDeadline
         }
 
         return DB::transaction(function () use ($incomplete, $newDeadline, $reason, $registrar, $expectedDeadline, $expectedIncEventId, $expectedAmendmentId): IncDeadlineAmendment {
-            $incomplete = GradeOutcomeEvent::query()->lockForUpdate()->findOrFail($incomplete->id);
+            $incomplete = GradeOutcomeEvent::query()
+                ->with('row.courseEnrollment.enrollment.studentProfile')
+                ->lockForUpdate()
+                ->findOrFail($incomplete->id);
+            if ($incomplete->row instanceof GradeRosterRow) {
+                SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $incomplete->row);
+            }
 
             $currentAmendmentId = IncDeadlineAmendment::query()
                 ->where('grade_outcome_event_id', $incomplete->id)

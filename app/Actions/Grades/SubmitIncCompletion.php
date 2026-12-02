@@ -4,9 +4,11 @@ namespace App\Actions\Grades;
 
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\GradeOutcomeEvent;
+use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
 use App\Models\IncDeadlineAmendment;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -16,8 +18,19 @@ class SubmitIncCompletion
 
     public function execute(GradeOutcomeEvent $incomplete, string $result, string $note, User $faculty): IncCompletionSubmission
     {
+        $incomplete->loadMissing('row.courseEnrollment.enrollment.studentProfile');
+        if ($incomplete->row instanceof GradeRosterRow) {
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($faculty, $incomplete->row);
+        }
+
         return DB::transaction(function () use ($incomplete, $result, $note, $faculty): IncCompletionSubmission {
-            $incomplete = GradeOutcomeEvent::query()->with('row.roster.teachingAssignment')->lockForUpdate()->findOrFail($incomplete->id);
+            $incomplete = GradeOutcomeEvent::query()
+                ->with(['row.roster.teachingAssignment', 'row.courseEnrollment.enrollment.studentProfile'])
+                ->lockForUpdate()
+                ->findOrFail($incomplete->id);
+            if ($incomplete->row instanceof GradeRosterRow) {
+                SeparationOfDuties::authorizeNotSelfGradeRosterRow($faculty, $incomplete->row);
+            }
 
             $controllingResult = GradeOutcomeEvent::query()
                 ->where('grade_roster_row_id', $incomplete->grade_roster_row_id)

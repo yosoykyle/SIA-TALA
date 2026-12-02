@@ -12,6 +12,7 @@ use Filament\Models\Contracts\HasAvatar;
 use Filament\Models\Contracts\HasName;
 use Filament\Panel;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
@@ -426,10 +427,42 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function markEmailAsVerified(): bool
     {
-        return $this->forceFill([
+        $attributes = [
             'email_verified_at' => $this->freshTimestamp(),
             'email_verification_nonce' => null,
-        ])->save();
+        ];
+
+        if ($this->status === self::StatusVerificationRequired) {
+            $attributes['status'] = self::StatusActive;
+        }
+
+        return $this->forceFill($attributes)->save();
+    }
+
+    /**
+     * Scope accounts requiring administrator attention: pending invitation,
+     * unverified email, disabled access, or active Staff awaiting MFA enrollment.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeNeedsAttention(Builder $query): Builder
+    {
+        return $query->where(function (Builder $attention): void {
+            $attention->whereIn('status', [
+                self::StatusInvitationPending,
+                self::StatusVerificationRequired,
+                self::StatusDisabled,
+            ])->orWhere(function (Builder $staffMfa): void {
+                $staffMfa->where('status', self::StatusActive)
+                    ->whereHas('roles', fn (Builder $roles): Builder => $roles->whereIn('name', self::staffRoleNames()))
+                    ->where(function (Builder $mfa): void {
+                        $mfa->whereNull('two_factor_secret')
+                            ->orWhereNull('two_factor_confirmed_at')
+                            ->orWhereNull('two_factor_recovery_codes_acknowledged_at');
+                    });
+            });
+        });
     }
 
     protected static function booted(): void

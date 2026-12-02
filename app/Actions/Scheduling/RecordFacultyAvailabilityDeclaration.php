@@ -111,19 +111,7 @@ final class RecordFacultyAvailabilityDeclaration
                 'declared_at' => now(),
             ]);
 
-            $staleRunsQuery = ScheduleGenerationRun::query()
-                ->where('term_id', $term->id)
-                ->whereIn('status', [
-                    ScheduleGenerationRun::StatusQueued,
-                    ScheduleGenerationRun::StatusDispatching,
-                    ScheduleGenerationRun::StatusUnderReview,
-                ]);
-
-            if ($preserveRunId !== null) {
-                $staleRunsQuery->whereKeyNot($preserveRunId);
-            }
-
-            $staleRunsQuery->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+            ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id, $preserveRunId);
 
             $conflictCount = $this->recordPublishedImpact($term, $faculty, $actor, $record);
 

@@ -132,14 +132,7 @@ class EditFacultyQualification extends EditRecord
         foreach ($activeTerms as $targetTerm) {
             $demandGenerator->forTerm($actor, $targetTerm);
 
-            ScheduleGenerationRun::query()
-                ->where('term_id', $targetTerm->id)
-                ->whereIn('status', [
-                    ScheduleGenerationRun::StatusQueued,
-                    ScheduleGenerationRun::StatusDispatching,
-                    ScheduleGenerationRun::StatusUnderReview,
-                ])
-                ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+            ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $targetTerm->id);
         }
     }
 }

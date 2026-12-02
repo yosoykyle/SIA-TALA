@@ -8,6 +8,7 @@ use App\Models\TranscriptIssuanceEvent;
 use App\Models\TranscriptRequest;
 use App\Models\TranscriptSnapshot;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -30,6 +31,12 @@ class ReplaceTranscript
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff may replace an issued TOR.');
         }
+
+        $predecessor->loadMissing('request.studentProfile');
+        if ($predecessor->request?->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $predecessor->request->studentProfile);
+        }
+
         if (blank(trim($reason))) {
             throw ValidationException::withMessages(['replacement' => 'Replacement reason is required.']);
         }
@@ -42,7 +49,8 @@ class ReplaceTranscript
                 ->lockForUpdate()
                 ->findOrFail($predecessor->transcript_request_id);
             $locked = TranscriptSnapshot::query()->with('request')->lockForUpdate()->findOrFail($predecessor->id);
-            StudentProfile::query()->lockForUpdate()->findOrFail($request->student_profile_id);
+            $studentProfile = StudentProfile::query()->lockForUpdate()->findOrFail($request->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $studentProfile);
             $confirmation = $previewConfirmation
                 ?? $this->confirmations->latestFor($actor, $request, TranscriptPreviewConfirmation::OperationReplacement);
             if (! is_string($confirmation)) {

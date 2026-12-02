@@ -398,11 +398,7 @@ class NavigationBadgeCounts
         $total = User::query()->count();
 
         $attention = User::query()
-            ->whereIn('status', [
-                User::StatusInvitationPending,
-                User::StatusVerificationRequired,
-                User::StatusDisabled,
-            ])
+            ->needsAttention()
             ->count();
 
         $staffRoles = User::staffRoleNames();

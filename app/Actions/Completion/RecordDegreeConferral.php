@@ -9,6 +9,7 @@ use App\Models\GraduationApplication;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -36,6 +37,9 @@ class RecordDegreeConferral
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff may record degree conferral.');
         }
+
+        SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
+
         if (blank(trim($degreeName))) {
             throw ValidationException::withMessages(['conferral' => 'The actual degree awarded is required.']);
         }
@@ -53,6 +57,7 @@ class RecordDegreeConferral
 
         return DB::transaction(function () use ($student, $actor, $degreeName, $date, $authorityReference, $honorText, $honorAuthorityReference): DegreeConferral {
             $locked = StudentProfile::query()->with(['program', 'curriculumVersion', 'user'])->lockForUpdate()->findOrFail($student->id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $locked);
             $existing = DegreeConferral::query()
                 ->where('student_profile_id', $locked->id)
                 ->whereNotNull('active_scope_key')

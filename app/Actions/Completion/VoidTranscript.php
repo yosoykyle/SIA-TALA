@@ -2,10 +2,12 @@
 
 namespace App\Actions\Completion;
 
+use App\Models\StudentProfile;
 use App\Models\TranscriptIssuanceEvent;
 use App\Models\TranscriptRequest;
 use App\Models\TranscriptSnapshot;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -19,6 +21,12 @@ class VoidTranscript
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff may void an issued TOR.');
         }
+
+        $snapshot->loadMissing('request.studentProfile');
+        if ($snapshot->request?->studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $snapshot->request->studentProfile);
+        }
+
         if (blank(trim($reason))) {
             throw ValidationException::withMessages(['void' => 'Void reason is required.']);
         }
@@ -30,6 +38,8 @@ class VoidTranscript
                 ->with(['snapshots.events', 'events'])
                 ->lockForUpdate()
                 ->findOrFail($snapshot->transcript_request_id);
+            $studentProfile = StudentProfile::query()->lockForUpdate()->findOrFail($request->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $studentProfile);
             $locked = TranscriptSnapshot::query()->with('events')->lockForUpdate()->findOrFail($snapshot->id);
             $existing = TranscriptIssuanceEvent::query()
                 ->where('transcript_snapshot_id', $locked->id)

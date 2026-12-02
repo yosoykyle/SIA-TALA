@@ -95,7 +95,7 @@ class ApplicantAccountEntryJourneyTest extends TestCase
 
         $this->assertNull($applicant->name);
         $this->assertSame('applicant@example.test', $applicant->email);
-        $this->assertSame(User::StatusActive, $applicant->status);
+        $this->assertSame(User::StatusVerificationRequired, $applicant->status);
         $this->assertNull($applicant->email_verified_at);
         $this->assertSame(route('home', ['modal' => 'privacy']), $applicant->privacy_notice_reference);
         $this->assertNotNull($applicant->privacy_acknowledged_at);

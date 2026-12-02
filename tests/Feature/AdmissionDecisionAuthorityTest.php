@@ -81,7 +81,7 @@ class AdmissionDecisionAuthorityTest extends TestCase
     {
         [$application, $registrar] = $this->application();
         $previous = app(RecordAdmissionDecision::class)->execute(
-            $application, $registrar, AdmissionDecision::DecisionNotAdmitted, 'Original private basis', null, 'Original safe explanation',
+            $application, $registrar, AdmissionDecision::DecisionAdmitted, 'Original private basis', null, 'Original safe explanation',
         );
         $application->refresh();
         $state = $application->application_state;
@@ -91,7 +91,7 @@ class AdmissionDecisionAuthorityTest extends TestCase
 
         try {
             app(RecordAdmissionDecision::class)->execute(
-                $application, $registrar, AdmissionDecision::DecisionAdmitted, 'New private basis', $reference, 'New safe explanation',
+                $application, $registrar, AdmissionDecision::DecisionNotAdmitted, 'New private basis', $reference, 'New safe explanation',
                 expectedCurrentDecisionId: $previous->id,
             );
             $this->fail('A separate approval reference must be required.');
@@ -118,11 +118,11 @@ class AdmissionDecisionAuthorityTest extends TestCase
     {
         [$application, $registrar] = $this->application();
         $previous = app(RecordAdmissionDecision::class)->execute(
-            $application, $registrar, AdmissionDecision::DecisionNotAdmitted, 'Original basis', null, 'Original safe explanation',
+            $application, $registrar, AdmissionDecision::DecisionAdmitted, 'Original basis', null, 'Original safe explanation',
         );
         $original = $previous->fresh()->getAttributes();
         $successor = app(RecordAdmissionDecision::class)->execute(
-            $application->fresh(), $registrar, AdmissionDecision::DecisionAdmitted, 'Reconsidered basis', 'School reconsideration 456', 'Reconsidered safe explanation',
+            $application->fresh(), $registrar, AdmissionDecision::DecisionNotAdmitted, 'Reconsidered basis', 'School reconsideration 456', 'Reconsidered safe explanation',
             expectedCurrentDecisionId: $previous->id,
         );
 
@@ -225,14 +225,18 @@ class AdmissionDecisionAuthorityTest extends TestCase
     public function test_registrar_form_requires_a_reference_for_a_replacement_decision(): void
     {
         [$application, $registrar] = $this->application();
-        // Not admitted is final (QA workflow), so the replacement rule is exercised on an Admitted decision.
         app(RecordAdmissionDecision::class)->execute(
             $application, $registrar, AdmissionDecision::DecisionAdmitted, 'Original basis', null, 'Original safe explanation',
         );
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        // The page no longer offers a replacement after admission (#99 Scope 10); the decision service still requires a reference.
         Livewire::actingAs($registrar)->test(ViewAdmissionApplication::class, ['record' => $application->id])
-            ->assertActionHidden('reviewApplication');
+            ->assertActionVisible('reviewApplication')
+            ->callAction('reviewApplication', data: [
+                'decision' => AdmissionDecision::DecisionNotAdmitted,
+                'reason' => 'Private review basis',
+                'applicant_explanation' => 'Safe explanation',
+            ])
+            ->assertHasActionErrors(['authority_reference' => 'required']);
 
         try {
             app(RecordAdmissionDecision::class)->execute($application->fresh(), $registrar, AdmissionDecision::DecisionNotAdmitted, 'Private review basis', null, 'Safe explanation',

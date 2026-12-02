@@ -3,7 +3,9 @@
 namespace App\Policies;
 
 use App\Models\StudentLifecycleChange;
+use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 
 class StudentLifecycleChangePolicy
 {
@@ -41,7 +43,11 @@ class StudentLifecycleChangePolicy
      */
     public function update(User $user, StudentLifecycleChange $studentLifecycleChange): bool
     {
-        return $this->create($user) && $studentLifecycleChange->state === StudentLifecycleChange::StateRecordedApproved;
+        $studentProfile = $studentLifecycleChange->studentProfile;
+
+        return (! $studentProfile instanceof StudentProfile || ! SeparationOfDuties::isOwnStudentProfile($user, $studentProfile))
+            && $this->create($user)
+            && $studentLifecycleChange->state === StudentLifecycleChange::StateRecordedApproved;
     }
 
     /**

@@ -1748,48 +1748,42 @@ class Issue57AdmissionsPresentationTest extends TestCase
         $this->assertSame($replacement ? 1 : 0, $application->fresh()->decisions()->count());
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        if ($replacement) {
-            // After admission the page no longer offers a decision replacement (#99 Scope 10); the case ends through Record withdrawal.
-            Livewire::actingAs($registrar)->test(ViewAdmissionApplication::class, ['record' => $application->id])
-                ->assertActionHidden('reviewApplication');
-        } else {
-            $decisionComponent = Livewire::actingAs($registrar)
-                ->test(ViewAdmissionApplication::class, ['record' => $application->id])
-                ->mountAction('reviewApplication');
+        $decisionComponent = Livewire::actingAs($registrar)
+            ->test(ViewAdmissionApplication::class, ['record' => $application->id])
+            ->mountAction('reviewApplication');
 
-            $decisionComponent->assertActionDataSet([
-                'expected_current_decision_id' => $initialDecision?->id,
-                'expected_submission_version_id' => $application->current_submission_version_id,
-            ]);
+        $decisionComponent->assertActionDataSet([
+            'expected_current_decision_id' => $initialDecision?->id,
+            'expected_submission_version_id' => $application->current_submission_version_id,
+        ]);
 
-            // Concurrently record a replacement decision
-            $concurrentDecision = app(RecordAdmissionDecision::class)->execute(
-                $application->fresh(),
-                $registrar,
-                AdmissionDecision::DecisionNotAdmitted,
-                'Concurrent replacement reason',
-                'AUTH-CONCURRENT-DEC',
-                'Concurrent replacement explanation',
-                expectedCurrentDecisionId: $initialDecision?->id,
-                expectedSubmissionVersionId: $application->current_submission_version_id,
-            );
-            $this->assertSame($recordCount, $application->fresh()->decisions()->count());
+        // Concurrently record a replacement decision
+        $concurrentDecision = app(RecordAdmissionDecision::class)->execute(
+            $application->fresh(),
+            $registrar,
+            AdmissionDecision::DecisionNotAdmitted,
+            'Concurrent replacement reason',
+            'AUTH-CONCURRENT-DEC',
+            'Concurrent replacement explanation',
+            expectedCurrentDecisionId: $initialDecision?->id,
+            expectedSubmissionVersionId: $application->current_submission_version_id,
+        );
+        $this->assertSame($recordCount, $application->fresh()->decisions()->count());
 
-            // Submit mounted form with stale captured snapshot
-            $decisionComponent->setActionData([
-                'decision' => AdmissionDecision::DecisionNotAdmitted,
-                'reason' => 'Stale attempt reason',
-                'authority_reference' => 'AUTH-STALE-DEC',
-                'applicant_explanation' => 'Stale explanation',
-            ])->callMountedAction();
+        // Submit mounted form with stale captured snapshot
+        $decisionComponent->setActionData([
+            'decision' => AdmissionDecision::DecisionNotAdmitted,
+            'reason' => 'Stale attempt reason',
+            'authority_reference' => 'AUTH-STALE-DEC',
+            'applicant_explanation' => 'Stale explanation',
+        ])->callMountedAction();
 
-            // The concurrent Not admitted decision is final (QA workflow), so the stale form can no longer record anything.
-            Livewire::actingAs($registrar)
-                ->test(ViewAdmissionApplication::class, ['record' => $application->id])
-                ->assertActionHidden('reviewApplication');
-            $this->assertSame($recordCount, $application->fresh()->decisions()->count());
-            $this->assertSame($concurrentDecision->id, $application->fresh()->decisions()->whereDoesntHave('successor')->value('id'));
-        }
+        // The concurrent Not admitted decision is final, so the stale form can no longer record anything.
+        Livewire::actingAs($registrar)
+            ->test(ViewAdmissionApplication::class, ['record' => $application->id])
+            ->assertActionHidden('reviewApplication');
+        $this->assertSame($recordCount, $application->fresh()->decisions()->count());
+        $this->assertSame($concurrentDecision->id, $application->fresh()->decisions()->whereDoesntHave('successor')->value('id'));
 
         // 2. Clearance replacement: stale captured clearance ID rejects concurrent replacement
         [$clearanceApp, , $clearanceReq] = $this->application(preDecision: true);

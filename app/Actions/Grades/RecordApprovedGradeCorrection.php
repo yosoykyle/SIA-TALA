@@ -3,6 +3,7 @@
 namespace App\Actions\Grades;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Completion\CompletionReadinessProjection;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\GradeOutcomeEvent;
@@ -10,6 +11,7 @@ use App\Models\GradeRosterRow;
 use App\Models\User;
 use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -38,7 +40,7 @@ class RecordApprovedGradeCorrection
             throw new RuntimeException('A reason for the grade correction is required.');
         }
 
-        return DB::transaction(function () use ($row, $correctedCode, $reason, $actor, $commandKey, $expectedEventId): GradeRosterRow {
+        $updated = DB::transaction(function () use ($row, $correctedCode, $reason, $actor, $commandKey, $expectedEventId): GradeRosterRow {
             $locked = GradeRosterRow::query()
                 ->with('courseEnrollment.enrollment.studentProfile')
                 ->lockForUpdate()
@@ -102,5 +104,9 @@ class RecordApprovedGradeCorrection
 
             return $locked->fresh('outcomeEvents');
         }, attempts: 3);
+
+        Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
+
+        return $updated;
     }
 }

@@ -346,6 +346,26 @@ class RegistrationAcademicEligibilityQuery
                     'sections' => 'An already passed or credited prior subject must not be enrolled again.',
                 ]);
             }
+
+            $talaPassedCourseIds = $this->expandWithEquivalentCourseIds(
+                $this->results->forStudent($profile)
+                    ->filter(fn (array $result): bool => $result['course_specification']?->course_id !== null
+                        && self::isPassingResult($result['result'] ?? null))
+                    ->pluck('course_specification.course_id')
+                    ->filter()
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->unique()
+                    ->values(),
+            );
+
+            if ($talaPassedCourseIds->isNotEmpty()
+                && ($matchedEntries->contains(fn (?CurriculumEntry $entry): bool => $entry instanceof CurriculumEntry
+                    && $talaPassedCourseIds->contains((int) $entry->courseSpecification?->course_id))
+                    || $offeredCourseIds->contains(fn (int $courseId): bool => $talaPassedCourseIds->contains($courseId)))) {
+                throw ValidationException::withMessages([
+                    'sections' => 'An already passed subject must not be enrolled again.',
+                ]);
+            }
         }
 
         $specificationIds = $offerings

@@ -214,7 +214,7 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
         $target->refresh();
         $this->assertNull($target->getAppAuthenticationSecret());
         $this->assertNull($target->getAppAuthenticationRecoveryCodes());
-        $this->assertSame(User::StatusVerificationRequired, $target->status);
+        $this->assertSame(User::StatusActive, $target->status);
         $this->assertDatabaseMissing('sessions', ['user_id' => $target->id]);
     }
 

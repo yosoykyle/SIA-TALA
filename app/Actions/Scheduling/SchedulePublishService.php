@@ -134,14 +134,28 @@ class SchedulePublishService
             $timestamp = CarbonImmutable::now(config('app.timezone'));
             $publicationVersion = ((int) ($termRuns->max('publication_version') ?? 0)) + 1;
 
-            ScheduleGenerationRun::query()
+            $supersededRunIds = ScheduleGenerationRun::query()
                 ->where('term_id', $lockedRun->term_id)
                 ->where('status', ScheduleGenerationRun::StatusPublished)
                 ->whereKeyNot($lockedRun->getKey())
-                ->update([
-                    'status' => ScheduleGenerationRun::StatusSuperseded,
-                    'updated_at' => $timestamp,
-                ]);
+                ->pluck('id');
+
+            if ($supersededRunIds->isNotEmpty()) {
+                ScheduleGenerationRun::query()
+                    ->whereKey($supersededRunIds)
+                    ->update([
+                        'status' => ScheduleGenerationRun::StatusSuperseded,
+                        'updated_at' => $timestamp,
+                    ]);
+
+                SectionMeeting::query()
+                    ->whereIn('schedule_run_id', $supersededRunIds)
+                    ->where('state', SectionMeeting::StateActive)
+                    ->update([
+                        'state' => SectionMeeting::StateSuperseded,
+                        'updated_at' => $timestamp,
+                    ]);
+            }
 
             $timetableVersion = $this->publishTimetableVersion->createLocked(
                 run: $lockedRun,

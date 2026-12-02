@@ -2,6 +2,7 @@
 
 namespace App\Actions\Finance;
 
+use App\Models\ApprovedCoverage;
 use App\Models\Assessment;
 use App\Models\AssessmentLine;
 use App\Models\AssessmentObligation;
@@ -155,7 +156,7 @@ class PaymentAllocationService
         if ($assessment instanceof Assessment && $assessment->obligations->isNotEmpty()) {
             return $assessment->obligations->reduce(function (string $balance, AssessmentObligation $obligation): string {
                 $allocated = $this->money->normalize((string) $obligation->paymentAllocations->sum('amount'));
-                $covered = $this->money->normalize((string) $obligation->coverages->whereNull('reversed_at')->sum('amount'));
+                $covered = $this->money->normalize((string) $obligation->coverages->where('state', ApprovedCoverage::StateApplied)->sum('amount'));
                 $outstanding = $this->money->subtract((string) $obligation->amount, $this->money->add($allocated, $covered));
 
                 return $this->money->add(
@@ -224,7 +225,7 @@ class PaymentAllocationService
                 ['id', 'asc'],
             ]) as $obligation) {
                 $allocated = $this->money->normalize((string) $obligation->paymentAllocations->sum('amount'));
-                $covered = $this->money->normalize((string) $obligation->coverages->whereNull('reversed_at')->sum('amount'));
+                $covered = $this->money->normalize((string) $obligation->coverages->where('state', ApprovedCoverage::StateApplied)->sum('amount'));
                 $outstanding = $this->money->subtract((string) $obligation->amount, $this->money->add($allocated, $covered));
                 $remaining = $this->appendTarget(
                     $targets,

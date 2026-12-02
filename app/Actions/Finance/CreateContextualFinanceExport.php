@@ -5,6 +5,7 @@ namespace App\Actions\Finance;
 use App\Models\Assessment;
 use App\Models\Enrollment;
 use App\Models\FinanceExport;
+use App\Models\OutputAccessLog;
 use App\Models\Payment;
 use App\Models\TermAccount;
 use App\Models\User;
@@ -25,6 +26,10 @@ class CreateContextualFinanceExport
     public const AccountStatusPurpose = 'Accounting account-position review';
 
     public const VerifiedPaymentsPurpose = 'Accounting verified-payment reconciliation';
+
+    public const OutputTypeAccountStatus = 'FINANCE_ACCOUNT_STATUS_CSV';
+
+    public const OutputTypeVerifiedPayments = 'FINANCE_VERIFIED_PAYMENTS_CSV';
 
     public const VerifiedPaymentsHeaders = [
         'Payment reference', 'Account reference', 'Student / applicant number', 'Student / applicant name', 'Term', 'Entry type',
@@ -233,6 +238,8 @@ class CreateContextualFinanceExport
             'row_count' => count($rows), 'outcome' => $rows === [] ? FinanceExport::OutcomeNoRows : FinanceExport::OutcomePreparing,
         ]);
         if ($rows === []) {
+            $this->logOutputAccess($export, $actor, 'generate', 'no_rows', occurredAt: $asOf->utc());
+
             return $export;
         }
 
@@ -246,13 +253,57 @@ class CreateContextualFinanceExport
                 'outcome' => FinanceExport::OutcomeGenerated, 'disk' => 'local', 'path' => $path,
                 'checksum' => hash('sha256', $contents), 'generated_at' => $asOf->utc(),
             ]);
+            $generated = $export->refresh();
+            $this->logOutputAccess($generated, $actor, 'generate', 'generated', occurredAt: $asOf->utc());
 
-            return $export->refresh();
+            return $generated;
         } catch (Throwable $exception) {
             Storage::disk('local')->delete($path);
             $export->update(['outcome' => FinanceExport::OutcomeFailed, 'disk' => null, 'path' => null, 'checksum' => null, 'generated_at' => null]);
+            $this->logOutputAccess($export->refresh(), $actor, 'generate', 'failed', occurredAt: $asOf->utc());
             throw $exception;
         }
+    }
+
+    /** @param array<string, mixed>|null $requestContext */
+    public function logOutputAccess(
+        FinanceExport $export,
+        ?User $actor,
+        string $action,
+        string $status,
+        ?array $requestContext = null,
+        ?CarbonImmutable $occurredAt = null,
+    ): void {
+        $export->loadMissing('termAccount.enrollment');
+        $actorRole = $actor instanceof User
+            ? ($actor->hasRole(User::StaffRoleAccounting) ? User::StaffRoleAccounting : $actor->getRoleNames()->first())
+            : null;
+
+        OutputAccessLog::query()->create([
+            'output_type' => $export->type === FinanceExport::TypeAccountStatus
+                ? self::OutputTypeAccountStatus
+                : self::OutputTypeVerifiedPayments,
+            'source_record_type' => FinanceExport::class,
+            'source_record_id' => $export->id,
+            'student_profile_id' => $export->termAccount?->enrollment?->student_profile_id,
+            'actor_user_id' => $actor?->id,
+            'actor_role' => $actorRole,
+            'action' => $action,
+            'copy_context' => 'ACCOUNTING_COPY',
+            'filter_summary' => $export->normalized_scope,
+            'row_count' => $export->row_count,
+            'purpose' => $export->purpose,
+            'sensitivity' => 'restricted_finance_export',
+            'stored_file_reference' => $export->outcome === FinanceExport::OutcomeGenerated ? $export->reference : null,
+            'request_context' => array_filter([
+                ...($requestContext ?? []),
+                'export_reference' => $export->reference,
+                'export_type' => $export->type,
+                'outcome' => $export->outcome,
+            ], static fn (mixed $value): bool => $value !== null),
+            'status' => $status,
+            'occurred_at' => $occurredAt ?? now(),
+        ]);
     }
 
     /** @param list<string> $headers @param list<list<mixed>> $rows */

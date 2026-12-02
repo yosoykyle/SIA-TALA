@@ -357,7 +357,7 @@ class SystemHealthPresenter
     {
         $connection = DB::connection();
         $driver = $connection->getDriverName();
-        $databaseName = (string) $connection->getDatabaseName();
+        $connectionName = $connection->getName() ?: (string) config('database.default');
 
         $dbAvailable = false;
         try {
@@ -418,8 +418,8 @@ class SystemHealthPresenter
             'Laravel: '.app()->version(),
             'Environment: '.app()->environment(),
             "DB driver: {$driver}",
-            "Database: {$databaseName}",
-            'Private storage root: '.$storageRoot,
+            "DB connection: {$connectionName}",
+            'Private storage disk: local',
             'Private storage status: '.($storageAvailable ? 'Writable' : 'Unavailable'),
         ]);
 

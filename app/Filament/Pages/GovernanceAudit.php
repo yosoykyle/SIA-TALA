@@ -262,6 +262,8 @@ class GovernanceAudit extends Page implements HasTable
                 return;
             }
 
+            fwrite($handle, "\xEF\xBB\xBF");
+
             fputcsv($handle, [
                 'Timestamp',
                 'Category',
@@ -271,7 +273,7 @@ class GovernanceAudit extends Page implements HasTable
                 'Affected record',
                 'Activity summary',
                 'Reference ID',
-            ]);
+            ], ',', '"', '\\', "\r\n");
 
             foreach ($rows as $row) {
                 fputcsv($handle, [
@@ -283,7 +285,7 @@ class GovernanceAudit extends Page implements HasTable
                     $this->sanitizeCsvCell((string) ($row['affected_record'] ?? 'None')),
                     $this->sanitizeCsvCell((string) ($row['summary'] ?? '')),
                     $this->sanitizeCsvCell((string) ($row['reference_id'] ?? '')),
-                ]);
+                ], ',', '"', '\\', "\r\n");
             }
 
             fclose($handle);

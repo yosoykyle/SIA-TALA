@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Carbon\Carbon;
 use Database\Factories\ScheduleGenerationRunFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -138,6 +139,33 @@ class ScheduleGenerationRun extends Model
     public static function publishableStatuses(): array
     {
         return [self::StatusUnderReview];
+    }
+
+    /**
+     * Mark active candidate runs for a term stale while protecting Superseded and Rejected runs.
+     */
+    public static function markActiveCandidatesStaleForTerm(int $termId, ?int $preserveRunId = null): int
+    {
+        $query = self::query()
+            ->where('term_id', $termId)
+            ->whereIn('status', [
+                self::StatusQueued,
+                self::StatusDispatching,
+                self::StatusUnderReview,
+            ])
+            ->where(function (Builder $candidate): void {
+                $candidate->whereNull('candidate_state')
+                    ->orWhereNotIn('candidate_state', ['Superseded', 'Rejected']);
+            });
+
+        if ($preserveRunId !== null) {
+            $query->whereKeyNot($preserveRunId);
+        }
+
+        return $query->update([
+            'candidate_state' => 'Stale',
+            'updated_at' => now(),
+        ]);
     }
 
     public function canBePublished(): bool

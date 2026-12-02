@@ -6,6 +6,7 @@ use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -16,6 +17,11 @@ class ReturnIncCompletion
     {
         if ($registrar->status !== User::StatusActive || ! $registrar->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only active Registrar staff can return an INC completion.');
+        }
+
+        $submission->loadMissing('incompleteEvent.row.courseEnrollment.enrollment.studentProfile');
+        if ($submission->incompleteEvent?->row instanceof GradeRosterRow) {
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $submission->incompleteEvent->row);
         }
 
         $reason = trim($reason);
@@ -36,7 +42,11 @@ class ReturnIncCompletion
             }
 
             $source = GradeOutcomeEvent::query()->findOrFail($locked->grade_outcome_event_id);
-            GradeRosterRow::query()->lockForUpdate()->findOrFail($source->grade_roster_row_id);
+            $row = GradeRosterRow::query()
+                ->with('courseEnrollment.enrollment.studentProfile')
+                ->lockForUpdate()
+                ->findOrFail($source->grade_roster_row_id);
+            SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $row);
             $source = GradeOutcomeEvent::query()->lockForUpdate()->findOrFail($source->id);
 
             if ($source->result_code !== 'INC' || $source->released_at === null) {

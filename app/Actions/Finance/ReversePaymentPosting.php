@@ -7,6 +7,7 @@ use App\Models\PaymentAllocation;
 use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\SeparationOfDuties;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -23,12 +24,20 @@ class ReversePaymentPosting
             throw new AuthorizationException('Only Accounting staff may reverse a payment posting.');
         }
 
+        $termAccount = $payment->term_account_id !== null
+            ? ($payment->relationLoaded('termAccount') ? $payment->termAccount : TermAccount::query()->find($payment->term_account_id))
+            : null;
+        if ($termAccount instanceof TermAccount) {
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $termAccount);
+        }
+
         Validator::make(['reference' => $externalRefundReference, 'amount' => $refundAmount, 'refunded_at' => $refundedAt], [
             'reference' => ['required', 'string', 'max:255'], 'amount' => ['required', 'numeric', 'gt:0'], 'refunded_at' => ['required', 'date', 'before_or_equal:now'],
         ])->validate();
 
         return DB::transaction(function () use ($payment, $actor, $authorityReference, $safeReason, $externalRefundReference, $refundAmount, $refundedAt): Payment {
             $account = TermAccount::query()->whereKey($payment->term_account_id)->lockForUpdate()->firstOrFail();
+            SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
             $locked = Payment::query()->with('allocations')->whereKey($payment->id)->lockForUpdate()->firstOrFail();
             $amount = $this->money->normalize($refundAmount);
             $existing = Payment::query()->where('term_account_id', $account->id)->where('external_refund_reference', trim($externalRefundReference))->lockForUpdate()->first();

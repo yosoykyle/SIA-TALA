@@ -38,6 +38,7 @@ use App\Models\RegistrationProposalVersion;
 use App\Models\Term;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
+use App\Queries\Admissions\AdmissionQueueCounts;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\AdmissionEvidenceViewer;
 use Carbon\CarbonImmutable;
@@ -91,16 +92,14 @@ class ViewAdmissionApplication extends ViewRecord
 
     public function queueContext(): ?string
     {
-        return in_array($this->queue, ['needs_review', 'waiting_for_applicant', 'official_credentials', 'ready_for_enrollment', 'history'], true) ? $this->queue : null;
+        return $this->normalizeQueueContext($this->queue);
     }
 
     public function mount(int|string $record): void
     {
         parent::mount($record);
 
-        if (! in_array($this->queue, ['needs_review', 'waiting_for_applicant', 'official_credentials', 'ready_for_enrollment', 'history'], true)) {
-            $this->queue = null;
-        }
+        $this->queue = $this->normalizeQueueContext($this->queue);
     }
 
     public function getTitle(): string
@@ -116,13 +115,17 @@ class ViewAdmissionApplication extends ViewRecord
     public function getBreadcrumbs(): array
     {
         $original = AdmissionApplicationResource::getUrl();
-        $queue = $this->queueContext() ?? request()->query('queue');
-        $queue = in_array($queue, ['needs_review', 'waiting_for_applicant', 'official_credentials', 'ready_for_enrollment', 'history'], true) ? $queue : null;
+        $queue = $this->queueContext() ?? $this->normalizeQueueContext(request()->query('queue'));
         $target = $queue === null ? $original : ListAdmissionApplications::getUrl(['tab' => $queue]);
 
         return collect(parent::getBreadcrumbs())->mapWithKeys(fn (string $label, int|string $url): array => [
             $url === $original ? $target : $url => $url === $original ? 'Application queue' : $label,
         ])->all();
+    }
+
+    private function normalizeQueueContext(mixed $queue): ?string
+    {
+        return is_string($queue) && array_key_exists($queue, AdmissionQueueCounts::labels()) ? $queue : null;
     }
 
     /** Actions the Process evaluation steps open; the page header does not repeat them. */
@@ -397,9 +400,10 @@ class ViewAdmissionApplication extends ViewRecord
                             ->required()->maxLength(255),
                     ])
                     ->visible(fn (): bool => $this->canReview()
-                        && ! in_array($this->application()->application_state, [
-                            AdmissionApplication::StateDraft,
-                            AdmissionApplication::StateWithdrawn,
+                        && in_array($this->application()->application_state, [
+                            AdmissionApplication::StateSubmitted,
+                            AdmissionApplication::StateActionNeeded,
+                            AdmissionApplication::StateAdmitted,
                         ], true))
                     ->action(fn (array $data, Action $action): mixed => $this->runAction(function (User $actor) use ($data): void {
                         app(ChangeAdmissionApplicationLifecycle::class)->withdrawByRegistrar(
@@ -707,8 +711,8 @@ class ViewAdmissionApplication extends ViewRecord
     public function reviewApplicationAction(): Action
     {
         return Action::make('reviewApplication')
-            ->label('Review application')
-            ->modalHeading('Review application')
+            ->label(fn (): string => $this->application()->application_state === AdmissionApplication::StateAdmitted ? 'Replace decision' : 'Review application')
+            ->modalHeading(fn (): string => $this->application()->application_state === AdmissionApplication::StateAdmitted ? 'Replace decision' : 'Review application')
             ->modalWidth(Width::FourExtraLarge)
             ->modalSubmitActionLabel(fn (): string => $this->application()->application_state === AdmissionApplication::StateAdmitted ? 'Replace decision' : 'Save review')
             ->icon('heroicon-o-document-magnifying-glass')
@@ -793,9 +797,15 @@ class ViewAdmissionApplication extends ViewRecord
                             ])
                             ->disableOptionWhen(fn (string $value, Get $get): bool => $value === AdmissionDecision::DecisionAdmitted
                                 && (! $this->copiesAccepted($get('copies')) || $this->identityWarningOptions() !== []))
-                            ->helperText(fn (Get $get): ?string => $this->copiesAccepted($get('copies')) && $this->identityWarningOptions() === []
-                                ? 'Leave empty to save the copy results only.'
-                                : 'Admitted needs every copy Accepted and no open identity warning. Not admitted remains available with a review basis and an Applicant explanation.')
+                            ->helperText(function (Get $get): ?string {
+                                if ($this->application()->application_state === AdmissionApplication::StateAdmitted) {
+                                    return 'Select the replacement decision and provide a separate approval reference.';
+                                }
+
+                                return $this->copiesAccepted($get('copies')) && $this->identityWarningOptions() === []
+                                    ? 'Leave empty to save the copy results only.'
+                                    : 'Admitted needs every copy Accepted and no open identity warning. Not admitted remains available with a review basis and an Applicant explanation.';
+                            })
                             ->required(fn (): bool => $this->application()->application_state === AdmissionApplication::StateAdmitted)
                             ->visible(fn (Get $get): bool => ! $this->copiesNeedAction($get('copies'))),
                         Radio::make('papers_confirmed')
@@ -838,15 +848,20 @@ class ViewAdmissionApplication extends ViewRecord
                             ->maxLength(255),
                     ]),
             ])
-            // Only while the application is under review; after admission the case ends through Record withdrawal (#99 Scope 10).
+            // Available while under review, or on Admitted before official enrollment to supersede an erroneous admission.
             ->visible(fn (): bool => $this->canReview()
-                && $this->application()->application_state === AdmissionApplication::StateSubmitted)
+                && ($this->application()->application_state === AdmissionApplication::StateSubmitted
+                    || ($this->application()->application_state === AdmissionApplication::StateAdmitted
+                        && $this->currentEnrollment()?->officially_enrolled_at === null)))
             ->action(function (array $data, Action $action): mixed {
-                $decision = filled($data['decision'] ?? null) && ! $this->copiesNeedAction($data['copies'] ?? []) ? (string) $data['decision'] : null;
+                $copies = $this->application()->application_state === AdmissionApplication::StateSubmitted
+                    ? (array) ($data['copies'] ?? [])
+                    : [];
+                $decision = filled($data['decision'] ?? null) && ! $this->copiesNeedAction($copies) ? (string) $data['decision'] : null;
 
-                return $this->runAction(function (User $actor) use ($data, $decision): void {
-                    DB::transaction(function () use ($actor, $data, $decision): void {
-                        $saved = $this->saveCopyReviews($actor, (array) ($data['copies'] ?? []), (int) $data['expected_submission_version_id']);
+                return $this->runAction(function (User $actor) use ($data, $copies, $decision): void {
+                    DB::transaction(function () use ($actor, $data, $copies, $decision): void {
+                        $saved = $this->saveCopyReviews($actor, $copies, (int) $data['expected_submission_version_id']);
 
                         if ($decision === null) {
                             if ($saved === 0) {
@@ -1131,8 +1146,16 @@ class ViewAdmissionApplication extends ViewRecord
     /** @param array<int|string, array{result?: string|null}>|null $copies */
     private function copiesAccepted(?array $copies): bool
     {
+        $usePersisted = $this->application()->application_state !== AdmissionApplication::StateSubmitted;
+
         return collect($this->currentEvidence())
-            ->every(fn (DocumentEvidence $evidence): bool => ($copies[$evidence->id]['result'] ?? null) === PreliminaryEvidenceReview::ResultAccepted);
+            ->every(function (DocumentEvidence $evidence) use ($copies, $usePersisted): bool {
+                $result = $usePersisted
+                    ? $this->application()->currentPreliminaryReview($evidence)?->result
+                    : ($copies[$evidence->id]['result'] ?? null);
+
+                return $result === PreliminaryEvidenceReview::ResultAccepted;
+            });
     }
 
     /** @param array<int|string, array{result?: string|null}>|null $copies */
@@ -1252,7 +1275,10 @@ class ViewAdmissionApplication extends ViewRecord
                     },
                 ])->all(),
                 'action' => $application->reviewHasStarted() ? 'reviewApplication' : 'startReview',
-                'button' => $application->reviewHasStarted() ? 'Review application' : 'Start review',
+                'button' => $application->application_state === AdmissionApplication::StateAdmitted
+                    ? 'Replace decision'
+                    : ($application->reviewHasStarted() ? 'Review application' : 'Start review'),
+                'persistent_action' => $application->application_state === AdmissionApplication::StateAdmitted,
             ],
             [
                 'key' => SendAdmissionProcessRemark::StepClearance,

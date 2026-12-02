@@ -6,6 +6,7 @@ use App\Actions\Finance\AccountingNotificationService;
 use App\Models\OfficialOutputRestriction;
 use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -15,13 +16,15 @@ class OfficialOutputRestrictionService
     public function record(StudentProfile $student, User $actor, string $reason, ?string $sourceReference = null): OfficialOutputRestriction
     {
         $this->authorize($actor);
+        SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $student);
         validator(['reason' => $reason, 'source_reference' => $sourceReference], [
             'reason' => ['required', 'string', 'max:1000'],
             'source_reference' => ['nullable', 'string', 'max:255'],
         ])->validate();
 
         $restriction = DB::transaction(function () use ($student, $actor, $reason, $sourceReference): OfficialOutputRestriction {
-            StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
+            $lockedStudent = StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $lockedStudent);
 
             return OfficialOutputRestriction::query()->firstOrCreate([
                 'student_profile_id' => $student->id,
@@ -42,13 +45,20 @@ class OfficialOutputRestrictionService
     public function resolve(OfficialOutputRestriction $restriction, User $actor, string $reason): OfficialOutputRestriction
     {
         $this->authorize($actor);
+        $studentProfile = $restriction->relationLoaded('studentProfile')
+            ? $restriction->studentProfile
+            : StudentProfile::query()->find($restriction->student_profile_id);
+        if ($studentProfile instanceof StudentProfile) {
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $studentProfile);
+        }
         validator(['resolution_reason' => $reason], ['resolution_reason' => ['required', 'string', 'max:1000']])->validate();
 
         $wasUnresolved = false;
 
         $resolved = DB::transaction(function () use ($restriction, $actor, $reason, &$wasUnresolved): OfficialOutputRestriction {
             $wasUnresolved = false;
-            StudentProfile::query()->lockForUpdate()->findOrFail($restriction->student_profile_id);
+            $lockedStudent = StudentProfile::query()->lockForUpdate()->findOrFail($restriction->student_profile_id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($actor, $lockedStudent);
             $locked = OfficialOutputRestriction::query()->lockForUpdate()->findOrFail($restriction->id);
             if ($locked->resolved_at === null) {
                 $wasUnresolved = true;

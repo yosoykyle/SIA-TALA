@@ -291,10 +291,9 @@ class StaffInvitationService
             }
 
             $user->assignRole($locked->staff_roles);
-            $hasConfirmedMfa = filled($user->two_factor_secret) && $user->two_factor_recovery_codes_acknowledged_at !== null;
             $user->forceFill([
                 'email_verified_at' => $user->email_verified_at ?? $acceptedAt,
-                'status' => $hasConfirmedMfa ? User::StatusActive : User::StatusVerificationRequired,
+                'status' => User::StatusActive,
             ])->save();
             $locked->update(['accepted_at' => $acceptedAt]);
 

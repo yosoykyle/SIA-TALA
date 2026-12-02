@@ -6,6 +6,7 @@ use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\User;
 use App\Support\DisplayDate;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,8 @@ class AuthorizeLateGradeEncoding
         if (! $approver->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff can authorize late Grade Entry.');
         }
+
+        SeparationOfDuties::authorizeNotSelfGradeRoster($approver, $roster);
 
         $period = strtolower($period);
 
@@ -50,6 +53,7 @@ class AuthorizeLateGradeEncoding
 
         return DB::transaction(function () use ($roster, $period, $opensAt, $closesAt, $reason, $approver): LateGradeAuthorization {
             $roster = GradeRoster::query()->lockForUpdate()->findOrFail($roster->id);
+            SeparationOfDuties::authorizeNotSelfGradeRoster($approver, $roster);
 
             if (! in_array($roster->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
                 throw new RuntimeException('The roster has changed. Reload it before recording late Grade Entry authority.');

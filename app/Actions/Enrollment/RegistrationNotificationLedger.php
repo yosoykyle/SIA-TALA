@@ -17,6 +17,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -103,6 +104,40 @@ class RegistrationNotificationLedger
             'reservation:'.$reservation->id.':released',
             $reservation,
             ['reservation_id' => $reservation->id, 'released_at' => $reservation->released_at?->toIso8601String()],
+        );
+    }
+
+    /** @param Collection<int, EnrollmentSeatReservation> $reservations */
+    public function recordConsolidatedReservationRelease(
+        Enrollment $enrollment,
+        ?int $proposalVersionId,
+        Collection $reservations,
+    ): OperationalEvent {
+        $enrollment->loadMissing('credentialUser');
+        $ids = $reservations
+            ->pluck('id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->sort()
+            ->values()
+            ->all();
+        $proposalSegment = $proposalVersionId !== null ? (string) $proposalVersionId : 'none';
+        $sourceKey = $ids !== []
+            ? "enrollment:{$enrollment->id}:proposal:{$proposalSegment}:batch:".hash('sha256', implode(',', $ids))
+            : "enrollment:{$enrollment->id}:proposal:{$proposalSegment}:none";
+
+        return $this->record(
+            $enrollment->credentialUser,
+            OperationalEvent::TypeRegistrationCaseExpiryEmail,
+            $sourceKey,
+            $enrollment,
+            [
+                'enrollment_id' => $enrollment->id,
+                'proposal_version_id' => $proposalVersionId,
+                'reservation_ids' => $ids,
+                'reservation_count' => count($ids),
+                'released_at' => $reservations->sortByDesc('released_at')->first()?->released_at?->toIso8601String(),
+            ],
         );
     }
 
@@ -324,9 +359,18 @@ class RegistrationNotificationLedger
                 'action_label' => 'Review Requirement',
             ],
             OperationalEvent::TypeRegistrationCaseExpiryEmail => [
-                'subject' => "{$institution} — Your registration reservation was released",
-                'heading' => 'A reservation deadline passed',
-                'message' => 'The reservation was released without deleting your case or finance history. Open Enrollment for the current owner and recovery path.',
+                'subject' => (int) ($payload['reservation_count'] ?? 1) > 1
+                    ? "{$institution} — Your registration reservations were released"
+                    : "{$institution} — Your registration reservation was released",
+                'heading' => (int) ($payload['reservation_count'] ?? 1) > 1
+                    ? 'Reservation deadlines passed'
+                    : 'A reservation deadline passed',
+                'message' => (int) ($payload['reservation_count'] ?? 1) > 1
+                    ? sprintf(
+                        '%d seat reservations were released without deleting your case or finance history. Open Enrollment for the current owner and recovery path.',
+                        (int) $payload['reservation_count'],
+                    )
+                    : 'The reservation was released without deleting your case or finance history. Open Enrollment for the current owner and recovery path.',
                 'action_label' => 'Review Registration',
             ],
             OperationalEvent::TypeRegistrationAdjustmentEmail => [

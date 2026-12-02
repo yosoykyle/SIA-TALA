@@ -7,6 +7,7 @@ use App\Models\OperationalEvent;
 use App\Models\StudentLifecycleChange;
 use App\Models\TermAccount;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -27,6 +28,7 @@ class RecordLifecycleAccountingReview
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
             throw new AuthorizationException('Only active Accounting staff may record a student-change review.');
         }
+        SeparationOfDuties::authorizeNotSelfEnrollment($actor, $enrollment);
         $data = Validator::make($data, [
             'outcome' => ['required', Rule::in(array_keys(LifecycleAccountingReview::outcomes($reviewed['current_result_id'] !== null)))],
             'reason' => ['required', 'string', 'max:1000'],
@@ -36,9 +38,13 @@ class RecordLifecycleAccountingReview
 
         return DB::transaction(function () use ($enrollment, $actor, $reviewed, $data, $financialFingerprints): OperationalEvent {
             $case = Enrollment::query()->lockForUpdate()->findOrFail($enrollment->id);
+            SeparationOfDuties::authorizeNotSelfEnrollment($actor, $case);
             $event = $this->reviews->roots()->lockForUpdate()->findOrFail($reviewed['event_id']);
             $source = StudentLifecycleChange::query()->lockForUpdate()->find($event->related_record_id);
             $account = TermAccount::query()->lockForUpdate()->find($reviewed['account_id']);
+            if ($account instanceof TermAccount) {
+                SeparationOfDuties::authorizeNotSelfTermAccount($actor, $account);
+            }
             if ($source === null || ! $this->reviews->sourceMatches($source, $case)
                 || (int) data_get($event->payload, 'enrollment_id') !== (int) $case->id
                 || (int) data_get($event->payload, 'student_profile_id') !== (int) $case->student_profile_id

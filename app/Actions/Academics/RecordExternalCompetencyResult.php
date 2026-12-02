@@ -7,6 +7,7 @@ use App\Models\ExternalCompetencyRequirement;
 use App\Models\ExternalCompetencyResult;
 use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,8 @@ class RecordExternalCompetencyResult
         if (! $registrar->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only Registrar staff can record external competency evidence.');
         }
+
+        SeparationOfDuties::authorizeNotSelfStudentProfile($registrar, $student);
 
         if (! in_array($outcome, [ExternalCompetencyResult::OutcomeNotYetCompetent, ExternalCompetencyResult::OutcomeCompetent], true)) {
             throw new RuntimeException('External competency outcome must be Not Yet Competent or Competent.');
@@ -77,6 +80,7 @@ class RecordExternalCompetencyResult
 
         return DB::transaction(function () use ($requirement, $student, $outcome, $evidenceReference, $authorityReference, $authorityDate, $registrar, $assessmentDate, $externalSource, $credentialType, $credentialReference, $credentialValidUntil, $safeRemarks, $expectedPredecessorId, $sourceKey): ExternalCompetencyResult {
             $student = StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
+            SeparationOfDuties::authorizeNotSelfStudentProfile($registrar, $student);
             $requirement = ExternalCompetencyRequirement::query()
                 ->with('curriculumVersion')
                 ->lockForUpdate()

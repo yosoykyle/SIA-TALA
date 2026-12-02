@@ -61,7 +61,11 @@ class StaffMfaService
                 'two_factor_recovery_codes' => null,
                 'two_factor_confirmed_at' => null,
                 'two_factor_recovery_codes_acknowledged_at' => null,
-                'status' => User::StatusVerificationRequired,
+                'status' => match (true) {
+                    $locked->status === User::StatusDisabled => User::StatusDisabled,
+                    $locked->email_verified_at === null => User::StatusVerificationRequired,
+                    default => User::StatusActive,
+                },
             ])->save();
 
             $this->sessions->revokeAll($locked);

@@ -79,15 +79,10 @@ class BuildCorOutput
             return $this->unavailable('This enrollment is not officially enrolled yet.');
         }
 
-        $currentEnrollment = $this->currentOfficialEnrollment($enrollment->studentProfile);
-        $isCurrentEnrollment = $currentEnrollment instanceof Enrollment && $currentEnrollment->is($enrollment);
-        $isCurrentVersion = $requestedVersion === null
-            || (int) $enrollment->current_cor_version_id === (int) $requestedVersion->id;
-        $isCurrentDocument = $isCurrentEnrollment && $isCurrentVersion;
         $shouldEnforceStudentGuards = $this->actorOwnsEnrollment($actor, $enrollment)
-            && ($isCurrentDocument || (! $currentEnrollment instanceof Enrollment && $isCurrentVersion));
+            && ($copyContext === self::CopyStudent || ! $actor->hasRole(User::StaffRoleRegistrar));
 
-        if (($isCurrentDocument || $shouldEnforceStudentGuards) && $enrollment->studentProfile->blocksCurrentCorByLifecycle()) {
+        if ($shouldEnforceStudentGuards && $enrollment->studentProfile->blocksCurrentCorByLifecycle()) {
             return $this->unavailable(sprintf(
                 'Your current COR is unavailable while your student lifecycle status is %s. Please contact the Registrar Office for the next step.',
                 StudentProfile::lifecycleStatusLabel($enrollment->studentProfile->lifecycle_status),
