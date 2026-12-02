@@ -140,6 +140,10 @@ class AllStatesQaShowcaseSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('AllStatesQaShowcaseSeeder is limited to local and testing environments.');
+        }
+
         $mailer = Mail::getFacadeRoot();
         $originalQueue = config('queue.default');
         Mail::fake();

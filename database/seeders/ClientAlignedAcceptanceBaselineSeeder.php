@@ -85,6 +85,10 @@ final class ClientAlignedAcceptanceBaselineSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('ClientAlignedAcceptanceBaselineSeeder is limited to local and testing environments.');
+        }
+
         if ($this->state() !== self::StateEmpty) {
             throw new RuntimeException('The client acceptance baseline can only be created from an empty operational state.');
         }

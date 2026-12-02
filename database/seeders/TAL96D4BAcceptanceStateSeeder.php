@@ -35,6 +35,10 @@ final class TAL96D4BAcceptanceStateSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('TAL96D4BAcceptanceStateSeeder is limited to local and testing environments.');
+        }
+
         $term = Term::query()
             ->with('academicYear')
             ->whereHas('termOfferings', fn ($query) => $query->whereHas('sections'), '>=', 4)

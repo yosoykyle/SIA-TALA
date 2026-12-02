@@ -50,7 +50,9 @@ Route::get('/application-status/{token?}', fn () => response()->view('admissions
         'Cache-Control' => 'no-store, private',
         'Referrer-Policy' => 'no-referrer',
         'X-Robots-Tag' => 'noindex, nofollow',
-    ]))->name('applications.status.show');
+    ]))
+    ->middleware('throttle:30,1')
+    ->name('applications.status.show');
 
 Route::get('/staff-activation/{invitation}', StaffActivation::class)
     ->middleware($signInPanel->getMiddleware())
@@ -107,13 +109,14 @@ Route::post('/session/continue', [SessionActivityController::class, 'continue'])
     ->middleware(['auth', EnforceCanonicalSessionPolicy::class])
     ->name('session.continue');
 Route::post('/session/expire', [SessionActivityController::class, 'expire'])
+    ->middleware('throttle:30,1')
     ->name('session.expire');
 
 Route::get('/outputs/cor/{enrollment}', CorPrintController::class)
-    ->middleware($protectedRouteMiddleware)
+    ->middleware([...$protectedRouteMiddleware, 'throttle:60,1'])
     ->name('cor.print');
 
-Route::middleware($protectedRouteMiddleware)->group(function (): void {
+Route::middleware([...$protectedRouteMiddleware, 'throttle:60,1'])->group(function (): void {
     Route::get(
         '/outputs/applications/{application}/acknowledgment/{version}',
         AdmissionApplicationAcknowledgmentController::class,

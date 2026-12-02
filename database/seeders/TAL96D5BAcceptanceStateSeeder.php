@@ -44,6 +44,10 @@ final class TAL96D5BAcceptanceStateSeeder extends Seeder
 
     public function run(bool $includeLegacyApplicantStates = true): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('TAL96D5BAcceptanceStateSeeder is limited to local and testing environments.');
+        }
+
         $term = $this->presentationTerm();
         $this->assertMinSchedulingBaseline($term);
 

@@ -19,6 +19,10 @@ class AdmissionsAcceptanceSeeder extends Seeder
 {
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('AdmissionsAcceptanceSeeder is limited to local and testing environments.');
+        }
+
         if (AdmissionCycle::query()->where('code', 'CYCLE-2026-A')->exists()) {
             return;
         }

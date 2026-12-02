@@ -60,6 +60,10 @@ final class ServitechPhStandardMockSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('ServitechPhStandardMockSeeder is limited to local and testing environments.');
+        }
+
         $logStatus = app(ActivityLogStatus::class);
         $wasDisabled = $logStatus->disabled();
         $logStatus->disable();

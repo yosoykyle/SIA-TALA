@@ -81,6 +81,12 @@ jobs:
       - name: Build frontend assets
         run: npm run build
 
+      - name: Check PHP formatting (Pint)
+        run: vendor/bin/pint --test app bootstrap/app.php bootstrap/providers.php config database routes tests
+
+      - name: Run JS unit tests
+        run: npm run test:js
+
       - name: Migrate test database
         run: php artisan migrate --force --no-interaction
 

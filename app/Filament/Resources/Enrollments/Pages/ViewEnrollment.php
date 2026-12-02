@@ -1809,20 +1809,64 @@ class ViewEnrollment extends ViewRecord
             ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleRegistrar))
             ->action(function () {
                 $request = IrregularEnrollmentRequest::query()->where('enrollment_id', $this->getRecord()->id)->first();
-                $paths = collect($request?->supporting_documents ?? [])->filter(fn (string $path): bool => str_starts_with($path, 'irregular-requests/') && Storage::disk('local')->exists($path));
+                $paths = collect($request?->supporting_documents ?? [])
+                    ->filter(fn (mixed $path): bool => $this->isSafeIrregularDocumentPath($path))
+                    ->values();
                 abort_if($paths->isEmpty(), 404);
                 if ($paths->count() === 1) {
-                    return Storage::disk('local')->download($paths->first());
+                    return Storage::disk('local')->download((string) $paths->first());
                 }
 
-                $zipPath = tempnam(sys_get_temp_dir(), 'irreg').'.zip';
+                $baseTempPath = tempnam(sys_get_temp_dir(), 'irreg');
+                abort_if($baseTempPath === false, 500);
+                $zipPath = $baseTempPath.'.zip';
+
+                if (! @rename($baseTempPath, $zipPath)) {
+                    @unlink($baseTempPath);
+                }
+
                 $zip = new \ZipArchive;
-                $zip->open($zipPath, \ZipArchive::CREATE);
+
+                if ($zip->open($zipPath, \ZipArchive::CREATE | \ZipArchive::OVERWRITE) !== true) {
+                    @unlink($zipPath);
+                    abort(500);
+                }
+
                 $paths->each(fn (string $path) => $zip->addFile(Storage::disk('local')->path($path), basename($path)));
                 $zip->close();
 
-                return response()->download($zipPath, 'irregular-application-'.$this->getRecord()->id.'.zip')->deleteFileAfterSend();
+                return response()->download($zipPath, 'irregular-application-'.$this->getRecord()->id.'.zip')->deleteFileAfterSend(true);
             });
+    }
+
+    private function isSafeIrregularDocumentPath(mixed $path): bool
+    {
+        if (! is_string($path) || $path === '' || str_contains($path, "\0") || str_contains($path, '\\')) {
+            return false;
+        }
+
+        if (! str_starts_with($path, 'irregular-requests/') || str_contains($path, '..')) {
+            return false;
+        }
+
+        foreach (explode('/', $path) as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..') {
+                return false;
+            }
+        }
+
+        if (! Storage::disk('local')->exists($path)) {
+            return false;
+        }
+
+        $root = realpath(Storage::disk('local')->path('irregular-requests'));
+        $resolved = realpath(Storage::disk('local')->path($path));
+
+        if ($root === false || $resolved === false) {
+            return false;
+        }
+
+        return str_starts_with($resolved, $root.DIRECTORY_SEPARATOR);
     }
 
     public function recordGraduatingOverloadAuthorityAction(): Action

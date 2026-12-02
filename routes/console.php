@@ -16,3 +16,7 @@ Schedule::command('enrollment:dispatch-window-notifications')
     ->dailyAt('08:00')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping();
+
+Schedule::command('grades:mark-late-rosters')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping();

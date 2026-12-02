@@ -25,6 +25,7 @@ class StaffInvitationActivationController extends Controller
 
         $user = $service->activate($invitation, $validated['token'], $validated['password'], now());
         Auth::login($user);
+        $request->session()->regenerate();
         $staffContext = collect($invitation->staff_roles)
             ->first(fn (string $role): bool => in_array($role, $user->roles->pluck('name')->all(), true));
 

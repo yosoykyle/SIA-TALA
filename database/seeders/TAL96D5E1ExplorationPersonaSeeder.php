@@ -56,6 +56,10 @@ final class TAL96D5E1ExplorationPersonaSeeder extends Seeder
 
     public function run(): void
     {
+        if (app()->isProduction() || ! app()->environment(['local', 'testing'])) {
+            throw new RuntimeException('TAL96D5E1ExplorationPersonaSeeder is limited to local and testing environments.');
+        }
+
         $term = $this->presentationTerm();
         $this->ensureHistoricalCompletionPersonas();
         $this->operationalStates->run(includeLegacyApplicantStates: false);
