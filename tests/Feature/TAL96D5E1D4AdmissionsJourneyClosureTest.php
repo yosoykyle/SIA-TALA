@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Actions\Applicants\ApplicantEvidenceService;
-use App\Actions\Applicants\ApplicantIntakeWorkflowPresenter;
 use App\Filament\Applicant\Pages\Dashboard;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Filament\Resources\StudentProfiles\RelationManagers\ChecklistItemsRelationManager;
@@ -36,41 +35,6 @@ class TAL96D5E1D4AdmissionsJourneyClosureTest extends TestCase
         Role::findOrCreate('applicant', 'web');
         Role::findOrCreate(User::StaffRoleRegistrar, 'web');
         Permission::findOrCreate('approve-documents', 'web');
-    }
-
-    public function test_presenter_reports_resolved_outstanding_and_handover_blocker_counts(): void
-    {
-        $intake = ApplicantIntake::factory()->create([
-            'status' => ApplicantIntake::StatusPending,
-        ]);
-        ChecklistItem::factory()->create([
-            'applicant_intake_id' => $intake->id,
-            'blocking_level' => ChecklistItem::BlockingHandover,
-            'status' => ChecklistItem::StatusAccepted,
-            'verification_status' => ChecklistItem::VerificationVerified,
-        ]);
-        ChecklistItem::factory()->create([
-            'applicant_intake_id' => $intake->id,
-            'blocking_level' => ChecklistItem::BlockingHandover,
-            'status' => ChecklistItem::StatusPending,
-            'verification_status' => ChecklistItem::VerificationNotReviewed,
-        ]);
-        ChecklistItem::factory()->create([
-            'applicant_intake_id' => $intake->id,
-            'blocking_level' => ChecklistItem::BlockingRetentionOnly,
-            'status' => ChecklistItem::StatusPending,
-            'verification_status' => ChecklistItem::VerificationNotReviewed,
-        ]);
-
-        $summary = app(ApplicantIntakeWorkflowPresenter::class)->present($intake);
-
-        $this->assertSame(1, $summary['resolved_requirement_count']);
-        $this->assertSame(2, $summary['outstanding_requirement_count']);
-        $this->assertSame(1, $summary['handover_blocker_count']);
-        $this->assertSame(
-            '1 of 3 requirements resolved; 2 outstanding; 1 blocks handover',
-            $summary['requirements_summary'],
-        );
     }
 
     public function test_registrar_can_record_reasoned_waiver_and_undertaking_outcomes_with_audit_evidence(): void

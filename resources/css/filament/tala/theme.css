@@ -4235,7 +4235,9 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 }
 .fi-body .tala-validation-summary {
     margin-block-end: 1rem;
-    border-inline-start: 4px solid var(--tala-status-danger-fg);
+    border: 1px solid var(--tala-status-danger-border);
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-raised);
 }
 .fi-body .tala-validation-summary__content {
     flex: 1 1 auto;

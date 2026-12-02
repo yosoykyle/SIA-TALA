@@ -112,6 +112,7 @@ class RevisionEventsRelationManager extends RelationManager
                     ->label('View details')->button()->size('sm')->color('gray'),
             ])
             ->toolbarActions([])
+            ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading('No official meeting changes recorded')
             ->emptyStateDescription('This is normal until a published timetable meeting is revised. Candidate edits are not recorded in Term revision history.')
             ->stackedOnMobile();

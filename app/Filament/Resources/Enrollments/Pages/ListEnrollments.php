@@ -363,6 +363,7 @@ class ListEnrollments extends ListRecords
         $this->accountingWorkIds = null;
         $this->memoPendingLifecycleIds = null;
         $this->memoPendingLifecycleCounts = [];
+        StudentAccountsTable::clearMemo();
         $this->flushCachedTableRecords();
     }
 
@@ -488,6 +489,9 @@ class ListEnrollments extends ListRecords
 
     /** @var array<string, list<int>>|null */
     private ?array $currentWorkIds = null;
+
+    /** @var array<int, string> */
+    private array $memoCaseStages = [];
 
     /** @var array<string, list<int>>|null */
     private ?array $accountingWorkIds = null;
@@ -784,18 +788,46 @@ class ListEnrollments extends ListRecords
         ];
     }
 
+    public function resetWorkbenchStageMemo(): void
+    {
+        $this->currentWorkIds = null;
+        $this->memoCaseStages = [];
+        $this->memoPaymentQueueSummary = null;
+    }
+
+    public function stageFor(Enrollment $case): string
+    {
+        $caseId = (int) $case->id;
+
+        return $this->memoCaseStages[$caseId] ??= EnrollmentsTable::stage($case);
+    }
+
     /** @return list<int> */
     private function currentCaseIds(string $kind): array
     {
         if ($this->currentWorkIds === null) {
             $this->currentWorkIds = ['prepare' => [], 'issues' => [], 'waiting' => [], 'finance' => [], 'ready' => []];
             $cases = Enrollment::query()->where('canonical_outcome', Enrollment::OutcomeInProgress)
-                ->with(['credentialUser', 'admissionApplication', 'studentProfile', 'currentProposalVersion.confirmation',
-                    'currentProposalVersion.curriculumVersion.program', 'currentProposalVersion.items.reservation'])
+                ->with([
+                    'credentialUser',
+                    'admissionApplication',
+                    'studentProfile',
+                    'term',
+                    'currentProposalVersion.confirmation',
+                    'currentProposalVersion.curriculumVersion.program',
+                    'currentProposalVersion.items.reservation',
+                    'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                    'termAccount.enrollment',
+                    'termAccount.assessments.obligations.paymentAllocations.payment',
+                    'termAccount.assessments.obligations.coverages',
+                ])
                 ->get();
 
             foreach ($cases as $case) {
-                $group = match (EnrollmentsTable::stage($case)) {
+                $stage = EnrollmentsTable::stage($case);
+                $this->memoCaseStages[(int) $case->id] = $stage;
+
+                $group = match ($stage) {
                     'Prepare subjects' => 'prepare',
                     'Waiting for learner' => 'waiting',
                     'Payment or fee review' => 'finance',

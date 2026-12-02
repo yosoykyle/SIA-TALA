@@ -54,6 +54,7 @@ class TermOfferingsTable
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filter')->color('gray')->labeledFrom(null))
             ->stackedOnMobile()
+            ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading('No term offerings are recorded')
             ->emptyStateDescription('Use Prepare Term classes in Classes & sections to record the Term class proposal.');
     }

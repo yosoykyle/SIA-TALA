@@ -2229,54 +2229,27 @@
     overflow-wrap: anywhere;
 }
 
-/* Unified, authoritative Failure / Warning Alert Card (Zero-Blue 4-role palette) */
+/* Unified, authoritative Failure / Warning Alert Card (Raised Neutral Zinc card + semantic hairline per DESIGN.md) */
 .tala-studio-alert-card {
-    --alert-accent: #b45309;
-    --alert-accent-soft: rgb(201 151 44 / 12%);
-    --alert-bg: color-mix(in srgb, var(--tala-surface) 92%, #faecc8);
-    --alert-border: color-mix(in srgb, #c9972c 42%, var(--tala-edge));
-    --alert-icon-bg: rgb(201 151 44 / 16%);
-    --alert-icon-fg: #92400e;
-    --alert-footer-bg: color-mix(in srgb, var(--tala-surface-sunken) 84%, #faecc8);
+    --alert-bg: var(--tala-surface);
+    --alert-border: var(--tala-status-warning-border);
+    --alert-icon-bg: var(--tala-status-warning-bg);
+    --alert-icon-fg: var(--tala-status-warning-fg);
+    --alert-footer-bg: var(--tala-surface-sunken);
     flex: 1 1 100%;
     inline-size: 100%;
     min-inline-size: 0;
     overflow: hidden;
     border: 1px solid var(--alert-border);
-    border-inline-start: 4px solid var(--alert-accent);
-    border-radius: 0.625rem;
+    border-radius: var(--tala-card-radius, 0.75rem);
     background: var(--alert-bg);
-    box-shadow: var(--tala-material-detail);
+    box-shadow: var(--tala-material-raised);
     text-align: start;
 }
 .tala-studio-alert-card.is-error {
-    --alert-accent: #b91c1c;
-    --alert-accent-soft: rgb(185 28 28 / 12%);
-    --alert-bg: color-mix(in srgb, var(--tala-surface) 94%, #fee2e2);
-    --alert-border: color-mix(in srgb, #b91c1c 38%, var(--tala-edge));
-    --alert-icon-bg: rgb(185 28 28 / 12%);
-    --alert-icon-fg: #991b1b;
-    --alert-footer-bg: color-mix(in srgb, var(--tala-surface-sunken) 88%, #fee2e2);
-}
-.dark .tala-studio-alert-card,
-[data-theme='dark'] .tala-studio-alert-card {
-    --alert-accent: #f59e0b;
-    --alert-accent-soft: rgb(245 158 11 / 16%);
-    --alert-bg: color-mix(in srgb, var(--tala-surface) 88%, #451a03);
-    --alert-border: color-mix(in srgb, #f59e0b 40%, var(--tala-edge));
-    --alert-icon-bg: rgb(245 158 11 / 18%);
-    --alert-icon-fg: #fcd34d;
-    --alert-footer-bg: color-mix(in srgb, var(--tala-surface-sunken) 84%, #2d1604);
-}
-.dark .tala-studio-alert-card.is-error,
-[data-theme='dark'] .tala-studio-alert-card.is-error {
-    --alert-accent: #ef4444;
-    --alert-accent-soft: rgb(239 68 68 / 16%);
-    --alert-bg: color-mix(in srgb, var(--tala-surface) 88%, #450a0a);
-    --alert-border: color-mix(in srgb, #ef4444 42%, var(--tala-edge));
-    --alert-icon-bg: rgb(239 68 68 / 18%);
-    --alert-icon-fg: #fca5a5;
-    --alert-footer-bg: color-mix(in srgb, var(--tala-surface-sunken) 84%, #2b0a0a);
+    --alert-border: var(--tala-status-danger-border);
+    --alert-icon-bg: var(--tala-status-danger-bg);
+    --alert-icon-fg: var(--tala-status-danger-fg);
 }
 .tala-studio-alert-card.is-in-hero {
     max-inline-size: 40rem;
@@ -2297,6 +2270,7 @@
     flex: none;
     inline-size: 2rem;
     block-size: 2rem;
+    border: 1px solid var(--alert-border);
     border-radius: 0.5rem;
     background: var(--alert-icon-bg);
     color: var(--alert-icon-fg);
@@ -2342,7 +2316,7 @@
     align-items: center;
     gap: 0.375rem 0.5rem;
     padding: 0.5rem 1rem;
-    border-block-start: 1px solid var(--alert-border);
+    border-block-start: 1px solid var(--tala-edge);
     background: var(--alert-footer-bg);
     font-size: 0.75rem;
     line-height: 1.4;
@@ -2358,7 +2332,7 @@
     padding: 0.125rem 0.5rem;
     border: 1px solid var(--tala-edge);
     border-radius: 0.375rem;
-    background: color-mix(in srgb, var(--tala-surface) 82%, transparent);
+    background: var(--tala-surface);
     color: var(--tala-muted);
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-size: 0.75rem;

@@ -39,21 +39,97 @@ document.addEventListener('DOMContentLoaded', () => {
 
 document.addEventListener('DOMContentLoaded', () => {
     if (!document.body.classList.contains('admission-recovery')) return;
+    const MOTION_STORAGE_KEY = 'talaErrorMotionPaused';
     const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const toggleButton = document.querySelector('[data-error-motion-toggle]');
+    const toggleLabel = toggleButton instanceof HTMLButtonElement
+        ? toggleButton.querySelector('[data-error-motion-label]')
+        : null;
+
+    const readStoredMotionPaused = () => {
+        try {
+            return localStorage.getItem(MOTION_STORAGE_KEY) === 'true';
+        } catch (_) {
+            return false;
+        }
+    };
+
+    const writeStoredMotionPaused = (paused) => {
+        try {
+            localStorage.setItem(MOTION_STORAGE_KEY, paused ? 'true' : 'false');
+        } catch (_) {}
+    };
+
+    const applyMotionPausedState = (paused) => {
+        const isPaused = Boolean(paused);
+        if (isPaused) {
+            document.documentElement.dataset.motionPaused = 'true';
+        } else {
+            delete document.documentElement.dataset.motionPaused;
+        }
+        document.documentElement.classList.toggle('tala-motion-paused', isPaused);
+    };
+
+    let userPaused = readStoredMotionPaused();
     const deadline = 5000;
     let settled = preference.matches || performance.now() >= deadline;
     let onscreen = true;
+
+    const syncMotionControl = () => {
+        const reduced = Boolean(preference.matches);
+        const paused = reduced || userPaused;
+
+        applyMotionPausedState(paused);
+
+        if (toggleButton instanceof HTMLButtonElement) {
+            toggleButton.setAttribute('aria-pressed', paused ? 'true' : 'false');
+            toggleButton.disabled = reduced;
+            const labelText = reduced
+                ? 'Background motion paused (reduced motion)'
+                : (userPaused ? 'Resume background motion' : 'Pause background motion');
+            if (toggleLabel) {
+                toggleLabel.textContent = labelText;
+            } else {
+                toggleButton.textContent = labelText;
+            }
+        }
+    };
+
     const update = () => {
         settled = settled || preference.matches || performance.now() >= deadline;
-        document.body.dataset.motion = settled ? 'settled' : (document.hidden || !onscreen ? 'paused' : 'running');
+        const paused = preference.matches || userPaused;
+        document.body.dataset.motion = settled
+            ? 'settled'
+            : (paused || document.hidden || !onscreen ? 'paused' : 'running');
+        syncMotionControl();
     };
+
+    if (toggleButton instanceof HTMLButtonElement) {
+        toggleButton.addEventListener('click', () => {
+            if (preference.matches) {
+                return;
+            }
+            userPaused = !userPaused;
+            writeStoredMotionPaused(userPaused);
+            update();
+        });
+    }
+
+    window.addEventListener('storage', (event) => {
+        if (event.key === null || event.key === MOTION_STORAGE_KEY) {
+            userPaused = readStoredMotionPaused();
+            update();
+        }
+    });
+
     document.body.style.setProperty('--recovery-duration', `${Math.max(0, deadline - performance.now())}ms`);
     setTimeout(update, Math.max(0, deadline - performance.now()));
     document.addEventListener('visibilitychange', update);
     preference.addEventListener('change', update);
-    if ('IntersectionObserver' in window) {
+    const errorCard = document.querySelector('.error-card');
+    if (errorCard && 'IntersectionObserver' in window) {
         const observer = new IntersectionObserver(([entry]) => { onscreen = entry.isIntersecting; update(); });
-        observer.observe(document.querySelector('.error-card'));
+        observer.observe(errorCard);
     }
     update();
 });

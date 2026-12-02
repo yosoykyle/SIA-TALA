@@ -625,6 +625,7 @@ class StudentProfileResource extends Resource
             ])
             ->defaultSort('student_number')
             ->stackedOnMobile()
+            ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading('No student records found')
             ->emptyStateDescription('Try clearing your search or filters.');
     }

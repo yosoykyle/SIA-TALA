@@ -11,7 +11,6 @@ use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Actions\StudentLifecycle\RecordLifecycleAccountingReview;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
-use App\Filament\Resources\Enrollments\Pages\AccountingAccountInspector;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\Enrollments\Tables\StudentAccountsTable;
@@ -69,8 +68,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
-use Livewire\Features\SupportAttributes\AttributeCollection;
-use Livewire\Features\SupportQueryString\BaseUrl;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -260,17 +257,23 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         ]);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $page = Livewire::actingAs($accounting)->test(AccountingAccountInspector::class, [
-            'record' => $fixture['enrollment']->id, 'returnQueue' => 'payment_proof',
-            'paymentProofId' => $proof->id, 'enrollmentView' => 'proof', 'returnSearch' => 'Santos',
-        ])->assertSee('Compare submitted receipt')->assertSee('On the submitted receipt')
+        $page = Livewire::actingAs($accounting)->withQueryParams([
+            'from_tab' => 'payment_proof',
+            'proof' => $proof->id,
+            'view' => 'proof',
+            'from_search' => 'Santos',
+        ])->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])
+            ->assertSee('Compare submitted receipt')->assertSee('On the submitted receipt')
             ->assertSee('Current unpaid targets')->assertSee('PHP 12,000.30')
-            ->assertSee(e(EnrollmentResource::getUrl('index', [
-                'tab' => 'payment_proof', 'account' => $fixture['enrollment']->id,
-                'search' => 'Santos', 'proof' => $other->id, 'view' => 'proof',
+            ->assertSee(e($pageUrl = EnrollmentResource::getUrl('view', [
+                'record' => $fixture['enrollment']->id,
+                'from_tab' => 'payment_proof',
+                'from_search' => 'Santos',
+                'proof' => $other->id,
             ])), false)
             ->assertSee('Verify payment')
             ->assertSee('Reject receipt');
+        $this->assertNotEmpty($pageUrl);
         $html = $page->html();
         $cardStart = strpos($html, 'accounting-source-comparison');
         $footerPos = strpos($html, 'accounting-comparison-actions');
@@ -346,9 +349,11 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         ]);
         TranscriptRequest::factory()->create(['student_profile_id' => $case->student_profile_id]);
 
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, [
-            'record' => $case->id, 'enrollmentView' => 'history', 'returnQueue' => 'accounts',
-        ])->assertSee('Recorded review remains available after leaving pending work.')
+        Livewire::actingAs($actor)->withQueryParams([
+            'view' => 'history',
+            'from_tab' => 'accounts',
+        ])->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Recorded review remains available after leaving pending work.')
             ->assertSee('Correct review result')->assertSee('Review TOR restrictions');
         $this->assertNotContains($case->id, $reviews->pendingEnrollmentIds());
     }
@@ -675,13 +680,13 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $case = $fixture['enrollment'];
         $case->update(['canonical_outcome' => Enrollment::OutcomeCancelledByRegistrar]);
 
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])
+        Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $case->id])
             ->assertSee('Registration ended')->assertSee('Review financial history')
             ->assertSee('Recorded charges')->assertDontSee('No payment due now');
 
         $case->update(['canonical_outcome' => Enrollment::OutcomeInProgress]);
         $fixture['assessment']->update(['state' => Assessment::StateSuperseded]);
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])
+        Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $case->id])
             ->assertSee('No active charges recorded yet')->assertSee('Recorded charges')
             ->assertSee('Current payment dates are unavailable')->assertDontSee('No payment due now');
         $this->assertSame(0, $fixture['account']->payments()->count());
@@ -1517,11 +1522,6 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $this->assertFalse(FilamentView::hasSpaMode(EnrollmentResource::getUrl('index', ['tab' => 'accounts'])));
         $this->assertTrue(FilamentView::hasSpaMode(FeePlanResource::getUrl('index')));
 
-        // Nested AccountingAccountInspector must not register competing #[Url] attributes.
-        $inspectorUrlAttributes = AttributeCollection::fromComponent(new AccountingAccountInspector)
-            ->filter(fn (object $attribute): bool => $attribute instanceof BaseUrl);
-        $this->assertCount(0, $inspectorUrlAttributes);
-
         // Accounting: non-gated workspace always mounts action-modals container and header actions execute.
         $workspace = Livewire::actingAs($accounting)
             ->withQueryParams(['tab' => 'accounts'])
@@ -1545,12 +1545,10 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ->assertRedirect();
         Livewire::withQueryParams([]);
 
-        // Accounting: inspector recordOnsitePayment and recordApprovedCoverage succeed inside split-pane workspace.
+        // Accounting: ViewEnrollment recordOnsitePayment and recordApprovedCoverage succeed directly.
         Livewire::actingAs($accounting)
-            ->test(AccountingAccountInspector::class, [
-                'record' => $fixture['enrollment']->id,
-                'returnQueue' => 'accounts',
-            ])
+            ->withQueryParams(['from_tab' => 'accounts'])
+            ->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])
             ->callAction('recordOnsitePayment', [
                 'channel' => 'cash',
                 'amount' => '2000.00',
@@ -1560,7 +1558,6 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ])
             ->assertHasNoActionErrors()
             ->assertNotified('Onsite payment recorded and applied to this account.')
-            ->assertDispatched('accounting-record-updated')
             ->callAction('recordApprovedCoverage', [
                 'mode' => 'new',
                 'obligation_id' => $obligation->id,
@@ -1573,7 +1570,6 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
             ])
             ->assertHasNoActionErrors()
             ->assertNotified('Approved coverage recorded')
-            ->assertDispatched('accounting-record-updated')
             ->assertNoRedirect();
 
         $this->assertSame(1, Payment::query()->where('term_account_id', $fixture['account']->id)->count());
@@ -1595,10 +1591,6 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
                 ->call($method, ...$args)
                 ->assertForbidden();
         }
-
-        Livewire::actingAs($registrar)
-            ->test(AccountingAccountInspector::class, ['record' => $fixture['enrollment']->id])
-            ->assertForbidden();
 
         Livewire::actingAs($registrar)
             ->test(ViewEnrollment::class, ['record' => $fixture['enrollment']->id])

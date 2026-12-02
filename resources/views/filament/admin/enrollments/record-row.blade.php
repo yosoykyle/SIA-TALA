@@ -1,9 +1,12 @@
 @php
     $case = $getRecord();
+    $livewire = $getLivewire();
     $student = $case->studentProfile;
     $learner = $student ? collect([$student->first_name, $student->middle_name, $student->last_name])->filter()->implode(' ') : ($case->credentialUser?->getFilamentName() ?? 'Identity unavailable');
-    $stage = \App\Filament\Resources\Enrollments\Tables\EnrollmentsTable::stage($case);
-    $lookup = in_array($getLivewire()->activeTab, ['all_cases', 'official_history', 'adjustments_drops'], true);
+    $stage = $livewire instanceof \App\Filament\Resources\Enrollments\Pages\ListEnrollments
+        ? $livewire->stageFor($case)
+        : \App\Filament\Resources\Enrollments\Tables\EnrollmentsTable::stage($case);
+    $lookup = in_array($livewire->activeTab, ['all_cases', 'official_history', 'adjustments_drops'], true);
     $status = match ($stage) {
         'Waiting for learner' => 'Waiting for confirmation',
         'Source review required' => 'Requirements need review',
@@ -32,7 +35,7 @@
         ?? $case->studentProfile?->program?->name
         ?? 'Program not assigned';
     $deadline = in_array($stage, ['Waiting for learner', 'Placement required'], true) ? $case->currentProposalVersion?->items->map(fn ($item) => $item->reservation?->deadline)->filter()->min() : null;
-    $requirement = ! $lookup && $stage === 'Payment or fee review' ? app(\App\Actions\Finance\EnrollmentPaymentRequirementProjection::class)->forEnrollment($case) : null;
+    $requirement = ! $lookup && $stage === 'Payment or fee review' ? app(\App\Actions\Finance\EnrollmentPaymentRequirementProjection::class)->forEnrollment($case, useLoadedRelations: true) : null;
     $subjectCount = $case->currentProposalVersion?->items->count() ?? 0;
 @endphp
 <article class="registrar-enrollment-record">

@@ -18,18 +18,12 @@ use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\SchoolResources;
 use App\Filament\Pages\SystemHealth;
 use App\Filament\Pages\TermOverview;
-use App\Filament\Resources\AcademicCalendarWindows\AcademicCalendarWindowResource;
-use App\Filament\Resources\AcademicCalendarWindows\Pages\CreateAcademicCalendarWindow;
-use App\Filament\Resources\AcademicCalendarWindows\Pages\ListAcademicCalendarWindows;
 use App\Filament\Resources\AcademicYears\AcademicYearResource;
 use App\Filament\Resources\AcademicYears\Pages\CreateAcademicYear;
 use App\Filament\Resources\AcademicYears\Pages\EditAcademicYear;
 use App\Filament\Resources\AcademicYears\Pages\ListAcademicYears;
 use App\Filament\Resources\AcademicYears\Pages\ViewAcademicYear;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
-use App\Filament\Resources\DuplicateProfileResolutionResource;
-use App\Filament\Resources\DuplicateProfileResolutionResource\Pages\CreateDuplicateProfileResolution;
-use App\Filament\Resources\DuplicateProfileResolutionResource\Pages\ListDuplicateProfileResolutions;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
@@ -108,12 +102,19 @@ class WorkspaceNavigationSearchTest extends TestCase
         $user = $this->signIn(User::StaffRoleRegistrar, ['manage-schedules']);
 
         foreach ([
-            'Academic Years', 'Terms', 'Term Offerings', 'Classes', 'Rooms',
-            'Faculty Qualifications', 'Faculty Term Load Overrides', 'Programs', 'Subject catalog',
-            'Curricula',
-            'Weekly unavailable times', 'Schedule Requirements', 'Generated Timetables',
+            'Term Planning', 'Term calendar', 'School Resources', 'Programs & Curricula',
+            'Programs', 'Subject catalog', 'Curricula',
+            'Weekly unavailable times', 'Generated Timetables',
         ] as $title) {
             $this->assertContains($title, $this->titles($title));
+        }
+
+        foreach ([
+            'Academic Years', 'Terms', 'Term Offerings', 'Classes', 'Rooms',
+            'Faculty Qualifications', 'Faculty Term Load Overrides', 'Schedule Requirements',
+            'Academic Calendar Windows', 'Duplicate resolutions',
+        ] as $retiredTitle) {
+            $this->assertNotContains($retiredTitle, $this->titles($retiredTitle));
         }
 
         $this->assertSame([], $this->titles('Published Timetable'));
@@ -156,12 +157,14 @@ class WorkspaceNavigationSearchTest extends TestCase
         $this->assertContains('Payment channels', $this->titles('Payment channels'));
     }
 
-    public function test_registrar_without_schedule_permission_cannot_find_sections(): void
+    public function test_registrar_without_schedule_permission_cannot_find_retired_crud_resources(): void
     {
         $this->signIn(User::StaffRoleRegistrar);
 
         $this->assertSame([], $this->titles('Section'));
-        $this->assertContains('Rooms', $this->titles('Rooms'));
+        $this->assertSame([], $this->titles('Rooms'));
+        $this->assertContains('School Resources', $this->titles('School Resources'));
+        $this->assertContains('Term calendar', $this->titles('Term calendar'));
     }
 
     #[DataProvider('otherStaffWorkspaces')]
@@ -171,7 +174,7 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->assertSame($labels, collect(Filament::getNavigation())
             ->flatMap(fn ($group) => $group->getItems())->map->getLabel()->values()->all());
-        foreach (['Term Offerings', 'Classes', 'Rooms', 'Faculty Qualifications', 'Programs', 'Admission cycles'] as $title) {
+        foreach (['School Resources', 'Term Planning', 'Term calendar', 'Programs', 'Admission cycles'] as $title) {
             $this->assertNotContains($title, $this->titles($title));
         }
     }
@@ -182,7 +185,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         $user->assignRole(Role::findOrCreate(User::StaffRoleAccounting, 'web'));
         $this->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleAccounting]);
 
-        foreach (['queue', 'cycle', 'Rooms', 'Term Offerings', 'Qualifications', 'Subject catalog'] as $query) {
+        foreach (['queue', 'cycle', 'School Resources', 'Term Planning', 'Term calendar', 'Subject catalog'] as $query) {
             $this->assertSame([], $this->titles($query));
         }
         $this->assertContains('Student accounts', $this->titles('Student accounts'));
@@ -193,7 +196,8 @@ class WorkspaceNavigationSearchTest extends TestCase
         $user = $this->signIn(User::StaffRoleRegistrar, ['approve-documents', 'manage-admission-setup']);
         $user->assignRole(Role::findOrCreate(User::StaffRoleAccounting, 'web'));
 
-        $this->assertSame([], $this->titles('Rooms'));
+        $this->assertSame([], $this->titles('School Resources'));
+        $this->assertSame([], $this->titles('Term Planning'));
         $this->assertSame([], $this->titles('queue'));
     }
 
@@ -419,15 +423,6 @@ class WorkspaceNavigationSearchTest extends TestCase
         ], $directoryProfiles->instance()->getBreadcrumbs());
         Livewire::withQueryParams([]);
         $this->assertSame([
-            EnrollmentResource::getUrl('index') => 'Students & Enrollment',
-            'Duplicate resolutions',
-        ], Livewire::test(ListDuplicateProfileResolutions::class)->instance()->getBreadcrumbs());
-        $this->assertSame([
-            EnrollmentResource::getUrl('index') => 'Students & Enrollment',
-            DuplicateProfileResolutionResource::getUrl('index') => 'Duplicate resolutions',
-            'Resolve duplicate',
-        ], Livewire::test(CreateDuplicateProfileResolution::class)->instance()->getBreadcrumbs());
-        $this->assertSame([
             TermOverview::getUrl() => 'Term Planning',
             'Academic Years',
         ], Livewire::test(ListAcademicYears::class)->instance()->getBreadcrumbs());
@@ -447,15 +442,6 @@ class WorkspaceNavigationSearchTest extends TestCase
             AcademicYearResource::getUrl('view', ['record' => $year]) => 'Academic Year 2030-2031',
             'Edit',
         ], Livewire::test(EditAcademicYear::class, ['record' => $year->getRouteKey()])->instance()->getBreadcrumbs());
-        $this->assertSame([
-            TermOverview::getUrl() => 'Term Planning',
-            'Academic Calendar Windows',
-        ], Livewire::test(ListAcademicCalendarWindows::class)->instance()->getBreadcrumbs());
-        $this->assertSame([
-            TermOverview::getUrl() => 'Term Planning',
-            AcademicCalendarWindowResource::getUrl('index') => 'Academic Calendar Windows',
-            'Add calendar window',
-        ], Livewire::test(CreateAcademicCalendarWindow::class)->instance()->getBreadcrumbs());
 
         $this->signIn('applicant', panel: 'applicant');
         $this->assertSame([

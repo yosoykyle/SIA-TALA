@@ -50,6 +50,12 @@ class Finance extends Page
     #[Locked]
     public ?int $pastAccountId = null;
 
+    /** @var array<string, mixed>|null */
+    private ?array $memoPresentedFinance = null;
+
+    /** @var array<int, array<string, mixed>> */
+    private array $memoPositions = [];
+
     public function mount(): void
     {
         $actor = auth()->user();
@@ -68,7 +74,31 @@ class Finance extends Page
     {
         $actor = auth()->user();
         abort_unless($actor instanceof User && $actor->hasRole('student'), 403);
-        $this->finance = app(StudentTermAccountPresenter::class)->forUser($actor);
+        $this->memoPresentedFinance = null;
+        $this->memoPositions = [];
+        $this->finance = $this->presentedFinance($actor);
+    }
+
+    /** @return array<string, mixed> */
+    private function presentedFinance(User $actor): array
+    {
+        return $this->memoPresentedFinance ??= app(StudentTermAccountPresenter::class)->forUser($actor);
+    }
+
+    /** @return array<string, mixed> */
+    private function positionForAccount(TermAccount $account): array
+    {
+        $accountId = (int) $account->id;
+        if (isset($this->memoPositions[$accountId])) {
+            return $this->memoPositions[$accountId];
+        }
+
+        if (isset($this->memoPresentedFinance['account'], $this->memoPresentedFinance['position'])
+            && (int) $this->memoPresentedFinance['account']->id === $accountId) {
+            return $this->memoPositions[$accountId] = $this->memoPresentedFinance['position'];
+        }
+
+        return $this->memoPositions[$accountId] = app(TermAccountProjection::class)->forAccount($account, useLoadedRelations: true);
     }
 
     /** @return array<string, mixed> */
@@ -76,7 +106,7 @@ class Finance extends Page
     {
         $actor = auth()->user();
         abort_unless($actor instanceof User && $actor->hasRole('student'), 403);
-        $finance = app(StudentTermAccountPresenter::class)->forUser($actor);
+        $finance = $this->presentedFinance($actor);
         $account = $finance['account'] ?? null;
         $pastAccounts = TermAccount::query()->with(['term.academicYear', 'assessments.lines', 'payments'])->where('credential_user_id', $actor->id)
             ->when($account !== null, fn ($query) => $query->where('id', '<>', $account->id))->latest('id')->get();
@@ -85,6 +115,7 @@ class Finance extends Page
             abort_unless($this->showHistory && $pastAccounts->contains('id', $this->pastAccountId), 404);
             $pastAccount = TermAccount::query()->where('credential_user_id', $actor->id)->with([
                 'term.academicYear',
+                'enrollment',
                 'assessments' => fn ($query) => $query->latest('version')->with('lines'),
                 'payments' => fn ($query) => $query->latest('paid_at'),
                 'paymentEvidenceVersions' => fn ($query) => $query->latest('version'),
@@ -100,6 +131,7 @@ class Finance extends Page
         $isEndedRegistration = $enrollment instanceof Enrollment
             && in_array($enrollment->canonical_outcome, Enrollment::cancelledOutcomes(), true);
         $isCompletedStudent = ($enrollment?->studentProfile ?? $actor->studentProfile)?->lifecycle_status === StudentProfile::LifecycleCompleted;
+        $position = $account instanceof TermAccount ? $this->positionForAccount($account) : null;
 
         return [
             'pastAccounts' => $pastAccounts,
@@ -124,8 +156,15 @@ class Finance extends Page
             'hasEnabledDigitalPaymentChannels' => $hasEnabledDigitalPaymentChannels,
             'isEndedRegistration' => $isEndedRegistration,
             'isCompletedStudent' => $isCompletedStudent,
-            'requirement' => $account !== null ? app(EnrollmentPaymentRequirementProjection::class)->forEnrollment($account->enrollment) : null,
-            'position' => $account !== null ? app(TermAccountProjection::class)->forAccount($account) : null,
+            'requirement' => $account instanceof TermAccount && $account->enrollment instanceof Enrollment
+                ? app(EnrollmentPaymentRequirementProjection::class)->forEnrollment(
+                    $account->enrollment,
+                    position: $position,
+                    activeAssessment: $finance['assessment'] ?? null,
+                    useLoadedRelations: true,
+                )
+                : null,
+            'position' => $position,
             'evidence' => $account?->paymentEvidenceVersions ?? collect(),
             'payments' => $account?->payments ?? collect(),
             'assessmentLines' => ($finance['assessment'] ?? null)?->lines ?? collect(),
@@ -153,9 +192,9 @@ class Finance extends Page
             return false;
         }
 
-        $position = app(TermAccountProjection::class)->forAccount($account);
+        $position = $account instanceof TermAccount ? $this->positionForAccount($account) : null;
 
-        return $position['state'] !== 'Unavailable'
+        return $position !== null && $position['state'] !== 'Unavailable'
             && collect($position['obligations'])->contains(fn (array $obligation): bool => $obligation['is_due'] && (float) $obligation['available_balance'] > 0);
     }
 
@@ -198,12 +237,12 @@ class Finance extends Page
                 ->action(function (array $data): void {
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
-                    $finance = app(StudentTermAccountPresenter::class)->forUser($actor);
+                    $finance = $this->presentedFinance($actor);
                     $account = $finance['account'] ?? null;
                     $file = $data['evidence'] ?? null;
                     abort_unless($account !== null && $file instanceof UploadedFile, 404);
                     try {
-                        $position = app(TermAccountProjection::class)->forAccount($account);
+                        $position = $finance['position'] ?? $this->positionForAccount($account);
                         $targets = collect($position['obligations'])
                             ->filter(fn (array $obligation): bool => $obligation['is_due'] && (float) $obligation['available_balance'] > 0)
                             ->pluck('id')->all();

@@ -4,18 +4,53 @@ const { readFileSync } = require('node:fs');
 const { resolve } = require('node:path');
 const { runInNewContext } = require('node:vm');
 
-function recovery({ reduced = false, initialTime = 100, admission = true, dark = false, storedTheme = null } = {}) {
+function recovery({
+    reduced = false,
+    initialTime = 100,
+    admission = true,
+    dark = false,
+    storedTheme = null,
+    storedMotionPaused = null,
+    withMotionToggle = true,
+} = {}) {
     const listeners = new Map();
     const windowListeners = new Map();
     const ready = [];
     const timers = [];
     const styles = new Map();
     const rootClasses = new Set();
-    const storageMap = new Map(storedTheme !== null ? [['theme', storedTheme]] : []);
+    const initialStorage = [];
+    if (storedTheme !== null) initialStorage.push(['theme', storedTheme]);
+    if (storedMotionPaused !== null) initialStorage.push(['talaErrorMotionPaused', storedMotionPaused]);
+    const storageMap = new Map(initialStorage);
     let now = initialTime;
     let preferenceChange;
     let colorSchemeChange;
     let intersection;
+
+    class MockButtonElement {
+        constructor(labelText = 'Pause background motion') {
+            this.disabled = false;
+            this.attributes = new Map([['type', 'button'], ['aria-pressed', 'false']]);
+            this.clickListeners = [];
+            this.labelEl = { textContent: labelText };
+        }
+        setAttribute(name, value) { this.attributes.set(name, String(value)); }
+        getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
+        addEventListener(event, handler) {
+            if (event === 'click') this.clickListeners.push(handler);
+        }
+        querySelector(selector) {
+            return selector === '[data-error-motion-label]' ? this.labelEl : null;
+        }
+        click() {
+            if (this.disabled) return;
+            this.clickListeners.forEach(handler => handler());
+        }
+    }
+
+    const motionToggle = withMotionToggle ? new MockButtonElement() : null;
+
     const documentElement = {
         dataset: {},
         classList: {
@@ -36,7 +71,11 @@ function recovery({ reduced = false, initialTime = 100, admission = true, dark =
             classList: { contains: () => admission },
             style: { setProperty: (name, value) => styles.set(name, value) },
         },
-        querySelector: selector => selector === '.error-card' ? {} : null,
+        querySelector(selector) {
+            if (selector === '.error-card') return {};
+            if (selector === '[data-error-motion-toggle]') return motionToggle;
+            return null;
+        },
         addEventListener(event, handler) {
             if (event === 'DOMContentLoaded') ready.push(handler);
             else listeners.set(event, handler);
@@ -84,12 +123,12 @@ function recovery({ reduced = false, initialTime = 100, admission = true, dark =
         performance: { now: () => now },
         setTimeout: (handler, delay) => timers.push({ handler, at: now + delay }),
         IntersectionObserver: Observer,
-        HTMLButtonElement: class {},
+        HTMLButtonElement: MockButtonElement,
         HTMLDialogElement: class {},
     });
     ready.forEach(handler => handler());
     return {
-        document, styles, windowListeners,
+        document, styles, windowListeners, motionToggle, storageMap,
         advance(time, deliverTimers = true) {
             now = time;
             if (deliverTimers) timers.filter(timer => timer.at <= now).forEach(timer => timer.handler());
@@ -101,11 +140,11 @@ function recovery({ reduced = false, initialTime = 100, admission = true, dark =
         storage(event = { key: 'theme', newValue: null }) {
             if (event.key === null) {
                 storageMap.clear();
-            } else if (event.key === 'theme') {
+            } else if (event.key === 'theme' || event.key === 'talaErrorMotionPaused') {
                 if (event.newValue === null || event.newValue === undefined) {
-                    storageMap.delete('theme');
+                    storageMap.delete(event.key);
                 } else {
-                    storageMap.set('theme', String(event.newValue));
+                    storageMap.set(event.key, String(event.newValue));
                 }
             }
             windowListeners.get('storage')?.forEach(handler => handler(event));
@@ -186,4 +225,72 @@ test('cross-tab storage theme sync updates appearance and falls back to OS prefe
     page.colorScheme(false);
     assert.equal(page.document.documentElement.dataset.talaAppearance, 'light');
     assert.equal(page.document.documentElement.classList.contains('dark'), false);
+});
+
+test('WCAG 2.2.2 motion pause toggle pauses, resumes, and persists decorative motion state across reloads', () => {
+    const page = recovery();
+
+    assert.equal(page.motionToggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(page.motionToggle.disabled, false);
+    assert.equal(page.motionToggle.labelEl.textContent, 'Pause background motion');
+    assert.equal(page.document.documentElement.dataset.motionPaused, undefined);
+    assert.equal(page.document.documentElement.classList.contains('tala-motion-paused'), false);
+    assert.equal(page.document.body.dataset.motion, 'running');
+
+    page.motionToggle.click();
+
+    assert.equal(page.motionToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(page.motionToggle.labelEl.textContent, 'Resume background motion');
+    assert.equal(page.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(page.document.documentElement.classList.contains('tala-motion-paused'), true);
+    assert.equal(page.document.body.dataset.motion, 'paused');
+    assert.equal(page.storageMap.get('talaErrorMotionPaused'), 'true');
+
+    const reloaded = recovery({ storedMotionPaused: page.storageMap.get('talaErrorMotionPaused') });
+    assert.equal(reloaded.motionToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(reloaded.motionToggle.labelEl.textContent, 'Resume background motion');
+    assert.equal(reloaded.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(reloaded.document.documentElement.classList.contains('tala-motion-paused'), true);
+    assert.equal(reloaded.document.body.dataset.motion, 'paused');
+
+    reloaded.motionToggle.click();
+    assert.equal(reloaded.motionToggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(reloaded.motionToggle.labelEl.textContent, 'Pause background motion');
+    assert.equal(reloaded.document.documentElement.dataset.motionPaused, undefined);
+    assert.equal(reloaded.document.documentElement.classList.contains('tala-motion-paused'), false);
+    assert.equal(reloaded.document.body.dataset.motion, 'running');
+    assert.equal(reloaded.storageMap.get('talaErrorMotionPaused'), 'false');
+
+    reloaded.storage({ key: 'talaErrorMotionPaused', newValue: 'true' });
+    assert.equal(reloaded.motionToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(reloaded.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(reloaded.document.documentElement.classList.contains('tala-motion-paused'), true);
+});
+
+test('WCAG 2.2.2 motion pause toggle respects prefers-reduced-motion and handles absent button safely', () => {
+    const reducedPage = recovery({ reduced: true });
+    assert.equal(reducedPage.motionToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(reducedPage.motionToggle.disabled, true);
+    assert.equal(reducedPage.motionToggle.labelEl.textContent, 'Background motion paused (reduced motion)');
+    assert.equal(reducedPage.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(reducedPage.document.documentElement.classList.contains('tala-motion-paused'), true);
+
+    reducedPage.motionToggle.clickListeners.forEach(handler => handler());
+    assert.equal(reducedPage.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(reducedPage.storageMap.has('talaErrorMotionPaused'), false);
+
+    const dynamicPage = recovery({ reduced: false });
+    dynamicPage.reduced(true);
+    assert.equal(dynamicPage.motionToggle.getAttribute('aria-pressed'), 'true');
+    assert.equal(dynamicPage.motionToggle.disabled, true);
+    assert.equal(dynamicPage.document.documentElement.dataset.motionPaused, 'true');
+    dynamicPage.reduced(false);
+    assert.equal(dynamicPage.motionToggle.getAttribute('aria-pressed'), 'false');
+    assert.equal(dynamicPage.motionToggle.disabled, false);
+    assert.equal(dynamicPage.document.documentElement.dataset.motionPaused, undefined);
+    assert.equal(dynamicPage.document.body.dataset.motion, 'settled');
+
+    const withoutButton = recovery({ withMotionToggle: false, storedMotionPaused: 'true' });
+    assert.equal(withoutButton.document.documentElement.dataset.motionPaused, 'true');
+    assert.equal(withoutButton.document.documentElement.classList.contains('tala-motion-paused'), true);
 });

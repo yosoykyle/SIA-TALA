@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\DuplicateProfileResolutionResource\Pages\CreateDuplicateProfileResolution;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Filament\Resources\StudentProfiles\RelationManagers\ChecklistItemsRelationManager;
 use App\Filament\Resources\StudentProfiles\RelationManagers\HoldsRelationManager;
@@ -155,40 +154,6 @@ class AdmissionsStudentHandoverUiTest extends TestCase
         $this->assertEquals(ChecklistItem::StatusRejected, $item->status);
         $this->assertEquals(ChecklistItem::VerificationRejected, $item->verification_status);
         $this->assertEquals('Invalid birth certificate copy', $item->waiver_reason);
-    }
-
-    #[Test]
-    public function registrar_can_resolve_duplicate_profiles(): void
-    {
-        $registrar = User::factory()->create(['status' => User::StatusActive]);
-        $registrar->assignRole(User::StaffRoleRegistrar);
-        $registrar->givePermissionTo('resolve-duplicate-profiles');
-
-        $studentA = StudentProfile::factory()->create();
-        $studentB = StudentProfile::factory()->create();
-
-        $this->actingAs($registrar);
-
-        Livewire::test(CreateDuplicateProfileResolution::class)
-            ->fillForm([
-                'duplicate_student_profile_id' => $studentA->id,
-                'primary_student_profile_id' => $studentB->id,
-                'resolution_type' => 'LINKED_DUPLICATE',
-                'reason' => 'Identical LRN and birthdate records',
-            ])
-            ->call('create')
-            ->assertHasNoFormErrors();
-
-        $studentA->refresh();
-        $this->assertNotNull($studentA->archived_at);
-        $this->assertEquals($studentB->id, $studentA->merged_into_id);
-
-        $this->assertDatabaseHas('duplicate_profile_resolutions', [
-            'duplicate_student_profile_id' => $studentA->id,
-            'primary_student_profile_id' => $studentB->id,
-            'resolution_type' => 'LINKED_DUPLICATE',
-            'reason' => 'Identical LRN and birthdate records',
-        ]);
     }
 
     #[Test]

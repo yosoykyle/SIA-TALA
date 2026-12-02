@@ -32,9 +32,30 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
+use WeakMap;
 
 class StudentAccountsTable
 {
+    /** @var WeakMap<Enrollment, array{fingerprint: string, position: ?array<string, mixed>}>|null */
+    private static ?WeakMap $positionMemo = null;
+
+    /** @var WeakMap<Enrollment, array{fingerprint: string, sources: array<string, mixed>}>|null */
+    private static ?WeakMap $sourcesMemo = null;
+
+    /** @var WeakMap<Enrollment, array<string, array{label: string, color: string, detail: ?string}>>|null */
+    private static ?WeakMap $statusBadgeMemo = null;
+
+    /** @var WeakMap<Enrollment, array{fingerprint: string, summary: array{amount: string, detail: ?string, color: ?string}}>|null */
+    private static ?WeakMap $balanceSummaryMemo = null;
+
+    public static function clearMemo(): void
+    {
+        self::$positionMemo = null;
+        self::$sourcesMemo = null;
+        self::$statusBadgeMemo = null;
+        self::$balanceSummaryMemo = null;
+    }
+
     public static function configure(Table $table): Table
     {
         return $table
@@ -45,7 +66,10 @@ class StudentAccountsTable
             ])
             ->modifyQueryUsing(fn (Builder $query, $livewire): Builder => $query->with([
                 'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term.academicYear',
-                'currentProposalVersion.items.reservation', 'currentProposalVersion.confirmation', 'currentCorVersion',
+                'currentProposalVersion.curriculumVersion', 'currentProposalVersion.items.reservation',
+                'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
+                'currentProposalVersion.confirmation', 'currentCorVersion',
                 'termAccount.enrollment', 'termAccount.assessments.obligations.paymentAllocations.payment',
                 'termAccount.assessments.obligations.coverages', 'termAccount.paymentEvidenceVersions',
             ])->where(fn (Builder $scope): Builder => $scope->whereHas('termAccount')->orWhere('canonical_outcome', Enrollment::OutcomeInProgress)
@@ -388,9 +412,30 @@ class StudentAccountsTable
     /** @return array{label: string, color: string, detail: ?string} */
     public static function statusBadge(Enrollment $record, mixed $livewire = null): array
     {
+        self::$statusBadgeMemo ??= new WeakMap;
         $context = $livewire instanceof ListEnrollments ? $livewire->activeTab : null;
         $inList = $livewire instanceof ListEnrollments;
+        $cacheKey = implode('|', [
+            self::recordFingerprint($record),
+            (string) $context,
+            $inList ? (string) spl_object_id($livewire) : '0',
+        ]);
 
+        $cachedByContext = self::$statusBadgeMemo[$record] ?? [];
+        if (isset($cachedByContext[$cacheKey])) {
+            return $cachedByContext[$cacheKey];
+        }
+
+        $badge = self::resolveStatusBadge($record, $livewire, $context, $inList);
+        $cachedByContext[$cacheKey] = $badge;
+        self::$statusBadgeMemo[$record] = $cachedByContext;
+
+        return $badge;
+    }
+
+    /** @return array{label: string, color: string, detail: ?string} */
+    private static function resolveStatusBadge(Enrollment $record, mixed $livewire, ?string $context, bool $inList): array
+    {
         $hasLifecyclePending = $context === 'student_changes'
             || ($inList && in_array((int) $record->id, $livewire->accountingCaseIds('student_changes'), true));
         if ($hasLifecyclePending) {
@@ -414,10 +459,8 @@ class StudentAccountsTable
         }
 
         $assessment = $record->termAccount?->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
-        $position = $record->termAccount !== null
-            ? app(TermAccountProjection::class)->forAccount($record->termAccount, useLoadedRelations: true)
-            : null;
-        $sources = app(IndividualAssessmentSources::class)->forEnrollment($record, useLoadedRelations: true);
+        $position = self::termAccountPosition($record);
+        $sources = self::assessmentSources($record);
 
         $inAssessmentQueue = $context === 'assessment_required'
             || ($inList && in_array((int) $record->id, $livewire->accountingCaseIds('assessment'), true));
@@ -513,6 +556,25 @@ class StudentAccountsTable
     /** @return array{amount: string, detail: ?string, color: ?string} */
     public static function balanceSummary(Enrollment $record): array
     {
+        self::$balanceSummaryMemo ??= new WeakMap;
+        $fingerprint = self::recordFingerprint($record);
+        $cached = self::$balanceSummaryMemo[$record] ?? null;
+        if ($cached !== null && $cached['fingerprint'] === $fingerprint) {
+            return $cached['summary'];
+        }
+
+        $summary = self::resolveBalanceSummary($record);
+        self::$balanceSummaryMemo[$record] = [
+            'fingerprint' => self::recordFingerprint($record),
+            'summary' => $summary,
+        ];
+
+        return $summary;
+    }
+
+    /** @return array{amount: string, detail: ?string, color: ?string} */
+    private static function resolveBalanceSummary(Enrollment $record): array
+    {
         $assessment = $record->termAccount?->assessments
             ->where('state', Assessment::StateActive)
             ->sortByDesc('version')
@@ -526,8 +588,8 @@ class StudentAccountsTable
             ];
         }
 
-        $position = app(TermAccountProjection::class)->forAccount($record->termAccount, useLoadedRelations: true);
-        if (($position['state'] ?? 'Unavailable') === 'Unavailable') {
+        $position = self::termAccountPosition($record);
+        if ($position === null || ($position['state'] ?? 'Unavailable') === 'Unavailable') {
             return [
                 'amount' => 'Unavailable',
                 'detail' => null,
@@ -561,6 +623,68 @@ class StudentAccountsTable
             'detail' => null,
             'color' => 'success',
         ];
+    }
+
+    /** @return array<string, mixed>|null */
+    private static function termAccountPosition(Enrollment $record): ?array
+    {
+        if ($record->termAccount === null) {
+            return null;
+        }
+
+        self::$positionMemo ??= new WeakMap;
+        $fingerprint = self::recordFingerprint($record);
+        $cached = self::$positionMemo[$record] ?? null;
+        if ($cached !== null && $cached['fingerprint'] === $fingerprint) {
+            return $cached['position'];
+        }
+
+        $position = app(TermAccountProjection::class)->forAccount($record->termAccount, useLoadedRelations: true);
+        self::$positionMemo[$record] = [
+            'fingerprint' => self::recordFingerprint($record),
+            'position' => $position,
+        ];
+
+        return $position;
+    }
+
+    /** @return array<string, mixed> */
+    private static function assessmentSources(Enrollment $record): array
+    {
+        self::$sourcesMemo ??= new WeakMap;
+        $fingerprint = self::recordFingerprint($record);
+        $cached = self::$sourcesMemo[$record] ?? null;
+        if ($cached !== null && $cached['fingerprint'] === $fingerprint) {
+            return $cached['sources'];
+        }
+
+        $sources = app(IndividualAssessmentSources::class)->forEnrollment($record, useLoadedRelations: true);
+        self::$sourcesMemo[$record] = [
+            'fingerprint' => self::recordFingerprint($record),
+            'sources' => $sources,
+        ];
+
+        return $sources;
+    }
+
+    private static function recordFingerprint(Enrollment $record): string
+    {
+        $account = $record->relationLoaded('termAccount') ? $record->termAccount : null;
+        $assessments = $account !== null && $account->relationLoaded('assessments') ? $account->assessments : null;
+        $evidence = $account !== null && $account->relationLoaded('paymentEvidenceVersions') ? $account->paymentEvidenceVersions : null;
+
+        return implode('|', [
+            (string) $record->getKey(),
+            (string) $record->canonical_outcome,
+            (string) $record->selection_basis,
+            (string) $record->current_proposal_version_id,
+            (string) ($record->updated_at?->format('U.u') ?? ''),
+            (string) ($account?->getKey() ?? ''),
+            (string) ($account?->state ?? ''),
+            (string) ($account?->updated_at?->format('U.u') ?? ''),
+            $assessments !== null ? $assessments->count().':'.($assessments->max('updated_at')?->format('U.u') ?? '') : '',
+            $evidence !== null ? $evidence->count().':'.($evidence->max('updated_at')?->format('U.u') ?? '') : '',
+        ]);
     }
 
     private static function searchLearner(Builder $query, string $search): Builder
@@ -615,8 +739,8 @@ class StudentAccountsTable
     public static function rowData(Enrollment $case, ?string $context): array
     {
         $assessment = $case->termAccount?->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
-        $position = $case->termAccount !== null ? app(TermAccountProjection::class)->forAccount($case->termAccount, useLoadedRelations: true) : null;
-        $sources = app(IndividualAssessmentSources::class)->forEnrollment($case, useLoadedRelations: true);
+        $position = self::termAccountPosition($case);
+        $sources = self::assessmentSources($case);
         $status = match (true) {
             $sources['course_drop'] !== null => 'Course Drop needs assessment',
             $position['reconciliation_required'] ?? false => 'Earlier payments need matching',

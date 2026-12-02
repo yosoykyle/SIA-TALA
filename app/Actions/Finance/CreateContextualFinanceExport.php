@@ -72,7 +72,19 @@ class CreateContextualFinanceExport
         $asOf ??= CarbonImmutable::now(config('app.timezone'));
         $headers = self::AccountStatusHeaders;
         $current = Enrollment::query()->whereKey($enrollments->modelKeys())->with([
-            'credentialUser', 'studentProfile.program', 'admissionApplication.program', 'term', 'termAccount.assessments',
+            'credentialUser',
+            'studentProfile.program',
+            'admissionApplication.program',
+            'term',
+            'currentProposalVersion.confirmation',
+            'currentProposalVersion.curriculumVersion',
+            'currentProposalVersion.items.reservation',
+            'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
+            'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+            'currentCorVersion',
+            'termAccount.enrollment',
+            'termAccount.assessments.obligations.paymentAllocations.payment',
+            'termAccount.assessments.obligations.coverages',
         ])->get()->keyBy('id');
         $rows = $enrollments->map(function (Enrollment $requested) use ($actor, $asOf, $headers, $current): array {
             $enrollment = $current->get($requested->id);
@@ -85,8 +97,8 @@ class CreateContextualFinanceExport
                 throw ValidationException::withMessages(['export' => 'Every Account Status row must have a Term Account.']);
             }
             $assessment = $account->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
-            $position = $this->accounts->forAccount($account, $asOf);
-            $sources = app(IndividualAssessmentSources::class)->forEnrollment($enrollment);
+            $position = $this->accounts->forAccount($account, $asOf, useLoadedRelations: true);
+            $sources = app(IndividualAssessmentSources::class)->forEnrollment($enrollment, useLoadedRelations: true);
             $needsReview = $assessment === null || $position['state'] === 'Unavailable'
                 || $sources['course_drop'] !== null
                 || ($sources['adjustment'] && (int) $assessment->source_proposal_version_id !== (int) $enrollment->current_proposal_version_id);

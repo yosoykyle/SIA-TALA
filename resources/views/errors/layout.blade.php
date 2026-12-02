@@ -15,6 +15,13 @@
                 const mode = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
                 document.documentElement.dataset.talaAppearance = mode;
                 document.documentElement.classList.toggle('dark', mode === 'dark');
+
+                const prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+                const motionPaused = prefersReduced || localStorage.getItem('talaErrorMotionPaused') === 'true';
+                if (motionPaused) {
+                    document.documentElement.dataset.motionPaused = 'true';
+                    document.documentElement.classList.add('tala-motion-paused');
+                }
             } catch (_) {}
         })();
     </script>
@@ -129,14 +136,30 @@
                 @endif
             </div>
 
-            <nav class="error-support" aria-label="Support">
-                <a class="error-support-link" href="{{ route('home', ['modal' => 'support']) }}">
-                    <span>Contact support</span>
-                    <svg class="error-support-link__icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false">
-                        <path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd" />
+            <div class="error-utility-bar">
+                <nav class="error-support" aria-label="Support">
+                    <a class="error-support-link" href="{{ route('home', ['modal' => 'support']) }}">
+                        <span>Contact support</span>
+                        <svg class="error-support-link__icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false">
+                            <path fill-rule="evenodd" d="M3 10a.75.75 0 0 1 .75-.75h10.638L10.23 5.29a.75.75 0 1 1 1.04-1.08l5.5 5.25a.75.75 0 0 1 0 1.08l-5.5 5.25a.75.75 0 1 1-1.04-1.08l4.158-3.96H3.75A.75.75 0 0 1 3 10Z" clip-rule="evenodd" />
+                        </svg>
+                    </a>
+                </nav>
+                <button
+                    type="button"
+                    class="error-motion-toggle"
+                    data-error-motion-toggle
+                    aria-pressed="false"
+                >
+                    <svg class="error-motion-toggle__icon error-motion-toggle__icon--pause" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false">
+                        <path d="M5.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75A.75.75 0 0 0 7.25 3h-1.5ZM12.75 3a.75.75 0 0 0-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 0 0 .75-.75V3.75a.75.75 0 0 0-.75-.75h-1.5Z" />
                     </svg>
-                </a>
-            </nav>
+                    <svg class="error-motion-toggle__icon error-motion-toggle__icon--play" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false">
+                        <path d="M6.3 2.84A1.5 1.5 0 0 0 4 4.11v11.78a1.5 1.5 0 0 0 2.3 1.27l9.344-5.891a1.5 1.5 0 0 0 0-2.538L6.3 2.841Z" />
+                    </svg>
+                    <span data-error-motion-label>Pause background motion</span>
+                </button>
+            </div>
             </div>
             </div>
         </article>

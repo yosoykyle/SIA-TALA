@@ -3,6 +3,8 @@
 namespace App\Actions\Finance;
 
 use App\Models\ApprovedCoverage;
+use App\Models\Assessment;
+use App\Models\Enrollment;
 use App\Models\Payment;
 use App\Models\TermAccount;
 use App\Models\User;
@@ -18,24 +20,35 @@ class StudentTermAccountPresenter
     public function forUser(User $actor): array
     {
         $account = TermAccount::query()
+            ->select('term_accounts.*')
+            ->leftJoin('enrollments', 'enrollments.id', '=', 'term_accounts.enrollment_id')
             ->with([
                 'term',
                 'enrollment.studentProfile.program',
-                'assessments' => fn ($query) => $query->where('state', 'ACTIVE')->latest('version'),
+                'enrollment.term',
+                'assessments' => fn ($query) => $query->latest('version'),
+                'assessments.lines',
+                'assessments.obligations.paymentAllocations.payment',
+                'assessments.obligations.coverages',
                 'coverages.obligation',
                 'payments.allocations.assessmentObligation',
                 'paymentEvidenceVersions' => fn ($query) => $query->latest('version'),
             ])
-            ->where('credential_user_id', $actor->id)
-            ->latest('id')
+            ->where('term_accounts.credential_user_id', $actor->id)
+            ->orderByRaw(
+                'CASE WHEN enrollments.canonical_outcome IN (?, ?) AND (enrollments.status IS NULL OR enrollments.status NOT IN (?, ?)) THEN 0 ELSE 1 END ASC',
+                [Enrollment::OutcomeInProgress, Enrollment::OutcomeOfficiallyEnrolled, 'cancelled', 'withdrawn'],
+            )
+            ->orderByDesc('term_accounts.id')
             ->first();
 
         if (! $account instanceof TermAccount) {
             return ['available' => false, 'state' => ['notice' => 'No Term Account is available for this credential yet.']];
         }
 
-        $position = $this->projection->forAccount($account);
-        $assessment = $account->assessments->first();
+        $account->enrollment?->setRelation('termAccount', $account);
+        $position = $this->projection->forAccount($account, useLoadedRelations: true);
+        $assessment = $account->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
         $payments = $account->payments->where('state', Payment::StatePosted)->sortByDesc('paid_at');
         $latestEvidence = $account->paymentEvidenceVersions->first();
 
@@ -49,6 +62,7 @@ class StudentTermAccountPresenter
             'available' => $assessment !== null,
             'account' => $account,
             'assessment' => $assessment,
+            'position' => $position,
             'latest_payment' => $payments->first(),
             'payment_channels' => $this->paymentChannels->enabledChannels(),
             'how_to_pay_display' => $howToPayDisplay,

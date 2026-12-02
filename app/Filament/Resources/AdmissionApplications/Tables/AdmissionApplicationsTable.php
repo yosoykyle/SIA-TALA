@@ -337,6 +337,7 @@ class AdmissionApplicationsTable
                     ->orderByRaw($deadline.' ASC', [ApplicationCorrectionRequest::StateActive])
                     ->orderByRaw(self::activityExpression($query).' ASC')->orderBy('id');
             })
+            ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading('No applications in this queue')
             ->emptyStateDescription('Choose another queue, clear search and filters, or wait for an Applicant submission.')
             ->searchPlaceholder('Find an application')

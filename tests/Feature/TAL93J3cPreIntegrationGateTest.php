@@ -106,10 +106,10 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
     {
         return [
             'registrar' => ['role' => User::StaffRoleRegistrar, 'allowed' => [
-                'AcademicCalendarWindowResource', 'AcademicYearResource',
+                'AcademicYearResource',
                 'AdmissionApplicationResource', 'AdmissionCycleResource', 'Admissions', 'AssistedAdmissionApplication', 'CalendarEventResource',
                 'CatalogCurriculaWorkbench', 'CompletionAndTor', 'CourseResource', 'CurriculumVersionResource',
-                'StaffEntry', 'DuplicateProfileResolutionResource', 'EnrollmentResource',
+                'StaffEntry', 'EnrollmentResource',
                 'FacultyQualificationResource', 'FacultyTermLoadOverrideResource', 'GradeRosterResource',
                 'GradesAndCompletion',
                 'ProgramResource', 'RoomResource', 'ScheduleGenerationRunResource',
@@ -125,7 +125,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
                 'FacultySchedule', 'GradeRosterResource', 'MyAvailability',
             ]],
             'academic head' => ['role' => User::StaffRoleAcademicHead, 'allowed' => [
-                'AcademicApprovals', 'AcademicCalendarWindowResource', 'AcademicYearResource',
+                'AcademicApprovals', 'AcademicYearResource',
                 'CalendarEventResource', 'CatalogCurriculaWorkbench', 'CompletionAndTor', 'CourseResource',
                 'CurriculumVersionResource', 'StaffEntry', 'EnrollmentResource', 'FacultyQualificationResource',
                 'FacultyTermLoadOverrideResource', 'GradeRosterResource',
@@ -154,7 +154,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
         ));
         $manifest['registrar']['allowed'] = array_values(array_diff(
             $manifest['registrar']['allowed'],
-            ['AssistedAdmissionApplication', 'CalendarEventResource', 'DuplicateProfileResolutionResource'],
+            ['AssistedAdmissionApplication', 'CalendarEventResource'],
         ));
         $manifest['academic head']['allowed'] = array_values(array_diff(
             $manifest['academic head']['allowed'],
@@ -176,7 +176,6 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
                 'TermClassProposal',
                 'TermPlanningWorkbench',
                 'TermResource',
-                'AcademicCalendarWindowResource',
                 'TermOfferingResource',
                 'SectionResource',
                 'SectionMeetingResource',
@@ -205,12 +204,11 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
             'AdmissionApplicationResource', 'AdmissionCycleResource',
             'EnrollmentResource', 'FeePlanResource',
             'ProgramResource', 'CourseResource', 'CurriculumVersionResource',
-            'AcademicYearResource', 'TermResource', 'AcademicCalendarWindowResource',
+            'AcademicYearResource', 'TermResource',
             'CalendarEventResource', 'RoomResource', 'FacultyQualificationResource',
             'FacultyTermLoadOverrideResource', 'TermOfferingResource', 'SectionResource', 'GradeRosterResource',
             'TranscriptRequestResource', 'SchedulingDemandResource', 'ScheduleGenerationRunResource',
             'StudentProfileResource', 'StudentLifecycleChangeResource',
-            'DuplicateProfileResolutionResource',
         ];
     }
 

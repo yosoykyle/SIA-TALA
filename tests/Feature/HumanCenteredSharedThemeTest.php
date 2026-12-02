@@ -113,8 +113,7 @@ class HumanCenteredSharedThemeTest extends TestCase
         $this->assertTrue(config('livewire.navigate.show_progress_bar'));
 
         $internalUrl = url('/'.$panelId.'/records');
-        $link = Blade::render('<x-workspace-link :href="$href" icon="heroicon-o-document-text" label="Open record" />', ['href' => $internalUrl]);
-        $this->assertStringContainsString('wire:navigate', $link);
+        $this->assertStringContainsString('wire:navigate', (string) \Filament\Support\generate_href_html($internalUrl));
 
         foreach ([
             url('/outputs/cor/1'),

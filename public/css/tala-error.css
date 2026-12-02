@@ -731,9 +731,16 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
 .admission-recovery .error-stage .next-step p { color: var(--tala-error-stage-guidance); }
 .admission-recovery .error-stage .status-code { color: var(--tala-error-stage-status); }
 
-/* Support link: inline recovery link matching TALA's auth recovery link treatment. */
+/* Support link & WCAG 2.2.2 motion pause utility bar */
 .admission-recovery .error-stage .error-actions { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-.admission-recovery .error-stage .error-support { margin-block-start: 0.25rem; }
+.admission-recovery .error-stage .error-utility-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1.25rem;
+    margin-block-start: 0.25rem;
+}
+.admission-recovery .error-stage .error-support { margin-block-start: 0; }
 .admission-recovery .error-stage .error-support-link {
     display: inline-flex;
     align-items: center;
@@ -751,7 +758,7 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
     text-underline-offset: 0.2em;
 }
 .admission-recovery .error-stage .error-support-link:focus-visible {
-    outline: 0.1875rem solid var(--tala-focus, #92400e);
+    outline: 0.1875rem solid var(--tala-focus, #a16207);
     outline-offset: 0.1875rem;
 }
 .admission-recovery .error-stage .error-support-link__icon {
@@ -762,4 +769,70 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
 }
 .admission-recovery .error-stage .error-support-link:hover .error-support-link__icon {
     transform: translateX(0.15rem);
+}
+
+.admission-recovery .error-stage .error-motion-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-block-size: 2.75rem;
+    padding: 0.375rem 0.75rem;
+    border: 1px solid var(--tala-edge-strong, rgb(9 9 11 / 20%));
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--tala-error-stage-status, #3f3f46);
+    font: inherit;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out;
+}
+@media (hover: hover) {
+    .admission-recovery .error-stage .error-motion-toggle:not(:disabled):hover {
+        background: var(--error-accent-soft);
+        border-color: var(--error-accent);
+        color: var(--tala-text, #18181b);
+    }
+}
+.admission-recovery .error-stage .error-motion-toggle[aria-pressed='true'] {
+    background: var(--error-accent-soft);
+    border-color: var(--error-accent);
+    color: var(--tala-text, #18181b);
+}
+.admission-recovery .error-stage .error-motion-toggle:focus-visible {
+    outline: 0.1875rem solid var(--tala-focus, #a16207);
+    outline-offset: 0.1875rem;
+}
+.admission-recovery .error-stage .error-motion-toggle:disabled {
+    opacity: 0.75;
+    cursor: default;
+}
+.error-motion-toggle__icon {
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex: none;
+}
+.error-motion-toggle[aria-pressed='true'] .error-motion-toggle__icon--pause {
+    display: none;
+}
+.error-motion-toggle:not([aria-pressed='true']) .error-motion-toggle__icon--play {
+    display: none;
+}
+
+:root:is([data-motion-paused='true'], .tala-motion-paused) :is(
+    .error-ambient-stage,
+    .error-ambient-stage *,
+    .error-trinket,
+    .error-plane
+) {
+    animation-play-state: paused !important;
+}
+:root:is([data-motion-paused='true'], .tala-motion-paused) .error-support-link:hover .error-support-link__icon {
+    transform: none;
+}
+@media print, (forced-colors: active) {
+    .error-motion-toggle {
+        display: none;
+    }
 }

@@ -11,7 +11,6 @@ use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Actions\StudentLifecycle\RecordLifecycleAccountingReview;
 use App\Filament\Pages\PaymentChannels;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
-use App\Filament\Resources\Enrollments\Pages\AccountingAccountInspector;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\Enrollments\Tables\StudentAccountsTable;
@@ -74,7 +73,6 @@ class AccountingWorkspaceTest extends TestCase
 
         $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-WORKSPACE-'])
             ->test(ListEnrollments::class)
-            ->assertDontSeeLivewire(AccountingAccountInspector::class)
             ->assertDontSee('tala-record-workspace')
             ->assertDontSee('Student account section')
             ->assertCanSeeTableRecords([$first, $second]);
@@ -229,16 +227,6 @@ class AccountingWorkspaceTest extends TestCase
         $this->assertNull($source->accountingReturnUrl());
     }
 
-    public function test_the_embedded_account_inspector_is_restricted_to_accounting(): void
-    {
-        Role::findOrCreate(User::StaffRoleRegistrar, 'web');
-        $actor = User::factory()->create(['status' => User::StatusActive]);
-        $actor->assignRole(User::StaffRoleRegistrar);
-        $case = Enrollment::factory()->create();
-
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])->assertForbidden();
-    }
-
     public function test_history_keeps_the_selected_proof_and_ignores_a_foreign_url_source(): void
     {
         $actor = $this->accounting();
@@ -247,16 +235,24 @@ class AccountingWorkspaceTest extends TestCase
         $proof = PaymentEvidenceVersion::factory()->create(['term_account_id' => $account->id]);
         $foreign = PaymentEvidenceVersion::factory()->create(['original_name' => 'FOREIGN-PRIVATE-RECEIPT.png']);
 
-        $page = Livewire::actingAs($actor)->withQueryParams(['proof' => $foreign->id])
-            ->test(AccountingAccountInspector::class, [
-                'record' => $case->id, 'returnQueue' => 'payment_proof',
-                'enrollmentView' => 'history', 'paymentProofId' => $proof->id,
-            ])->assertSee('Account history')->assertSee('Receipts submitted')->assertSee('No verified payments recorded.')
+        $page = Livewire::actingAs($actor)->withQueryParams([
+            'from_tab' => 'payment_proof',
+            'view' => 'history',
+            'proof' => $proof->id,
+        ])->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Account history')->assertSee('Receipts submitted')->assertSee('No verified payments recorded.')
             ->assertDontSee('Export verified payments')->assertDontSee('FOREIGN-PRIVATE-RECEIPT.png');
         $this->assertSame($proof->id, $page->instance()->paymentProofId);
-        $this->assertSame(EnrollmentResource::getUrl('index', [
-            'tab' => 'payment_proof', 'account' => $case->id, 'proof' => $proof->id, 'view' => 'work',
+        $this->assertSame(EnrollmentResource::getUrl('view', [
+            'record' => $case->id, 'from_tab' => 'payment_proof', 'proof' => $proof->id, 'view' => 'work',
         ]), $page->instance()->enrollmentUrl(['view' => 'work']));
+
+        Livewire::actingAs($actor)->withQueryParams([
+            'from_tab' => 'payment_proof',
+            'view' => 'history',
+            'proof' => $foreign->id,
+        ])->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertDontSee('FOREIGN-PRIVATE-RECEIPT.png');
     }
 
     public function test_an_empty_account_history_omits_absent_categories_and_export_controls(): void
@@ -265,9 +261,9 @@ class AccountingWorkspaceTest extends TestCase
         $case = Enrollment::factory()->create();
         TermAccount::factory()->create(['enrollment_id' => $case->id]);
 
-        $page = Livewire::actingAs($actor)->test(AccountingAccountInspector::class, [
-            'record' => $case->id, 'enrollmentView' => 'history',
-        ])->assertSee('No account history yet')->assertDontSee('Receipts submitted')
+        $page = Livewire::actingAs($actor)->withQueryParams(['view' => 'history'])
+            ->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('No account history yet')->assertDontSee('Receipts submitted')
             ->assertDontSee('Assessed charges')->assertDontSee('Export verified payments')->assertDontSee('Corrections');
 
         $this->assertSame([], $page->instance()->accountingHistoryGroups());
@@ -368,10 +364,9 @@ class AccountingWorkspaceTest extends TestCase
             ['outcome' => LifecycleAccountingReview::NoAccountChange, 'reason' => 'Reviewed prior to missing-account recovery.'],
         );
 
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, [
-            'record' => $case->id,
-            'enrollmentView' => 'history',
-        ])->assertSee('Reviewed prior to missing-account recovery.')
+        Livewire::actingAs($actor)->withQueryParams(['view' => 'history'])
+            ->test(ViewEnrollment::class, ['record' => $case->id])
+            ->assertSee('Reviewed prior to missing-account recovery.')
             ->assertSee('Correct review result');
 
         $account->delete();
@@ -697,11 +692,8 @@ class AccountingWorkspaceTest extends TestCase
             ->assertDontSeeHtml('aria-label="Student account scope"')
             ->assertDontSeeHtml('<div class="tala-record-scope-bar__summary" role="status">');
 
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $case->id])
+        Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $case->id])
             ->assertSee('Standard fee plan');
-
-        Livewire::actingAs($actor)->test(AccountingAccountInspector::class, ['record' => $awaitingCase->id])
-            ->assertSeeHtml('<section class="accounting-awaiting-summary tala-task-surface" aria-labelledby="accounting-awaiting-heading">');
 
         Livewire::actingAs($actor)->test(ViewEnrollment::class, ['record' => $awaitingCase->id])
             ->assertSeeHtml('<section class="accounting-awaiting-summary tala-task-surface" aria-labelledby="accounting-awaiting-heading">');
@@ -763,7 +755,7 @@ class AccountingWorkspaceTest extends TestCase
         ]);
         app(LifecycleFinanceAction::class)->execute($change, $actor);
 
-        Livewire::test(AccountingAccountInspector::class, ['record' => $case->id])
+        Livewire::test(ViewEnrollment::class, ['record' => $case->id])
             ->assertSee('Open Fee Plans')
             ->assertSee('View change');
 

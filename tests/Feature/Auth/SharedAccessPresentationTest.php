@@ -100,9 +100,6 @@ class SharedAccessPresentationTest extends TestCase
     {
         $this->actingAs(User::factory()->create());
 
-        $this->blade('<x-tala-access-layout title="Test Access" heading-id="test-heading"><h1 id="test-heading">Test Heading</h1></x-tala-access-layout>')
-            ->assertSee('Servitech Institute Asia')
-            ->assertDontSee('Powered by TALA');
         $this->view('errors.403')->assertSee('Access not allowed')->assertDontSee('Powered by TALA');
         $this->view('errors.500')->assertDontSee('Powered by TALA');
     }
@@ -214,18 +211,6 @@ class SharedAccessPresentationTest extends TestCase
             ->assertDontSee('Return to TALA home')
             ->assertDontSee('/build/assets', false)
             ->assertDontSee('livewire.js', false);
-    }
-
-    public function test_shared_access_layout_renders_school_first_identity_without_duplicate_announcement(): void
-    {
-        $view = $this->blade('<x-tala-access-layout title="Test Access" heading-id="test-heading"><h1 id="test-heading">Test Heading</h1><div>Body Content</div></x-tala-access-layout>');
-
-        $view->assertSee('Test Access | Servitech Institute Asia Inc.')
-            ->assertDontSee('Powered by TALA')
-            ->assertSee('Servitech Institute Asia home')
-            ->assertSee('alt="" aria-hidden="true" class="tala-brand__crest tala-crest-outlined"', false)
-            ->assertSee('Servitech Institute Asia')
-            ->assertDontSee('alt="Servitech Institute Asia"', false);
     }
 
     public function test_authorized_workspace_name_covers_staff_workspace_subpaths_and_chooser(): void

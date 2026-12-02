@@ -8,10 +8,10 @@
 
 <div class="tala-program-preview" style="display: grid; gap: 0.5rem;">
     <div style="display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem;">
-        <span style="font-size: 0.8125rem; font-weight: 600; color: var(--tala-text, #111827);">
+        <span style="font-size: 0.8125rem; font-weight: 600; color: var(--tala-text);">
             Public catalog card preview
         </span>
-        <span style="font-size: 0.75rem; color: var(--tala-text-muted, #6b7280);">
+        <span style="font-size: 0.75rem; color: var(--tala-muted);">
             How prospective applicants see this program on the landing page
         </span>
     </div>
@@ -19,17 +19,17 @@
     <div
         aria-label="Live public program card preview"
         style="
-            border: 1px solid var(--tala-border, #e5e7eb);
+            border: 1px solid var(--tala-border);
             border-radius: 0.75rem;
-            background: var(--tala-surface, #ffffff);
+            background: var(--tala-surface);
             overflow: hidden;
         "
     >
         <div
             style="
                 padding: 1rem 1.125rem 0.875rem;
-                background: var(--tala-surface-subtle, #f4f4f5);
-                border-bottom: 1px solid var(--tala-border, #e5e7eb);
+                background: var(--tala-surface-sunken);
+                border-bottom: 1px solid var(--tala-border);
                 display: grid;
                 gap: 0.5rem;
             "
@@ -41,7 +41,7 @@
                         font-size: 1.0625rem;
                         line-height: 1.3;
                         font-weight: 700;
-                        color: {{ $isPlaceholderName ? 'var(--tala-text-muted, #6b7280)' : 'var(--tala-text, #111827)' }};
+                        color: {{ $isPlaceholderName ? 'var(--tala-muted)' : 'var(--tala-text)' }};
                         text-wrap: balance;
                         overflow-wrap: break-word;
                     "
@@ -59,9 +59,9 @@
                         font-size: 0.75rem;
                         font-weight: 600;
                         line-height: 1.25;
-                        border: 1px solid {{ $previewActive ? 'color-mix(in srgb, var(--tala-brand, #2f7d3b) 28%, transparent)' : 'var(--tala-border, #d4d4d8)' }};
-                        background: {{ $previewActive ? 'var(--tala-brand-soft, rgba(47, 125, 59, 0.1))' : 'var(--tala-surface, #ffffff)' }};
-                        color: {{ $previewActive ? 'var(--tala-brand-strong, #235f2c)' : 'var(--tala-text-muted, #6b7280)' }};
+                        border: 1px solid {{ $previewActive ? 'var(--tala-selected-edge)' : 'var(--tala-border)' }};
+                        background: {{ $previewActive ? 'var(--tala-brand-tint)' : 'var(--tala-surface)' }};
+                        color: {{ $previewActive ? 'var(--tala-on-brand-tint)' : 'var(--tala-muted)' }};
                     "
                 >
                     {{ $previewActive ? 'Public when active' : 'Hidden while inactive' }}
@@ -76,7 +76,7 @@
                         font-size: 0.875rem;
                         line-height: 1.35;
                         font-weight: 600;
-                        color: var(--tala-text-muted, #52525b);
+                        color: var(--tala-muted);
                     "
                 >
                     {{ $previewYears }} {{ \Illuminate\Support\Str::plural('year', $previewYears) }}
@@ -91,7 +91,7 @@
                         margin: 0;
                         font-size: 0.875rem;
                         line-height: 1.5;
-                        color: var(--tala-text-muted, #52525b);
+                        color: var(--tala-muted);
                         text-wrap: pretty;
                     "
                 >
@@ -103,7 +103,7 @@
                         margin: 0;
                         font-size: 0.8125rem;
                         line-height: 1.5;
-                        color: var(--tala-text-muted, #71717a);
+                        color: var(--tala-muted);
                     "
                 >
                     No description added yet. Optional — add career focus or outcomes so applicants know what the program covers.

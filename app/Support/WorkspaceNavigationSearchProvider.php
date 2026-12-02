@@ -9,20 +9,13 @@ use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\FacultyOverview;
 use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\MyAvailability;
+use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermPlanningWorkbench;
-use App\Filament\Resources\AcademicYears\AcademicYearResource;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
-use App\Filament\Resources\FacultyQualifications\FacultyQualificationResource;
-use App\Filament\Resources\FacultyTermLoadOverrides\FacultyTermLoadOverrideResource;
 use App\Filament\Resources\Programs\ProgramResource;
-use App\Filament\Resources\Rooms\RoomResource;
 use App\Filament\Resources\ScheduleGenerationRuns\ScheduleGenerationRunResource;
-use App\Filament\Resources\SchedulingDemands\SchedulingDemandResource;
-use App\Filament\Resources\Sections\SectionResource;
-use App\Filament\Resources\TermOfferings\TermOfferingResource;
-use App\Filament\Resources\Terms\TermResource;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\GlobalSearch\GlobalSearchResult;
@@ -114,15 +107,7 @@ class WorkspaceNavigationSearchProvider implements GlobalSearchProvider
         $items = [];
 
         foreach ([
-            AcademicYearResource::class,
-            TermResource::class,
-            TermOfferingResource::class,
-            SectionResource::class,
-            RoomResource::class,
-            FacultyQualificationResource::class,
-            FacultyTermLoadOverrideResource::class,
             CalendarEventResource::class,
-            SchedulingDemandResource::class,
             ScheduleGenerationRunResource::class,
             ProgramResource::class,
             CourseResource::class,
@@ -141,7 +126,12 @@ class WorkspaceNavigationSearchProvider implements GlobalSearchProvider
         }
 
         if (TermPlanningWorkbench::canAccess()) {
-            $items = [...$items, ...TermPlanningCluster::workspaceNavigation(request()->integer('termId') ?: null, '')];
+            $termId = request()->integer('termId') ?: null;
+            $items = [...$items, ...TermPlanningCluster::workspaceNavigation($termId, '')];
+
+            if ($termId === null && TermCalendar::canAccess()) {
+                $items[] = NavigationItem::make('Term calendar')->url(TermCalendar::getUrl());
+            }
         }
 
         return $items;

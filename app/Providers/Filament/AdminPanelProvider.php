@@ -37,7 +37,6 @@ use App\Filament\Pages\TermOverview;
 use App\Filament\Pages\TermPlanningWorkbench;
 use App\Filament\Pages\TermResources;
 use App\Filament\Pages\TermTimetable;
-use App\Filament\Resources\AcademicCalendarWindows\AcademicCalendarWindowResource;
 use App\Filament\Resources\AcademicYears\AcademicYearResource;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
@@ -46,7 +45,6 @@ use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\CampusPhotos\CampusPhotoResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
-use App\Filament\Resources\DuplicateProfileResolutionResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\FacultyQualifications\FacultyQualificationResource;
 use App\Filament\Resources\FacultyTermLoadOverrides\FacultyTermLoadOverrideResource;
@@ -247,7 +245,6 @@ class AdminPanelProvider extends PanelProvider
                 CurriculumVersionResource::class,
                 AcademicYearResource::class,
                 TermResource::class,
-                AcademicCalendarWindowResource::class,
                 CalendarEventResource::class,
                 RoomResource::class,
                 FacultyQualificationResource::class,
@@ -260,7 +257,6 @@ class AdminPanelProvider extends PanelProvider
                 ScheduleGenerationRunResource::class,
                 StudentProfileResource::class,
                 StudentLifecycleChangeResource::class,
-                DuplicateProfileResolutionResource::class,
             ])
             ->pages([
                 StaffEntry::class,

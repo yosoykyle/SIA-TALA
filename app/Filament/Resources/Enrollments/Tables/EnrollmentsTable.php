@@ -30,9 +30,18 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
+use WeakMap;
 
 class EnrollmentsTable
 {
+    /** @var WeakMap<Enrollment, array{fingerprint: string, stage: string}>|null */
+    private static ?WeakMap $stageMemo = null;
+
+    public static function clearStageMemo(): void
+    {
+        self::$stageMemo = null;
+    }
+
     public static function configure(Table $table): Table
     {
         if (auth()->user()?->hasRole(User::StaffRoleAcademicHead)
@@ -50,7 +59,10 @@ class EnrollmentsTable
                 'currentProposalVersion.curriculumVersion.program',
                 'currentProposalVersion.confirmation',
                 'currentProposalVersion.items.reservation',
-                'termAccount.assessments',
+                'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                'termAccount.enrollment',
+                'termAccount.assessments.obligations.paymentAllocations.payment',
+                'termAccount.assessments.obligations.coverages',
             ]))
             ->defaultSort('updated_at', 'desc')
             ->columns($registrar ? [RecordView::make('filament.admin.enrollments.record-row')] : [
@@ -218,6 +230,10 @@ class EnrollmentsTable
                                 'result' => $result, 'recovery' => $recovery, 'url' => EnrollmentResource::getUrl('view', ['record' => $case])];
                         }
                         $livewire->finalizationResults = $results;
+                        self::clearStageMemo();
+                        if ($livewire instanceof ListEnrollments) {
+                            $livewire->resetWorkbenchStageMemo();
+                        }
                         Notification::make()->title('Selected enrollment results are ready')->body('Review each case result below.')->success()->send();
                     }),
             ]);
@@ -226,9 +242,13 @@ class EnrollmentsTable
     private static function headTable(Table $table): Table
     {
         return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
-            'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term',
+            'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term.academicYear',
             'currentProposalVersion.curriculumVersion.program', 'currentProposalVersion.confirmation',
-            'currentProposalVersion.items.reservation', 'termAccount.assessments',
+            'currentProposalVersion.items.reservation',
+            'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+            'termAccount.enrollment',
+            'termAccount.assessments.obligations.paymentAllocations.payment',
+            'termAccount.assessments.obligations.coverages',
         ]))
             ->defaultSort('updated_at', 'desc')
             ->columns([RecordView::make('filament.admin.enrollments.head-record-row')])
@@ -321,6 +341,47 @@ class EnrollmentsTable
 
     public static function stage(Enrollment $enrollment): string
     {
+        self::$stageMemo ??= new WeakMap;
+        $fingerprint = self::stageFingerprint($enrollment);
+        $cached = self::$stageMemo[$enrollment] ?? null;
+        if ($cached !== null && $cached['fingerprint'] === $fingerprint) {
+            return $cached['stage'];
+        }
+
+        $stage = self::resolveStage($enrollment);
+        self::$stageMemo[$enrollment] = [
+            'fingerprint' => self::stageFingerprint($enrollment),
+            'stage' => $stage,
+        ];
+
+        return $stage;
+    }
+
+    private static function stageFingerprint(Enrollment $enrollment): string
+    {
+        $proposal = $enrollment->relationLoaded('currentProposalVersion')
+            ? $enrollment->currentProposalVersion
+            : null;
+        $termAccount = $enrollment->relationLoaded('termAccount')
+            ? $enrollment->termAccount
+            : null;
+
+        return implode('|', [
+            (string) $enrollment->getKey(),
+            (string) $enrollment->canonical_outcome,
+            (string) $enrollment->current_proposal_version_id,
+            (string) ($enrollment->updated_at?->format('U.u') ?? ''),
+            (string) ($proposal?->getKey() ?? ''),
+            (string) ($proposal?->state ?? ''),
+            (string) ($proposal?->updated_at?->format('U.u') ?? ''),
+            (string) ($termAccount?->getKey() ?? ''),
+            (string) ($termAccount?->state ?? ''),
+            (string) ($termAccount?->updated_at?->format('U.u') ?? ''),
+        ]);
+    }
+
+    private static function resolveStage(Enrollment $enrollment): string
+    {
         if ($enrollment->canonical_outcome === Enrollment::OutcomeOfficiallyEnrolled) {
             return 'Officially enrolled';
         }
@@ -348,7 +409,7 @@ class EnrollmentsTable
                 return 'Placement required';
             }
 
-            return app(EnrollmentPaymentRequirementProjection::class)->forEnrollment($enrollment)['state'] === 'Unavailable'
+            return app(EnrollmentPaymentRequirementProjection::class)->forEnrollment($enrollment, useLoadedRelations: true)['state'] === 'Unavailable'
                 ? 'Source review required' : 'Waiting for learner';
         }
 
