@@ -50,7 +50,9 @@ class HoldsRelationManager extends RelationManager
                     ->stickyModalHeader()
                     ->stickyModalFooter()
                     ->schema([Textarea::make('evidence')->label('How was this resolved?')
-                        ->helperText('Describe the completed requirement or confirmation from the responsible office.')->required()])
+                        ->helperText('Describe the completed requirement or confirmation from the responsible office.')
+                        ->maxLength(1000)
+                        ->required()])
                     ->action(function (Hold $record, array $data): void {
                         app(ResolveHold::class)->execute($record, auth()->user(), $data['evidence']);
                         Notification::make()->title('Hold resolved')->success()->send();

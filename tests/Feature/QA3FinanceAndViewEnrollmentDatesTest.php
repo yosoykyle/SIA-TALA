@@ -9,7 +9,6 @@ use App\Actions\Enrollment\PrepareRegistrationProposal;
 use App\Actions\Enrollment\RecordGraduatingOverloadAuthority;
 use App\Actions\Enrollment\RecordRegistrationCreditEvaluation;
 use App\Actions\Enrollment\RecordRegistrationLateAuthority;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\CashierSchedule;
 use App\Actions\Finance\CreateFeePlanDraft;
 use App\Actions\Finance\CreateSuccessorFeePlan;
@@ -39,6 +38,7 @@ use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
+use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationLateAuthority;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
@@ -53,6 +53,7 @@ use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -469,8 +470,31 @@ final class QA3FinanceAndViewEnrollmentDatesTest extends TestCase
         $timetable = PublishedTimetableVersion::factory()->for($term)->create(['state' => PublishedTimetableVersion::StatePublished]);
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application->fresh(), $term, $application->user);
-        $case->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $application->user_id,
+            'admission_application_id' => $application->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $application->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $application->user_id,
+            'recorded_at' => now(),
+        ]);
         app(RecordRegistrationCreditEvaluation::class)->execute(
             $case->fresh(),
             $registrar,

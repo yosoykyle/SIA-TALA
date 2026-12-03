@@ -22,6 +22,7 @@ use App\Actions\Enrollment\RecordRegistrationSourceImpactReview;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
 use App\Actions\Enrollment\RegistrationNotificationLedger;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
+use App\Actions\Enrollment\RegistrationSelectionBasisResolver;
 use App\Actions\Enrollment\ReleaseExpiredEnrollmentReservations;
 use App\Actions\Enrollment\ReopenRegistrationCase;
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
@@ -111,6 +112,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Livewire;
@@ -510,7 +512,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section, $timetable] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $head = $this->staff(User::StaffRoleAcademicHead);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $unprepared = Enrollment::factory()->create(['term_id' => $term->id]);
@@ -626,7 +628,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             'meeting_sequence' => 2, 'day_of_week' => 3, 'starts_at' => '14:00:00', 'ends_at' => '15:30:00',
         ]);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application->fresh(), $term, $application->user);
+        $case = $this->startedApplicantCase($application->fresh(), $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessNoPaymentProposal($proposal, $registrar);
@@ -746,7 +748,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $specification->update(['scheduling_treatment' => CourseSpecification::SchedulingExternallyArranged]);
         PublishedTimetableMeeting::query()->where('section_id', $section->id)->delete();
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -776,7 +778,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $accounting = $this->staff(User::StaffRoleAccounting);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -828,7 +830,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section, $timetable] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $cancelled = app(CancelRegistrationCase::class)->execute($case, $application->user, 'Learner changed plans.');
         $reopened = app(ReopenRegistrationCase::class)->execute($cancelled, $registrar, 'Authorized same-case recovery.', ' SYN-REOPEN-001 ');
@@ -859,7 +861,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $this->freezeTime();
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $account = TermAccount::factory()->create(['enrollment_id' => $case->id]);
         $assessment = Assessment::factory()->create(['enrollment_id' => $case->id, 'term_account_id' => $account->id, 'total' => '4321.00']);
@@ -917,7 +919,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $case = app(CancelRegistrationCase::class)->execute($case, $registrar, 'Closed case.');
         TermCalendarWindow::query()->whereHas('package', fn ($query) => $query->where('term_id', $term->id)
@@ -946,11 +948,11 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $case = app(CancelRegistrationCase::class)->execute($case, $registrar, 'Closed.');
         [$otherApplication, $otherTerm] = $this->readyApplicant();
-        $other = app(StartRegistrationCase::class)->forReadyApplicant($otherApplication, $otherTerm, $otherApplication->user);
+        $other = $this->startedApplicantCase($otherApplication, $otherTerm, $otherApplication->user);
         $other = app(CancelRegistrationCase::class)->execute($other, $registrar, 'Other closed case.');
         $foreign = app(RecordLateEnrollmentReopenAuthority::class)->execute($other, $registrar, 'FOREIGN-APPROVAL', 'Other learner approval.');
         app(RecordLateEnrollmentReopenAuthority::class)->execute($case, $registrar, 'LOCAL-APPROVAL', 'Current learner approval.');
@@ -976,7 +978,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($registrar)->test(RegistrarEnrollment::class, ['record' => $case->id])
@@ -992,7 +994,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $case->update(['canonical_outcome' => Enrollment::OutcomeNotEnrolled, 'status' => 'not_enrolled',
             'status_reason' => 'The enrollment deadline passed.']);
@@ -1011,7 +1013,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $case = app(CancelRegistrationCase::class)->execute($case, $registrar, 'Closed.');
         TermCalendarWindow::query()->whereHas('package', fn ($query) => $query->where('term_id', $term->id)
@@ -1045,7 +1047,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $case = app(CancelRegistrationCase::class)->execute($case, $registrar, 'Closed for this term.');
         TermCalendarWindow::query()->whereHas('package', fn ($query) => $query->where('term_id', $term->id)
@@ -1054,7 +1056,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
 
         $authority = app(RecordLateEnrollmentReopenAuthority::class)->execute($case, $registrar, 'SCHOOL-APPROVAL-42');
         [$otherApplication, $otherTerm] = $this->readyApplicant();
-        $otherCase = app(StartRegistrationCase::class)->forReadyApplicant($otherApplication, $otherTerm, $otherApplication->user);
+        $otherCase = $this->startedApplicantCase($otherApplication, $otherTerm, $otherApplication->user);
         $otherCase = app(CancelRegistrationCase::class)->execute($otherCase, $registrar, 'Another learner closed.');
         $sharedDocument = app(RecordLateEnrollmentReopenAuthority::class)->execute($otherCase, $registrar, 'SCHOOL-APPROVAL-42');
         $this->assertNotSame($authority->id, $sharedDocument->id);
@@ -1079,7 +1081,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant();
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $cancelled = app(CancelRegistrationCase::class)->execute($case, $application->user, 'Learner cancelled before confirmation.');
         TermCalendarWindow::query()
@@ -1159,7 +1161,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             'day_of_week' => 3,
         ]);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
 
         try {
@@ -1200,7 +1202,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -1259,7 +1261,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -1291,7 +1293,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $registrar, Enrollment::StartRegistrarAssisted);
+        $case = $this->startedApplicantCase($application, $term, $registrar, Enrollment::StartRegistrarAssisted);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
         $this->reserveAndAssessPaidProposal($proposal, $registrar);
@@ -1326,7 +1328,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
@@ -1356,7 +1358,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessPaidProposal($proposal, $registrar);
@@ -1453,7 +1455,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public function test_applicant_can_cancel_an_unconfirmed_case_from_the_owned_workspace(): void
     {
         [$application, $term] = $this->readyApplicant();
-        app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $this->startedApplicantCase($application, $term, $application->user);
         Filament::setCurrentPanel(Filament::getPanel('applicant'));
 
         Livewire::actingAs($application->user->fresh())
@@ -1490,7 +1492,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             'starts_at' => '08:00:00',
             'ends_at' => '09:30:00',
         ]);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute(
             $case,
@@ -1520,7 +1522,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         ]);
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute(
             $case,
@@ -1547,12 +1549,12 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
         // Two Draft selections compete for the same final seat before confirmation.
-        $case1 = app(StartRegistrationCase::class)->forReadyApplicant($application1, $term, $application1->user);
+        $case1 = $this->startedApplicantCase($application1, $term, $application1->user);
         $proposal1 = app(PrepareRegistrationProposal::class)->execute($case1, $registrar, [$section->id], $case1->lock_version);
 
         // Prepare the competing Draft before either explicit placement attempt.
         [$application2] = $this->readyApplicant(AdmissionApplication::PathFirstYear, $term, $application1->program_id);
-        $case2 = app(StartRegistrationCase::class)->forReadyApplicant($application2->fresh(), $term, $application2->user);
+        $case2 = $this->startedApplicantCase($application2->fresh(), $term, $application2->user);
         $proposal2 = app(PrepareRegistrationProposal::class)->execute($case2, $registrar, [$section->id], $case2->lock_version);
 
         // Case 1 places first -> successfully claims the last seat
@@ -1582,7 +1584,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         ]);
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal1 = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section1->id], $case->lock_version);
 
@@ -1658,6 +1660,10 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $this->openTermCalendarPackage($term);
+        PublishedTimetableVersion::factory()->for($term)->create();
+        $accounting = $this->staff(User::StaffRoleAccounting);
+        $plan = $this->createFeePlanDraft($profile->program, $term, [['code' => 'ENROLLMENT', 'label' => 'Enrollment fee', 'amount' => '1000.00']], $accounting);
+        $this->publishFeePlan($plan, $accounting, 'SYN-CONTINUING-CONTROLLED');
 
         try {
             app(StartRegistrationCase::class)->forContinuingStudent(
@@ -1693,6 +1699,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             $registrar,
             'LateAuthority',
             'SYN-LATE-001',
+            allowUnreadyFeeOrTimetableOverride: true,
         );
 
         $this->assertSame('LateAuthority', $late->start_method);
@@ -1703,7 +1710,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     {
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section, , $curriculum] = $this->publishedOffering($application, $term);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         try {
             app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
@@ -1891,7 +1898,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
                 'related_course_id' => $creditedEntry->courseSpecification->course_id,
             ]);
         }
-        $case = app(StartRegistrationCase::class)->forContinuingStudent(
+        $case = $this->startedContinuingCase(
             $profile,
             $term,
             $registrar,
@@ -1951,7 +1958,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         CourseRequirement::factory()->create([
             'course_specification_id' => $section->termOffering->curriculumEntry->course_specification_id,
         ]);
-        $case = app(StartRegistrationCase::class)->forContinuingStudent(
+        $case = $this->startedContinuingCase(
             $profile,
             $term,
             $registrar,
@@ -1988,7 +1995,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $this->designatedFaculty($section, $registrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
 
@@ -2011,7 +2018,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public function test_assessment_requires_current_reserved_placement_and_individual_authority(): void
     {
         [$application, $term] = $this->readyApplicant();
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
@@ -2099,7 +2106,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section, $timetable] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $first = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessNoPaymentProposal($first, $registrar);
@@ -2249,7 +2256,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section, $timetable] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant(
+        $case = $this->startedApplicantCase(
             $application,
             $term,
             $application->user,
@@ -2303,7 +2310,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessPaidProposal($proposal, $registrar);
@@ -2326,7 +2333,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public function test_final_cutoff_records_not_enrolled_once_and_preserves_the_same_case_for_authorized_reopening(): void
     {
         [$application, $term] = $this->readyApplicant();
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         TermCalendarWindow::query()
             ->whereHas('package', fn ($query) => $query
@@ -2360,7 +2367,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             'published_timetable_version_id' => $timetable->id,
         ]);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$fullSection->id], $case->lock_version);
 
@@ -2429,7 +2436,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
 
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
@@ -2457,7 +2464,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
@@ -2486,7 +2493,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant(
+        $case = $this->startedApplicantCase(
             $application,
             $term,
             $application->user,
@@ -2994,7 +3001,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $this->publishFeePlan($plan, $accounting, 'Synthetic approved fee authority');
         $timetable->update(['state' => PublishedTimetableVersion::StateSuperseded]);
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
 
         $this->assertSame(Enrollment::SelectionStandardCurriculum, $case->selection_basis);
         $this->assertNull($case->current_proposal_version_id);
@@ -3031,7 +3038,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $plan = $this->createFeePlanDraft($application->program, $term, [['code' => 'ENROLLMENT', 'label' => 'Enrollment obligation', 'amount' => '1000.00']], $accounting);
         $this->publishFeePlan($plan, $accounting, 'Synthetic approved fee authority');
         $timetable->update(['state' => PublishedTimetableVersion::StateSuperseded]);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $advised = Enrollment::factory()->for($term)->create([
             'canonical_outcome' => Enrollment::OutcomeInProgress,
             'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
@@ -3051,10 +3058,14 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public function test_regular_case_stopped_for_a_missing_fee_plan_finishes_when_the_fee_plan_is_published(): void
     {
         [$application, $term] = $this->readyApplicant();
-        $this->publishedOffering($application, $term);
+        [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
+        $proposal = app(PrepareRegistrationProposal::class)->execute($case, $application->user, [$section->id], $case->lock_version);
+        app(PlaceRegistrationProposal::class)->execute($proposal, $application->user, notifyAccounting: false);
+        $case->update(['status_reason' => 'Unavailable: publish the exact Program-and-Term Fee Plan.']);
+        $case->refresh();
         $advised = Enrollment::factory()->for($term)->create([
             'canonical_outcome' => Enrollment::OutcomeInProgress,
             'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
@@ -3092,9 +3103,12 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public function test_fee_plan_publication_retries_only_regular_cases_of_its_own_program(): void
     {
         [$application, $term] = $this->readyApplicant();
-        $this->publishedOffering($application, $term);
+        [$section] = $this->publishedOffering($application, $term);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
+        $proposal = app(PrepareRegistrationProposal::class)->execute($case, $application->user, [$section->id], $case->lock_version);
+        app(PlaceRegistrationProposal::class)->execute($proposal, $application->user, notifyAccounting: false);
+        $case->update(['status_reason' => 'Unavailable: publish the exact Program-and-Term Fee Plan.']);
         $otherProgram = Enrollment::factory()->for($term)->create([
             'canonical_outcome' => Enrollment::OutcomeInProgress,
             'selection_basis' => Enrollment::SelectionStandardCurriculum,
@@ -3742,7 +3756,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -3783,7 +3797,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -3836,7 +3850,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
@@ -3867,7 +3881,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -3925,7 +3939,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         foreach (range(0, 1) as $index) {
             [$application, $term] = $this->readyApplicant();
             [$section] = $this->publishedOffering($application, $term);
-            $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+            $case = $this->startedApplicantCase($application, $term, $application->user);
             $this->recordApprovedTransferEvaluation($case);
             $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
             app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -3977,7 +3991,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $case = $this->asIndividuallyAdvised($case);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
@@ -4002,7 +4016,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application->fresh(), $term, $application->user);
+        $case = $this->startedApplicantCase($application->fresh(), $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessNoPaymentProposal($proposal, $registrar);
@@ -4045,7 +4059,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant();
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application->fresh(), $term, $application->user);
+        $case = $this->startedApplicantCase($application->fresh(), $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         $this->reserveAndAssessNoPaymentProposal($proposal, $registrar);
@@ -4163,7 +4177,10 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $entry = CurriculumEntry::factory()->for($curriculum)->create();
         $offering = TermOffering::factory()->for($term)->for($entry)->create(['state' => TermOffering::StateScheduled]);
         $section = Section::factory()->for($offering, 'termOffering')->create(['state' => Section::StateOpen, 'capacity' => 2]);
-        $timetable = PublishedTimetableVersion::factory()->for($term)->create();
+        $timetable = PublishedTimetableVersion::query()
+            ->where('term_id', $term->id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->first() ?? PublishedTimetableVersion::factory()->for($term)->create();
         $faculty = $this->staff(User::StaffRoleFaculty);
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create([
             'section_id' => $section->id,
@@ -4201,7 +4218,32 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             }
         }
 
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $application->user_id,
+            'admission_application_id' => $application->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionStandardCurriculum,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $application->user_id,
+            'start_method' => 'SelfService',
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => 'SelfService',
+            'actor_id' => $application->user_id,
+            'recorded_at' => now(),
+        ]);
+        $case->refresh();
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, $sectionIds, $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -4227,6 +4269,90 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         }
 
         return [$official, $application, $term, $section, $timetable, $registrar];
+    }
+
+    private function startedApplicantCase(
+        AdmissionApplication $application,
+        Term $term,
+        User $actor,
+        string $startMethod = Enrollment::StartSelfService,
+        ?string $authorityReference = null,
+        ?string $selectionBasis = null,
+    ): Enrollment {
+        $selectionBasis ??= app(RegistrationSelectionBasisResolver::class)->forApplicant($application);
+
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $application->user_id,
+            'admission_application_id' => $application->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => $selectionBasis,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $actor->id,
+            'start_method' => $startMethod,
+            'authority_reference' => $authorityReference,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => $startMethod,
+            'authority_reference' => $authorityReference,
+            'actor_id' => $actor->id,
+            'recorded_at' => now(),
+        ]);
+
+        return $case->refresh();
+    }
+
+    private function startedContinuingCase(
+        StudentProfile $profile,
+        Term $term,
+        User $actor,
+        string $startMethod = Enrollment::StartSelfService,
+        ?string $authorityReference = null,
+        ?string $selectionBasis = null,
+    ): Enrollment {
+        $selectionBasis ??= app(RegistrationSelectionBasisResolver::class)->forContinuingStudent($profile);
+
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $profile->user_id,
+            'admission_application_id' => null,
+            'student_profile_id' => $profile->id,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => $selectionBasis,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $actor->id,
+            'start_method' => $startMethod,
+            'authority_reference' => $authorityReference,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => $startMethod,
+            'authority_reference' => $authorityReference,
+            'actor_id' => $actor->id,
+            'recorded_at' => now(),
+        ]);
+
+        return $case->refresh();
     }
 
     private function confirmedAdjustmentProposal(
@@ -4274,7 +4400,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $accounting = $this->staff(User::StaffRoleAccounting);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
@@ -4313,8 +4439,8 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $this->openTermCalendarPackage($term);
         [$section] = $this->publishedOfferingForProgram($profile->program, $term, $profile->curriculumVersion);
-        $case = app(StartRegistrationCase::class)->forContinuingStudent($profile, $term, $profile->user);
-        $proposal = $case->currentProposalVersion;
+        $case = $this->startedContinuingCase($profile, $term, $profile->user);
+        $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal->fresh(), $registrar);
         $plan = $this->createFeePlanDraft($profile->program, $term, [['code' => 'ENROLLMENT', 'label' => 'Enrollment fee', 'amount' => '1000.00']], $accounting);
         $this->publishFeePlan($plan, $accounting, 'SYN-INACTIVE-LEARNER-PLAN');
@@ -4351,7 +4477,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         foreach ([User::StaffRoleAcademicHead, User::StaffRoleAccounting, User::StaffRoleFaculty, User::StaffRoleSystemSuperAdmin] as $role) {
@@ -4374,7 +4500,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         [$application, $term] = $this->readyApplicant(AdmissionApplication::PathTransferee);
         [$section] = $this->publishedOffering($application, $term);
         $registrar = $this->staff(User::StaffRoleRegistrar);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $application->user);
+        $case = $this->startedApplicantCase($application, $term, $application->user);
         $this->recordApprovedTransferEvaluation($case);
         app(PrepareRegistrationProposal::class)->execute($case, $registrar, [$section->id], $case->lock_version);
         Filament::setCurrentPanel(Filament::getPanel('admin'));

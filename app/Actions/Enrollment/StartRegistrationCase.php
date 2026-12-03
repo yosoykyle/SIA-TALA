@@ -26,6 +26,7 @@ class StartRegistrationCase
         private readonly AdmissionDeadlineStatus $admissionDeadlines,
         private readonly CalendarPhaseGateService $calendarPhaseGate,
         private readonly RegistrationSelectionBasisResolver $selectionBasisResolver,
+        private readonly EnrollmentStartReadinessQuery $startReadiness,
     ) {}
 
     public function forReadyApplicant(
@@ -34,6 +35,7 @@ class StartRegistrationCase
         User $actor,
         string $startMethod = 'SelfService',
         ?string $authorityReference = null,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): Enrollment {
         if (! $actor->canAuthenticate()) {
             throw new AuthorizationException('Only an active authorized user may start a Registration Case.');
@@ -72,6 +74,7 @@ class StartRegistrationCase
             studentProfile: null,
             authorityReference: $authorityReference,
             expectedAdmissionSource: array_intersect_key($projection, array_flip(['user_id', 'submission_version_id', 'decision_id', 'clearance_id'])),
+            allowUnreadyFeeOrTimetableOverride: $allowUnreadyFeeOrTimetableOverride,
         );
 
         return app(PrepareStandardRegistration::class)->execute($enrollment, $actor);
@@ -83,6 +86,7 @@ class StartRegistrationCase
         User $actor,
         string $startMethod = 'SelfService',
         ?string $authorityReference = null,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): Enrollment {
         if (! $actor->canAuthenticate()) {
             throw new AuthorizationException('Only an active authorized user may start a Registration Case.');
@@ -110,6 +114,8 @@ class StartRegistrationCase
             application: null,
             studentProfile: $studentProfile,
             authorityReference: $authorityReference,
+            expectedAdmissionSource: null,
+            allowUnreadyFeeOrTimetableOverride: $allowUnreadyFeeOrTimetableOverride,
         );
 
         return app(PrepareStandardRegistration::class)->execute($enrollment, $actor);
@@ -126,6 +132,7 @@ class StartRegistrationCase
         ?StudentProfile $studentProfile,
         ?string $authorityReference,
         ?array $expectedAdmissionSource = null,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): Enrollment {
         $actorIsRegistrar = $actor->hasRole(User::StaffRoleRegistrar);
 
@@ -159,7 +166,7 @@ class StartRegistrationCase
             $this->calendarPhaseGate->assertEnrollmentWindowOpen($term->id);
         }
 
-        return DB::transaction(function () use ($credentialUser, $term, $actor, $selectionBasis, $startMethod, $application, $studentProfile, $authorityReference, $expectedAdmissionSource): Enrollment {
+        return DB::transaction(function () use ($credentialUser, $term, $actor, $selectionBasis, $startMethod, $application, $studentProfile, $authorityReference, $expectedAdmissionSource, $allowUnreadyFeeOrTimetableOverride, $actorIsRegistrar): Enrollment {
             User::query()->whereKey($credentialUser->id)->lockForUpdate()->firstOrFail();
             $term = Term::query()->whereKey($term->id)->lockForUpdate()->firstOrFail();
             if ($term->state === Term::StateClosed) {
@@ -225,6 +232,35 @@ class StartRegistrationCase
                 $this->assertAdmissionDeadlineAllowsStart($application);
             }
 
+            $program = $application?->loadMissing('program')->program
+                ?? $studentProfile?->loadMissing('program')->program;
+
+            $readiness = $this->startReadiness->evaluate(
+                term: $term,
+                program: $program,
+                checkEnrollmentWindow: $startMethod !== 'LateAuthority',
+            );
+
+            $usedUnreadyOverride = false;
+            if (! $readiness['ready']) {
+                $canOverride = $allowUnreadyFeeOrTimetableOverride
+                    && $actorIsRegistrar
+                    && (
+                        $startMethod === 'LateAuthority'
+                        || ($startMethod === 'RegistrarAssisted' && $selectionBasis === Enrollment::SelectionIndividuallyAdvised)
+                    );
+
+                if (! $canOverride) {
+                    throw ValidationException::withMessages([
+                        'readiness' => $startMethod === 'SelfService'
+                            ? ($readiness['learner_message'] ?? 'Enrollment cannot start yet for this program and term.')
+                            : ($readiness['registrar_message'] ?? 'Enrollment cannot start yet for this program and term.'),
+                    ]);
+                }
+
+                $usedUnreadyOverride = true;
+            }
+
             $enrollment = Enrollment::query()->create([
                 'credential_user_id' => $credentialUser->id,
                 'admission_application_id' => $application?->id,
@@ -238,7 +274,9 @@ class StartRegistrationCase
                 'started_by' => $actor->id,
                 'start_method' => $startMethod,
                 'started_at' => now(),
-                'status_reason' => 'Registration Case started from authoritative source facts.',
+                'status_reason' => $usedUnreadyOverride
+                    ? 'Registration Case started under Registrar override while Fee Plan or Timetable is pending.'
+                    : 'Registration Case started from authoritative source facts.',
             ]);
 
             RegistrationCaseEvent::query()->create([

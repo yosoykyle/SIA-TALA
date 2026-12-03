@@ -163,7 +163,7 @@ class TalaPanelTheme
                 ? new HtmlString('<link rel="stylesheet" href="'.e(asset('css/tala-workspace-switch.css').'?v='.self::publicAssetVersion('css/tala-workspace-switch.css')).'">')
                 : new HtmlString(''))
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => new HtmlString(
-                '<script src="'.e(asset('js/tala-unsaved-changes.js')).'" data-navigate-once></script>',
+                '<script src="'.e(asset('js/tala-unsaved-changes.js').'?v='.self::publicAssetVersion('js/tala-unsaved-changes.js')).'" data-navigate-once></script>',
             ))
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => $panel->auth()->check()
                 ? new HtmlString('<script src="'.e(asset('js/tala-workspace-switch.js').'?v='.self::publicAssetVersion('js/tala-workspace-switch.js')).'" data-navigate-once></script>')

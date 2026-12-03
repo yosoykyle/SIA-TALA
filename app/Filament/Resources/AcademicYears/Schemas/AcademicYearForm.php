@@ -23,7 +23,8 @@ class AcademicYearForm
                 ->description('Maintain the parent College calendar record. Terms under this record hold enrollment, billing, scheduling, and grading gates.')
                 ->schema([
                     TextInput::make('label')
-                        ->label('Academic Year')
+                        ->label('School year label')
+                        ->placeholder('e.g., 2026-2027')
                         ->required()
                         ->maxLength(255)
                         ->helperText('Use the school year label, for example 2026-2027.')

@@ -2,11 +2,15 @@
 
 namespace App\Actions\StudentProfiles;
 
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
+use App\Models\AcademicDecision;
+use App\Models\AcademicYear;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\Enrollment;
 use App\Models\PriorAcademicCredit;
 use App\Models\Program;
 use App\Models\StudentProfile;
@@ -35,8 +39,11 @@ class CohortGradeMatrixService
 
     public const SheetLegend = 'Instructions & Legend';
 
+    public const SheetInstructions = 'Instructions';
+
     public function __construct(
         private readonly RecordPriorAcademicCredits $priorCredits,
+        private readonly ?IrregularStudentReasons $irregularReasons = null,
     ) {}
 
     /**
@@ -66,11 +73,11 @@ class CohortGradeMatrixService
             ->get()
             ->filter(fn (CurriculumEntry $entry): bool => $entry->courseSpecification instanceof CourseSpecification
                 && $entry->courseSpecification->state !== CourseSpecification::StateDraft
-                && is_numeric($entry->year_level));
+                && CurriculumEntry::parseYearLevelNumber($entry->year_level) > 0);
 
         $grouped = [];
         foreach ($entries as $entry) {
-            $yearLevel = (int) $entry->year_level;
+            $yearLevel = CurriculumEntry::parseYearLevelNumber($entry->year_level);
             $termType = (string) ($entry->term_type ?: Term::TypeFirstSemester);
             $termOrder = $this->termTypeOrder($termType);
             $key = $yearLevel.'|'.$termType;
@@ -125,12 +132,16 @@ class CohortGradeMatrixService
     }
 
     /**
-     * Build the query for non-archived students in a cohort (Program + Curriculum + optional Entry AY).
+     * Build the query for non-archived students in a cohort (Program + Curriculum + optional Entry AY + optional Section).
      *
      * @return Builder<StudentProfile>
      */
-    public function cohortStudentsQuery(int $programId, int $curriculumVersionId, ?int $entryAcademicYearId = null): Builder
-    {
+    public function cohortStudentsQuery(
+        int $programId,
+        int $curriculumVersionId,
+        ?int $entryAcademicYearId = null,
+        ?int $studentSectionId = null,
+    ): Builder {
         return StudentProfile::query()
             ->active()
             ->where('program_id', $programId)
@@ -141,13 +152,236 @@ class CohortGradeMatrixService
                         ->orWhereHas('entryTerm', fn (Builder $termQuery): Builder => $termQuery->where('academic_year_id', $entryAcademicYearId));
                 });
             })
+            ->when($studentSectionId !== null, function (Builder $query) use ($studentSectionId): void {
+                $query->whereHas('enrollments', fn (Builder $enrollments): Builder => $enrollments
+                    ->whereIn('canonical_outcome', [
+                        Enrollment::OutcomeOfficiallyEnrolled,
+                        Enrollment::OutcomeInProgress,
+                    ])
+                    ->where('student_section_id', $studentSectionId));
+            })
             ->orderBy('student_number')
             ->orderBy('last_name')
             ->orderBy('first_name');
     }
 
     /**
-     * Export a pre-filled Wide Cohort Grade Matrix `.xlsx` workbook for the chosen Program, Curriculum, and Prior Year/Term.
+     * Derive the historical Academic Year label (e.g. `AY 2023-2024`) for a given year level from an Entry Academic Year.
+     */
+    public function deriveAcademicYearLabel(?AcademicYear $entryAcademicYear, int $yearLevel): ?string
+    {
+        if (! $entryAcademicYear instanceof AcademicYear) {
+            return null;
+        }
+
+        $startYear = CurriculumVersion::extractAcademicYearStart($entryAcademicYear);
+        if ($startYear === null) {
+            return filled($entryAcademicYear->label) ? trim((string) $entryAcademicYear->label) : null;
+        }
+
+        $offsetStart = $startYear + max(0, $yearLevel - 1);
+        $offsetEnd = $offsetStart + 1;
+
+        return "AY {$offsetStart}-{$offsetEnd}";
+    }
+
+    /**
+     * Build a safe <=31-character Excel tab name for a (Year Level, Term Type) block (e.g. `Y1 1st Sem`).
+     */
+    public function sheetNameForPeriod(int $yearLevel, string $termType): string
+    {
+        $suffix = match ($termType) {
+            Term::TypeFirstSemester => '1st Sem',
+            Term::TypeSecondSemester => '2nd Sem',
+            Term::TypeSpecialTerm => 'Summer',
+            default => 'Term',
+        };
+
+        return mb_substr("Y{$yearLevel} {$suffix}", 0, 31);
+    }
+
+    /**
+     * Export a unified multi-tab Cohort Grade Workbook `.xlsx` containing one sheet per selected
+     * `(Year Level · Term)` period plus an `Instructions` sheet.
+     *
+     * @param  list<array{year_level: int, term_type: string, term_label?: string}>  $periods
+     */
+    public function exportWorkbook(
+        Program $program,
+        CurriculumVersion $curriculum,
+        array $periods,
+        ?AcademicYear $entryAcademicYear = null,
+        ?int $studentSectionId = null,
+    ): string {
+        if ($periods === []) {
+            throw new InvalidArgumentException('Select at least one prior Year & Term period before exporting a grade workbook.');
+        }
+
+        $students = $this->cohortStudentsQuery(
+            programId: $program->id,
+            curriculumVersionId: $curriculum->id,
+            entryAcademicYearId: $entryAcademicYear?->id,
+            studentSectionId: $studentSectionId,
+        )
+            ->with(['user', 'entryAcademicYear', 'entryTerm.academicYear'])
+            ->get();
+
+        $studentIds = $students->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $indexedCredits = $this->loadPeriodIndexedCredits($studentIds);
+        $studentWorkbookData = $this->sortAndAnnotateStudentsForWorkbook($students, $indexedCredits);
+        $students = $studentWorkbookData['students'];
+        $studentMetaById = $studentWorkbookData['meta'];
+
+        $allEntries = CurriculumEntry::query()
+            ->with(['courseSpecification.course'])
+            ->where('curriculum_version_id', $curriculum->id)
+            ->orderBy('year_level')
+            ->orderBy('sequence')
+            ->orderBy('id')
+            ->get()
+            ->filter(fn (CurriculumEntry $entry): bool => $entry->courseSpecification instanceof CourseSpecification
+                && $entry->courseSpecification->state !== CourseSpecification::StateDraft);
+
+        $entriesByPeriod = [];
+        $specById = [];
+        foreach ($allEntries as $entry) {
+            $spec = $entry->courseSpecification;
+            if ($spec instanceof CourseSpecification) {
+                $specById[(int) $spec->id] = $spec;
+            }
+            $entryYear = CurriculumEntry::parseYearLevelNumber($entry->year_level);
+            if ($entryYear > 0) {
+                $pKey = $entryYear.'|'.(string) ($entry->term_type ?: Term::TypeFirstSemester);
+                $entriesByPeriod[$pKey][] = $entry;
+            }
+        }
+
+        $firstPeriod = $periods[0];
+        $lastPeriod = $periods[count($periods) - 1];
+        $rangeSlug = count($periods) === 1
+            ? Str::slug("y{$firstPeriod['year_level']}-".$this->friendlyTermLabel($firstPeriod['term_type']))
+            : Str::slug("y{$firstPeriod['year_level']}-".$this->friendlyTermLabel($firstPeriod['term_type'])."-to-y{$lastPeriod['year_level']}-".$this->friendlyTermLabel($lastPeriod['term_type']));
+        $filename = Str::slug((string) $program->code.'-'.(string) $curriculum->version_code.'-'.$rangeSlug.'-grade-workbook').'.xlsx';
+        $path = $this->prepareExportPath($filename);
+
+        $writer = new XlsxWriter;
+        $writer->openToFile($path);
+
+        try {
+            $isFirstSheet = true;
+            $usedSheetNames = [];
+
+            foreach ($periods as $period) {
+                $yearLevel = (int) $period['year_level'];
+                $termType = (string) $period['term_type'];
+                $periodKey = $yearLevel.'|'.$termType;
+                $friendlyTerm = $this->friendlyTermLabel($termType, $period['term_label'] ?? null);
+
+                $baseName = $this->sheetNameForPeriod($yearLevel, $termType);
+                $sheetName = $baseName;
+                $suffix = 2;
+                while (isset($usedSheetNames[$sheetName])) {
+                    $sheetName = mb_substr($baseName, 0, 28)." ({$suffix})";
+                    $suffix++;
+                }
+                $usedSheetNames[$sheetName] = true;
+
+                /** @var list<CurriculumEntry> $termEntries */
+                $termEntries = $entriesByPeriod[$periodKey] ?? [];
+                $columnSpecs = [];
+                $seenSpecIds = [];
+
+                foreach ($termEntries as $entry) {
+                    $spec = $entry->courseSpecification;
+                    if (! $spec instanceof CourseSpecification || isset($seenSpecIds[(int) $spec->id])) {
+                        continue;
+                    }
+                    $seenSpecIds[(int) $spec->id] = true;
+                    $columnSpecs[] = $spec;
+                }
+
+                // Also include any extra subjects that students in this cohort took/retook in this period.
+                foreach ($studentIds as $sid) {
+                    foreach ($indexedCredits['by_period'][$sid] ?? [] as $specId => $periodCredits) {
+                        if (! isset($periodCredits[$periodKey]) || isset($seenSpecIds[(int) $specId])) {
+                            continue;
+                        }
+                        $extraSpec = $periodCredits[$periodKey]->courseSpecification ?? ($specById[(int) $specId] ?? null);
+                        if ($extraSpec instanceof CourseSpecification && $extraSpec->state !== CourseSpecification::StateDraft) {
+                            $seenSpecIds[(int) $specId] = true;
+                            $columnSpecs[] = $extraSpec;
+                        }
+                    }
+                }
+
+                $derivedAyLabel = $this->deriveAcademicYearLabel($entryAcademicYear, $yearLevel);
+
+                $sheetRows = [
+                    ['Period', "Year {$yearLevel} · {$friendlyTerm}", 'Academic Year', self::neutralize($derivedAyLabel ?? '')],
+                    ['Program / Curriculum', self::neutralize("{$program->code} · {$curriculum->version_code}"), 'Period Key (do not edit)', $periodKey],
+                    ['', '', '', ''],
+                ];
+
+                $headers = ['Student Number', 'Student Name', 'Status', 'Prior History / Notes'];
+                foreach ($columnSpecs as $spec) {
+                    $code = (string) ($spec->course?->code ?? 'SUBJ-'.$spec->id);
+                    $title = (string) ($spec->title ?? '');
+                    $headers[] = self::neutralize($title !== '' ? "{$code} — {$title}" : $code);
+                }
+                $sheetRows[] = $headers;
+
+                foreach ($students as $student) {
+                    $fullName = collect([$student->last_name.',', $student->first_name, $student->middle_name])
+                        ->filter()
+                        ->implode(' ');
+                    $fullName = trim($fullName, ', ');
+                    $studentMeta = $studentMetaById[(int) $student->id] ?? [
+                        'status_display' => (string) ($student->academic_standing ?: StudentProfile::StandingRegular),
+                        'prior_history_notes' => '',
+                    ];
+
+                    $row = [
+                        self::neutralize((string) $student->student_number),
+                        self::neutralize($fullName),
+                        self::neutralize($studentMeta['status_display']),
+                        self::neutralize($studentMeta['prior_history_notes']),
+                    ];
+
+                    foreach ($columnSpecs as $spec) {
+                        $existing = $this->matchCreditForCellExport($indexedCredits, (int) $student->id, (int) $spec->id, $periodKey);
+                        $row[] = $existing instanceof PriorAcademicCredit
+                            ? self::neutralize($existing->effectiveResultCode())
+                            : '';
+                    }
+
+                    $sheetRows[] = $row;
+                }
+
+                $sheet = $isFirstSheet
+                    ? $writer->getCurrentSheet()
+                    : $writer->addNewSheetAndMakeItCurrent();
+                $isFirstSheet = false;
+
+                $sheet->setName($sheetName);
+                foreach ($sheetRows as $values) {
+                    $writer->addRow(Row::fromValues($values));
+                }
+            }
+
+            $instructionsSheet = $writer->addNewSheetAndMakeItCurrent();
+            $instructionsSheet->setName(self::SheetInstructions);
+            foreach ($this->buildWorkbookLegendRows($program, $curriculum, $periods, $entryAcademicYear) as $values) {
+                $writer->addRow(Row::fromValues($values));
+            }
+        } finally {
+            $writer->close();
+        }
+
+        return $path;
+    }
+
+    /**
+     * Export a pre-filled single-term Wide Cohort Grade Matrix `.xlsx` workbook for the chosen Program, Curriculum, and Prior Year/Term.
      */
     public function exportMatrix(
         Program $program,
@@ -155,33 +389,18 @@ class CohortGradeMatrixService
         int $yearLevel,
         string $termType,
         ?int $entryAcademicYearId = null,
+        ?int $studentSectionId = null,
     ): string {
         $entries = $this->curriculumEntriesForTerm($curriculum->id, $yearLevel, $termType);
 
-        $students = $this->cohortStudentsQuery($program->id, $curriculum->id, $entryAcademicYearId)
+        $students = $this->cohortStudentsQuery($program->id, $curriculum->id, $entryAcademicYearId, $studentSectionId)
             ->with(['user'])
             ->get();
 
         $specIds = $entries->pluck('course_specification_id')->unique()->values()->all();
-        $studentIds = $students->pluck('id')->all();
-
-        /** @var array<int, array<int, PriorAcademicCredit>> $creditsByStudentAndSpec */
-        $creditsByStudentAndSpec = [];
-        if ($studentIds !== [] && $specIds !== []) {
-            PriorAcademicCredit::query()
-                ->active()
-                ->whereIn('student_profile_id', $studentIds)
-                ->whereIn('course_specification_id', $specIds)
-                ->orderByDesc('id')
-                ->get()
-                ->each(function (PriorAcademicCredit $credit) use (&$creditsByStudentAndSpec): void {
-                    $sid = (int) $credit->student_profile_id;
-                    $specId = (int) $credit->course_specification_id;
-                    if (! isset($creditsByStudentAndSpec[$sid][$specId])) {
-                        $creditsByStudentAndSpec[$sid][$specId] = $credit;
-                    }
-                });
-        }
+        $studentIds = $students->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $targetPeriodKey = $yearLevel.'|'.$termType;
+        $indexedCredits = $this->loadPeriodIndexedCredits($studentIds, $specIds);
 
         $termSlug = Str::slug("y{$yearLevel}-".$this->friendlyTermLabel($termType));
         $filename = Str::slug((string) $program->code.'-'.(string) $curriculum->version_code.'-'.$termSlug.'-grade-matrix').'.xlsx';
@@ -213,7 +432,12 @@ class CohortGradeMatrixService
             ];
 
             foreach ($entries as $entry) {
-                $existing = $creditsByStudentAndSpec[(int) $student->id][(int) $entry->course_specification_id] ?? null;
+                $existing = $this->matchCreditForCellExport(
+                    $indexedCredits,
+                    (int) $student->id,
+                    (int) $entry->course_specification_id,
+                    $targetPeriodKey,
+                );
                 $row[] = $existing instanceof PriorAcademicCredit
                     ? self::neutralize($existing->effectiveResultCode())
                     : '';
@@ -246,11 +470,12 @@ class CohortGradeMatrixService
     }
 
     /**
-     * Parse an uploaded Cohort Grade Matrix (`.xlsx` or `.csv`) and compute an exact dry-run diff
+     * Parse an uploaded Cohort Grade Workbook or single-sheet Matrix (`.xlsx` or `.csv`) and compute an exact dry-run diff
      * (`CREDIT -> 1.75`, new `5.00` / `INC` / `DRP` / `TC`, unchanged cells, and invalid cell errors).
      *
      * @return array{
      *     summary: array{
+     *         sheets_scanned: int,
      *         students_scanned: int,
      *         students_with_changes: int,
      *         matched_subject_columns: int,
@@ -261,6 +486,17 @@ class CohortGradeMatrixService
      *         unchanged_count: int,
      *         error_count: int
      *     },
+     *     sheets: list<array{
+     *         name: string,
+     *         period_label: string,
+     *         changes_count: int,
+     *         upgrades_count: int,
+     *         new_credits_count: int,
+     *         deficiencies_count: int,
+     *         tc_count: int,
+     *         errors_count: int,
+     *         missing_header: bool
+     *     }>,
      *     changes: list<array<string, mixed>>,
      *     errors: list<array<string, mixed>>
      * }
@@ -274,75 +510,18 @@ class CohortGradeMatrixService
         ?string $extension = null,
         ?string $academicYearLabel = null,
         ?string $sourceSchool = null,
+        ?AcademicYear $entryAcademicYear = null,
     ): array {
-        $rawRows = $this->readMatrixSheetRows($path, $extension);
+        $sheets = $this->readGradeWorkbookSheets($path, $extension);
 
-        if ($rawRows === []) {
-            return [
-                'summary' => [
-                    'students_scanned' => 0,
-                    'students_with_changes' => 0,
-                    'matched_subject_columns' => 0,
-                    'unmatched_subject_columns' => [],
-                    'changes_total' => 0,
-                    'upgrades_count' => 0,
-                    'new_credits_count' => 0,
-                    'unchanged_count' => 0,
-                    'error_count' => 1,
-                ],
-                'changes' => [],
-                'errors' => [[
-                    'source_row' => 1,
-                    'student_number' => '',
-                    'subject_code' => '',
-                    'raw_value' => '',
-                    'message' => 'The uploaded Grade Matrix file is empty.',
-                ]],
-            ];
+        if ($sheets === []) {
+            return $this->emptyPreviewWithError(
+                'The uploaded Grade Matrix file is empty.',
+                sheetName: '',
+            );
         }
 
-        // Locate header row containing Student Number.
-        $headerOffset = 0;
-        $studentNumberCol = null;
-
-        foreach ($rawRows as $offset => $entry) {
-            foreach ($entry['cells'] as $colIndex => $cellText) {
-                $norm = $this->normalizeHeaderKey($cellText);
-                if (in_array($norm, ['student number', 'student no', 'student id', 'id number'], true)) {
-                    $headerOffset = $offset;
-                    $studentNumberCol = (int) $colIndex;
-                    break 2;
-                }
-            }
-        }
-
-        if ($studentNumberCol === null) {
-            return [
-                'summary' => [
-                    'students_scanned' => 0,
-                    'students_with_changes' => 0,
-                    'matched_subject_columns' => 0,
-                    'unmatched_subject_columns' => [],
-                    'changes_total' => 0,
-                    'upgrades_count' => 0,
-                    'new_credits_count' => 0,
-                    'unchanged_count' => 0,
-                    'error_count' => 1,
-                ],
-                'changes' => [],
-                'errors' => [[
-                    'source_row' => 1,
-                    'student_number' => '',
-                    'subject_code' => '',
-                    'raw_value' => '',
-                    'message' => 'Could not find a "Student Number" column header. Download a fresh Cohort Grade Matrix template and try again.',
-                ]],
-            ];
-        }
-
-        $headerCells = $rawRows[$headerOffset]['cells'];
-
-        // Build lookup of curriculum entries (term entries prioritized, then full curriculum fallback).
+        // Load all curriculum entries once for subject matching across all tabs.
         $allCurriculumEntries = CurriculumEntry::query()
             ->with(['courseSpecification.course'])
             ->where('curriculum_version_id', $curriculum->id)
@@ -351,227 +530,416 @@ class CohortGradeMatrixService
             ->orderBy('id')
             ->get()
             ->filter(fn (CurriculumEntry $entry): bool => $entry->courseSpecification instanceof CourseSpecification
-                && $entry->courseSpecification->state !== CourseSpecification::StateDraft);
+                && $entry->courseSpecification->state !== CourseSpecification::StateDraft)
+            ->values();
 
-        /** @var array<string, CurriculumEntry> $entryByMatchCode */
-        $entryByMatchCode = [];
-        foreach ($allCurriculumEntries as $entry) {
-            $courseCode = (string) ($entry->courseSpecification?->course?->code ?? '');
-            if ($courseCode === '') {
-                continue;
-            }
-            $matchKey = CurriculumSpreadsheetParser::normalizeMatchCode($courseCode);
-            $isTargetPeriod = is_numeric($entry->year_level)
-                && (int) $entry->year_level === $yearLevel
-                && (string) $entry->term_type === $termType;
+        // Parse each sheet's period, header, subject columns, and student rows.
+        $parsedSheets = [];
+        $allStudentNumberKeys = [];
+        $allMatchedSpecIds = [];
 
-            if ($isTargetPeriod || ! isset($entryByMatchCode[$matchKey])) {
-                $entryByMatchCode[$matchKey] = $entry;
-            }
-        }
+        foreach ($sheets as $sheet) {
+            $sheetName = $sheet['name'];
+            $rawRows = $sheet['rows'];
 
-        $metadataCols = ['student number', 'student no', 'student id', 'id number', 'student name', 'name', 'full name', 'status', 'standing', 'academic standing'];
-        /** @var array<int, array{header: string, entry: CurriculumEntry, course_code: string, title: string}> $subjectColumns */
-        $subjectColumns = [];
-        $unmatchedSubjectColumns = [];
+            $headerOffset = null;
+            $studentNumberCol = null;
 
-        foreach ($headerCells as $colIndex => $rawHeader) {
-            $headerText = trim($rawHeader);
-            if ($headerText === '' || (int) $colIndex === $studentNumberCol) {
-                continue;
+            foreach ($rawRows as $offset => $entry) {
+                foreach ($entry['cells'] as $colIndex => $cellText) {
+                    $norm = $this->normalizeHeaderKey($cellText);
+                    if (in_array($norm, ['student number', 'student no', 'student id', 'id number'], true)) {
+                        $headerOffset = $offset;
+                        $studentNumberCol = (int) $colIndex;
+                        break 2;
+                    }
+                }
             }
 
-            $normHeader = $this->normalizeHeaderKey($headerText);
-            if (in_array($normHeader, $metadataCols, true)) {
-                continue;
-            }
-
-            $extractedCode = $this->extractCourseCodeFromHeader($headerText);
-            $matchKey = CurriculumSpreadsheetParser::normalizeMatchCode($extractedCode);
-            $entry = $entryByMatchCode[$matchKey] ?? null;
-
-            if ($entry instanceof CurriculumEntry) {
-                $subjectColumns[(int) $colIndex] = [
-                    'header' => $headerText,
-                    'entry' => $entry,
-                    'course_code' => (string) ($entry->courseSpecification?->course?->code ?? $extractedCode),
-                    'title' => (string) ($entry->courseSpecification?->title ?? ''),
+            if ($headerOffset === null || $studentNumberCol === null) {
+                $parsedSheets[] = [
+                    'name' => $sheetName,
+                    'missing_header' => true,
+                    'rows' => $rawRows,
                 ];
-            } else {
-                $unmatchedSubjectColumns[] = $headerText;
+
+                continue;
             }
+
+            $meta = $this->extractSheetPeriodMetadata(
+                metaRows: array_slice($rawRows, 0, $headerOffset),
+                sheetName: $sheetName,
+                fallbackYearLevel: $yearLevel,
+                fallbackTermType: $termType,
+            );
+
+            $sheetYearLevel = $meta['year_level'];
+            $sheetTermType = $meta['term_type'];
+
+            /** @var array<string, CurriculumEntry> $entryByMatchCode */
+            $entryByMatchCode = [];
+            foreach ($allCurriculumEntries as $entry) {
+                $courseCode = (string) ($entry->courseSpecification?->course?->code ?? '');
+                if ($courseCode === '') {
+                    continue;
+                }
+                $matchKey = CurriculumSpreadsheetParser::normalizeMatchCode($courseCode);
+                $isTargetPeriod = CurriculumEntry::parseYearLevelNumber($entry->year_level) === $sheetYearLevel
+                    && (string) $entry->term_type === $sheetTermType;
+
+                if ($isTargetPeriod || ! isset($entryByMatchCode[$matchKey])) {
+                    $entryByMatchCode[$matchKey] = $entry;
+                }
+            }
+
+            $headerCells = $rawRows[$headerOffset]['cells'];
+            $metadataCols = [
+                'student number',
+                'student no',
+                'student id',
+                'id number',
+                'student name',
+                'name',
+                'full name',
+                'status',
+                'standing',
+                'academic standing',
+                'prior history notes',
+                'prior history',
+                'prior notes',
+                'history notes',
+            ];
+
+            /** @var array<int, array{header: string, entry: CurriculumEntry, course_code: string, title: string}> $subjectColumns */
+            $subjectColumns = [];
+            $unmatchedSubjectColumns = [];
+
+            foreach ($headerCells as $colIndex => $rawHeader) {
+                $headerText = trim($rawHeader);
+                if ($headerText === '' || (int) $colIndex === $studentNumberCol) {
+                    continue;
+                }
+
+                $normHeader = $this->normalizeHeaderKey($headerText);
+                if (in_array($normHeader, $metadataCols, true)) {
+                    continue;
+                }
+
+                $extractedCode = $this->extractCourseCodeFromHeader($headerText);
+                $matchKey = CurriculumSpreadsheetParser::normalizeMatchCode($extractedCode);
+                $entry = $entryByMatchCode[$matchKey] ?? null;
+
+                if ($entry instanceof CurriculumEntry) {
+                    $subjectColumns[(int) $colIndex] = [
+                        'header' => $headerText,
+                        'entry' => $entry,
+                        'course_code' => (string) ($entry->courseSpecification?->course?->code ?? $extractedCode),
+                        'title' => (string) ($entry->courseSpecification?->title ?? ''),
+                    ];
+                    $allMatchedSpecIds[(int) $entry->course_specification_id] = true;
+                } else {
+                    $unmatchedSubjectColumns[] = $headerText;
+                }
+            }
+
+            $dataRows = array_slice($rawRows, $headerOffset + 1);
+            foreach ($dataRows as $rowEntry) {
+                $numKey = strtoupper(trim((string) ($rowEntry['cells'][$studentNumberCol] ?? '')));
+                if ($numKey !== '') {
+                    $allStudentNumberKeys[$numKey] = true;
+                }
+            }
+
+            $parsedSheets[] = [
+                'name' => $sheetName,
+                'missing_header' => false,
+                'year_level' => $sheetYearLevel,
+                'term_type' => $sheetTermType,
+                'sheet_ay_label' => $meta['academic_year_label'],
+                'student_number_col' => $studentNumberCol,
+                'subject_columns' => $subjectColumns,
+                'unmatched_subject_columns' => $unmatchedSubjectColumns,
+                'data_rows' => $dataRows,
+            ];
         }
 
-        // Load all non-archived StudentProfiles keyed by uppercase student number.
+        // If every sheet lacked a Student Number header, fail fast with a clear error.
+        $hasAnyValidSheet = collect($parsedSheets)->contains(fn (array $s): bool => empty($s['missing_header']));
+        if (! $hasAnyValidSheet) {
+            return $this->emptyPreviewWithError(
+                'Could not find a "Student Number" column header. Download a fresh Cohort Grade Workbook template and try again.',
+                sheetName: (string) ($parsedSheets[0]['name'] ?? ''),
+            );
+        }
+
+        // Load active StudentProfiles with their program (for explicit cross-program rejection).
         /** @var array<string, StudentProfile> $profilesByNumber */
         $profilesByNumber = [];
-        StudentProfile::query()
-            ->active()
-            ->get()
-            ->each(function (StudentProfile $profile) use (&$profilesByNumber): void {
-                $numKey = strtoupper(trim((string) $profile->student_number));
-                if ($numKey !== '') {
-                    $profilesByNumber[$numKey] = $profile;
-                }
-            });
-
-        $matchedSpecIds = array_values(array_unique(array_map(
-            fn (array $col): int => (int) $col['entry']->course_specification_id,
-            $subjectColumns,
-        )));
-
-        $dataRows = array_slice($rawRows, $headerOffset + 1);
-        $involvedProfileIds = [];
-        foreach ($dataRows as $entry) {
-            $numKey = strtoupper(trim((string) ($entry['cells'][$studentNumberCol] ?? '')));
-            if ($numKey !== '' && isset($profilesByNumber[$numKey])) {
-                $involvedProfileIds[] = (int) $profilesByNumber[$numKey]->id;
-            }
-        }
-        $involvedProfileIds = array_values(array_unique($involvedProfileIds));
-
-        /** @var array<int, array<int, PriorAcademicCredit>> $existingCredits */
-        $existingCredits = [];
-        if ($involvedProfileIds !== [] && $matchedSpecIds !== []) {
-            PriorAcademicCredit::query()
+        if ($allStudentNumberKeys !== []) {
+            StudentProfile::query()
                 ->active()
-                ->whereIn('student_profile_id', $involvedProfileIds)
-                ->whereIn('course_specification_id', $matchedSpecIds)
-                ->orderByDesc('id')
-                ->get()
-                ->each(function (PriorAcademicCredit $credit) use (&$existingCredits): void {
-                    $sid = (int) $credit->student_profile_id;
-                    $specId = (int) $credit->course_specification_id;
-                    if (! isset($existingCredits[$sid][$specId])) {
-                        $existingCredits[$sid][$specId] = $credit;
+                ->with(['program:id,code,name'])
+                ->get(['id', 'student_number', 'first_name', 'middle_name', 'last_name', 'program_id', 'curriculum_version_id', 'academic_standing'])
+                ->each(function (StudentProfile $profile) use (&$profilesByNumber, $allStudentNumberKeys): void {
+                    $numKey = strtoupper(trim((string) $profile->student_number));
+                    if ($numKey !== '' && isset($allStudentNumberKeys[$numKey])) {
+                        $profilesByNumber[$numKey] = $profile;
                     }
                 });
         }
 
+        $involvedSameProgramProfileIds = [];
+        foreach ($profilesByNumber as $profile) {
+            if ((int) $profile->program_id === (int) $program->id) {
+                $involvedSameProgramProfileIds[] = (int) $profile->id;
+            }
+        }
+        $involvedSameProgramProfileIds = array_values(array_unique($involvedSameProgramProfileIds));
+        $matchedSpecIds = array_keys($allMatchedSpecIds);
+
+        $indexedCredits = $this->loadPeriodIndexedCredits($involvedSameProgramProfileIds, $matchedSpecIds);
+
         $changes = [];
         $errors = [];
-        $studentsScanned = 0;
+        $sheetSummaries = [];
+        $scannedStudentKeys = [];
         $studentsWithChanges = [];
+        $matchedColumnsTotal = 0;
+        $unmatchedColumnsAll = [];
         $upgradesCount = 0;
         $newCreditsCount = 0;
         $unchangedCount = 0;
+        $sheetsScanned = 0;
 
-        $resolvedAyLabel = filled($academicYearLabel) ? trim((string) $academicYearLabel) : 'Prior Institutional Record';
+        $uiAyOverride = filled($academicYearLabel) ? trim((string) $academicYearLabel) : null;
         $resolvedSourceSchool = filled($sourceSchool) ? trim((string) $sourceSchool) : null;
-        $defaultTermLabel = $this->friendlyTermLabel($termType);
 
-        foreach ($dataRows as $rowEntry) {
-            $sourceRow = (int) $rowEntry['source_row'];
-            $cells = $rowEntry['cells'];
-            $studentNumber = trim((string) ($cells[$studentNumberCol] ?? ''));
-            if ($studentNumber === '') {
-                continue;
-            }
-
-            $studentsScanned++;
-            $studentNumberKey = strtoupper($studentNumber);
-            $profile = $profilesByNumber[$studentNumberKey] ?? null;
-
-            if (! $profile instanceof StudentProfile) {
+        foreach ($parsedSheets as $sheet) {
+            $sheetName = (string) $sheet['name'];
+            if (! empty($sheet['missing_header'])) {
                 $errors[] = [
-                    'source_row' => $sourceRow,
-                    'student_number' => $studentNumber,
+                    'sheet_name' => $sheetName,
+                    'source_row' => 1,
+                    'student_number' => '',
                     'subject_code' => '',
-                    'raw_value' => $studentNumber,
-                    'message' => "Student number \"{$studentNumber}\" was not found in TALA Student Records.",
+                    'raw_value' => '',
+                    'message' => "Sheet \"{$sheetName}\" is missing a \"Student Number\" header and was skipped.",
+                ];
+                $sheetSummaries[] = [
+                    'name' => $sheetName,
+                    'period_label' => $sheetName,
+                    'changes_count' => 0,
+                    'upgrades_count' => 0,
+                    'new_credits_count' => 0,
+                    'deficiencies_count' => 0,
+                    'tc_count' => 0,
+                    'errors_count' => 1,
+                    'missing_header' => true,
                 ];
 
                 continue;
             }
 
-            $studentName = collect([$profile->first_name, $profile->middle_name, $profile->last_name])->filter()->implode(' ');
+            $sheetsScanned++;
+            $sheetYearLevel = (int) $sheet['year_level'];
+            $sheetTermType = (string) $sheet['term_type'];
+            $periodKey = $sheetYearLevel.'|'.$sheetTermType;
+            $defaultTermLabel = $this->friendlyTermLabel($sheetTermType);
+            $periodLabel = "Year {$sheetYearLevel} · {$defaultTermLabel}";
+            $sheetChangesCount = 0;
+            $sheetUpgradesCount = 0;
+            $sheetNewCreditsCount = 0;
+            $sheetDeficienciesCount = 0;
+            $sheetTcCount = 0;
+            $sheetErrorsCount = 0;
 
-            foreach ($subjectColumns as $colIndex => $colMeta) {
-                $rawCell = trim((string) ($cells[$colIndex] ?? ''));
-                if ($rawCell === '') {
+            // Priority: sheet metadata Academic Year > explicit UI override > auto-derived from Entry AY.
+            $resolvedSheetAy = filled($sheet['sheet_ay_label'])
+                ? trim((string) $sheet['sheet_ay_label'])
+                : ($uiAyOverride ?? $this->deriveAcademicYearLabel($entryAcademicYear, $sheetYearLevel));
+
+            $studentNumberCol = (int) $sheet['student_number_col'];
+            /** @var array<int, array{header: string, entry: CurriculumEntry, course_code: string, title: string}> $subjectColumns */
+            $subjectColumns = $sheet['subject_columns'];
+            $matchedColumnsTotal += count($subjectColumns);
+            foreach ($sheet['unmatched_subject_columns'] as $unmatchedCol) {
+                $unmatchedColumnsAll[] = $sheetsScanned > 1 || count($parsedSheets) > 1
+                    ? "{$sheetName}: {$unmatchedCol}"
+                    : $unmatchedCol;
+            }
+
+            foreach ($sheet['data_rows'] as $rowEntry) {
+                $sourceRow = (int) $rowEntry['source_row'];
+                $cells = $rowEntry['cells'];
+                $studentNumber = trim((string) ($cells[$studentNumberCol] ?? ''));
+                if ($studentNumber === '') {
                     continue;
                 }
 
-                $parsedGrade = $this->parseMatrixCellToken($rawCell);
-                if ($parsedGrade['error'] !== null) {
+                $studentNumberKey = strtoupper($studentNumber);
+                $scannedStudentKeys[$studentNumberKey] = true;
+                $profile = $profilesByNumber[$studentNumberKey] ?? null;
+
+                if (! $profile instanceof StudentProfile) {
                     $errors[] = [
+                        'sheet_name' => $sheetName,
                         'source_row' => $sourceRow,
                         'student_number' => $studentNumber,
-                        'student_name' => $studentName,
-                        'subject_code' => $colMeta['course_code'],
-                        'raw_value' => $rawCell,
-                        'message' => $parsedGrade['error'],
+                        'subject_code' => '',
+                        'raw_value' => $studentNumber,
+                        'message' => "Student number \"{$studentNumber}\" was not found in TALA Student Records.",
                     ];
+                    $sheetErrorsCount++;
 
                     continue;
                 }
 
-                /** @var CurriculumEntry $entry */
-                $entry = $colMeta['entry'];
-                $specId = (int) $entry->course_specification_id;
-                $existing = $existingCredits[(int) $profile->id][$specId] ?? null;
+                // Cross-Program Guard: strictly reject students belonging to a different program.
+                if ((int) $profile->program_id !== (int) $program->id) {
+                    $otherProgramCode = $profile->program?->code ?? "Program #{$profile->program_id}";
+                    $errors[] = [
+                        'sheet_name' => $sheetName,
+                        'source_row' => $sourceRow,
+                        'student_number' => $studentNumber,
+                        'subject_code' => '',
+                        'raw_value' => $studentNumber,
+                        'message' => "Student number \"{$studentNumber}\" belongs to {$otherProgramCode}, not the selected program ({$program->code}). Switch to {$otherProgramCode} or remove this row.",
+                    ];
+                    $sheetErrorsCount++;
 
-                $newGrade = $parsedGrade['final_grade'];
-                $newStatus = $parsedGrade['result_status'];
-                $isExternalTransfer = $parsedGrade['is_external_transfer'];
+                    continue;
+                }
 
-                if ($existing instanceof PriorAcademicCredit) {
-                    $currentCode = $existing->effectiveResultCode();
-                    if ($currentCode === $newGrade
-                        && $existing->result_status === $newStatus
-                        && $existing->isExternalTransfer() === $isExternalTransfer) {
-                        $unchangedCount++;
+                $studentName = collect([$profile->first_name, $profile->middle_name, $profile->last_name])->filter()->implode(' ');
+
+                foreach ($subjectColumns as $colIndex => $colMeta) {
+                    $rawCell = trim((string) ($cells[$colIndex] ?? ''));
+                    if ($rawCell === '') {
+                        continue;
+                    }
+
+                    $parsedGrade = $this->parseMatrixCellToken($rawCell);
+                    if ($parsedGrade['error'] !== null) {
+                        $errors[] = [
+                            'sheet_name' => $sheetName,
+                            'source_row' => $sourceRow,
+                            'student_number' => $studentNumber,
+                            'student_name' => $studentName,
+                            'subject_code' => $colMeta['course_code'],
+                            'raw_value' => $rawCell,
+                            'message' => $parsedGrade['error'],
+                        ];
+                        $sheetErrorsCount++;
 
                         continue;
                     }
 
-                    $changeType = 'upgrade';
-                    $upgradesCount++;
-                } else {
-                    $currentCode = null;
-                    $changeType = 'create';
-                    $newCreditsCount++;
+                    /** @var CurriculumEntry $entry */
+                    $entry = $colMeta['entry'];
+                    $specId = (int) $entry->course_specification_id;
+                    $sid = (int) $profile->id;
+
+                    // Period-keyed lookup: match same (student, spec, year_level|term_type) OR consume an unperiodized CREDIT placeholder.
+                    $existing = $indexedCredits['by_period'][$sid][$specId][$periodKey] ?? null;
+                    if (! $existing instanceof PriorAcademicCredit && isset($indexedCredits['unperiodized_placeholders'][$sid][$specId])) {
+                        $existing = $indexedCredits['unperiodized_placeholders'][$sid][$specId];
+                        unset($indexedCredits['unperiodized_placeholders'][$sid][$specId]);
+                    }
+
+                    $newGrade = $parsedGrade['final_grade'];
+                    $newStatus = $parsedGrade['result_status'];
+                    $isExternalTransfer = $parsedGrade['is_external_transfer'];
+
+                    if ($existing instanceof PriorAcademicCredit) {
+                        $currentCode = $existing->effectiveResultCode();
+                        $ayUnchanged = $resolvedSheetAy === null || $existing->academic_year_label === $resolvedSheetAy;
+
+                        if ($currentCode === $newGrade
+                            && $existing->result_status === $newStatus
+                            && $existing->isExternalTransfer() === $isExternalTransfer
+                            && $ayUnchanged) {
+                            $unchangedCount++;
+
+                            continue;
+                        }
+
+                        $changeType = 'upgrade';
+                        $upgradesCount++;
+                        $sheetUpgradesCount++;
+                    } else {
+                        $currentCode = null;
+                        $changeType = 'create';
+                        $newCreditsCount++;
+                        $sheetNewCreditsCount++;
+                    }
+
+                    $sheetChangesCount++;
+                    if (in_array($newStatus, [PriorAcademicCredit::ResultFailed, PriorAcademicCredit::ResultInc, PriorAcademicCredit::ResultDropped], true)) {
+                        $sheetDeficienciesCount++;
+                    }
+                    if ($isExternalTransfer) {
+                        $sheetTcCount++;
+                    }
+
+                    $studentsWithChanges[$sid] = true;
+
+                    $effectiveAyLabel = $resolvedSheetAy
+                        ?: ($existing?->academic_year_label ?: 'Prior Institutional Record');
+
+                    $changes[] = [
+                        'sheet_name' => $sheetName,
+                        'period_label' => $periodLabel,
+                        'source_row' => $sourceRow,
+                        'student_profile_id' => $sid,
+                        'student_number' => (string) $profile->student_number,
+                        'student_name' => $studentName,
+                        'existing_credit_id' => $existing?->id !== null ? (int) $existing->id : null,
+                        'course_specification_id' => $specId,
+                        'curriculum_entry_id' => (int) $entry->id,
+                        'subject_code' => $colMeta['course_code'],
+                        'subject_title' => $colMeta['title'],
+                        'year_level' => $sheetYearLevel,
+                        'term_label' => $defaultTermLabel,
+                        'academic_year_label' => $effectiveAyLabel,
+                        'source_school' => $isExternalTransfer
+                            ? ($resolvedSourceSchool ?: ($existing?->source_school ?: 'External Transfer Institution'))
+                            : ($resolvedSourceSchool ?: $existing?->source_school),
+                        'current_grade' => $currentCode,
+                        'final_grade' => $newGrade,
+                        'result_status' => $newStatus,
+                        'is_external_transfer' => $isExternalTransfer,
+                        'change_type' => $changeType,
+                    ];
                 }
-
-                $studentsWithChanges[(int) $profile->id] = true;
-
-                $changes[] = [
-                    'source_row' => $sourceRow,
-                    'student_profile_id' => (int) $profile->id,
-                    'student_number' => (string) $profile->student_number,
-                    'student_name' => $studentName,
-                    'existing_credit_id' => $existing?->id !== null ? (int) $existing->id : null,
-                    'course_specification_id' => $specId,
-                    'curriculum_entry_id' => (int) $entry->id,
-                    'subject_code' => $colMeta['course_code'],
-                    'subject_title' => $colMeta['title'],
-                    'year_level' => is_numeric($entry->year_level) ? (int) $entry->year_level : $yearLevel,
-                    'term_label' => filled($entry->term_label) ? (string) $entry->term_label : $defaultTermLabel,
-                    'academic_year_label' => $existing?->academic_year_label ?: $resolvedAyLabel,
-                    'source_school' => $isExternalTransfer
-                        ? ($resolvedSourceSchool ?: ($existing?->source_school ?: 'External Transfer Institution'))
-                        : ($resolvedSourceSchool ?: $existing?->source_school),
-                    'current_grade' => $currentCode,
-                    'final_grade' => $newGrade,
-                    'result_status' => $newStatus,
-                    'is_external_transfer' => $isExternalTransfer,
-                    'change_type' => $changeType,
-                ];
             }
+
+            $sheetSummaries[] = [
+                'name' => $sheetName,
+                'period_label' => $periodLabel,
+                'changes_count' => $sheetChangesCount,
+                'upgrades_count' => $sheetUpgradesCount,
+                'new_credits_count' => $sheetNewCreditsCount,
+                'deficiencies_count' => $sheetDeficienciesCount,
+                'tc_count' => $sheetTcCount,
+                'errors_count' => $sheetErrorsCount,
+                'missing_header' => false,
+            ];
         }
 
         return [
             'summary' => [
-                'students_scanned' => $studentsScanned,
+                'sheets_scanned' => $sheetsScanned,
+                'students_scanned' => count($scannedStudentKeys),
                 'students_with_changes' => count($studentsWithChanges),
-                'matched_subject_columns' => count($subjectColumns),
-                'unmatched_subject_columns' => $unmatchedSubjectColumns,
+                'matched_subject_columns' => $matchedColumnsTotal,
+                'unmatched_subject_columns' => array_values(array_unique($unmatchedColumnsAll)),
                 'changes_total' => count($changes),
                 'upgrades_count' => $upgradesCount,
                 'new_credits_count' => $newCreditsCount,
                 'unchanged_count' => $unchangedCount,
                 'error_count' => count($errors),
             ],
+            'sheets' => $sheetSummaries,
             'changes' => $changes,
             'errors' => $errors,
         ];
@@ -589,7 +957,7 @@ class CohortGradeMatrixService
      *     total_applied: int
      * }
      */
-    public function commitMatrix(User $actor, array $changes): array
+    public function commitMatrix(User $actor, array $changes, ?Program $program = null): array
     {
         if (! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only an authorized Registrar may commit prior grade matrix updates.');
@@ -622,6 +990,9 @@ class CohortGradeMatrixService
             $profileId = (int) ($change['student_profile_id'] ?? 0);
             $profile = $profiles->get($profileId);
             if (! $profile instanceof StudentProfile) {
+                continue;
+            }
+            if ($program instanceof Program && (int) $profile->program_id !== (int) $program->id) {
                 continue;
             }
 
@@ -683,13 +1054,13 @@ class CohortGradeMatrixService
         return CurriculumEntry::query()
             ->with(['courseSpecification.course'])
             ->where('curriculum_version_id', $curriculumVersionId)
-            ->where('year_level', (string) $yearLevel)
             ->where('term_type', $termType)
             ->orderBy('sequence')
             ->orderBy('id')
             ->get()
             ->filter(fn (CurriculumEntry $entry): bool => $entry->courseSpecification instanceof CourseSpecification
-                && $entry->courseSpecification->state !== CourseSpecification::StateDraft)
+                && $entry->courseSpecification->state !== CourseSpecification::StateDraft
+                && CurriculumEntry::parseYearLevelNumber($entry->year_level) === $yearLevel)
             ->values();
     }
 
@@ -772,6 +1143,293 @@ class CohortGradeMatrixService
     }
 
     /**
+     * Load active PriorAcademicCredit rows indexed by `[student_id][course_spec_id][period_key]`,
+     * plus un-periodized `CREDIT` placeholders indexed by `[student_id][course_spec_id]`.
+     *
+     * @param  list<int>  $studentIds
+     * @param  list<int>  $specIds
+     * @return array{
+     *     by_period: array<int, array<int, array<string, PriorAcademicCredit>>>,
+     *     unperiodized_placeholders: array<int, array<int, PriorAcademicCredit>>,
+     *     total_active_by_student: array<int, int>,
+     *     deficiencies_by_student: array<int, list<PriorAcademicCredit>>
+     * }
+     */
+    private function loadPeriodIndexedCredits(array $studentIds, array $specIds = []): array
+    {
+        $byPeriod = [];
+        $unperiodizedPlaceholders = [];
+        $totalActiveByStudent = [];
+        $deficienciesByStudent = [];
+
+        if ($studentIds === []) {
+            return [
+                'by_period' => $byPeriod,
+                'unperiodized_placeholders' => $unperiodizedPlaceholders,
+                'total_active_by_student' => $totalActiveByStudent,
+                'deficiencies_by_student' => $deficienciesByStudent,
+            ];
+        }
+
+        PriorAcademicCredit::query()
+            ->active()
+            ->with(['term:id,type,label', 'curriculumEntry:id,year_level,term_type,term_label', 'courseSpecification.course'])
+            ->whereIn('student_profile_id', $studentIds)
+            ->when($specIds !== [], fn (Builder $query): Builder => $query->whereIn('course_specification_id', $specIds))
+            ->orderByDesc('id')
+            ->get()
+            ->each(function (PriorAcademicCredit $credit) use (
+                &$byPeriod,
+                &$unperiodizedPlaceholders,
+                &$totalActiveByStudent,
+                &$deficienciesByStudent,
+            ): void {
+                $sid = (int) $credit->student_profile_id;
+                $specId = (int) $credit->course_specification_id;
+                $totalActiveByStudent[$sid] = ($totalActiveByStudent[$sid] ?? 0) + 1;
+
+                if (! $credit->isPassing()) {
+                    $deficienciesByStudent[$sid][] = $credit;
+                }
+
+                $periodKey = $this->resolveCreditPeriodKey($credit);
+
+                if ($periodKey !== null) {
+                    if (! isset($byPeriod[$sid][$specId][$periodKey])) {
+                        $byPeriod[$sid][$specId][$periodKey] = $credit;
+                    }
+
+                    return;
+                }
+
+                if ($credit->result_status === PriorAcademicCredit::ResultCredited
+                    && strtoupper((string) ($credit->final_grade ?? '')) === 'CREDIT'
+                    && ! isset($unperiodizedPlaceholders[$sid][$specId])) {
+                    $unperiodizedPlaceholders[$sid][$specId] = $credit;
+                }
+            });
+
+        return [
+            'by_period' => $byPeriod,
+            'unperiodized_placeholders' => $unperiodizedPlaceholders,
+            'total_active_by_student' => $totalActiveByStudent,
+            'deficiencies_by_student' => $deficienciesByStudent,
+        ];
+    }
+
+    /**
+     * @param  array{
+     *     by_period: array<int, array<int, array<string, PriorAcademicCredit>>>,
+     *     unperiodized_placeholders: array<int, array<int, PriorAcademicCredit>>
+     * }  $indexedCredits
+     */
+    private function matchCreditForCellExport(
+        array $indexedCredits,
+        int $studentId,
+        int $specId,
+        string $periodKey,
+    ): ?PriorAcademicCredit {
+        return $indexedCredits['by_period'][$studentId][$specId][$periodKey]
+            ?? $indexedCredits['unperiodized_placeholders'][$studentId][$specId]
+            ?? null;
+    }
+
+    private function resolveCreditPeriodKey(PriorAcademicCredit $credit): ?string
+    {
+        $entryYearLevel = CurriculumEntry::parseYearLevelNumber($credit->curriculumEntry?->year_level);
+        $yearLevel = is_numeric($credit->year_level) && (int) $credit->year_level > 0
+            ? (int) $credit->year_level
+            : ($entryYearLevel > 0 ? $entryYearLevel : null);
+
+        $termType = $this->normalizeTermTypeFromLabel($credit->term_label, $credit->term)
+            ?? ($credit->curriculumEntry?->term_type ?: null);
+
+        if ($yearLevel === null || $termType === null || $termType === '') {
+            return null;
+        }
+
+        return $yearLevel.'|'.$termType;
+    }
+
+    private function normalizeTermTypeFromLabel(?string $termLabel, ?Term $term = null): ?string
+    {
+        if ($term instanceof Term && filled($term->type)) {
+            return (string) $term->type;
+        }
+
+        $lower = strtolower(trim((string) ($termLabel ?? '')));
+        if ($lower === '') {
+            return null;
+        }
+
+        return match (true) {
+            str_contains($lower, '1st'), str_contains($lower, 'first') => Term::TypeFirstSemester,
+            str_contains($lower, '2nd'), str_contains($lower, 'second') => Term::TypeSecondSemester,
+            str_contains($lower, 'sum'), str_contains($lower, 'special'), str_contains($lower, 'mid') => Term::TypeSpecialTerm,
+            default => null,
+        };
+    }
+
+    /**
+     * @return array{
+     *     summary: array{
+     *         sheets_scanned: int,
+     *         students_scanned: int,
+     *         students_with_changes: int,
+     *         matched_subject_columns: int,
+     *         unmatched_subject_columns: list<string>,
+     *         changes_total: int,
+     *         upgrades_count: int,
+     *         new_credits_count: int,
+     *         unchanged_count: int,
+     *         error_count: int
+     *     },
+     *     sheets: list<array{
+     *         name: string,
+     *         period_label: string,
+     *         changes_count: int,
+     *         upgrades_count: int,
+     *         new_credits_count: int,
+     *         deficiencies_count: int,
+     *         tc_count: int,
+     *         errors_count: int,
+     *         missing_header: bool
+     *     }>,
+     *     changes: list<array<string, mixed>>,
+     *     errors: list<array<string, mixed>>
+     * }
+     */
+    private function emptyPreviewWithError(string $message, string $sheetName = ''): array
+    {
+        return [
+            'summary' => [
+                'sheets_scanned' => 0,
+                'students_scanned' => 0,
+                'students_with_changes' => 0,
+                'matched_subject_columns' => 0,
+                'unmatched_subject_columns' => [],
+                'changes_total' => 0,
+                'upgrades_count' => 0,
+                'new_credits_count' => 0,
+                'unchanged_count' => 0,
+                'error_count' => 1,
+            ],
+            'sheets' => [],
+            'changes' => [],
+            'errors' => [[
+                'sheet_name' => $sheetName,
+                'source_row' => 1,
+                'student_number' => '',
+                'subject_code' => '',
+                'raw_value' => '',
+                'message' => $message,
+            ]],
+        ];
+    }
+
+    /**
+     * @param  list<array{source_row: int, cells: list<string>}>  $metaRows
+     * @return array{year_level: int, term_type: string, academic_year_label: ?string}
+     */
+    private function extractSheetPeriodMetadata(
+        array $metaRows,
+        string $sheetName,
+        int $fallbackYearLevel,
+        string $fallbackTermType,
+    ): array {
+        $resolvedYearLevel = null;
+        $resolvedTermType = null;
+        $academicYearLabel = null;
+
+        foreach ($metaRows as $rowEntry) {
+            $cells = $rowEntry['cells'];
+            $count = count($cells);
+            for ($i = 0; $i < $count; $i++) {
+                $label = $this->normalizeHeaderKey($cells[$i]);
+                $nextValue = trim((string) ($cells[$i + 1] ?? ''));
+
+                if ($label === 'period key' || $label === 'period key do not edit') {
+                    if ($nextValue !== '' && str_contains($nextValue, '|')) {
+                        [$yr, $tt] = explode('|', $nextValue, 2);
+                        if (ctype_digit(trim($yr)) && trim($tt) !== '') {
+                            $resolvedYearLevel = (int) trim($yr);
+                            $resolvedTermType = trim($tt);
+                        }
+                    }
+                } elseif ($label === 'period' && ($resolvedYearLevel === null || $resolvedTermType === null)) {
+                    if (preg_match('/year\s*(\d+)/i', $nextValue, $m) === 1) {
+                        $resolvedYearLevel = (int) $m[1];
+                    }
+                    $inferredType = $this->normalizeTermTypeFromLabel($nextValue);
+                    if ($inferredType !== null) {
+                        $resolvedTermType = $inferredType;
+                    }
+                } elseif (in_array($label, ['academic year', 'ay', 'school year'], true) && $nextValue !== '') {
+                    $academicYearLabel = $nextValue;
+                }
+            }
+        }
+
+        if ($resolvedYearLevel === null || $resolvedTermType === null) {
+            if (preg_match('/y(?:ear)?\s*(\d+)\s*[-·_\s]*(1st|first|2nd|second|sum(?:mer)?|special|mid)/i', $sheetName, $matches) === 1) {
+                $resolvedYearLevel ??= (int) $matches[1];
+                $resolvedTermType ??= $this->normalizeTermTypeFromLabel($matches[2]);
+            }
+        }
+
+        return [
+            'year_level' => $resolvedYearLevel ?? $fallbackYearLevel,
+            'term_type' => $resolvedTermType ?? $fallbackTermType,
+            'academic_year_label' => $academicYearLabel,
+        ];
+    }
+
+    /**
+     * @param  list<array{year_level: int, term_type: string, term_label?: string}>  $periods
+     * @return list<list<float|int|string>>
+     */
+    private function buildWorkbookLegendRows(
+        Program $program,
+        CurriculumVersion $curriculum,
+        array $periods,
+        ?AcademicYear $entryAcademicYear = null,
+    ): array {
+        $periodSummary = collect($periods)
+            ->map(function (array $period) use ($entryAcademicYear): string {
+                $yl = (int) $period['year_level'];
+                $tt = (string) $period['term_type'];
+                $ay = $this->deriveAcademicYearLabel($entryAcademicYear, $yl);
+                $tab = $this->sheetNameForPeriod($yl, $tt);
+
+                return $ay !== null ? "{$tab} ({$ay})" : $tab;
+            })
+            ->implode(', ');
+
+        return [
+            ['Cohort Grade Workbook — Instructions & Accepted Values', '', ''],
+            ['Program', self::neutralize("{$program->code} — {$program->name}"), ''],
+            ['Curriculum Version', self::neutralize("{$curriculum->version_code} ({$curriculum->batchLabel()})"), ''],
+            ['Batch Entry AY', $entryAcademicYear?->label ? self::neutralize((string) $entryAcademicYear->label) : 'All / Unspecified', ''],
+            ['Included Term Tabs', $periodSummary, count($periods).' tab(s)'],
+            ['', '', ''],
+            ['How to Use This Multi-Tab Workbook', 'Details', ''],
+            ['1. One tab per Year · Term', 'Fill grades in each semester tab (Y1 1st Sem, Y1 2nd Sem, etc.) and upload the entire .xlsx workbook in one pass.', ''],
+            ['2. Per-tab Academic Year', 'Cell D1 on each tab holds the Academic Year (auto-derived from Entry AY). You may edit D1 if a cohort took a term in a different AY.', ''],
+            ['3. Retakes & Irregulars', 'You can add any curriculum course code column (e.g. IT 101) to a later term tab to record a retake; both attempts are preserved.', ''],
+            ['4. Irregulars & Prior History', 'Irregular, Advising-Required, and zero-credit students appear at the top of each tab. "Prior History / Notes" is read-only and safely ignored on re-import.', ''],
+            ['', '', ''],
+            ['Accepted Cell Value', 'Meaning & Transcript Treatment', 'SIA Cumulative GWA'],
+            ['1.00 to 4.00', 'Passing Servitech pre-TALA numeric grade', 'Included in SIA GWA'],
+            ['5.00', 'Failing Servitech pre-TALA numeric grade', 'Included in SIA GWA'],
+            ['INC', 'Incomplete (can be settled later on the Student Profile)', 'Holds GWA until settled'],
+            ['DRP', 'Dropped subject', 'Excluded from SIA GWA'],
+            ['CREDIT', 'Servitech prior completion without numeric grade (satisfies prerequisites)', 'Excluded from SIA GWA'],
+            ['TC', 'External Transfer Credit from another institution (satisfies prerequisites; shown as TC on TOR)', 'Excluded from SIA GWA'],
+            ['(Blank)', 'Leave cell unchanged — blank cells will not delete existing prior grades', 'Unchanged'],
+        ];
+    }
+
+    /**
      * @param  Collection<int, CurriculumEntry>  $entries
      * @return list<list<float|int|string>>
      */
@@ -802,51 +1460,54 @@ class CohortGradeMatrixService
     }
 
     /**
-     * @return list<array{source_row: int, cells: list<string>}>
+     * Read all non-instructional sheets from an uploaded `.xlsx` workbook or `.csv` file.
+     *
+     * @return list<array{name: string, rows: list<array{source_row: int, cells: list<string>}>}>
      */
-    private function readMatrixSheetRows(string $path, ?string $extension = null): array
+    private function readGradeWorkbookSheets(string $path, ?string $extension = null): array
     {
         $reader = $this->createReader($path, $extension);
         $reader->open($path);
 
         try {
-            $selectedSheet = null;
-            $firstSheet = null;
+            $sheets = [];
+            $ignoredSheetNames = ['instructions', 'instructions legend', 'legend', 'reference codes'];
 
             foreach ($reader->getSheetIterator() as $sheet) {
                 /** @var SheetInterface $sheet */
-                if ($firstSheet === null) {
-                    $firstSheet = $sheet;
-                }
+                $rawName = trim((string) $sheet->getName());
+                $normName = $this->normalizeHeaderKey($rawName);
 
-                $normName = $this->normalizeHeaderKey($sheet->getName());
-                if (in_array($normName, ['grade matrix', 'matrix', 'grades'], true)) {
-                    $selectedSheet = $sheet;
-                    break;
-                }
-            }
-
-            $targetSheet = $selectedSheet ?? $firstSheet;
-            if (! $targetSheet instanceof SheetInterface) {
-                return [];
-            }
-
-            $rows = [];
-            $counter = 0;
-
-            foreach ($targetSheet->getRowIterator() as $rowIndex => $row) {
-                $counter++;
-                $cells = $this->rowToCells($row);
-                if ($this->isRowEmpty($cells)) {
+                if ($normName !== '' && in_array($normName, $ignoredSheetNames, true)) {
                     continue;
                 }
-                $rows[] = [
-                    'source_row' => is_int($rowIndex) && $rowIndex > 0 ? $rowIndex : $counter,
-                    'cells' => $cells,
+
+                $rows = [];
+                $counter = 0;
+
+                foreach ($sheet->getRowIterator() as $rowIndex => $row) {
+                    $counter++;
+                    $cells = $this->rowToCells($row);
+                    if ($this->isRowEmpty($cells)) {
+                        continue;
+                    }
+                    $rows[] = [
+                        'source_row' => is_int($rowIndex) && $rowIndex > 0 ? $rowIndex : $counter,
+                        'cells' => $cells,
+                    ];
+                }
+
+                if ($rows === []) {
+                    continue;
+                }
+
+                $sheets[] = [
+                    'name' => $rawName !== '' ? $rawName : 'Sheet 1',
+                    'rows' => $rows,
                 ];
             }
 
-            return $rows;
+            return $sheets;
         } finally {
             $reader->close();
         }
@@ -994,6 +1655,217 @@ class CohortGradeMatrixService
     private static function neutralize(mixed $value): float|int|string
     {
         return CurriculumSpreadsheetExportService::neutralizeFormulaInjection($value);
+    }
+
+    /**
+     * Sort Irregular / Advising-Required / zero-prior-credit students to the top of exported workbook tabs
+     * and compute read-only `Prior History / Notes` summaries for Registrars.
+     *
+     * @param  Collection<int, StudentProfile>  $students
+     * @param  array{
+     *     by_period: array<int, array<int, array<string, PriorAcademicCredit>>>,
+     *     unperiodized_placeholders: array<int, array<int, PriorAcademicCredit>>,
+     *     total_active_by_student?: array<int, int>,
+     *     deficiencies_by_student?: array<int, list<PriorAcademicCredit>>
+     * }  $indexedCredits
+     * @return array{
+     *     students: Collection<int, StudentProfile>,
+     *     meta: array<int, array{tier: int, status_display: string, prior_history_notes: string}>
+     * }
+     */
+    private function sortAndAnnotateStudentsForWorkbook(Collection $students, array $indexedCredits): array
+    {
+        if ($students->isEmpty()) {
+            return [
+                'students' => $students,
+                'meta' => [],
+            ];
+        }
+
+        $studentIds = $students->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+        $schoolDate = today(config('app.display_timezone', 'Asia/Manila'))->toDateString();
+
+        $advisingRequiredIds = AcademicDecision::query()
+            ->whereIn('student_profile_id', $studentIds)
+            ->where('state', AcademicDecision::StateActive)
+            ->where('effect', AcademicDecision::EffectAdvisingRequired)
+            ->whereDate('effective_from', '<=', $schoolDate)
+            ->where(fn (Builder $query): Builder => $query
+                ->whereNull('effective_until')
+                ->orWhereDate('effective_until', '>=', $schoolDate))
+            ->distinct()
+            ->pluck('student_profile_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->flip()
+            ->all();
+
+        $reasonsService = $this->irregularReasons ?? app(IrregularStudentReasons::class);
+        $meta = [];
+
+        foreach ($students as $student) {
+            $sid = (int) $student->id;
+            $standing = trim((string) ($student->academic_standing ?: StudentProfile::StandingRegular));
+            $reasons = $reasonsService->forStudent($student);
+            $isAdvisingRequired = isset($advisingRequiredIds[$sid])
+                || (($reasons['effect'] ?? null) === AcademicDecision::EffectAdvisingRequired);
+            $isNonRegularStanding = ! in_array($standing, [
+                StudentProfile::StandingRegular,
+                StudentProfile::StandingCompletionCandidate,
+                StudentProfile::StandingGraduationCandidate,
+            ], true);
+            $isIrregular = $isNonRegularStanding || ! empty($reasons['is_irregular']) || $isAdvisingRequired;
+
+            $activeCreditCount = (int) ($indexedCredits['total_active_by_student'][$sid] ?? 0);
+            $hasZeroCredits = $activeCreditCount === 0;
+            $hasMissingHistory = $hasZeroCredits || ! empty($reasons['has_missing_prior_history']);
+
+            $tier = match (true) {
+                $isIrregular && $hasMissingHistory => 0,
+                $isIrregular => 1,
+                $hasMissingHistory => 2,
+                default => 3,
+            };
+
+            $statusDisplay = $isIrregular && $standing === StudentProfile::StandingRegular
+                ? 'Irregular (Advising)'
+                : $standing;
+
+            $notes = $this->formatPriorHistoryNotes(
+                reasons: $reasons,
+                deficiencyCredits: $indexedCredits['deficiencies_by_student'][$sid] ?? [],
+                hasZeroCredits: $hasZeroCredits,
+                isIrregular: $isIrregular,
+            );
+
+            $meta[$sid] = [
+                'tier' => $tier,
+                'status_display' => $statusDisplay,
+                'prior_history_notes' => $notes,
+            ];
+        }
+
+        $sorted = $students->sort(function (StudentProfile $a, StudentProfile $b) use ($meta): int {
+            $aTier = $meta[(int) $a->id]['tier'] ?? 3;
+            $bTier = $meta[(int) $b->id]['tier'] ?? 3;
+
+            if ($aTier !== $bTier) {
+                return $aTier <=> $bTier;
+            }
+
+            return [
+                (string) $a->student_number,
+                (string) $a->last_name,
+                (string) $a->first_name,
+            ] <=> [
+                (string) $b->student_number,
+                (string) $b->last_name,
+                (string) $b->first_name,
+            ];
+        })->values();
+
+        return [
+            'students' => $sorted,
+            'meta' => $meta,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $reasons
+     * @param  list<PriorAcademicCredit>  $deficiencyCredits
+     */
+    private function formatPriorHistoryNotes(
+        array $reasons,
+        array $deficiencyCredits,
+        bool $hasZeroCredits,
+        bool $isIrregular,
+    ): string {
+        $deficiencyParts = [];
+        $failureOrigins = is_array($reasons['failure_origins'] ?? null) ? $reasons['failure_origins'] : [];
+
+        foreach ($failureOrigins as $origin) {
+            if (! is_array($origin)) {
+                continue;
+            }
+
+            $code = trim((string) ($origin['course_code'] ?? ''));
+            $result = trim((string) ($origin['result'] ?? ''));
+            if ($code === '' || $result === '') {
+                continue;
+            }
+
+            $shortPeriod = $this->shortPeriodForNote(
+                yearLevel: isset($origin['year_level']) ? (int) $origin['year_level'] : null,
+                termLabel: $origin['term_label'] ?? null,
+            );
+
+            $deficiencyParts[] = $shortPeriod !== null
+                ? "{$code} ({$result} @ {$shortPeriod})"
+                : "{$code} ({$result})";
+        }
+
+        if ($deficiencyParts === [] && $deficiencyCredits !== []) {
+            foreach ($deficiencyCredits as $credit) {
+                $code = trim((string) ($credit->courseSpecification?->course?->code ?? ''));
+                if ($code === '') {
+                    continue;
+                }
+
+                $result = $credit->effectiveResultCode();
+                $yearLevel = is_numeric($credit->year_level) && (int) $credit->year_level > 0
+                    ? (int) $credit->year_level
+                    : CurriculumEntry::parseYearLevelNumber($credit->curriculumEntry?->year_level);
+                $termLabel = filled($credit->term_label)
+                    ? (string) $credit->term_label
+                    : ($credit->term?->label ?? $credit->curriculumEntry?->term_label);
+                $shortPeriod = $this->shortPeriodForNote($yearLevel > 0 ? $yearLevel : null, $termLabel);
+
+                $deficiencyParts[] = $shortPeriod !== null
+                    ? "{$code} ({$result} @ {$shortPeriod})"
+                    : "{$code} ({$result})";
+            }
+        }
+
+        $deficiencyParts = array_values(array_unique($deficiencyParts));
+        if ($deficiencyParts !== []) {
+            return 'Deficiencies: '.implode(', ', $deficiencyParts);
+        }
+
+        if ($hasZeroCredits || ! empty($reasons['has_missing_prior_history'])) {
+            return 'Missing prior history';
+        }
+
+        if ($isIrregular) {
+            $primaryLabel = trim((string) ($reasons['primary']['label'] ?? ''));
+            $primaryCode = (string) ($reasons['primary']['code'] ?? '');
+            if ($primaryLabel !== '' && $primaryCode !== IrregularStudentReasons::ReasonRegistrarDecision) {
+                return "{$primaryLabel} — advising required";
+            }
+
+            return 'Advising required — no failure origin recorded';
+        }
+
+        return '';
+    }
+
+    private function shortPeriodForNote(?int $yearLevel, ?string $termLabel): ?string
+    {
+        $termType = $this->normalizeTermTypeFromLabel($termLabel);
+        $shortTerm = match ($termType) {
+            Term::TypeFirstSemester => '1st Sem',
+            Term::TypeSecondSemester => '2nd Sem',
+            Term::TypeSpecialTerm => 'Summer',
+            default => filled($termLabel) ? trim((string) $termLabel) : null,
+        };
+
+        if ($yearLevel !== null && $yearLevel > 0 && $shortTerm !== null) {
+            return "Y{$yearLevel} {$shortTerm}";
+        }
+
+        if ($yearLevel !== null && $yearLevel > 0) {
+            return "Y{$yearLevel}";
+        }
+
+        return $shortTerm;
     }
 
     private function prepareExportPath(string $filename): string

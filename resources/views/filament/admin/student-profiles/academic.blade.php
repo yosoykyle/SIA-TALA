@@ -13,13 +13,15 @@
     $returnEnrollmentUrl = $returnEnrollment && \App\Filament\Resources\Enrollments\EnrollmentResource::canView($returnEnrollment)
         ? \App\Filament\Resources\Enrollments\EnrollmentResource::getUrl('view', ['record' => $returnEnrollment])
         : null;
-    $yearLevelLabel = static fn (?string $yearLevel): string => match (trim((string) $yearLevel)) {
-        '', '0' => 'Year not recorded',
-        '1', '1st Year', 'First Year' => 'Year 1',
-        '2', '2nd Year', 'Second Year' => 'Year 2',
-        '3', '3rd Year', 'Third Year' => 'Year 3',
-        '4', '4th Year', 'Fourth Year' => 'Year 4',
-        default => ctype_digit(trim((string) $yearLevel)) ? 'Year '.trim((string) $yearLevel) : trim((string) $yearLevel),
+    $yearLevelLabel = static function (?string $yearLevel): string {
+        $trimmed = trim((string) $yearLevel);
+        if ($trimmed === '' || $trimmed === '0') {
+            return 'Year not recorded';
+        }
+
+        $parsed = \App\Models\CurriculumEntry::parseYearLevelNumber($trimmed);
+
+        return $parsed > 0 ? 'Year '.$parsed : $trimmed;
     };
     $satisfiedCourseIds = $curriculum && count($curriculum['required'])
         ? app(\App\Actions\Enrollment\RegistrationAcademicEligibilityQuery::class)->satisfiedCourseIds($student)
@@ -49,6 +51,41 @@
             Return to enrollment case{{ $returnEnrollment?->term?->label ? ' ('.$returnEnrollment->term->label.')' : '' }}
         </x-filament::link>
     </div>
+@endif
+@php
+    $showPriorRecordGuidance = $this->showPriorRecordGuidance();
+    $showMissingIrregularOriginGuidance = $this->showMissingIrregularOriginGuidance();
+@endphp
+@if ($showPriorRecordGuidance)
+    <x-tala-access-alert variant="warning" title="Prior academic record needed">
+        <p>Prior academic record not yet recorded. Encode prior subjects before starting next-term enrollment so TALA places this student accurately.</p>
+        @if ($this->recordPriorSubjectsAction->isVisible())
+            <div class="mt-2">
+                <x-filament::button
+                    size="sm"
+                    color="warning"
+                    icon="heroicon-o-clipboard-document-check"
+                    wire:click="mountAction('recordPriorSubjects')"
+                >
+                    Manage prior subjects
+                </x-filament::button>
+            </div>
+        @endif
+    </x-tala-access-alert>
+@elseif ($showMissingIrregularOriginGuidance)
+    <x-tala-access-alert variant="warning" title="Irregular failure origin needed">
+        <p>This student is tagged <strong>Irregular</strong>, but no Failed (5.00), INC, or DRP origin has been recorded yet. Record the failed or incomplete subject so TALA displays accurate origin and prerequisite guidance.</p>
+        <div class="mt-2">
+            <x-filament::button
+                size="sm"
+                color="warning"
+                icon="heroicon-o-exclamation-triangle"
+                wire:click="mountAction('recordPriorSubjects', { focus_irregular_origin: true })"
+            >
+                Record irregular origin (Failed / INC / DRP)
+            </x-filament::button>
+        </div>
+    </x-tala-access-alert>
 @endif
 <section class="tala-profile-ledger" aria-labelledby="profile-academic-heading">
     <header class="tala-profile-ledger__toolbar">
@@ -358,13 +395,30 @@
 @php
     $irregularReview = $this->irregularReview;
 @endphp
-@if ($irregularReview['is_irregular'] || $irregularReview['kept_regular'] || $irregularReview['needs_review'])
-    <x-filament::section compact id="irregular-review" @class(['tala-irregular-review', 'is-flagged' => $irregularReview['needs_review']])>
-        <x-slot:heading>{{ $irregularReview['needs_review'] ? 'Irregular review needed' : 'Irregular status' }}</x-slot:heading>
-        <x-slot:description>{{ $irregularReview['needs_review'] ? 'Released records flagged this student. Confirm irregular, or keep regular while the reason is not final.' : 'Recorded by the Registrar. Use Record enrollment decision to change it.' }}</x-slot:description>
-        <x-irregular-reasons :review="$irregularReview" />
-        @if ($this->confirmIrregularAction->isVisible() || $this->keepRegularAction->isVisible())
-            <x-slot:footer><div class="tala-irregular-review__actions">{{ $this->confirmIrregularAction }} {{ $this->keepRegularAction }}</div></x-slot:footer>
+@if ($irregularReview['is_irregular'] || $irregularReview['kept_regular'] || $irregularReview['needs_review'] || $showMissingIrregularOriginGuidance)
+    <x-filament::section compact id="irregular-review" @class(['tala-irregular-review', 'is-flagged' => $irregularReview['needs_review'] || $showMissingIrregularOriginGuidance])>
+        <x-slot:heading>{{ $irregularReview['needs_review'] ? 'Irregular review needed' : ($showMissingIrregularOriginGuidance && ! $irregularReview['is_irregular'] ? 'Irregular origin needed' : 'Irregular status') }}</x-slot:heading>
+        <x-slot:description>{{ $irregularReview['needs_review'] ? 'Released records flagged this student. Confirm irregular, or keep regular while the reason is not final.' : ($showMissingIrregularOriginGuidance ? 'Student is tagged Irregular. Record the Failed (5.00), INC, or DRP origin subject so TALA tracks prerequisites and retakes.' : 'Recorded by the Registrar. Use Record enrollment decision to change it.') }}</x-slot:description>
+        @if ($irregularReview['is_irregular'] || $irregularReview['kept_regular'] || $irregularReview['needs_review'])
+            <x-irregular-reasons :review="$irregularReview" />
+        @endif
+        @if ($this->confirmIrregularAction->isVisible() || $this->keepRegularAction->isVisible() || $showMissingIrregularOriginGuidance)
+            <x-slot:footer>
+                <div class="tala-irregular-review__actions">
+                    {{ $this->confirmIrregularAction }}
+                    {{ $this->keepRegularAction }}
+                    @if ($showMissingIrregularOriginGuidance)
+                        <x-filament::button
+                            size="sm"
+                            color="warning"
+                            icon="heroicon-o-exclamation-triangle"
+                            wire:click="mountAction('recordPriorSubjects', { focus_irregular_origin: true })"
+                        >
+                            Record irregular origin (Failed / INC / DRP)
+                        </x-filament::button>
+                    @endif
+                </div>
+            </x-slot:footer>
         @endif
     </x-filament::section>
 @endif

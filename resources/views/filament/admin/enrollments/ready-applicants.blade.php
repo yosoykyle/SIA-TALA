@@ -14,6 +14,9 @@
     </div>
     <ul class="registrar-ready-list" aria-label="Ready applicants">
         @forelse ($applications as $application)
+            @php
+                $ctx = $startContextByAppId[$application->id] ?? ['blocked' => false, 'needs_override' => false, 'message' => null];
+            @endphp
             <li wire:key="ready-applicant-{{ $application->id }}">
                 <div>
                     <h2>{{ collect([$application->first_name, $application->middle_name, $application->last_name])->filter()->implode(' ') }}</h2>
@@ -23,6 +26,9 @@
                 <div class="registrar-ready-studies">
                     <p>{{ $application->program?->name ?? 'Program not assigned' }}</p>
                     <p>{{ $application->term?->label ?? 'Term not assigned' }}</p>
+                    @if (filled($ctx['message'] ?? null))
+                        <p class="tala-readiness-warning mt-1 text-xs font-medium text-amber-700 dark:text-amber-400" role="status">{{ $ctx['message'] }}</p>
+                    @endif
                 </div>
                 <div class="registrar-ready-action">
                         <x-filament::button
@@ -30,7 +36,8 @@
                             aria-label="Start enrollment for {{ collect([$application->first_name, $application->middle_name, $application->last_name])->filter()->implode(' ') }}"
                             wire:click="startRegistrationForApplicant({{ $application->id }}, {{ $application->term_id ?? 'null' }})"
                             wire:loading.attr="disabled"
-                            color="primary"
+                            :disabled="$ctx['blocked']"
+                            :color="$ctx['blocked'] ? 'gray' : 'primary'"
                             icon="heroicon-m-arrow-right"
                             icon-position="after"
                         >

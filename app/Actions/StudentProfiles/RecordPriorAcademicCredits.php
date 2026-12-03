@@ -3,8 +3,10 @@
 namespace App\Actions\StudentProfiles;
 
 use App\Actions\Academics\IrregularStudentReasons;
+use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
 use App\Actions\Completion\CompletionReadinessProjection;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
+use App\Models\AcademicYear;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\PriorAcademicCredit;
@@ -69,6 +71,7 @@ class RecordPriorAcademicCredits
                     termId: $credit->term_id,
                     academicYearLabel: $credit->academic_year_label,
                     termLabel: $credit->term_label,
+                    yearLevel: $credit->year_level,
                 ))
                 ->flip()
                 ->all();
@@ -98,17 +101,17 @@ class RecordPriorAcademicCredits
                 $termLabel = filled($item['term_label'] ?? null)
                     ? trim((string) $item['term_label'])
                     : ($entry instanceof CurriculumEntry && filled($entry->term_label) ? (string) $entry->term_label : null);
+                $entryYear = $entry instanceof CurriculumEntry ? $this->parseYearLevel($entry->year_level) : null;
+                $yearLevel = isset($item['year_level']) && $item['year_level'] !== null && $item['year_level'] !== ''
+                    ? (int) $item['year_level']
+                    : $entryYear;
 
-                $key = $this->dedupeKey($specId, $termId, $ayLabel, $termLabel);
+                $key = $this->dedupeKey($specId, $termId, $ayLabel, $termLabel, $yearLevel);
                 if (isset($existingKeys[$key])) {
                     $skipped++;
 
                     continue;
                 }
-
-                $yearLevel = isset($item['year_level']) && $item['year_level'] !== null && $item['year_level'] !== ''
-                    ? (int) $item['year_level']
-                    : ($entry instanceof CurriculumEntry && is_numeric($entry->year_level) ? (int) $entry->year_level : null);
 
                 $units = isset($item['units']) && $item['units'] !== null && $item['units'] !== ''
                     ? round((float) $item['units'], 2)
@@ -244,10 +247,10 @@ class RecordPriorAcademicCredits
                         ? (string) $entry->term_label
                         : ($entry instanceof CurriculumEntry ? $this->termLabelFromType($entry->term_type) : null)));
 
+            $entryYear = $entry instanceof CurriculumEntry ? $this->parseYearLevel($entry->year_level) : null;
             $yearLevel = array_key_exists('year_level', $item)
                 ? (filled($item['year_level']) ? (int) $item['year_level'] : null)
-                : ($existing?->year_level
-                    ?? ($entry instanceof CurriculumEntry && is_numeric($entry->year_level) ? (int) $entry->year_level : null));
+                : ($existing?->year_level ?? $entryYear);
 
             $units = array_key_exists('units', $item) && $item['units'] !== null && $item['units'] !== ''
                 ? round((float) $item['units'], 2)
@@ -275,13 +278,26 @@ class RecordPriorAcademicCredits
                     ->lockForUpdate()
                     ->get();
 
-                $targetKey = $this->dedupeKey($spec->id, $termId, $ayLabel, $termLabel);
+                $targetKey = $this->dedupeKey($spec->id, $termId, $ayLabel, $termLabel, $yearLevel);
                 $existing = $candidates->first(fn (PriorAcademicCredit $candidate): bool => $this->dedupeKey(
                     courseSpecId: (int) $candidate->course_specification_id,
                     termId: $candidate->term_id,
                     academicYearLabel: $candidate->academic_year_label,
                     termLabel: $candidate->term_label,
+                    yearLevel: $candidate->year_level,
                 ) === $targetKey)
+                    ?? $candidates->first(function (PriorAcademicCredit $candidate) use ($termId, $ayLabel, $termLabel, $yearLevel): bool {
+                        if ($candidate->term_id !== null || $termId !== null) {
+                            return false;
+                        }
+
+                        if ($candidate->year_level !== null && $yearLevel !== null && (int) $candidate->year_level !== $yearLevel) {
+                            return false;
+                        }
+
+                        return $this->dedupeKey((int) $candidate->course_specification_id, null, $candidate->academic_year_label, $candidate->term_label, null)
+                            === $this->dedupeKey((int) $candidate->course_specification_id, null, $ayLabel, $termLabel, null);
+                    })
                     ?? $candidates->first(fn (PriorAcademicCredit $candidate): bool => $candidate->result_status === PriorAcademicCredit::ResultCredited
                         && strtoupper((string) ($candidate->final_grade ?? '')) === 'CREDIT');
             }
@@ -492,9 +508,231 @@ class RecordPriorAcademicCredits
     }
 
     /**
-     * Idempotently credit all curriculum subjects up to and including (yearLevel, termType) with CREDIT.
+     * Normalize raw prior-exception input (string tokens or structured item arrays) into canonical items.
      *
-     * @return array{created: int, skipped_duplicates: int}
+     * Supported states: `failed` (`5.00`), `inc` (`INC`), `dropped` (`DRP`/`W`), `not_taken`.
+     *
+     * @return list<array{
+     *     curriculum_entry_id: int|null,
+     *     course_specification_id: int|null,
+     *     course_code: string|null,
+     *     status: string,
+     *     final_grade: string|null,
+     *     academic_year_label: string|null,
+     *     term_label: string|null,
+     *     year_level: int|null,
+     *     source_school: string|null
+     * }>
+     */
+    public static function normalizeExceptionItems(mixed $rawExceptions): array
+    {
+        if ($rawExceptions === null || $rawExceptions === '' || $rawExceptions === []) {
+            return [];
+        }
+
+        $items = [];
+        if (is_string($rawExceptions)) {
+            $tokens = preg_split('/[;,\r\n]+/', $rawExceptions) ?: [];
+            foreach ($tokens as $token) {
+                $clean = trim($token);
+                if ($clean === '') {
+                    continue;
+                }
+
+                $code = $clean;
+                $rawState = 'failed';
+                $rawGrade = null;
+
+                if (preg_match('/^(.+?)\s*(?::|=|\()\s*([^()]+?)\s*\)?$/', $clean, $matches) === 1) {
+                    $code = trim($matches[1]);
+                    $rawState = trim($matches[2]);
+                }
+
+                [$status, $grade] = self::normalizeExceptionStatusAndGrade($rawState, $rawGrade);
+                $items[] = [
+                    'curriculum_entry_id' => null,
+                    'course_specification_id' => null,
+                    'course_code' => $code,
+                    'status' => $status,
+                    'final_grade' => $grade,
+                    'academic_year_label' => null,
+                    'term_label' => null,
+                    'year_level' => null,
+                    'source_school' => null,
+                ];
+            }
+
+            return $items;
+        }
+
+        if (! is_array($rawExceptions)) {
+            return [];
+        }
+
+        foreach ($rawExceptions as $row) {
+            if (is_string($row)) {
+                array_push($items, ...self::normalizeExceptionItems($row));
+
+                continue;
+            }
+
+            if (! is_array($row)) {
+                continue;
+            }
+
+            $entryId = filled($row['curriculum_entry_id'] ?? null) ? (int) $row['curriculum_entry_id'] : null;
+            $specId = filled($row['course_specification_id'] ?? null) ? (int) $row['course_specification_id'] : null;
+            $code = filled($row['course_code'] ?? ($row['code'] ?? null))
+                ? trim((string) ($row['course_code'] ?? $row['code']))
+                : null;
+
+            if ($entryId === null && $specId === null && $code === null) {
+                continue;
+            }
+
+            $rawState = (string) ($row['status'] ?? ($row['result_status'] ?? ($row['state'] ?? ($row['final_grade'] ?? 'failed'))));
+            $rawGrade = filled($row['final_grade'] ?? null) ? trim((string) $row['final_grade']) : null;
+            [$status, $grade] = self::normalizeExceptionStatusAndGrade($rawState, $rawGrade);
+
+            $items[] = [
+                'curriculum_entry_id' => $entryId,
+                'course_specification_id' => $specId,
+                'course_code' => $code,
+                'status' => $status,
+                'final_grade' => $grade,
+                'academic_year_label' => filled($row['academic_year_label'] ?? null) ? trim((string) $row['academic_year_label']) : null,
+                'term_label' => filled($row['term_label'] ?? null) ? trim((string) $row['term_label']) : null,
+                'year_level' => filled($row['year_level'] ?? null) ? (int) $row['year_level'] : null,
+                'source_school' => filled($row['source_school'] ?? null) ? trim((string) $row['source_school']) : null,
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Validate normalized exceptions against a curriculum version and resolve each item to a CurriculumEntry.
+     *
+     * @param  list<array<string, mixed>>  $exceptions
+     * @return array<int, array{
+     *     entry: CurriculumEntry,
+     *     status: string,
+     *     final_grade: string|null,
+     *     academic_year_label: string|null,
+     *     term_label: string|null,
+     *     year_level: int|null,
+     *     source_school: string|null
+     * }>
+     */
+    public static function resolveCurriculumExceptions(int $curriculumVersionId, array $exceptions): array
+    {
+        if ($exceptions === []) {
+            return [];
+        }
+
+        $entries = CurriculumEntry::query()
+            ->with('courseSpecification.course')
+            ->where('curriculum_version_id', $curriculumVersionId)
+            ->orderBy('year_level')
+            ->orderBy('sequence')
+            ->orderBy('id')
+            ->get();
+
+        $byEntryId = $entries->keyBy('id');
+        $bySpecId = $entries->keyBy('course_specification_id');
+        $byExactCode = [];
+        $byNormalizedCode = [];
+
+        foreach ($entries as $entry) {
+            $code = (string) ($entry->courseSpecification?->course?->code ?? '');
+            if ($code === '') {
+                continue;
+            }
+
+            $exact = strtoupper(trim((string) preg_replace('/\s+/', ' ', $code)));
+            $norm = CurriculumSpreadsheetParser::normalizeMatchCode($code);
+            $byExactCode[$exact] ??= $entry;
+            if ($norm !== '') {
+                $byNormalizedCode[$norm] ??= $entry;
+            }
+        }
+
+        $resolved = [];
+        foreach ($exceptions as $index => $item) {
+            $entry = null;
+            if (filled($item['curriculum_entry_id'] ?? null)) {
+                $entry = $byEntryId->get((int) $item['curriculum_entry_id']);
+            } elseif (filled($item['course_specification_id'] ?? null)) {
+                $entry = $bySpecId->get((int) $item['course_specification_id']);
+            } elseif (filled($item['course_code'] ?? null)) {
+                $rawCode = trim((string) $item['course_code']);
+                $exact = strtoupper((string) preg_replace('/\s+/', ' ', $rawCode));
+                $norm = CurriculumSpreadsheetParser::normalizeMatchCode($rawCode);
+                $entry = $byExactCode[$exact] ?? ($norm !== '' ? ($byNormalizedCode[$norm] ?? null) : null);
+            }
+
+            if (! $entry instanceof CurriculumEntry) {
+                $label = $item['course_code'] ?? $item['curriculum_entry_id'] ?? $item['course_specification_id'] ?? ('#'.($index + 1));
+                throw ValidationException::withMessages([
+                    'prior_exceptions' => "Prior exception subject '{$label}' was not found in the assigned curriculum version.",
+                ]);
+            }
+
+            $resolved[(int) $entry->id] = [
+                'entry' => $entry,
+                'status' => (string) $item['status'],
+                'final_grade' => $item['final_grade'] ?? null,
+                'academic_year_label' => $item['academic_year_label'] ?? null,
+                'term_label' => $item['term_label'] ?? null,
+                'year_level' => $item['year_level'] ?? null,
+                'source_school' => $item['source_school'] ?? null,
+            ];
+        }
+
+        return $resolved;
+    }
+
+    /**
+     * @return array{0: string, 1: string|null}
+     */
+    private static function normalizeExceptionStatusAndGrade(string $rawState, ?string $rawGrade): array
+    {
+        $cleanState = strtolower(str_replace(['_', '-'], ' ', trim($rawState)));
+        $cleanState = (string) preg_replace('/\s+/', ' ', $cleanState);
+        $upperGrade = strtoupper(trim((string) ($rawGrade ?? '')));
+
+        if (in_array($cleanState, ['not taken', 'nottaken', 'skip', 'skipped', 'unencoded', 'none'], true)) {
+            return ['not_taken', null];
+        }
+
+        if (in_array($cleanState, ['inc', 'incomplete', 'incomplete (inc)'], true)) {
+            return [PriorAcademicCredit::ResultInc, 'INC'];
+        }
+
+        if (in_array($cleanState, ['drp', 'w', 'drop', 'dropped', 'dropped (drp)', 'withdrawn'], true)) {
+            return [PriorAcademicCredit::ResultDropped, $upperGrade === 'W' ? 'W' : 'DRP'];
+        }
+
+        if (in_array($cleanState, ['failed', 'fail', 'failed (5.00)', '5', '5.0', '5.00'], true)
+            || (is_numeric($cleanState) && (float) $cleanState > 4.00 && (float) $cleanState <= 5.00)) {
+            $grade = $rawGrade !== null && is_numeric($rawGrade) && (float) $rawGrade > 4.00 && (float) $rawGrade <= 5.00
+                ? number_format((float) $rawGrade, 2, '.', '')
+                : (is_numeric($cleanState) ? number_format((float) $cleanState, 2, '.', '') : '5.00');
+
+            return [PriorAcademicCredit::ResultFailed, $grade];
+        }
+
+        throw ValidationException::withMessages([
+            'prior_exceptions' => "Unsupported prior exception state '{$rawState}'. Use Failed (5.00), INC, DRP, or Not Taken.",
+        ]);
+    }
+
+    /**
+     * Idempotently credit all curriculum subjects up to and including (yearLevel, termType) with CREDIT,
+     * applying any explicit exceptions (`failed`, `inc`, `dropped`, or `not_taken`) with their originating period.
+     *
+     * @param  list<array<string, mixed>>  $exceptions
+     * @return array{created: int, skipped_duplicates: int, exceptions_recorded: int}
      */
     public function applyCompletedThroughTerm(
         StudentProfile $profile,
@@ -503,6 +741,7 @@ class RecordPriorAcademicCredits
         User $actor,
         ?string $academicYearLabel = null,
         ?string $sourceSchool = null,
+        array $exceptions = [],
     ): array {
         $this->authorizeRegistrar($actor);
 
@@ -519,7 +758,19 @@ class RecordPriorAcademicCredits
             ]);
         }
 
-        $result = DB::transaction(function () use ($profile, $yearLevel, $termType, $targetTermOrder, $actor, $academicYearLabel, $sourceSchool): array {
+        $normalizedExceptions = self::normalizeExceptionItems($exceptions);
+        $resolvedExceptions = self::resolveCurriculumExceptions((int) $profile->curriculum_version_id, $normalizedExceptions);
+
+        $result = DB::transaction(function () use (
+            $profile,
+            $yearLevel,
+            $termType,
+            $targetTermOrder,
+            $actor,
+            $academicYearLabel,
+            $sourceSchool,
+            $resolvedExceptions,
+        ): array {
             $entries = CurriculumEntry::query()
                 ->with('courseSpecification')
                 ->where('curriculum_version_id', $profile->curriculum_version_id)
@@ -553,14 +804,58 @@ class RecordPriorAcademicCredits
                 ->flip()
                 ->all();
 
+            $existingPeriodKeys = $activeCredits
+                ->map(fn (PriorAcademicCredit $credit): string => $this->dedupeKey(
+                    courseSpecId: (int) $credit->course_specification_id,
+                    termId: $credit->term_id,
+                    academicYearLabel: $credit->academic_year_label,
+                    termLabel: $credit->term_label,
+                    yearLevel: $credit->year_level,
+                ))
+                ->flip()
+                ->all();
+
             $created = 0;
             $skipped = 0;
-            $cleanAy = filled($academicYearLabel) ? trim((string) $academicYearLabel) : 'Prior Institutional Record';
+            $exceptionsRecorded = 0;
+            $handledExceptionEntryIds = [];
             $cleanSchool = filled($sourceSchool) ? trim((string) $sourceSchool) : null;
 
             foreach ($entries as $entry) {
                 $spec = $entry->courseSpecification;
                 if (! $spec instanceof CourseSpecification || $spec->state === CourseSpecification::StateDraft) {
+                    continue;
+                }
+
+                $entryYear = $this->parseYearLevel($entry->year_level);
+                $entryAy = $this->resolveAcademicYearLabelForEntry($profile, $entryYear, $academicYearLabel);
+
+                $exception = $resolvedExceptions[(int) $entry->id] ?? null;
+                if ($exception !== null) {
+                    $handledExceptionEntryIds[(int) $entry->id] = true;
+
+                    if ($exception['status'] === 'not_taken') {
+                        continue;
+                    }
+
+                    $recorded = $this->createExceptionCreditIfAbsent(
+                        profile: $profile,
+                        entry: $entry,
+                        spec: $spec,
+                        exception: $exception,
+                        defaultAy: $academicYearLabel,
+                        defaultSchool: $cleanSchool,
+                        actor: $actor,
+                        existingPeriodKeys: $existingPeriodKeys,
+                    );
+
+                    if ($recorded) {
+                        $created++;
+                        $exceptionsRecorded++;
+                    } else {
+                        $skipped++;
+                    }
+
                     continue;
                 }
 
@@ -575,9 +870,9 @@ class RecordPriorAcademicCredits
                     'course_specification_id' => (int) $spec->id,
                     'curriculum_entry_id' => (int) $entry->id,
                     'term_id' => null,
-                    'academic_year_label' => $cleanAy,
+                    'academic_year_label' => $entryAy,
                     'term_label' => filled($entry->term_label) ? (string) $entry->term_label : $this->termLabelFromType($entry->term_type),
-                    'year_level' => $this->parseYearLevel($entry->year_level),
+                    'year_level' => $entryYear,
                     'units' => round((float) $spec->credit_units, 2),
                     'final_grade' => 'CREDIT',
                     'result_status' => PriorAcademicCredit::ResultCredited,
@@ -592,6 +887,36 @@ class RecordPriorAcademicCredits
                 $created++;
             }
 
+            foreach ($resolvedExceptions as $entryId => $exception) {
+                if (isset($handledExceptionEntryIds[$entryId]) || $exception['status'] === 'not_taken') {
+                    continue;
+                }
+
+                $entry = $exception['entry'];
+                $spec = $entry->courseSpecification;
+                if (! $spec instanceof CourseSpecification || $spec->state === CourseSpecification::StateDraft) {
+                    continue;
+                }
+
+                $recorded = $this->createExceptionCreditIfAbsent(
+                    profile: $profile,
+                    entry: $entry,
+                    spec: $spec,
+                    exception: $exception,
+                    defaultAy: $academicYearLabel,
+                    defaultSchool: $cleanSchool,
+                    actor: $actor,
+                    existingPeriodKeys: $existingPeriodKeys,
+                );
+
+                if ($recorded) {
+                    $created++;
+                    $exceptionsRecorded++;
+                } else {
+                    $skipped++;
+                }
+            }
+
             if ($created > 0) {
                 activity('academic_records')
                     ->performedOn($profile)
@@ -603,15 +928,309 @@ class RecordPriorAcademicCredits
                         'completed_through_term_type' => $termType,
                         'created_count' => $created,
                         'skipped_duplicates' => $skipped,
+                        'exceptions_recorded' => $exceptionsRecorded,
                     ])
                     ->log("Applied {$created} prior cohort credit(s) through Year {$yearLevel}");
             }
 
-            return ['created' => $created, 'skipped_duplicates' => $skipped];
+            return [
+                'created' => $created,
+                'skipped_duplicates' => $skipped,
+                'exceptions_recorded' => $exceptionsRecorded,
+            ];
         }, attempts: 3);
 
         if ($result['created'] > 0) {
             $this->syncDownstreamProjections($profile, $actor, 'Prior cohort credits applied.');
+        }
+
+        return $result;
+    }
+
+    /**
+     * Synchronize prior subjects from the 3-state checklist (`passed` | `deficient` | `not_taken`),
+     * preserving existing numeric grades and multi-attempt retake history while allowing explicit
+     * passing numeric grades (`1.00–4.00`) and failure-origin recording (`Failed`, `INC`, `DRP`) with Year/Term/AY metadata.
+     *
+     * @param  array<int, array{
+     *     status: string,
+     *     passed_grade?: string|null,
+     *     result_status?: string|null,
+     *     final_grade?: string|null,
+     *     academic_year_label?: string|null,
+     *     term_label?: string|null,
+     *     year_level?: int|null
+     * }>  $outcomesByEntryId
+     * @return array{added: int, updated: int, revoked: int}
+     */
+    public function syncChecklistWithOutcomes(
+        StudentProfile $profile,
+        array $outcomesByEntryId,
+        User $actor,
+        ?string $academicYearLabel = null,
+        ?string $sourceSchool = null,
+        bool $isExternalTransfer = false,
+    ): array {
+        $this->authorizeRegistrar($actor);
+
+        $result = DB::transaction(function () use (
+            $profile,
+            $outcomesByEntryId,
+            $actor,
+            $academicYearLabel,
+            $sourceSchool,
+            $isExternalTransfer,
+        ): array {
+            $entries = CurriculumEntry::query()
+                ->with('courseSpecification')
+                ->where('curriculum_version_id', $profile->curriculum_version_id)
+                ->get()
+                ->keyBy('id');
+
+            $activeCredits = PriorAcademicCredit::query()
+                ->where('student_profile_id', $profile->id)
+                ->where('state', PriorAcademicCredit::StateActive)
+                ->lockForUpdate()
+                ->get();
+
+            $activeByEntryId = $activeCredits
+                ->filter(fn (PriorAcademicCredit $credit): bool => $credit->curriculum_entry_id !== null)
+                ->groupBy('curriculum_entry_id');
+
+            $activePassingBySpecId = $activeCredits
+                ->filter(fn (PriorAcademicCredit $credit): bool => $credit->isPassing())
+                ->groupBy('course_specification_id');
+
+            $added = 0;
+            $updated = 0;
+            $revoked = 0;
+            $cleanSchool = filled($sourceSchool) ? trim((string) $sourceSchool) : null;
+
+            foreach ($outcomesByEntryId as $rawEntryId => $outcome) {
+                $entryId = (int) $rawEntryId;
+                $entry = $entries->get($entryId);
+                if (! $entry instanceof CurriculumEntry || ! $entry->courseSpecification instanceof CourseSpecification) {
+                    continue;
+                }
+
+                $spec = $entry->courseSpecification;
+                if ($spec->state === CourseSpecification::StateDraft) {
+                    continue;
+                }
+
+                $state = strtolower(trim((string) ($outcome['status'] ?? 'not_taken')));
+                /** @var Collection<int, PriorAcademicCredit> $entryCredits */
+                $entryCredits = $activeByEntryId->get($entryId, collect());
+
+                if ($state === 'not_taken') {
+                    foreach ($entryCredits as $credit) {
+                        $credit->forceFill([
+                            'state' => PriorAcademicCredit::StateRevoked,
+                            'revoked_by' => $actor->id,
+                            'revoked_at' => now(),
+                        ])->save();
+                        $revoked++;
+                    }
+
+                    continue;
+                }
+
+                if ($state === 'passed') {
+                    $hasPassedGradeKey = array_key_exists('passed_grade', $outcome);
+                    $rawPassedGrade = $hasPassedGradeKey
+                        ? trim((string) ($outcome['passed_grade'] ?? ''))
+                        : '';
+                    $explicitPassingFinalGrade = null;
+                    if (! $hasPassedGradeKey && filled($outcome['final_grade'] ?? null)) {
+                        $candidate = trim((string) $outcome['final_grade']);
+                        $upperCandidate = strtoupper($candidate);
+                        if ((is_numeric($candidate) && (float) $candidate >= 1.00 && (float) $candidate <= 4.00)
+                            || in_array($upperCandidate, ['CREDIT', 'CREDITED', 'TC'], true)) {
+                            $explicitPassingFinalGrade = $candidate;
+                        }
+                    }
+
+                    $hasExplicitPassingGradeInput = $hasPassedGradeKey || $explicitPassingFinalGrade !== null;
+                    $effectiveGradeInput = $hasPassedGradeKey ? $rawPassedGrade : (string) ($explicitPassingFinalGrade ?? '');
+
+                    [$targetStatus, $targetGrade] = $this->resolveChecklistPassedOutcome(
+                        rawGrade: $effectiveGradeInput,
+                        isExternalTransfer: $isExternalTransfer,
+                        fieldKey: "entry_outcomes.e{$entryId}.passed_grade",
+                    );
+
+                    $entryYear = $this->parseYearLevel($entry->year_level);
+                    $targetAy = $this->resolveAcademicYearLabelForEntry($profile, $entryYear, $academicYearLabel);
+                    $targetTerm = filled($entry->term_label) ? (string) $entry->term_label : $this->termLabelFromType($entry->term_type);
+
+                    /** @var PriorAcademicCredit|null $existingPassing */
+                    $existingPassing = $entryCredits->first(fn (PriorAcademicCredit $credit): bool => $credit->isPassing());
+                    $hasOtherPassingBySpec = $activePassingBySpecId->get((int) $spec->id, collect())
+                        ->contains(fn (PriorAcademicCredit $credit): bool => (int) $credit->curriculum_entry_id !== $entryId);
+
+                    if (! $existingPassing instanceof PriorAcademicCredit && ! $hasOtherPassingBySpec) {
+                        // Only revoke a non-passing row on the same entry if the Registrar flipped it from deficient -> passed with no other passing record.
+                        foreach ($entryCredits as $credit) {
+                            if (! $credit->isPassing()) {
+                                $credit->forceFill([
+                                    'state' => PriorAcademicCredit::StateRevoked,
+                                    'revoked_by' => $actor->id,
+                                    'revoked_at' => now(),
+                                ])->save();
+                                $revoked++;
+                            }
+                        }
+
+                        $created = PriorAcademicCredit::query()->create([
+                            'student_profile_id' => $profile->id,
+                            'course_specification_id' => (int) $spec->id,
+                            'curriculum_entry_id' => (int) $entry->id,
+                            'term_id' => null,
+                            'academic_year_label' => $targetAy,
+                            'term_label' => $targetTerm,
+                            'year_level' => $entryYear,
+                            'units' => round((float) $spec->credit_units, 2),
+                            'final_grade' => $targetGrade,
+                            'result_status' => $targetStatus,
+                            'source_school' => $cleanSchool,
+                            'is_external_transfer' => $isExternalTransfer,
+                            'state' => PriorAcademicCredit::StateActive,
+                            'recorded_by' => $actor->id,
+                            'recorded_at' => now(),
+                        ]);
+                        $activePassingBySpecId->put((int) $spec->id, collect([$created]));
+                        $added++;
+                    } elseif ($existingPassing instanceof PriorAcademicCredit) {
+                        $nextIsExternal = $hasExplicitPassingGradeInput
+                            ? $isExternalTransfer
+                            : $existingPassing->isExternalTransfer();
+                        $nextAy = ($existingPassing->academic_year_label === null || strcasecmp((string) $existingPassing->academic_year_label, 'Prior Institutional Record') === 0)
+                            && $targetAy !== 'Prior Institutional Record'
+                            ? $targetAy
+                            : $existingPassing->academic_year_label;
+
+                        $shouldUpdateGrade = $hasExplicitPassingGradeInput && (
+                            $existingPassing->result_status !== $targetStatus
+                            || $existingPassing->effectiveResultCode() !== $targetGrade
+                            || $existingPassing->isExternalTransfer() !== $nextIsExternal
+                        );
+                        $shouldUpgradeAy = $nextAy !== $existingPassing->academic_year_label;
+
+                        if ($shouldUpdateGrade || $shouldUpgradeAy) {
+                            $updates = ['academic_year_label' => $nextAy];
+                            if ($shouldUpdateGrade) {
+                                $updates['result_status'] = $targetStatus;
+                                $updates['final_grade'] = $targetGrade;
+                                $updates['is_external_transfer'] = $nextIsExternal;
+                                if ($cleanSchool !== null) {
+                                    $updates['source_school'] = $cleanSchool;
+                                }
+                            }
+                            $existingPassing->forceFill($updates)->save();
+                            $updated++;
+                        }
+                    }
+
+                    continue;
+                }
+
+                if ($state === 'deficient') {
+                    $targetYear = filled($outcome['year_level'] ?? null)
+                        ? (int) $outcome['year_level']
+                        : $this->parseYearLevel($entry->year_level);
+                    $targetTerm = filled($outcome['term_label'] ?? null)
+                        ? trim((string) $outcome['term_label'])
+                        : (filled($entry->term_label) ? (string) $entry->term_label : $this->termLabelFromType($entry->term_type));
+                    $rawOutcomeAy = filled($outcome['academic_year_label'] ?? null)
+                        ? trim((string) $outcome['academic_year_label'])
+                        : null;
+                    $targetAy = ($rawOutcomeAy !== null && strcasecmp($rawOutcomeAy, 'Prior Institutional Record') !== 0)
+                        ? $rawOutcomeAy
+                        : $this->resolveAcademicYearLabelForEntry($profile, $targetYear, $academicYearLabel);
+
+                    [$normalizedStatus, $normalizedGrade] = $this->validateAndNormalizeOutcome(
+                        status: $outcome['result_status'] ?? PriorAcademicCredit::ResultFailed,
+                        finalGrade: $outcome['final_grade'] ?? null,
+                        isExternalTransfer: false,
+                        fieldPrefix: "entry_outcomes.e{$entryId}",
+                    );
+
+                    // Revoke any active passing CREDIT/TC placeholder on this entry if switching from passed -> deficient.
+                    foreach ($entryCredits as $credit) {
+                        if ($credit->isPassing()) {
+                            $credit->forceFill([
+                                'state' => PriorAcademicCredit::StateRevoked,
+                                'revoked_by' => $actor->id,
+                                'revoked_at' => now(),
+                            ])->save();
+                            $revoked++;
+                        }
+                    }
+
+                    $targetKey = $this->dedupeKey((int) $spec->id, null, $targetAy, $targetTerm, $targetYear);
+                    $existingDeficient = $entryCredits->first(fn (PriorAcademicCredit $credit): bool => ! $credit->isPassing()
+                        && $this->dedupeKey((int) $credit->course_specification_id, $credit->term_id, $credit->academic_year_label, $credit->term_label, $credit->year_level) === $targetKey)
+                        ?? $entryCredits->first(fn (PriorAcademicCredit $credit): bool => ! $credit->isPassing());
+
+                    if ($existingDeficient instanceof PriorAcademicCredit) {
+                        $changed = $existingDeficient->result_status !== $normalizedStatus
+                            || $existingDeficient->effectiveResultCode() !== $normalizedGrade
+                            || $existingDeficient->academic_year_label !== $targetAy
+                            || $existingDeficient->term_label !== $targetTerm
+                            || (int) ($existingDeficient->year_level ?? 0) !== (int) ($targetYear ?? 0);
+
+                        if ($changed) {
+                            $existingDeficient->forceFill([
+                                'academic_year_label' => $targetAy,
+                                'term_label' => $targetTerm,
+                                'year_level' => $targetYear,
+                                'final_grade' => $normalizedGrade,
+                                'result_status' => $normalizedStatus,
+                            ])->save();
+                            $updated++;
+                        }
+                    } else {
+                        PriorAcademicCredit::query()->create([
+                            'student_profile_id' => $profile->id,
+                            'course_specification_id' => (int) $spec->id,
+                            'curriculum_entry_id' => (int) $entry->id,
+                            'term_id' => null,
+                            'academic_year_label' => $targetAy,
+                            'term_label' => $targetTerm,
+                            'year_level' => $targetYear,
+                            'units' => round((float) $spec->credit_units, 2),
+                            'final_grade' => $normalizedGrade,
+                            'result_status' => $normalizedStatus,
+                            'source_school' => $cleanSchool,
+                            'is_external_transfer' => false,
+                            'state' => PriorAcademicCredit::StateActive,
+                            'recorded_by' => $actor->id,
+                            'recorded_at' => now(),
+                        ]);
+                        $added++;
+                    }
+                }
+            }
+
+            if ($added > 0 || $updated > 0 || $revoked > 0) {
+                activity('academic_records')
+                    ->performedOn($profile)
+                    ->causedBy($actor)
+                    ->event('prior_academic_credits_updated')
+                    ->withProperties([
+                        'student_number' => $profile->student_number,
+                        'added' => $added,
+                        'updated' => $updated,
+                        'revoked' => $revoked,
+                    ])
+                    ->log("Updated prior academic credits (+{$added}, ~{$updated}, -{$revoked})");
+            }
+
+            return ['added' => $added, 'updated' => $updated, 'revoked' => $revoked];
+        }, attempts: 3);
+
+        if ($result['added'] > 0 || $result['updated'] > 0 || $result['revoked'] > 0) {
+            $this->syncDownstreamProjections($profile, $actor, 'Prior academic credits updated.');
         }
 
         return $result;
@@ -671,7 +1290,6 @@ class RecordPriorAcademicCredits
             }
 
             $added = 0;
-            $cleanAy = filled($academicYearLabel) ? trim((string) $academicYearLabel) : 'Prior Institutional Record';
             $cleanSchool = filled($sourceSchool) ? trim((string) $sourceSchool) : null;
 
             foreach ($selectedIds as $entryId) {
@@ -696,14 +1314,16 @@ class RecordPriorAcademicCredits
                     continue;
                 }
 
+                $entryYear = $this->parseYearLevel($entry->year_level);
+
                 PriorAcademicCredit::query()->create([
                     'student_profile_id' => $profile->id,
                     'course_specification_id' => (int) $entry->course_specification_id,
                     'curriculum_entry_id' => (int) $entry->id,
                     'term_id' => null,
-                    'academic_year_label' => $cleanAy,
+                    'academic_year_label' => $this->resolveAcademicYearLabelForEntry($profile, $entryYear, $academicYearLabel),
                     'term_label' => filled($entry->term_label) ? (string) $entry->term_label : $this->termLabelFromType($entry->term_type),
-                    'year_level' => $this->parseYearLevel($entry->year_level),
+                    'year_level' => $entryYear,
                     'units' => round((float) $entry->courseSpecification->credit_units, 2),
                     'final_grade' => $isExternalTransfer ? 'TC' : 'CREDIT',
                     'result_status' => PriorAcademicCredit::ResultCredited,
@@ -737,6 +1357,207 @@ class RecordPriorAcademicCredits
         }
 
         return $result;
+    }
+
+    /**
+     * Record standalone prior exceptions (when completed-through quick-credit is not used).
+     *
+     * @param  list<array<string, mixed>>  $exceptions
+     * @return array{created: int, skipped_duplicates: int}
+     */
+    public function applyCurriculumExceptions(
+        StudentProfile $profile,
+        array $exceptions,
+        User $actor,
+        ?string $academicYearLabel = null,
+        ?string $sourceSchool = null,
+    ): array {
+        $this->authorizeRegistrar($actor);
+
+        $normalized = self::normalizeExceptionItems($exceptions);
+        if ($normalized === [] || $profile->curriculum_version_id === null) {
+            return ['created' => 0, 'skipped_duplicates' => 0];
+        }
+
+        $resolved = self::resolveCurriculumExceptions((int) $profile->curriculum_version_id, $normalized);
+
+        $result = DB::transaction(function () use ($profile, $resolved, $actor, $academicYearLabel, $sourceSchool): array {
+            $activeCredits = PriorAcademicCredit::query()
+                ->where('student_profile_id', $profile->id)
+                ->where('state', PriorAcademicCredit::StateActive)
+                ->lockForUpdate()
+                ->get();
+
+            $existingPeriodKeys = $activeCredits
+                ->map(fn (PriorAcademicCredit $credit): string => $this->dedupeKey(
+                    courseSpecId: (int) $credit->course_specification_id,
+                    termId: $credit->term_id,
+                    academicYearLabel: $credit->academic_year_label,
+                    termLabel: $credit->term_label,
+                    yearLevel: $credit->year_level,
+                ))
+                ->flip()
+                ->all();
+
+            $created = 0;
+            $skipped = 0;
+            $cleanSchool = filled($sourceSchool) ? trim((string) $sourceSchool) : null;
+
+            foreach ($resolved as $exception) {
+                if ($exception['status'] === 'not_taken') {
+                    continue;
+                }
+
+                $entry = $exception['entry'];
+                $spec = $entry->courseSpecification;
+                if (! $spec instanceof CourseSpecification || $spec->state === CourseSpecification::StateDraft) {
+                    continue;
+                }
+
+                if ($this->createExceptionCreditIfAbsent($profile, $entry, $spec, $exception, $academicYearLabel, $cleanSchool, $actor, $existingPeriodKeys)) {
+                    $created++;
+                } else {
+                    $skipped++;
+                }
+            }
+
+            return ['created' => $created, 'skipped_duplicates' => $skipped];
+        }, attempts: 3);
+
+        if ($result['created'] > 0) {
+            $this->syncDownstreamProjections($profile, $actor, 'Prior curriculum exceptions recorded.');
+        }
+
+        return $result;
+    }
+
+    /**
+     * Derive the Academic Year label for a curriculum entry using `Entry AY + (yearLevel - 1)`,
+     * preserving distinct explicit overrides and falling back to `Prior Institutional Record` only
+     * when neither an entry AY nor an explicit label is present.
+     */
+    public function resolveAcademicYearLabelForEntry(
+        StudentProfile $profile,
+        ?int $yearLevel,
+        ?string $explicitAcademicYearLabel = null,
+    ): string {
+        $cleanExplicit = filled($explicitAcademicYearLabel) ? trim((string) $explicitAcademicYearLabel) : null;
+        if ($cleanExplicit !== null && strcasecmp($cleanExplicit, 'Prior Institutional Record') === 0) {
+            $cleanExplicit = null;
+        }
+
+        $profile->loadMissing(['entryAcademicYear', 'entryTerm.academicYear']);
+        $entryAy = $profile->resolvedEntryAcademicYear();
+
+        if ($entryAy instanceof AcademicYear) {
+            $matrix = app(CohortGradeMatrixService::class);
+            $effectiveYear = max(1, (int) ($yearLevel ?? 1));
+            $derived = $matrix->deriveAcademicYearLabel($entryAy, $effectiveYear);
+            $yearOneLabel = $matrix->deriveAcademicYearLabel($entryAy, 1);
+
+            $matchesCohortDefault = $cleanExplicit !== null && (
+                strcasecmp($cleanExplicit, trim((string) $entryAy->label)) === 0
+                || (filled($yearOneLabel) && strcasecmp($cleanExplicit, (string) $yearOneLabel) === 0)
+            );
+
+            if (filled($derived) && ($cleanExplicit === null || ($effectiveYear > 1 && $matchesCohortDefault))) {
+                return $derived;
+            }
+        }
+
+        return $cleanExplicit ?? 'Prior Institutional Record';
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveChecklistPassedOutcome(
+        string $rawGrade,
+        bool $isExternalTransfer,
+        string $fieldKey,
+    ): array {
+        $clean = trim($rawGrade);
+        $upper = strtoupper($clean);
+
+        if ($clean === '' || in_array($upper, ['CREDIT', 'CREDITED', 'TC'], true)) {
+            return [
+                PriorAcademicCredit::ResultCredited,
+                $isExternalTransfer ? 'TC' : ($upper === 'TC' ? 'TC' : 'CREDIT'),
+            ];
+        }
+
+        if (is_numeric($clean)) {
+            $numeric = (float) $clean;
+            if ($numeric >= 1.00 && $numeric <= 4.00) {
+                if ($isExternalTransfer) {
+                    return [PriorAcademicCredit::ResultCredited, 'TC'];
+                }
+
+                return [PriorAcademicCredit::ResultPassed, number_format($numeric, 2, '.', '')];
+            }
+        }
+
+        throw ValidationException::withMessages([
+            $fieldKey => "Passing grade '{$clean}' must be between 1.00 and 4.00 (or leave blank for CREDIT / TC).",
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $exception
+     * @param  array<string, mixed>  $existingPeriodKeys
+     */
+    private function createExceptionCreditIfAbsent(
+        StudentProfile $profile,
+        CurriculumEntry $entry,
+        CourseSpecification $spec,
+        array $exception,
+        ?string $defaultAy,
+        ?string $defaultSchool,
+        User $actor,
+        array &$existingPeriodKeys,
+    ): bool {
+        $exYear = $exception['year_level'] ?? $this->parseYearLevel($entry->year_level);
+        $rawExAy = filled($exception['academic_year_label'] ?? null)
+            ? trim((string) $exception['academic_year_label'])
+            : null;
+        $exAy = ($rawExAy !== null && strcasecmp($rawExAy, 'Prior Institutional Record') !== 0)
+            ? $rawExAy
+            : $this->resolveAcademicYearLabelForEntry($profile, $exYear, $defaultAy);
+        $exTerm = $exception['term_label'] ?? (filled($entry->term_label) ? (string) $entry->term_label : $this->termLabelFromType($entry->term_type));
+        $exKey = $this->dedupeKey((int) $spec->id, null, $exAy, $exTerm, $exYear);
+
+        if (isset($existingPeriodKeys[$exKey])) {
+            return false;
+        }
+
+        [$exStatus, $exGrade] = $this->validateAndNormalizeOutcome(
+            status: $exception['status'],
+            finalGrade: $exception['final_grade'],
+            isExternalTransfer: false,
+            fieldPrefix: 'prior_exceptions',
+        );
+
+        PriorAcademicCredit::query()->create([
+            'student_profile_id' => $profile->id,
+            'course_specification_id' => (int) $spec->id,
+            'curriculum_entry_id' => (int) $entry->id,
+            'term_id' => null,
+            'academic_year_label' => $exAy,
+            'term_label' => $exTerm,
+            'year_level' => $exYear,
+            'units' => round((float) $spec->credit_units, 2),
+            'final_grade' => $exGrade,
+            'result_status' => $exStatus,
+            'source_school' => $exception['source_school'] ?? $defaultSchool,
+            'is_external_transfer' => false,
+            'state' => PriorAcademicCredit::StateActive,
+            'recorded_by' => $actor->id,
+            'recorded_at' => now(),
+        ]);
+
+        $existingPeriodKeys[$exKey] = true;
+
+        return true;
     }
 
     private function authorizeRegistrar(User $actor): void
@@ -905,13 +1726,28 @@ class RecordPriorAcademicCredits
         $this->supersedeTranscripts->execute($profile, $actor, null, $reason);
     }
 
-    private function dedupeKey(int $courseSpecId, ?int $termId, ?string $academicYearLabel, ?string $termLabel): string
-    {
+    private function dedupeKey(
+        int $courseSpecId,
+        ?int $termId,
+        ?string $academicYearLabel,
+        ?string $termLabel,
+        ?int $yearLevel = null,
+    ): string {
         if ($termId !== null) {
             return $courseSpecId.'|term:'.$termId;
         }
 
-        return $courseSpecId.'|prior:'.strtolower(trim((string) ($academicYearLabel ?? ''))).'|'.strtolower(trim((string) ($termLabel ?? '')));
+        $ay = strtolower(trim((string) ($academicYearLabel ?? '')));
+        if ($ay === '') {
+            $ay = 'prior institutional record';
+        }
+
+        $term = strtolower(trim((string) ($termLabel ?? '')));
+        if ($term === '') {
+            $term = 'prior term';
+        }
+
+        return $courseSpecId.'|prior:'.$ay.'|'.$term.'|'.($yearLevel ?? 0);
     }
 
     private function termTypeOrder(?string $termType): ?int
@@ -926,23 +1762,9 @@ class RecordPriorAcademicCredits
 
     private function parseYearLevel(mixed $yearLevel): ?int
     {
-        if (is_numeric($yearLevel)) {
-            return (int) $yearLevel;
-        }
+        $parsed = CurriculumEntry::parseYearLevelNumber($yearLevel);
 
-        if (is_string($yearLevel) && preg_match('/(\d+)/', $yearLevel, $matches) === 1) {
-            return (int) $matches[1];
-        }
-
-        $lower = strtolower(trim((string) $yearLevel));
-
-        return match (true) {
-            str_contains($lower, 'first') => 1,
-            str_contains($lower, 'second') => 2,
-            str_contains($lower, 'third') => 3,
-            str_contains($lower, 'fourth') => 4,
-            default => null,
-        };
+        return $parsed > 0 ? $parsed : null;
     }
 
     private function termLabelFromType(?string $termType): string

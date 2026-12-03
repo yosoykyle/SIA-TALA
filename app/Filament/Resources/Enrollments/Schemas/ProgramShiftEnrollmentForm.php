@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Enrollments\Schemas;
 
 use App\Actions\Academics\AcademicEnrollmentEffect;
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Actions\Enrollment\RegistrationWindowApplicability;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
@@ -210,6 +211,14 @@ class ProgramShiftEnrollmentForm
                         ))
                         ->dehydrated(),
 
+                    Checkbox::make('confirm_unready_override')
+                        ->label('Proceed while Fee Plan or official timetable is pending')
+                        ->helperText('Accounting will enter an individual assessment and you will advise subjects manually.')
+                        ->visible(fn (Get $get): bool => self::needsUnreadyOverride($get))
+                        ->accepted(fn (Get $get): bool => self::needsUnreadyOverride($get))
+                        ->required(fn (Get $get): bool => self::needsUnreadyOverride($get))
+                        ->live(),
+
                     Checkbox::make('impact_confirmed')
                         ->label('I reviewed these effects.')
                         ->helperText('Your name and the time are recorded automatically.')
@@ -278,17 +287,17 @@ class ProgramShiftEnrollmentForm
     /**
      * Checks whether applying the shift and starting enrollment right now is allowed.
      *
-     * @return array{can_apply: bool, reason: ?string}
+     * @return array{can_apply: bool, reason: ?string, readiness_warning: ?string, needs_unready_override: bool}
      */
-    public static function enrollmentStartReadiness(?int $studentProfileId, ?int $termId): array
+    public static function enrollmentStartReadiness(?int $studentProfileId, ?int $termId, ?int $targetProgramId = null): array
     {
         if ($termId === null) {
-            return ['can_apply' => false, 'reason' => 'Choose a term first.'];
+            return ['can_apply' => false, 'reason' => 'Choose a term first.', 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
         $term = Term::query()->find($termId);
         if (! $term instanceof Term || $term->state === Term::StateClosed) {
-            return ['can_apply' => false, 'reason' => 'This term is closed and does not accept new enrollments.'];
+            return ['can_apply' => false, 'reason' => 'This term is closed and does not accept new enrollments.', 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
         if (! app(CalendarPhaseGateService::class)->isCutoverActive((int) $term->id)) {
@@ -297,12 +306,16 @@ class ProgramShiftEnrollmentForm
                 return [
                     'can_apply' => false,
                     'reason' => 'Enrollment is not open yet for this future term. The shift will be recorded as approved and can be applied when enrollment opens.',
+                    'readiness_warning' => null,
+                    'needs_unready_override' => false,
                 ];
             }
 
             return [
                 'can_apply' => false,
                 'reason' => 'The enrollment window for this term is closed. Applying and starting enrollment now is unavailable.',
+                'readiness_warning' => null,
+                'needs_unready_override' => false,
             ];
         }
 
@@ -310,20 +323,22 @@ class ProgramShiftEnrollmentForm
             return [
                 'can_apply' => false,
                 'reason' => 'This term’s allowed-students setting does not currently permit individually advised enrollments.',
+                'readiness_warning' => null,
+                'needs_unready_override' => false,
             ];
         }
 
         if ($studentProfileId === null) {
-            return ['can_apply' => true, 'reason' => null];
+            return ['can_apply' => true, 'reason' => null, 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
-        $student = StudentProfile::query()->find($studentProfileId);
+        $student = StudentProfile::query()->with('program')->find($studentProfileId);
         if (! $student instanceof StudentProfile) {
-            return ['can_apply' => false, 'reason' => 'Choose an active student.'];
+            return ['can_apply' => false, 'reason' => 'Choose an active student.', 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
         if ($student->blocksEnrollmentByLifecycle()) {
-            return ['can_apply' => false, 'reason' => 'The student’s lifecycle status does not allow enrollment.'];
+            return ['can_apply' => false, 'reason' => 'The student’s lifecycle status does not allow enrollment.', 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
         $existingEnrollment = self::existingTermEnrollment($student, $term);
@@ -331,26 +346,61 @@ class ProgramShiftEnrollmentForm
             return [
                 'can_apply' => false,
                 'reason' => 'This student already has an enrollment record in this term. Resolve or cancel it before starting a new enrollment.',
+                'readiness_warning' => null,
+                'needs_unready_override' => false,
             ];
         }
 
         $holds = app(HoldEvaluationService::class);
         $blockingHold = $holds->mostRestrictiveActiveHold($student, [Hold::BlockingEnrollment], term: $term);
         if ($blockingHold instanceof Hold) {
-            return ['can_apply' => false, 'reason' => $holds->formatBlockingMessage($blockingHold)];
+            return ['can_apply' => false, 'reason' => $holds->formatBlockingMessage($blockingHold), 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
         $effect = app(AcademicEnrollmentEffect::class)->forStudent($student, $term);
         if (in_array($effect['effect'], [AcademicDecision::EffectBlocked, AcademicDecision::EffectPendingDecision], true)) {
-            return ['can_apply' => false, 'reason' => (string) $effect['reason']];
+            return ['can_apply' => false, 'reason' => (string) $effect['reason'], 'readiness_warning' => null, 'needs_unready_override' => false];
         }
 
-        return ['can_apply' => true, 'reason' => null];
+        $program = $targetProgramId !== null ? Program::query()->find($targetProgramId) : $student->program;
+        $readiness = app(EnrollmentStartReadinessQuery::class)->evaluate($term, $program, checkEnrollmentWindow: false);
+        $warning = ! $readiness['ready']
+            ? ($readiness['registrar_message'].' Because a program shift uses Individually Advised enrollment, you can still proceed if you confirm below — Accounting will enter an individual assessment and you will advise subjects manually.')
+            : null;
+
+        return [
+            'can_apply' => true,
+            'reason' => null,
+            'readiness_warning' => $warning,
+            'needs_unready_override' => ! $readiness['ready'],
+        ];
     }
 
-    public static function canApplyAndEnrollNow(?int $studentProfileId, ?int $termId): bool
+    public static function canApplyAndEnrollNow(?int $studentProfileId, ?int $termId, ?int $targetProgramId = null): bool
     {
-        return self::enrollmentStartReadiness($studentProfileId, $termId)['can_apply'];
+        return self::enrollmentStartReadiness($studentProfileId, $termId, $targetProgramId)['can_apply'];
+    }
+
+    private static function needsUnreadyOverride(Get $get): bool
+    {
+        $studentId = filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null;
+        $termId = filled($get('term_id')) ? (int) $get('term_id') : null;
+        $existingShift = self::existingPendingShift($studentId, $termId);
+
+        if ($existingShift instanceof StudentLifecycleChange) {
+            $readiness = self::enrollmentStartReadiness($studentId, $termId, $existingShift->target_program_id);
+
+            return $readiness['can_apply'] && $readiness['needs_unready_override'];
+        }
+
+        $targetProgramId = filled($get('target_program_id')) ? (int) $get('target_program_id') : null;
+        if ($targetProgramId === null || ! (bool) ($get('apply_and_enroll') ?? false)) {
+            return false;
+        }
+
+        $readiness = self::enrollmentStartReadiness($studentId, $termId, $targetProgramId);
+
+        return $readiness['can_apply'] && $readiness['needs_unready_override'];
     }
 
     private static function existingPendingShiftFromGet(Get $get): ?StudentLifecycleChange
@@ -743,7 +793,10 @@ class ProgramShiftEnrollmentForm
             ? StudentProfile::query()->with(['program', 'curriculumVersion'])->find($studentId)
             : null;
         $existingShift = self::existingPendingShift($studentId, $termId);
-        $readiness = self::enrollmentStartReadiness($studentId, $termId);
+        $targetProgramId = $existingShift instanceof StudentLifecycleChange
+            ? $existingShift->target_program_id
+            : (filled($get('target_program_id')) ? (int) $get('target_program_id') : null);
+        $readiness = self::enrollmentStartReadiness($studentId, $termId, $targetProgramId);
 
         if ($existingShift instanceof StudentLifecycleChange) {
             return [
@@ -752,6 +805,7 @@ class ProgramShiftEnrollmentForm
                 'existingShift' => $existingShift,
                 'canApplyNow' => $readiness['can_apply'],
                 'applyBlockedReason' => $readiness['reason'],
+                'readinessWarning' => $readiness['readiness_warning'],
                 'applyAndEnroll' => $readiness['can_apply'],
                 'alreadySatisfiedCount' => 0,
                 'acceptedCreditCount' => 0,
@@ -784,6 +838,7 @@ class ProgramShiftEnrollmentForm
             'existingShift' => null,
             'canApplyNow' => $readiness['can_apply'],
             'applyBlockedReason' => $readiness['reason'],
+            'readinessWarning' => $readiness['readiness_warning'],
             'applyAndEnroll' => $readiness['can_apply'] && (bool) ($get('apply_and_enroll') ?? false),
             'alreadySatisfiedCount' => $alreadySatisfiedCount,
             'acceptedCreditCount' => $acceptedCreditCount,

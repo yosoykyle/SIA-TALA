@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\FeePlans\Pages;
 
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Actions\Finance\AccountingDisplay;
 use App\Actions\Finance\CreateFeePlanDraft;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
@@ -26,7 +27,6 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
@@ -80,6 +80,18 @@ class ListFeePlans extends ListRecords
             } else {
                 $this->scope = $this->hasMultipleTerms() ? 'all' : null;
             }
+        }
+
+        $createProgram = request()->query('create_program');
+        if (filled($createProgram) && Program::query()->whereKey((int) $createProgram)->exists()) {
+            $resolvedTermId = filled($explicitTerm) && Term::query()->whereKey((int) $explicitTerm)->exists()
+                ? (int) $explicitTerm
+                : $this->activeFeePlanTerm()?->id;
+
+            $this->mountAction('createDraft', array_filter([
+                'program_id' => (int) $createProgram,
+                'term_id' => $resolvedTermId,
+            ], static fn (?int $value): bool => $value !== null));
         }
     }
 
@@ -137,11 +149,21 @@ class ListFeePlans extends ListRecords
 
     public function hasMultipleTerms(): bool
     {
-        return $this->multipleTermsCache ??= Term::query()
-            ->where(fn (Builder $query): Builder => $query
-                ->where('state', '!=', Term::StateDraft)
-                ->orWhereIn('id', FeePlan::query()->select('term_id')))
-            ->count() > 1;
+        return $this->multipleTermsCache ??= Term::query()->count() > 1;
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function readinessAlerts(): array
+    {
+        return app(EnrollmentStartReadinessQuery::class)->accountingReadinessAlerts();
+    }
+
+    public function createFeePlanFor(int $programId, int $termId): void
+    {
+        $this->mountAction('createDraft', [
+            'program_id' => $programId,
+            'term_id' => $termId,
+        ]);
     }
 
     public function hasActiveFilterValue(string $name): bool
@@ -327,6 +349,8 @@ class ListFeePlans extends ListRecords
     {
         return $schema->components([
             SchemaView::make('filament.admin.fee-plans.styles'),
+            SchemaView::make('filament.admin.fee-plans.readiness-alerts')
+                ->key('fee-plans-readiness-alerts'),
             $this->getTabsContentComponent(),
             RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
             SchemaView::make('filament.admin.fee-plans.collection-controls')
@@ -362,9 +386,6 @@ class ListFeePlans extends ListRecords
                             ->searchable()
                             ->options(fn (): array => Term::query()
                                 ->with('academicYear')
-                                ->where(fn (Builder $query): Builder => $query
-                                    ->where('state', '!=', Term::StateDraft)
-                                    ->orWhereIn('id', FeePlan::query()->select('term_id')))
                                 ->orderByDesc('starts_on')
                                 ->get()
                                 ->mapWithKeys(fn (Term $term): array => [
@@ -400,7 +421,15 @@ class ListFeePlans extends ListRecords
                 ->icon(Heroicon::Plus)
                 ->modalHeading('New fee plan draft')->modalDescription('Set fixed or per-unit charges and when they must be paid. Approval is recorded before publication.')
                 ->modalWidth(Width::FiveExtraLarge)->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)->modalSubmitActionLabel('Save draft')
-                ->schema(FeePlanForm::components(includeScope: true))
+                ->schema(fn (Action $action): array => FeePlanForm::components(
+                    includeScope: true,
+                    includeTermId: filled($action->getArguments()['term_id'] ?? null)
+                        ? (int) $action->getArguments()['term_id']
+                        : (filled(data_get($this->tableFilters, 'term.value')) ? (int) data_get($this->tableFilters, 'term.value') : null),
+                    includeProgramId: filled($action->getArguments()['program_id'] ?? null)
+                        ? (int) $action->getArguments()['program_id']
+                        : null,
+                ))
                 ->action(function (array $data): void {
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);

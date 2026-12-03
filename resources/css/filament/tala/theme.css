@@ -1969,56 +1969,105 @@
     }
     .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-btn.fi-color-primary:not(.fi-outlined):not(label):hover { background-color: #389146; }
 
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons label.fi-btn {
+    /* Segmented toggle buttons: calm TALA sunken-tray pills (supports both button[aria-pressed] and input:checked + label DOM). */
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(label.fi-btn, button.fi-btn):not(.fi-outlined) {
+        flex: 0 0 auto;
+        white-space: nowrap;
         background-color: var(--tala-surface);
         background-image: none;
-        color: var(--tala-text);
-        border: 1px solid var(--tala-edge-strong);
+        color: var(--tala-muted);
+        border: 1px solid var(--tala-edge);
+        border-radius: var(--tala-control-radius, 0.5rem);
+        font-weight: 500;
+        box-shadow: none;
         --tw-ring-shadow: 0 0 #0000;
+        transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons:not(.fi-btn-group) label.fi-btn {
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons:not(.fi-btn-group) :is(label.fi-btn, button.fi-btn):not(.fi-outlined) {
         box-shadow: var(--tala-material-detail);
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons.fi-btn-group {
-        border: 1px solid var(--tala-edge-strong);
-        border-radius: 0.5rem;
-        overflow: hidden;
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons.fi-btn-group {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0.25rem;
+        border: 1px solid var(--tala-edge);
+        border-radius: var(--tala-card-radius, 0.75rem);
+        background-color: var(--tala-surface-sunken);
+        box-shadow: var(--tala-inset-well);
+        overflow: visible;
         --tw-ring-shadow: 0 0 #0000;
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons.fi-btn-group label.fi-btn {
-        border: 0;
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons.fi-btn-group.fi-width-full :is(label.fi-btn, button.fi-btn):not(.fi-outlined) {
+        flex: 1 0 auto;
+    }
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons.fi-btn-group :is(label.fi-btn, button.fi-btn):not(.fi-outlined) {
+        border: 1px solid transparent;
+        border-radius: calc(var(--tala-card-radius, 0.75rem) - 0.25rem);
+        background-color: transparent;
+        background-image: none;
         margin-inline-end: 0;
         box-shadow: none;
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons.fi-btn-group label.fi-btn:not(:first-of-type) {
-        border-inline-start: 1px solid var(--tala-edge-strong);
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(label.fi-btn, button.fi-btn) > .fi-icon {
+        color: currentColor;
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons label.fi-btn > .fi-icon {
-        color: var(--tala-muted);
-    }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons label.fi-btn:hover {
-        background-color: var(--tala-surface-sunken);
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:not(:checked) + label.fi-btn, button.fi-btn:not([aria-pressed='true'])):not(.fi-outlined):not(:disabled, .fi-disabled, [aria-disabled='true']):hover,
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:not(:checked) + label.fi-btn, button.fi-btn:not([aria-pressed='true'])):not(.fi-outlined):not(:disabled, .fi-disabled, [aria-disabled='true']):hover {
+        background-color: color-mix(in srgb, var(--tala-surface) 80%, transparent);
+        background-image: none;
         color: var(--tala-text);
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn,
-    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn {
-        background-color: #2f7d3b;
-        background-image: var(--tala-control-gloss);
-        border-color: #256331;
-        color: #ffffff;
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):not(.fi-outlined),
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):not(.fi-outlined) {
+        background-color: var(--tala-brand-tint);
+        background-image: none;
+        border-color: var(--tala-selected-edge);
+        color: var(--tala-on-brand-tint);
+        font-weight: var(--tala-weight-emphasis, 600);
+        box-shadow: var(--tala-material-detail);
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn > .fi-icon,
-    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn > .fi-icon {
-        color: #ffffff;
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-danger:not(.fi-outlined),
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-danger:not(.fi-outlined) {
+        background-color: var(--tala-status-danger-bg);
+        background-image: none;
+        border-color: var(--tala-status-danger-border);
+        color: var(--tala-status-danger-fg);
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn:hover,
-    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:checked + label.fi-btn:hover {
-        background-color: #256331;
-        color: #ffffff;
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-warning:not(.fi-outlined),
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-warning:not(.fi-outlined) {
+        background-color: var(--tala-status-warning-bg);
+        background-image: none;
+        border-color: var(--tala-status-warning-border);
+        color: var(--tala-status-warning-fg);
     }
-    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) .fi-fo-toggle-buttons input:focus-visible + label.fi-btn {
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons:has(.fi-color-success, .fi-color-danger, .fi-color-warning) :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):is(.fi-color-gray, :not(.fi-color)):not(.fi-outlined),
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-gray:not(.fi-outlined) {
+        background-color: var(--tala-surface);
+        background-image: none;
+        border-color: var(--tala-edge-strong);
+        color: var(--tala-text);
+    }
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons:has(.fi-color-success, .fi-color-danger, .fi-color-warning) :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):is(.fi-color-gray, :not(.fi-color)):not(.fi-outlined),
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']).fi-color-gray:not(.fi-outlined) {
+        background-color: var(--tala-overlay);
+        background-image: none;
+        border-color: var(--tala-edge-strong);
+        color: var(--tala-text);
+    }
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']) > .fi-icon,
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']) > .fi-icon {
+        color: currentColor;
+    }
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):not(.fi-outlined):not(:disabled, .fi-disabled, [aria-disabled='true']):hover,
+    .dark .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:checked + label.fi-btn, button.fi-btn[aria-pressed='true']):not(.fi-outlined):not(:disabled, .fi-disabled, [aria-disabled='true']):hover {
+        filter: brightness(0.98);
+    }
+    .fi-body:has(:is(.fi-layout, .fi-simple-layout, .tala-auth-main)) [data-field-wrapper].fi-fo-field.fi-fo-toggle-buttons-wrp .fi-fo-toggle-buttons :is(input:focus-visible + label.fi-btn, button.fi-btn:focus-visible) {
         outline: 2px solid var(--tala-focus);
-        outline-offset: -2px;
+        outline-offset: 2px;
+        --tw-ring-shadow: 0 0 #0000;
         position: relative;
         z-index: 1;
     }
@@ -3744,6 +3793,7 @@ dialog::backdrop,
     gap: var(--tala-workspace-row-gap);
     max-block-size: calc(2 * var(--tala-workspace-row-size) + var(--tala-workspace-row-gap) + 6px);
     padding: 3px;
+    border-radius: var(--tala-card-radius);
     overflow-y: auto;
     scroll-padding-block: 3px;
     scrollbar-gutter: stable;
@@ -3764,12 +3814,28 @@ dialog::backdrop,
 @supports (animation-timeline: scroll(self block)) {
     @media (forced-colors: none) {
         .tala-workspace-grid--scrollable {
-            --tala-workspace-fade-size: 0.875rem;
+            --tala-workspace-fade-size: 1.75rem;
             scroll-padding-block: var(--tala-workspace-fade-size);
             mask:
                 linear-gradient(black, black) no-clip subtract,
-                linear-gradient(black, transparent) top / 100% var(--tala-workspace-fade-start) no-repeat no-clip,
-                linear-gradient(transparent, black) bottom / 100% var(--tala-workspace-fade-end) no-repeat no-clip;
+                linear-gradient(
+                    to bottom,
+                    black 0%,
+                    rgb(0 0 0 / 0.9) 20%,
+                    rgb(0 0 0 / 0.58) 45%,
+                    rgb(0 0 0 / 0.2) 70%,
+                    rgb(0 0 0 / 0.04) 88%,
+                    transparent 100%
+                ) top / 100% var(--tala-workspace-fade-start) no-repeat no-clip,
+                linear-gradient(
+                    to top,
+                    black 0%,
+                    rgb(0 0 0 / 0.9) 20%,
+                    rgb(0 0 0 / 0.58) 45%,
+                    rgb(0 0 0 / 0.2) 70%,
+                    rgb(0 0 0 / 0.04) 88%,
+                    transparent 100%
+                ) bottom / 100% var(--tala-workspace-fade-end) no-repeat no-clip;
             animation: tala-workspace-fade-start linear both, tala-workspace-fade-end linear both;
             animation-duration: auto;
             animation-timeline: scroll(self block);

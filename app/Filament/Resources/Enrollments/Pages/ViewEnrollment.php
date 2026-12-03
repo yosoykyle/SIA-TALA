@@ -111,6 +111,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\RawJs;
@@ -1649,10 +1650,27 @@ class ViewEnrollment extends ViewRecord
                     ->options(fn (Get $get): array => $this->filteredSectionOptions($get('subject_year_filter'), $get('subject_term_filter'), $get('section_ids') ?? []))
                     ->descriptions(fn (): array => $this->sectionDescriptions())
                     ->searchable()
-                    ->searchPrompt('Find a subject or class')
+                    ->searchPrompt('Search by subject code, title, or section...')
                     // Select all ticks only the classes the year, term and search filters leave visible.
                     ->bulkToggleable()
-                    ->columns(1)
+                    ->selectAllAction(fn (Action $action): Action => $action
+                        ->button()
+                        ->size('xs')
+                        ->color('gray')
+                        ->outlined()
+                        ->label('Select all'))
+                    ->deselectAllAction(fn (Action $action): Action => $action
+                        ->button()
+                        ->size('xs')
+                        ->color('gray')
+                        ->outlined()
+                        ->label('Deselect all'))
+                    ->columns(['default' => 1, 'md' => 2])
+                    ->gridDirection(GridDirection::Row)
+                    ->extraAttributes(fn (Get $get): array => [
+                        'class' => 'tala-card-picker',
+                        'wire:key' => 'registrar-subject-picker-'.md5(($get('subject_year_filter') ?? 'all').'|'.($get('subject_term_filter') ?? 'all')),
+                    ])
                     ->required()
                     ->live()
                     ->helperText(fn (): string => $this->getRecord()->currentProposalVersion !== null ? 'A changed selection needs a new student confirmation.' : 'Choose the subjects to include in this enrollment.'),

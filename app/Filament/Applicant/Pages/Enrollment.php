@@ -30,6 +30,20 @@ class Enrollment extends LearnerEnrollment
         return false;
     }
 
+    public function getHeading(): string
+    {
+        $case = $this->currentEnrollment();
+
+        if (! $case instanceof EnrollmentRecord) {
+            $context = $this->entryContext();
+            if (($context['missing_fee_plan'] ?? false) || ($context['missing_timetable'] ?? false)) {
+                return 'Enrollment dates are open';
+            }
+        }
+
+        return parent::getHeading();
+    }
+
     /** Whether the Applicant currently has an admitted non-terminal application or an active in-progress registration case. */
     public static function isEnrollmentAccessibleFor(User $user): bool
     {

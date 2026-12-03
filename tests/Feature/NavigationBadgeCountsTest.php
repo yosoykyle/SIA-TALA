@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Pages\GradesAndCompletion;
@@ -28,6 +27,7 @@ use App\Models\IncCompletionSubmission;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
+use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationProposalConfirmation;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
@@ -50,6 +50,7 @@ use Filament\Navigation\NavigationManager;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -129,8 +130,32 @@ class NavigationBadgeCountsTest extends TestCase
         $overlapSection = Section::factory()->for($overlapOffering, 'termOffering')->create(['state' => Section::StateOpen]);
         $overlapTimetable = PublishedTimetableVersion::factory()->for($overlapTerm)->create();
         PublishedTimetableMeeting::factory()->for($overlapTimetable, 'timetableVersion')->create(['section_id' => $overlapSection->id]);
-        $overlapCase = app(StartRegistrationCase::class)->forContinuingStudent($overlapProfile, $overlapTerm, $overlapProfile->user);
-        $overlapCase->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $overlapCase = Enrollment::query()->create([
+            'credential_user_id' => $overlapProfile->user_id,
+            'admission_application_id' => null,
+            'student_profile_id' => $overlapProfile->id,
+            'term_id' => $overlapTerm->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $overlapProfile->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $overlapCase->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $overlapProfile->user_id,
+            'recorded_at' => now(),
+        ]);
+        $overlapCase->refresh();
         $overlapProposal = app(PrepareRegistrationProposal::class)->execute($overlapCase->fresh(), $registrarActor, [$overlapSection->id], $overlapCase->fresh()->lock_version);
         app(PlaceRegistrationProposal::class)->execute($overlapProposal, $registrarActor);
         $overlapCase = $overlapCase->fresh();

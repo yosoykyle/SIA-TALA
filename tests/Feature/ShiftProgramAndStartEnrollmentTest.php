@@ -20,6 +20,7 @@ use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
@@ -432,24 +433,26 @@ final class ShiftProgramAndStartEnrollmentTest extends TestCase
             'state' => Section::StateOpen,
         ]);
 
-        $run = ScheduleGenerationRun::query()->create([
-            'term_id' => $fixture['futureTerm']->id,
-            'status' => ScheduleGenerationRun::StatusPublished,
-            'input_snapshot' => [],
-            'input_hash' => hash('sha256', fake()->uuid()),
-            'solver_version' => 'test',
-            'published_at' => now(),
-            'publication_version' => 1,
-        ]);
+        if (! PublishedTimetableVersion::query()->where('term_id', $fixture['futureTerm']->id)->where('state', PublishedTimetableVersion::StatePublished)->exists()) {
+            $run = ScheduleGenerationRun::query()->create([
+                'term_id' => $fixture['futureTerm']->id,
+                'status' => ScheduleGenerationRun::StatusPublished,
+                'input_snapshot' => [],
+                'input_hash' => hash('sha256', fake()->uuid()),
+                'solver_version' => 'test',
+                'published_at' => now(),
+                'publication_version' => 1,
+            ]);
 
-        PublishedTimetableVersion::factory()->create([
-            'term_id' => $fixture['futureTerm']->id,
-            'schedule_run_id' => $run->id,
-            'version' => 1,
-            'state' => PublishedTimetableVersion::StatePublished,
-            'published_at' => now(),
-            'published_by' => $registrar->id,
-        ]);
+            PublishedTimetableVersion::factory()->create([
+                'term_id' => $fixture['futureTerm']->id,
+                'schedule_run_id' => $run->id,
+                'version' => 1,
+                'state' => PublishedTimetableVersion::StatePublished,
+                'published_at' => now(),
+                'published_by' => $registrar->id,
+            ]);
+        }
 
         $result = app(ShiftProgramAndStartEnrollment::class)->recordAndOptionallyEnroll([
             'student_profile_id' => $fixture['student']->id,
@@ -659,6 +662,12 @@ final class ShiftProgramAndStartEnrollmentTest extends TestCase
         ]);
 
         $targetProgram = Program::factory()->create();
+        PublishedTimetableVersion::factory()->create(['term_id' => $futureTerm->id]);
+        FeePlan::factory()->create([
+            'program_id' => $targetProgram->id,
+            'term_id' => $futureTerm->id,
+            'state' => FeePlan::StatePublished,
+        ]);
         $targetCurriculum = CurriculumVersion::factory()->create([
             'program_id' => $targetProgram->id,
             'state' => CurriculumVersion::StateActive,

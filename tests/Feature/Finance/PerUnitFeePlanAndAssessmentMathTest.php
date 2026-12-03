@@ -4,8 +4,8 @@ namespace Tests\Feature\Finance;
 
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
+use App\Actions\Enrollment\PrepareStandardRegistration;
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Actions\Finance\CreateFeePlanDraft;
 use App\Actions\Finance\CreateSuccessorFeePlan;
@@ -217,12 +217,24 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         $studentProfile->user->update(['status' => User::StatusActive]);
         $studentProfile->user->assignRole('student');
 
-        // Start a regular continuing-student case BEFORE publishing the Fee Plan so it waits on the Fee Plan.
-        $waitingCase = app(StartRegistrationCase::class)->forContinuingStudent(
-            $studentProfile,
-            $fixture['term'],
+        // Represent a legacy/in-flight waiting regular case with reserved subjects awaiting the Fee Plan (#117 recovery).
+        $waitingCase = Enrollment::factory()->create([
+            'student_profile_id' => $studentProfile->id,
+            'credential_user_id' => $studentProfile->user_id,
+            'term_id' => $fixture['term']->id,
+            'selection_basis' => Enrollment::SelectionStandardCurriculum,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'started_by' => $studentProfile->user_id,
+            'status_reason' => 'Unavailable: publish the exact Program-and-Term Fee Plan.',
+        ]);
+        $prepareStandard = app(PrepareStandardRegistration::class);
+        $proposal = app(PrepareRegistrationProposal::class)->execute(
+            $waitingCase,
             $studentProfile->user,
+            $prepareStandard->sectionIds($waitingCase),
+            $waitingCase->lock_version,
         );
+        app(PlaceRegistrationProposal::class)->execute($proposal, $studentProfile->user, notifyAccounting: false);
 
         $retryService = app(RetryStandardRegistrationPreparation::class);
         $this->assertTrue($retryService->waitingForFeePlan($waitingCase->fresh()));

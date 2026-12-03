@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Academics\ExaminationPeriodProjection;
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\StudentProfiles\StudentAccountActivation;
 use App\Filament\Resources\GradeRosters\Concerns\InteractsWithResultHistory;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
@@ -202,7 +203,7 @@ class GradesAndCompletion extends Page implements HasTable
                     'x-on:keydown.escape.window' => 'if (areFiltersOpen) { toggleFiltersDropdown(); $refs.filtersTriggerActionContainer?.firstElementChild?.focus() }',
                 ])
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->withOnly([
-                    'user', 'program', 'curriculumVersion',
+                    'user', 'program', 'curriculumVersion', 'entryAcademicYear', 'entryTerm.academicYear',
                     'enrollments' => fn (Relation $enrollments): Builder => $enrollments->getQuery()
                         ->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
                         ->where('term_id', $this->tableFilters['enrollment_scope']['term_id'] ?? null)
@@ -219,6 +220,31 @@ class GradesAndCompletion extends Page implements HasTable
                     TextColumn::make('student_section')->label('Student section')->wrap()
                         ->state(fn (StudentProfile $record): string => $record->enrollments->first()?->studentSection?->reference ?? 'Not assigned')
                         ->visible(fn (): bool => filled($this->tableFilters['enrollment_scope']['term_id'] ?? null)),
+                    TextColumn::make('irregular_status')
+                        ->label('Standing')
+                        ->state(fn (StudentProfile $record): string => app(IrregularStudentReasons::class)->standingBadgeLabel($record))
+                        ->description(function (StudentProfile $record): ?string {
+                            $reasons = app(IrregularStudentReasons::class);
+                            $review = $reasons->forStudent($record);
+                            $parts = [];
+                            if ($reasons->needsReview($record)) {
+                                $parts[] = 'Needs Irregular review';
+                            }
+                            if ((bool) ($review['has_missing_prior_history'] ?? false)) {
+                                $parts[] = 'Missing prior history';
+                            }
+                            if ($reasons->isMissingFailureOrigin($record, $review)) {
+                                $parts[] = 'Missing failure origin';
+                            }
+                            if ((bool) ($review['has_high_deficiency_count'] ?? false)) {
+                                $parts[] = $review['unresolved_deficiency_count'].' unresolved deficiencies (advisory)';
+                            }
+
+                            return $parts !== [] ? implode(' · ', $parts) : null;
+                        })
+                        ->badge()
+                        ->color(fn (string $state): string => str_starts_with($state, 'Irregular') ? 'warning' : 'success')
+                        ->wrap(),
                     TextColumn::make('lifecycle_status')
                         ->label('Lifecycle')
                         ->badge()
@@ -239,7 +265,21 @@ class GradesAndCompletion extends Page implements HasTable
                 ->defaultGroup(null)
                 ->groupingSettingsHidden()
                 ->defaultSort('last_name')
-                ->filters(StudentProfileResource::academicBrowsingFilters())
+                ->filters([
+                    SelectFilter::make('standing_queue')
+                        ->label('Standing / Queue')
+                        ->placeholder('All students')
+                        ->options([
+                            'irregular_all' => 'Irregular (all)',
+                            'irregular_missing_origin' => 'Irregular — missing failure origin',
+                            'missing_prior_history' => 'Missing prior history',
+                            'needs_irregular_review' => 'Needs Irregular review',
+                        ])
+                        ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                            ? app(IrregularStudentReasons::class)->applyStandingQueueFilter($query, (string) $data['value'])
+                            : $query),
+                    ...StudentProfileResource::academicBrowsingFilters(),
+                ])
                 ->filtersLayout(FiltersLayout::BeforeContent)
                 ->filtersFormWidth(Width::ExtraSmall)
                 ->filtersFormColumns(1)->deferFilters(false)

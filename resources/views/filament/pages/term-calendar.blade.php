@@ -57,21 +57,23 @@
                             </div>
                         </div>
                     @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
-                        <div class="tala-warning-banner mt-3 flex flex-wrap items-center justify-between gap-3" role="status">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
-                                <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
+                        <div class="tala-warning-banner mt-3" role="status">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="tala-calendar-published-strip__copy">
+                                    <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
+                                    <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
+                                </div>
+                                <x-filament::button
+                                    tag="a"
+                                    :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
+                                    color="gray"
+                                    size="sm"
+                                    icon="heroicon-m-arrow-right"
+                                    icon-position="after"
+                                >
+                                    Open timetable
+                                </x-filament::button>
                             </div>
-                            <x-filament::button
-                                tag="a"
-                                :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
-                                color="gray"
-                                size="sm"
-                                icon="heroicon-m-arrow-right"
-                                icon-position="after"
-                            >
-                                Open timetable
-                            </x-filament::button>
                         </div>
                     @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
                         <div class="tala-calendar-published-strip">
@@ -178,21 +180,23 @@
                             </div>
                         </div>
                     @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
-                        <div class="tala-warning-banner mt-3 flex flex-wrap items-center justify-between gap-3" role="status">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
-                                <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
+                        <div class="tala-warning-banner mt-3" role="status">
+                            <div class="flex flex-wrap items-center justify-between gap-3">
+                                <div class="tala-calendar-published-strip__copy">
+                                    <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
+                                    <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
+                                </div>
+                                <x-filament::button
+                                    tag="a"
+                                    :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
+                                    color="gray"
+                                    size="sm"
+                                    icon="heroicon-m-arrow-right"
+                                    icon-position="after"
+                                >
+                                    Open timetable
+                                </x-filament::button>
                             </div>
-                            <x-filament::button
-                                tag="a"
-                                :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
-                                color="gray"
-                                size="sm"
-                                icon="heroicon-m-arrow-right"
-                                icon-position="after"
-                            >
-                                Open timetable
-                            </x-filament::button>
                         </div>
                     @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
                         <div class="tala-calendar-published-strip">
@@ -256,6 +260,41 @@
                         <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
                         <span>Activate the teaching schedule above before setting key term dates.</span>
                     </p>
+                @endif
+
+                @if (! $this->isTermClosed($term) && ($missingFeePlanPrograms ?? []) !== [])
+                    @php
+                        $missingCount = count($missingFeePlanPrograms);
+                        $visibleMissingFeePlans = array_slice($missingFeePlanPrograms, 0, 4);
+                        $hiddenMissingFeePlans = array_slice($missingFeePlanPrograms, 4);
+                    @endphp
+                    <div class="tala-warning-banner mt-3" role="status" x-data="{ showAllMissingFeePlans: false }">
+                        <div class="tala-calendar-published-strip__copy">
+                            <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
+                            <span><strong>Fee plans pending in Accounting:</strong> {{ $missingCount }} {{ \Illuminate\Support\Str::plural('active program', $missingCount) }} {{ $missingCount === 1 ? 'is' : 'are' }} missing a published Fee Plan for {{ $term->label }}. Term calendar activation is unaffected, and student enrollment for {{ $missingCount === 1 ? 'this program' : 'these programs' }} will open once Accounting publishes {{ $missingCount === 1 ? 'its' : 'their' }} Fee Plan.</span>
+                        </div>
+                        <div class="tala-missing-batch-chips" aria-label="Programs missing a published Fee Plan">
+                            @foreach ($visibleMissingFeePlans as $missingProgram)
+                                <span class="tala-missing-batch-chip">
+                                    <strong>{{ $missingProgram['name'] }} ({{ $missingProgram['code'] }})</strong>
+                                </span>
+                            @endforeach
+                            @foreach ($hiddenMissingFeePlans as $missingProgram)
+                                <span class="tala-missing-batch-chip" x-show="showAllMissingFeePlans" x-cloak>
+                                    <strong>{{ $missingProgram['name'] }} ({{ $missingProgram['code'] }})</strong>
+                                </span>
+                            @endforeach
+                            @if ($hiddenMissingFeePlans !== [])
+                                <button
+                                    type="button"
+                                    class="tala-missing-batch-chip is-more cursor-pointer"
+                                    x-on:click="showAllMissingFeePlans = !showAllMissingFeePlans"
+                                    x-bind:aria-expanded="showAllMissingFeePlans.toString()"
+                                    x-text="showAllMissingFeePlans ? 'Show fewer' : '+{{ count($hiddenMissingFeePlans) }} more'"
+                                >+{{ count($hiddenMissingFeePlans) }} more</button>
+                            @endif
+                        </div>
+                    </div>
                 @endif
 
                 @php

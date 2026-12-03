@@ -46,6 +46,8 @@ class OngoingStudentSpreadsheetParser
 
     public const FieldEntryTermCode = 'entry_term_code';
 
+    public const FieldPriorExceptions = 'prior_exceptions';
+
     /**
      * Canonical field labels for the Roster (`Students`) column mapping dropdowns.
      *
@@ -69,6 +71,7 @@ class OngoingStudentSpreadsheetParser
             self::FieldProgramCode => 'Program Code (optional override)',
             self::FieldCurriculumVersionCode => 'Curriculum Version Code (optional override)',
             self::FieldEntryTermCode => 'Entry Term Code (optional override)',
+            self::FieldPriorExceptions => 'Prior Exceptions (optional — e.g. IT-101:5.00, MATH-101:INC)',
         ];
     }
 
@@ -200,6 +203,13 @@ class OngoingStudentSpreadsheetParser
                 'Entry Term',
                 'Admission Term',
                 'Starting Term',
+            ],
+            self::FieldPriorExceptions => [
+                'Prior Exceptions',
+                'Exceptions',
+                'Back Subjects',
+                'Failed Subjects',
+                'Completed Through Exceptions',
             ],
         ];
     }
@@ -391,6 +401,7 @@ class OngoingStudentSpreadsheetParser
             $address = trim($this->stripInvisibleChars($this->cellAt($cells, $normalizedMap[self::FieldAddress] ?? null)));
             $priorIdentifier = $this->cleanSingleLine($this->cellAt($cells, $normalizedMap[self::FieldPriorIdentifier] ?? null));
             $financialHoldNote = trim($this->stripInvisibleChars($this->cellAt($cells, $normalizedMap[self::FieldFinancialHoldNote] ?? null)));
+            $priorExceptions = trim($this->stripInvisibleChars($this->cellAt($cells, $normalizedMap[self::FieldPriorExceptions] ?? null)));
 
             $allEmpty = $studentNumber === ''
                 && $firstName === ''
@@ -406,7 +417,8 @@ class OngoingStudentSpreadsheetParser
                 && $phone === ''
                 && $address === ''
                 && $priorIdentifier === ''
-                && $financialHoldNote === '';
+                && $financialHoldNote === ''
+                && $priorExceptions === '';
 
             if ($allEmpty) {
                 continue;
@@ -430,6 +442,7 @@ class OngoingStudentSpreadsheetParser
                 self::FieldAddress => $address !== '' ? $address : null,
                 self::FieldPriorIdentifier => $priorIdentifier !== '' ? $priorIdentifier : null,
                 self::FieldFinancialHoldNote => $financialHoldNote !== '' ? $financialHoldNote : null,
+                self::FieldPriorExceptions => $priorExceptions !== '' ? $priorExceptions : null,
             ];
         }
 

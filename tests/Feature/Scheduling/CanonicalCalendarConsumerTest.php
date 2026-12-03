@@ -13,8 +13,10 @@ use App\Models\AdmissionApplication;
 use App\Models\CalendarEvent;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalItem;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
@@ -55,6 +57,18 @@ class CanonicalCalendarConsumerTest extends TestCase
         $this->assertGateMissingWindow(fn () => $gates->assertEnrollmentWindowOpen($term->id));
 
         $enrollmentWindow = $this->window($term, TermCalendarWindow::TypeEnrollment, '2026-08-10', '2026-08-10', '17:00:00');
+        $publisher = User::factory()->create();
+        PublishedTimetableVersion::factory()->for($term)->create(['published_by' => $publisher->id]);
+        FeePlan::factory()->create([
+            'program_id' => $application->program_id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-CANONICAL-CALENDAR-PLAN-'.$term->id,
+            'published_by' => $publisher->id,
+            'published_at' => now(),
+            'created_by' => $publisher->id,
+        ]);
 
         $this->travelTo(Carbon::parse('2026-08-09 15:59:59', 'UTC'));
         $this->assertSame('upcoming', $projection->enrollmentAvailability($application)['status']);

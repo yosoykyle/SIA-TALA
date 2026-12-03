@@ -370,11 +370,16 @@ class Dashboard extends BaseDashboard implements HasTable
             }
 
             if ($this->canOpenEnrollment($application)) {
-                $windowOpen = $this->registrationCase() instanceof Enrollment || (bool) ($this->enrollmentAvailability($application)['available'] ?? false);
+                $availability = $this->enrollmentAvailability($application);
+                $windowOpen = $this->registrationCase() instanceof Enrollment || (bool) ($availability['available'] ?? false);
+                $blockedBySetup = ! $this->registrationCase() instanceof Enrollment
+                    && (($availability['missing_fee_plan'] ?? false) || ($availability['missing_timetable'] ?? false));
 
-                return $windowOpen
-                    ? ['title' => 'You can now enroll', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'Your turn', 'badgeColor' => 'success', 'action' => ['label' => 'Open enrollment', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => true]
-                    : ['title' => 'You are ready for enrollment', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'On track', 'badgeColor' => 'success', 'action' => ['label' => 'See enrollment details', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => false];
+                return match (true) {
+                    $windowOpen => ['title' => 'You can now enroll', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'Your turn', 'badgeColor' => 'success', 'action' => ['label' => 'Open enrollment', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => true],
+                    $blockedBySetup => ['title' => 'Enrollment dates are open', 'body' => $this->nextAction($application), 'tone' => 'warning', 'badge' => 'Waiting for setup', 'badgeColor' => 'warning', 'action' => null, 'open' => false],
+                    default => ['title' => 'You are ready for enrollment', 'body' => $this->nextAction($application), 'tone' => 'success', 'badge' => 'On track', 'badgeColor' => 'success', 'action' => ['label' => 'See enrollment details', 'url' => \App\Filament\Applicant\Pages\Enrollment::getUrl(panel: 'applicant')], 'open' => false],
+                };
             }
 
             return [
@@ -507,6 +512,11 @@ class Dashboard extends BaseDashboard implements HasTable
         }
 
         $deadline = $this->deadlineStatus($application)['status'];
+        $blockedBySetup = false;
+        if ($this->canOpenEnrollment($application) && ! $this->registrationCase() instanceof Enrollment) {
+            $availability = $this->enrollmentAvailability($application);
+            $blockedBySetup = ($availability['missing_fee_plan'] ?? false) || ($availability['missing_timetable'] ?? false);
+        }
 
         return match (true) {
             $application->application_state === AdmissionApplication::StateNotAdmitted => ['icon' => 'heroicon-o-x-circle', 'tone' => 'danger'],
@@ -514,6 +524,7 @@ class Dashboard extends BaseDashboard implements HasTable
             $deadline === AdmissionDeadlineStatus::Expired => ['icon' => 'heroicon-o-clock', 'tone' => 'warning'],
             $application->application_state === AdmissionApplication::StateWithdrawn => ['icon' => 'heroicon-o-archive-box', 'tone' => 'neutral'],
             $application->application_state === AdmissionApplication::StateActionNeeded => ['icon' => 'heroicon-o-exclamation-triangle', 'tone' => 'warning'],
+            $blockedBySetup => ['icon' => 'heroicon-o-clock', 'tone' => 'warning'],
             $this->canOpenEnrollment($application) => ['icon' => 'heroicon-o-academic-cap', 'tone' => 'success'],
             $application->application_state === AdmissionApplication::StateAdmitted => ['icon' => 'heroicon-o-clipboard-document-check', 'tone' => 'warning'],
             $application->application_state === AdmissionApplication::StateSubmitted && $this->copiesNeedingAction($application) !== [] => ['icon' => 'heroicon-o-magnifying-glass', 'tone' => 'warning'],

@@ -12,6 +12,7 @@ use App\Models\RegistrationCreditEvaluation;
 use App\Models\RegistrationCreditLine;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
+use App\Models\TermCohort;
 use Illuminate\Support\Collection;
 
 class CurriculumEvaluation
@@ -129,13 +130,45 @@ class CurriculumEvaluation
                     'credited_units' => $passed || $credited ? (string) $entry->courseSpecification->credit_units : '0.00',
                     'requirements' => $entry->courseSpecification->requirements->map(fn ($requirement): array => [
                         'type' => $requirement->rule_type,
+                        'group_key' => $requirement->group_key,
+                        'state' => $requirement->state,
                         'related_course_id' => $requirement->related_course_id,
                         'related_course_code' => $requirement->relatedCourse?->code,
                     ])->values()->all(),
                 ];
             });
 
-        $rows = $this->withPrerequisiteLocks($rows);
+        $satisfiedCourseIds = $rows
+            ->filter(fn (array $row): bool => in_array($row['checklist_state'], ['passed', 'pre_tala', 'credited'], true)
+                && $row['course_id'] !== null)
+            ->pluck('course_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->merge(app(RegistrationAcademicEligibilityQuery::class)->satisfiedCourseIds($student))
+            ->flatMap(fn (int $courseId): array => $equivalentCourseIdsByCourseId[$courseId] ?? [$courseId])
+            ->unique()
+            ->values();
+
+        $rows = $this->withPrerequisiteLocks($rows, $satisfiedCourseIds);
+
+        $highestProgressedYear = $rows
+            ->reject(fn (array $row): bool => in_array($row['checklist_state'], ['not_taken', 'locked'], true))
+            ->map(fn (array $row): int => TermCohort::parseYearLevelValue($row['curriculum_entry']->year_level) ?? 0)
+            ->filter(fn (int $year): bool => $year > 0)
+            ->max() ?? 0;
+
+        $deficiencyCount = $rows->filter(function (array $row) use ($highestProgressedYear): bool {
+            if (in_array($row['checklist_state'], ['failed', 'incomplete', 'dropped'], true)) {
+                return true;
+            }
+
+            if (in_array($row['checklist_state'], ['not_taken', 'locked'], true) && $highestProgressedYear > 0) {
+                $entryYear = TermCohort::parseYearLevelValue($row['curriculum_entry']->year_level);
+
+                return $entryYear !== null && $entryYear < $highestProgressedYear;
+            }
+
+            return false;
+        })->count();
 
         return [
             'required' => $rows->values()->all(),
@@ -151,7 +184,7 @@ class CurriculumEvaluation
                 'remaining' => $rows->whereNotIn('checklist_state', ['passed', 'pre_tala', 'credited'])->count(),
             ],
             'completed_units' => number_format($rows->sum(fn (array $row): float => (float) $row['credited_units']), 2, '.', ''),
-            'deficiency_count' => $rows->reject(fn (array $row): bool => in_array($row['status'], ['Completed', 'Approved credit'], true))->count(),
+            'deficiency_count' => $deficiencyCount,
         ];
     }
 
@@ -262,24 +295,46 @@ class CurriculumEvaluation
     }
 
     /**
-     * Marks not-yet-taken subjects whose prerequisite was attempted but not passed (#99 Scope 11).
+     * Marks not-yet-taken subjects whose prerequisite group is not yet satisfied (aligned with RegistrationClassChoices).
      *
      * @param  Collection<int, array<string, mixed>>  $rows
+     * @param  Collection<int, int>  $satisfiedCourseIds
      * @return Collection<int, array<string, mixed>>
      */
-    private function withPrerequisiteLocks(Collection $rows): Collection
+    private function withPrerequisiteLocks(Collection $rows, Collection $satisfiedCourseIds): Collection
     {
-        $unpassed = $rows->whereIn('checklist_state', ['failed', 'incomplete', 'dropped'])
-            ->mapWithKeys(fn (array $row): array => [(int) $row['course_id'] => (string) $row['curriculum_entry']->courseSpecification?->course?->code]);
+        return $rows->map(function (array $row) use ($satisfiedCourseIds): array {
+            if ($row['checklist_state'] !== 'not_taken') {
+                return [
+                    ...$row,
+                    'locked_by' => [],
+                ];
+            }
 
-        return $rows->map(function (array $row) use ($unpassed): array {
-            $blockedBy = $row['checklist_state'] === 'not_taken'
-                ? collect($row['requirements'])
-                    ->where('type', CourseRequirement::TypePrerequisite)
-                    ->filter(fn (array $requirement): bool => $unpassed->has((int) $requirement['related_course_id']))
-                    ->map(fn (array $requirement): string => (string) ($requirement['related_course_code'] ?? $unpassed->get((int) $requirement['related_course_id'])))
-                    ->values()
-                : collect();
+            $blockedBy = collect($row['requirements'])
+                ->filter(fn (array $requirement): bool => ($requirement['type'] ?? null) === CourseRequirement::TypePrerequisite
+                    && ($requirement['state'] ?? CourseRequirement::StateActive) === CourseRequirement::StateActive)
+                ->groupBy(fn (array $requirement): string => (string) ($requirement['group_key'] ?? 'default'))
+                ->map(function (Collection $alternatives) use ($satisfiedCourseIds): ?string {
+                    $groupSatisfied = $alternatives->contains(
+                        fn (array $requirement): bool => $requirement['related_course_id'] !== null
+                            && $satisfiedCourseIds->contains((int) $requirement['related_course_id']),
+                    );
+
+                    if ($groupSatisfied) {
+                        return null;
+                    }
+
+                    $codes = $alternatives
+                        ->pluck('related_course_code')
+                        ->filter()
+                        ->unique()
+                        ->implode(' or ');
+
+                    return $codes !== '' ? $codes : 'Prerequisite';
+                })
+                ->filter()
+                ->values();
 
             return [
                 ...$row,

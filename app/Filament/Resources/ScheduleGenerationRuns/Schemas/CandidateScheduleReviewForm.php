@@ -41,7 +41,7 @@ final class CandidateScheduleReviewForm
                 ->schema(self::assignmentFields($run))
                 ->columns(['default' => 1, 'md' => 2]),
             Section::make('Reason')
-                ->schema(self::evidenceFields())
+                ->schema(self::evidenceFields(hideLabel: true))
                 ->columns(1),
         ];
     }
@@ -182,11 +182,12 @@ final class CandidateScheduleReviewForm
     }
 
     /** @return list<Component> */
-    private static function evidenceFields(): array
+    private static function evidenceFields(bool $hideLabel = false): array
     {
         return [
             Textarea::make('override_reason')
                 ->label('Reason')
+                ->hiddenLabel($hideLabel)
                 ->helperText('Explain why this draft adjustment is needed. The complete draft timetable must pass validation before acceptance or publication. TALA records the actor and timestamp automatically.')
                 ->rows(3)
                 ->maxLength(2000)

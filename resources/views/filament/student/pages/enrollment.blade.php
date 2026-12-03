@@ -28,7 +28,7 @@
 
         $enrollmentSteps = match (true) {
             $subjectsAutoConfirmed => ['Prepare subjects', 'Fee assessment', 'Pay fees', 'Officially enrolled'],
-            $isIrregularFlow => ['Irregular application', 'Prepare subjects', 'Fee assessment', 'Confirm subjects', 'Pay fees', 'Officially enrolled'],
+            $isIrregularFlow => ['Irregular application', 'Registrar review', 'Fee assessment', 'Confirm subjects', 'Pay fees', 'Officially enrolled'],
             default => ['Prepare subjects', 'Fee assessment', 'Confirm subjects', 'Pay fees', 'Officially enrolled'],
         };
 
@@ -135,6 +135,15 @@
                                             : ($hasProposalSubjects ? 'enrollment-subjects' : ($official ? 'official-status-heading' : ($paymentCleared ? 'enrollment-status-card' : 'preparing-heading')));
                                         $stepTooltip = 'Jump to irregular enrollment details';
                                         break;
+                                    case 'Registrar review':
+                                        if ($hasProposalSubjects || $official) {
+                                            $stepTargetId = 'enrollment-subjects';
+                                            $stepTooltip = 'Jump to subjects';
+                                        } else {
+                                            $stepTargetId = $hasTaskHeading ? 'enrollment-task-heading' : 'preparing-heading';
+                                            $stepTooltip = 'Jump to Registrar review status';
+                                        }
+                                        break;
                                     case 'Prepare subjects':
                                         if ($hasProposalSubjects || $official) {
                                             $stepTargetId = 'enrollment-subjects';
@@ -199,7 +208,8 @@
                                 }
                             } else {
                                 $stepTooltip = match ($stepLabel) {
-                                    'Prepare subjects' => 'Not ready yet — Registrar prepares your subjects after irregular application review.',
+                                    'Registrar review' => 'Not ready yet — Registrar reviews your irregular application and prepares your subjects next.',
+                                    'Prepare subjects' => 'Not ready yet — Registrar prepares your subjects after application review.',
                                     'Fee assessment' => 'Not ready yet — available once your subjects are prepared for assessment.',
                                     'Confirm subjects' => 'Not ready yet — available once your classes and fees are prepared.',
                                     'Pay fees' => 'Not ready yet — available after your subjects are confirmed.',
@@ -342,9 +352,13 @@
                 </div>
             </section>
         @endif
-        {{-- #117: once the Registrar has prepared the subjects, "Advising required" has been acted on. --}}
+        {{-- Single lead card rule: suppress "Advising required" guidance once the irregular or proposal card leads the page. --}}
+        @php
+            $isIrregularCase = $enrollment !== null
+                && ($isIrregularFlow || $enrollment->selection_basis === \App\Models\Enrollment::SelectionIndividuallyAdvised);
+        @endphp
         @if ($isStudent && $enrollment !== null && ($academicGuidance['needs_attention'] ?? false)
-            && ! ($proposal !== null && ($academicGuidance['effect'] ?? null) === \App\Models\AcademicDecision::EffectAdvisingRequired))
+            && ! (($isIrregularCase || $proposal !== null) && ($academicGuidance['effect'] ?? null) === \App\Models\AcademicDecision::EffectAdvisingRequired))
             @include('filament.student.pages.academic-guidance', [
                 'effect' => $academicGuidance,
                 'enrollmentUrl' => \App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $enrollment->term_id]), panel: 'student'),
@@ -367,15 +381,43 @@
             @include('filament.student.pages.enrollment-preparing')
         @else
             @if (! $enrollment)
-                <x-servitech-task-state :heading="match ($entryContext['context_state']) {
-                        'academic_restriction' => 'Academic review needed',
-                        'ambiguous' => 'The Registrar needs to confirm your Term',
-                        'closed' => 'Enrollment is not open',
-                        default => $entryContext['can_start'] ? 'Start your enrollment' : 'Enrollment is unavailable',
-                    }" :description="$entryContext['reason'] ?? 'Review the subjects and fees prepared for this Term. The Registrar checks your classes before you confirm.'" :scope="$academicGuidance['scope_label'] ?? null" :office="in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true) ? 'Registrar Office' : null" :attention="in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true)">
-                    @if ($entryContext['can_start'] || $isStudent)
+                @php
+                    $isReadinessBlocked = ($entryContext['context_state'] ?? null) === 'blocked_readiness';
+                    $isMissingPriorHistoryBlocked = $isStudent
+                        && ($irregularPreStartReview['has_missing_prior_history'] ?? false)
+                        && ($irregularPreStartReview['is_irregular'] ?? false);
+                    $canStartAction = (bool) ($canStartSelfService ?? ($entryContext['can_start'] ?? false));
+                    $preStartHeading = match (true) {
+                        $isMissingPriorHistoryBlocked => 'Prior academic history needed',
+                        $isReadinessBlocked => 'Enrollment is not ready yet',
+                        $entryContext['context_state'] === 'academic_restriction' => 'Academic review needed',
+                        $entryContext['context_state'] === 'ambiguous' => 'The Registrar needs to confirm your Term',
+                        $entryContext['context_state'] === 'closed' => 'Enrollment is not open',
+                        default => $canStartAction ? 'Start your enrollment' : 'Enrollment is unavailable',
+                    };
+                    $preStartDescription = match (true) {
+                        $isMissingPriorHistoryBlocked => $irregularPreStartReview['missing_prior_history_reason']
+                            ?? 'Prior academic history from earlier academic years has not been encoded yet. Ask the Registrar to record prior subjects before irregular self-enrollment.',
+                        $isReadinessBlocked => $entryContext['blocked_reason'] ?? $entryContext['reason'] ?? 'Required enrollment setup is still being finalized.',
+                        default => $entryContext['reason'] ?? 'Review the subjects and fees prepared for this Term. The Registrar checks your classes before you confirm.',
+                    };
+                    $preStartOffice = match (true) {
+                        $isMissingPriorHistoryBlocked => 'Registrar Office',
+                        $isReadinessBlocked => ($entryContext['missing_fee_plan'] ?? false) && ! ($entryContext['missing_timetable'] ?? false)
+                            ? 'Accounting Office'
+                            : 'Registrar Office',
+                        in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true) => 'Registrar Office',
+                        default => null,
+                    };
+                    $preStartAttention = $isMissingPriorHistoryBlocked
+                        || $isReadinessBlocked
+                        || in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true);
+                    $preStartBadge = ($isMissingPriorHistoryBlocked || $isReadinessBlocked) ? 'Awaiting setup' : null;
+                @endphp
+                <x-servitech-task-state :heading="$preStartHeading" :description="$preStartDescription" :scope="$academicGuidance['scope_label'] ?? null" :office="$preStartOffice" :attention="$preStartAttention" :badge="$preStartBadge" badge-color="warning">
+                    @if ($canStartAction || $isStudent)
                         <x-slot:footer>
-                            @if ($entryContext['can_start']){{ $this->startRegistrationAction }}@endif
+                            @if ($canStartAction){{ $this->startRegistrationAction }}@endif
                             @if ($isStudent)
                                 <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $entryContext['term']?->id]), panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
                             @endif
@@ -399,25 +441,34 @@
                     <section class="student-enrollment-task tala-task-surface student-card--two-tone {{ $latestRejected ? 'student-finance-task-review' : '' }}" aria-labelledby="enrollment-task-heading">
                         <div class="student-card__body">
                             @if ($isIrregularPreProposal)
+                                @php
+                                    $caseMissingPriorHistory = (bool) ($irregularReview['has_missing_prior_history'] ?? false)
+                                        && $requestState !== \App\Models\IrregularEnrollmentRequest::StateSubmitted;
+                                @endphp
                                 <div class="student-card__header">
-                                    <h2 id="enrollment-task-heading">{{ match ($requestState) {
-                                        \App\Models\IrregularEnrollmentRequest::StateSubmitted => 'Irregular application submitted',
-                                        \App\Models\IrregularEnrollmentRequest::StateReturned => 'Irregular application returned for correction',
+                                    <h2 id="enrollment-task-heading">{{ match (true) {
+                                        $caseMissingPriorHistory => 'Prior academic history needed',
+                                        $requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted => 'Irregular application submitted',
+                                        $requestState === \App\Models\IrregularEnrollmentRequest::StateReturned => 'Irregular application returned for correction',
                                         default => 'Apply for irregular enrollment',
                                     } }}</h2>
-                                    @if ($requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted)
+                                    @if ($caseMissingPriorHistory)
+                                        <x-filament::badge color="warning" size="sm">Awaiting Registrar</x-filament::badge>
+                                    @elseif ($requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted)
                                         <x-filament::badge color="gray" size="sm">Waiting for Registrar</x-filament::badge>
                                     @elseif ($requestState === \App\Models\IrregularEnrollmentRequest::StateReturned)
                                         <x-filament::badge color="warning" size="sm">Needs correction</x-filament::badge>
                                     @endif
                                 </div>
-                                @if ($requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted)
+                                @if ($caseMissingPriorHistory)
+                                    <p>{{ $irregularReview['missing_prior_history_reason'] ?? 'Prior academic history from earlier academic years has not been encoded yet. Ask the Registrar to record prior subjects before irregular self-enrollment.' }}</p>
+                                @elseif ($requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted)
                                     <p>Your irregular application has been submitted. Please wait for Registrar approval. You cannot edit your subjects unless the Registrar returns your application for correction.</p>
                                 @elseif ($requestState === \App\Models\IrregularEnrollmentRequest::StateReturned)
                                     <p><strong>Registrar note:</strong> {{ $irregularRequest->return_reason }}</p>
                                 @else
                                     <x-irregular-reasons :review="$irregularReview" audience="student" />
-                                    <p>Confirm your reason, choose your retakes and other subjects, then submit your application to the Registrar.</p>
+                                    <p>Choose your retakes and eligible subjects, then submit your application to the Registrar.</p>
                                 @endif
                             @elseif (! $confirmed)
                                 <h2 id="enrollment-task-heading">Your classes are being prepared</h2>
@@ -583,7 +634,12 @@
                             <x-enrollment-schedule :presentation="$schedulePresentation" :source-key="'proposal-'.$proposal->id" />
                         </x-supporting-details>
                     @endif
-                @elseif ($enrollment && $isStudent)
+                @elseif ($isIrregularPreProposal && $requestState === \App\Models\IrregularEnrollmentRequest::StateSubmitted && $irregularRequest !== null)
+                    @include('filament.student.pages.irregular-submitted-subjects', [
+                        'irregularRequest' => $irregularRequest,
+                        'submittedSections' => $submittedIrregularSections ?? [],
+                    ])
+                @elseif ($enrollment && $isStudent && ! $isIrregularPreProposal)
                     <x-enrollment-proposal-explanation :enrollment="$enrollment" :proposal="$proposal" audience="student" />
                 @endif
                 @include('filament.student.pages.enrollment-help')

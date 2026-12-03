@@ -33,6 +33,7 @@ class OngoingStudentSpreadsheetExportService
             'Last Name*',
             'Email*',
             'Academic Standing',
+            'Prior Exceptions',
             'Lifecycle Status',
             'Financial Hold Note',
             'LRN',
@@ -58,6 +59,7 @@ class OngoingStudentSpreadsheetExportService
                 self::neutralize('Dela Cruz'),
                 self::neutralize('juan.delacruz@servitech.edu.ph'),
                 self::neutralize('Regular'),
+                self::neutralize(''),
                 self::neutralize('ACTIVE'),
                 self::neutralize(''),
                 self::neutralize('109283746501'),
@@ -71,6 +73,7 @@ class OngoingStudentSpreadsheetExportService
                 self::neutralize('Bautista'),
                 self::neutralize('maria.bautista@servitech.edu.ph'),
                 self::neutralize('Irregular'),
+                self::neutralize('IT-101:5.00; MATH-101:INC'),
                 self::neutralize('ACTIVE'),
                 self::neutralize('Prior balance from AY 2024-2025'),
                 self::neutralize('109283746502'),
@@ -358,13 +361,22 @@ class OngoingStudentSpreadsheetExportService
 
         foreach ([
             StudentProfile::StandingRegular => 'Standard cohort progression (eligible for Cohort Quick-Credit)',
-            StudentProfile::StandingIrregular => 'Custom subject load (routed to individual advising)',
+            StudentProfile::StandingIrregular => 'Custom subject load (routed to individual advising, or uses Prior Exceptions with Completed Through)',
             StudentProfile::StandingProbationary => 'Academic probation (routed to individual advising)',
             StudentProfile::StandingDeficient => 'Academic deficiency (routed to individual advising)',
             StudentProfile::StandingCompletionCandidate => 'Completion candidate',
             StudentProfile::StandingGraduationCandidate => 'Graduation candidate',
         ] as $standing => $desc) {
             $rows[] = ['Academic Standing', $standing, $desc, 'Blank defaults to Regular', 'Accepted'];
+        }
+
+        foreach ([
+            'CODE:5.00' => ['Failed prior subject (recorded with 5.00; excluded from CREDIT quick-credit)', 'Separate multiple entries with ; or , (e.g. IT-101:5.00; MATH-101:INC)'],
+            'CODE:INC' => ['Incomplete prior subject (can be settled later on Student Profile)', 'Matches course code in selected curriculum'],
+            'CODE:DRP' => ['Dropped prior subject (alias: CODE:W)', 'Matches course code in selected curriculum'],
+            'CODE:NOT_TAKEN' => ['Subject not yet taken (skipped by Cohort Quick-Credit)', 'Blank = all subjects through Completed Through credited as CREDIT'],
+        ] as $syntax => [$desc, $note]) {
+            $rows[] = ['Prior Exceptions', $syntax, $desc, $note, 'Accepted'];
         }
 
         foreach ([

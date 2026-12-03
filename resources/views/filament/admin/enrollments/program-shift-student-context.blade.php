@@ -9,31 +9,31 @@
 @endphp
 @if ($student !== null)
     <div class="space-y-3">
-        <div class="rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm dark:border-white/10 dark:bg-white/5">
+        <div class="tala-context-inset text-sm">
             <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">Current program</div>
-                    <div class="mt-0.5 font-semibold text-gray-900 dark:text-white">{{ $student->program?->name ?? 'Unavailable' }}</div>
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-[var(--tala-muted)]">Current program</div>
+                    <div class="mt-0.5 font-semibold text-[var(--tala-text)] [overflow-wrap:anywhere]">{{ $student->program?->name ?? 'Unavailable' }}</div>
                 </div>
-                <div>
-                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">Current curriculum</div>
-                    <div class="mt-0.5 font-semibold text-gray-900 dark:text-white">
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-[var(--tala-muted)]">Current curriculum</div>
+                    <div class="mt-0.5 font-semibold text-[var(--tala-text)] [overflow-wrap:anywhere]">
                         {{ $student->curriculumVersion?->name ?? 'Unavailable' }}
                         @if ($student->curriculumVersion?->version_code)
-                            <span class="font-normal text-gray-500 dark:text-gray-400">({{ $student->curriculumVersion->version_code }})</span>
+                            <span class="font-normal text-[var(--tala-muted)]">({{ $student->curriculumVersion->version_code }})</span>
                         @endif
                     </div>
                 </div>
-                <div>
-                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">Status &amp; standing</div>
-                    <div class="mt-0.5 font-semibold text-gray-900 dark:text-white">
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-[var(--tala-muted)]">Status &amp; standing</div>
+                    <div class="mt-0.5 font-semibold text-[var(--tala-text)] [overflow-wrap:anywhere]">
                         {{ \App\Models\StudentProfile::lifecycleStatusLabel($student->lifecycle_status) }}
                         · {{ $student->academic_standing ?: 'Not recorded' }}
                     </div>
                 </div>
-                <div>
-                    <div class="text-xs font-medium text-gray-500 dark:text-gray-400">Passed SIA results</div>
-                    <div class="mt-0.5 font-semibold text-gray-900 dark:text-white">
+                <div class="min-w-0">
+                    <div class="text-xs font-medium text-[var(--tala-muted)]">Passed SIA results</div>
+                    <div class="mt-0.5 font-semibold text-[var(--tala-text)]">
                         {{ $passedSiaCount }} {{ \Illuminate\Support\Str::plural('subject', $passedSiaCount) }}
                     </div>
                 </div>
@@ -64,9 +64,9 @@
         @endif
 
         @if ($hasPriorTransferCredits)
-            <div class="rounded-lg border border-amber-300/70 bg-amber-50 p-3.5 text-sm text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
-                <p class="font-semibold">Prior external transfer credits on record</p>
-                <p class="mt-1">
+            <div class="tala-notice--warning" role="status">
+                <h4>Prior external transfer credits on record</h4>
+                <p>
                     External transfer credits stay on the official Transcript of Records (TOR), but they are not auto-carried into the new curriculum.
                     Only released passing SIA subjects can be mapped as internal program-shift credits below.
                 </p>

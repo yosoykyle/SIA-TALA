@@ -29,6 +29,8 @@ use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\RoomFeature;
+use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -207,13 +209,15 @@ class Issue58OwnerAnnotationsTest extends TestCase
         $room = Room::factory()->create();
         $feature = RoomFeature::factory()->for($room)->create(['feature_key' => 'EXISTING_CUSTOM_KEY']);
         $this->get(RoomResource::getUrl('edit', ['record' => $room, 'termId' => $term->id, 'returnToResources' => true]))
-            ->assertOk()->assertSee('Edit room')->assertSee('Equipment');
+            ->assertOk()->assertSee('Edit room')->assertSee('Equipment')->assertSee('Existing Custom Key');
         $page = Livewire::withQueryParams(['termId' => $term->id, 'returnToResources' => true])->test(EditRoom::class, ['record' => $room->id]);
-        $page->set('data.name', 'Unsaved name')->set('data.features.record-'.$feature->id.'.feature_key', 'PROJECTOR');
+        $page->set('data.name', 'Unsaved name')->set('data.features', ['PROJECTOR']);
         $this->assertSame($room->name, $room->fresh()->name);
-        $this->assertSame('EXISTING_CUSTOM_KEY', $feature->fresh()->feature_key);
-        $page->set('data.name', 'Saved unified room')->set('data.features.record-'.$feature->id.'.feature_key', 'EXISTING_CUSTOM_KEY')
-            ->set('data.features.new-equipment', ['feature_key' => 'COMPUTER_UNITS'])->call('save')->assertHasNoFormErrors()
+        $this->assertSame(['EXISTING_CUSTOM_KEY'], $room->features()->pluck('feature_key')->all());
+        $page->set('data.name', 'Saved unified room')
+            ->set('data.features', ['EXISTING_CUSTOM_KEY', 'COMPUTER_UNITS'])
+            ->call('save')
+            ->assertHasNoFormErrors()
             ->assertRedirect(TermPlanningWorkbench::getUrl(['termId' => $term->id, 'viewTab' => 'resources', 'resourceView' => 'rooms']));
         $this->assertSame('Saved unified room', $room->fresh()->name);
         $this->assertSame('EXISTING_CUSTOM_KEY', $feature->fresh()->feature_key);
@@ -221,26 +225,67 @@ class Issue58OwnerAnnotationsTest extends TestCase
         $this->assertSame('Existing Custom Key', RoomEquipment::options()['EXISTING_CUSTOM_KEY']);
     }
 
-    public function test_room_equipment_omission_tampering_is_rejected_without_partial_save(): void
+    public function test_room_equipment_allows_unused_removal_and_blocks_removal_when_required_by_active_official_meeting(): void
     {
         $this->staff();
-        $room = Room::factory()->create();
-        $feature = RoomFeature::factory()->for($room)->create(['feature_key' => 'PROJECTOR']);
-        Livewire::test(EditRoom::class, ['record' => $room->id])->set('data.name', 'Must not save')
-            ->set('data.features', [])->call('save')->assertHasErrors(['data.features']);
-        $this->assertSame($room->name, $room->fresh()->name);
-        $this->assertModelExists($feature);
+        $unusedRoom = Room::factory()->create();
+        $unusedFeature = RoomFeature::factory()->for($unusedRoom)->create(['feature_key' => 'PROJECTOR']);
+
+        Livewire::test(EditRoom::class, ['record' => $unusedRoom->id])
+            ->set('data.features', [])
+            ->call('save')
+            ->assertHasNoFormErrors();
+
+        $this->assertModelMissing($unusedFeature);
+
+        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $publishedRoom = Room::factory()->create([
+            'code' => 'RM-REQ-EQ',
+            'room_type' => Room::TypeLectureRoom,
+            'capacity' => 35,
+            'is_active' => true,
+        ]);
+        $requiredFeature = RoomFeature::factory()->for($publishedRoom)->create(['feature_key' => 'PROJECTOR']);
+        $demand = SchedulingDemand::factory()->create([
+            'source_snapshot' => [
+                'room_type_requirement' => Room::TypeLectureRoom,
+                'required_room_feature_keys' => ['PROJECTOR'],
+            ],
+        ]);
+        $version = PublishedTimetableVersion::factory()->for($term)->create([
+            'state' => PublishedTimetableVersion::StatePublished,
+        ]);
+        PublishedTimetableMeeting::factory()->create([
+            'published_timetable_version_id' => $version->id,
+            'section_id' => $demand->sectionDeliveryGroup->section_id,
+            'scheduling_demand_id' => $demand->id,
+            'room_id' => $publishedRoom->id,
+        ]);
+
+        Livewire::test(EditRoom::class, ['record' => $publishedRoom->id])
+            ->set('data.name', 'Must not save')
+            ->set('data.features', [])
+            ->call('save')
+            ->assertHasErrors(['data.features']);
+
+        $this->assertSame($publishedRoom->name, $publishedRoom->fresh()->name);
+        $this->assertModelExists($requiredFeature);
     }
 
     public function test_room_create_saves_equipment_with_room_in_one_form(): void
     {
         $this->staff();
         Livewire::test(CreateRoom::class)->fillForm([
-            'code' => 'ANNOTATION-CREATE', 'name' => 'Unified room', 'room_type' => Room::TypeLectureRoom,
-            'capacity' => 30, 'is_active' => true, 'features' => [['feature_key' => 'LECTURE_MICROPHONE']],
+            'code' => 'ANNOTATION-CREATE',
+            'name' => 'Unified room',
+            'room_type' => Room::TypeLectureRoom,
+            'capacity' => 30,
+            'is_active' => true,
+            'features' => ['PROJECTOR'],
+            'custom_equipment' => 'LECTURE_MICROPHONE, Projector, lecture_microphone',
         ])->call('create')->assertHasNoFormErrors();
         $room = Room::query()->where('code', 'ANNOTATION-CREATE')->sole();
-        $this->assertSame(['LECTURE_MICROPHONE'], $room->features()->pluck('feature_key')->all());
+        $this->assertSame(['LECTURE_MICROPHONE', 'PROJECTOR'], $room->features()->orderBy('feature_key')->pluck('feature_key')->all());
     }
 
     public function test_weekly_unavailable_time_drill_in_keeps_room_origin_and_defaults_room_scope(): void
@@ -258,18 +303,29 @@ class Issue58OwnerAnnotationsTest extends TestCase
         $this->assertSame((string) $term->id, $create->data['term_id']);
     }
 
-    public function test_only_unsaved_equipment_can_be_discarded(): void
+    public function test_room_type_options_exclude_online_room_while_preserving_legacy_display_fallback(): void
     {
         $this->staff();
-        $room = Room::factory()->create();
-        $feature = RoomFeature::factory()->for($room)->create(['feature_key' => 'PROJECTOR']);
-        $page = Livewire::test(EditRoom::class, ['record' => $room->id])
-            ->set('data.features.unsaved-equipment', ['feature_key' => null]);
-        $page->assertActionHidden(TestAction::make('delete')->schemaComponent('features')->arguments(['item' => 'record-'.$feature->id]))
-            ->callAction(TestAction::make('delete')->schemaComponent('features')->arguments(['item' => 'unsaved-equipment']));
-        $this->assertArrayNotHasKey('unsaved-equipment', $page->instance()->data['features']);
-        $this->assertArrayHasKey('record-'.$feature->id, $page->instance()->data['features']);
-        $this->assertModelExists($feature);
+        $this->assertArrayNotHasKey(Room::TypeOnlineNoPhysicalRoom, Room::typeOptions());
+        $this->assertArrayNotHasKey(Room::TypeOnlineNoPhysicalRoom, Room::formTypeOptions());
+
+        $legacyRoom = Room::factory()->create([
+            'room_type' => Room::TypeOnlineNoPhysicalRoom,
+        ]);
+
+        $this->assertSame('Online / No Physical Room Required (legacy)', Room::typeLabel($legacyRoom->room_type));
+        $this->assertArrayHasKey(Room::TypeOnlineNoPhysicalRoom, Room::formTypeOptions($legacyRoom));
+
+        Livewire::test(CreateRoom::class)
+            ->fillForm([
+                'code' => 'NO-ONLINE-ROOM',
+                'name' => 'Rejected online room',
+                'room_type' => Room::TypeOnlineNoPhysicalRoom,
+                'capacity' => 30,
+                'is_active' => true,
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['room_type']);
     }
 
     public function test_course_equipment_requirements_keep_custom_keys_and_validate_each_identifier(): void
@@ -303,7 +359,7 @@ class Issue58OwnerAnnotationsTest extends TestCase
         try {
             Livewire::test(CreateRoom::class)->fillForm([
                 'code' => 'ANNOTATION-ROLLBACK', 'name' => 'Failed room', 'room_type' => Room::TypeLectureRoom,
-                'capacity' => 30, 'is_active' => true, 'features' => [['feature_key' => 'PROJECTOR']],
+                'capacity' => 30, 'is_active' => true, 'features' => ['PROJECTOR'],
             ])->call('create');
             $this->fail('Equipment persistence failure must propagate.');
         } catch (\RuntimeException $exception) {
@@ -313,6 +369,87 @@ class Issue58OwnerAnnotationsTest extends TestCase
         }
 
         $this->assertDatabaseMissing('rooms', ['code' => 'ANNOTATION-ROLLBACK']);
+    }
+
+    public function test_school_and_term_room_modals_use_flat_card_picker_and_draft_stale_warnings(): void
+    {
+        $this->staff();
+        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $this->unlockResourcesStep($term);
+
+        $school = Livewire::withQueryParams(['tab' => 'rooms'])
+            ->test(SchoolResources::class)
+            ->mountAction(TestAction::make('addRoom')->table())
+            ->assertMountedActionModalSee('Select equipment available in this room. Seat capacity is managed separately above.')
+            ->assertMountedActionModalSee('Notes (optional)')
+            ->assertMountedActionModalSee('Building (optional)')
+            ->assertMountedActionModalDontSee('Room details')
+            ->assertMountedActionModalDontSee('Existing equipment can be corrected.');
+
+        $modalHtml = $school->getMountedActionModalHtml();
+        $this->assertStringContainsString('tala-card-picker', $modalHtml);
+
+        $school
+            ->setActionData([
+                'code' => 'MODAL-RM-01',
+                'name' => 'Modal Room 1',
+                'building' => 'Annex',
+                'room_type' => Room::TypeLectureRoom,
+                'capacity' => 40,
+                'is_active' => true,
+                'features' => ['PROJECTOR'],
+                'custom_equipment' => 'Smart TV, projector',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors();
+
+        $room = Room::query()->where('code', 'MODAL-RM-01')->sole();
+        $this->assertSame(['PROJECTOR', 'SMART TV'], $room->features()->orderBy('feature_key')->pluck('feature_key')->all());
+
+        Livewire::withQueryParams(['tab' => 'rooms'])
+            ->test(SchoolResources::class)
+            ->callTableAction('editRoom', $room, data: [
+                'code' => 'MODAL-RM-01',
+                'name' => 'Modal Room 1',
+                'building' => 'Annex',
+                'room_type' => Room::TypeLectureRoom,
+                'capacity' => 40,
+                'is_active' => true,
+                'features' => [],
+            ])
+            ->assertHasNoTableActionErrors();
+
+        $this->assertSame([], $room->features()->pluck('feature_key')->all());
+
+        ScheduleGenerationRun::factory()->for($term)->create([
+            'status' => ScheduleGenerationRun::StatusUnderReview,
+            'candidate_state' => 'UnderReview',
+        ]);
+
+        Livewire::withQueryParams(['termId' => $term->id, 'resourceView' => 'rooms'])
+            ->test(TermResources::class)
+            ->mountTableAction('editRoom', $room)
+            ->assertMountedActionModalSee('Changing this will mark active draft timetables outdated.');
+
+        CalendarEvent::factory()->for($term)->create([
+            'scope_type' => CalendarEvent::ScopeRoom,
+            'event_type' => CalendarEvent::TypeUnavailable,
+            'process_key' => CalendarEvent::ProcessMasterSchedule,
+            'blocks_scheduling' => true,
+            'room_id' => $room->id,
+            'start_at' => null,
+            'end_at' => null,
+            'day_of_week' => 1,
+            'starts_at' => '10:00:00',
+            'ends_at' => '12:00:00',
+            'state' => CalendarEvent::StateActive,
+        ]);
+
+        $closurePage = Livewire::withQueryParams(['termId' => $term->id, 'resourceView' => 'rooms'])
+            ->test(TermResources::class)
+            ->mountTableAction('roomClosures', $room);
+
+        $this->assertStringContainsString('step="1800"', $closurePage->getMountedActionModalHtml());
     }
 
     public function test_meeting_list_controls_preserve_complete_visual_and_print_scope(): void

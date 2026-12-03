@@ -74,8 +74,14 @@
             @include('filament.admin.student-profiles.partials.cohort-grade-matrix', [
                 'programs' => $programs,
                 'matrixCurricula' => $matrixCurricula,
+                'matrixResolvedCurriculum' => $matrixResolvedCurriculum,
+                'matrixSelectedCurriculum' => $matrixSelectedCurriculum,
+                'matrixOverrideCurriculum' => $matrixOverrideCurriculum,
                 'matrixAcademicYears' => $matrixAcademicYears,
+                'matrixSectionOptions' => $matrixSectionOptions,
                 'matrixTermOptions' => $matrixTermOptions,
+                'matrixSelectedPeriods' => $matrixSelectedPeriods,
+                'matrixPeriodPresets' => $matrixPeriodPresets,
                 'matrixCohortCount' => $matrixCohortCount,
                 'matrixSubjectCount' => $matrixSubjectCount,
                 'matrixHasFile' => $matrixHasFile,
@@ -83,6 +89,13 @@
                 'matrixUploadError' => $matrixUploadError,
                 'matrixFooterMessage' => $matrixFooterMessage,
                 'matrixPreview' => $matrixPreview,
+                'matrixPreviewView' => $matrixPreviewView,
+                'matrixSheetTab' => $matrixSheetTab,
+                'matrixSearch' => $matrixSearch,
+                'matrixTreatmentFilter' => $matrixTreatmentFilter,
+                'matrixPerPage' => $matrixPerPage,
+                'matrixAcademicYearLabel' => $matrixAcademicYearLabel,
+                'matrixSourceSchool' => $matrixSourceSchool,
                 'lastMatrixSummary' => $lastMatrixSummary,
                 'returnUrl' => $returnUrl,
             ])
@@ -199,11 +212,25 @@
                             <x-filament::button
                                 tag="a"
                                 size="sm"
-                                color="primary"
+                                :color="$isReverted ? 'primary' : 'gray'"
+                                :outlined="! $isReverted"
                                 :href="$returnUrl"
                             >
                                 Open Student Records
                             </x-filament::button>
+
+                            @if (! $isReverted)
+                                <x-filament::button
+                                    type="button"
+                                    size="sm"
+                                    color="primary"
+                                    icon="heroicon-m-arrow-right"
+                                    icon-position="after"
+                                    wire:click="openMatrixForLastImport"
+                                >
+                                    Next: Download grade sheet for this batch
+                                </x-filament::button>
+                            @endif
                         </div>
                     </footer>
                 </section>
@@ -249,7 +276,7 @@
                         <div>
                             <h2 id="ongoing-import-step-1-heading" tabindex="-1">Choose program &amp; upload student list</h2>
                             <p class="tala-import-card__subtitle">
-                                Pick the Program, Curriculum, Batch Year, and completed terms once, then upload a simple 5-column student list (.xlsx or .csv).
+                                Select the program, curriculum, batch year, and completed terms once, then upload a student list with the 5 core columns and any optional details (.xlsx or .csv).
                             </p>
                         </div>
                     </header>
@@ -317,7 +344,7 @@
 
                             <div class="tala-import-field">
                                 <label for="cohort-scope-completed-through" class="tala-import-field__label">
-                                    Completed terms so far (for regular students)
+                                    Completed terms so far (quick-credit baseline)
                                 </label>
                                 <x-filament::input.wrapper>
                                     <x-filament::input.select
@@ -333,7 +360,7 @@
                                     </x-filament::input.select>
                                 </x-filament::input.wrapper>
                                 <p class="tala-import-field__help">
-                                    Automatically marks prior curriculum subjects through this term as passed (CREDIT) for regular students so next-term enrollment opens immediately. Irregular students are reviewed individually.
+                                    Marks curriculum subjects through this term as passed (CREDIT) for Regular students—and for Irregular students when a Prior Exceptions column is included (e.g. IT-101:5.00; MATH-101:INC). Irregular students without Prior Exceptions are routed to individual advising.
                                 </p>
                             </div>
                         </div>
@@ -457,7 +484,7 @@
                         <div class="tala-import-template-bar">
                             <div class="tala-import-template-bar__copy">
                                 <strong>Need the student list template?</strong>
-                                <span>Includes the 5 core columns plus optional Standing, Lifecycle, Financial Hold Note, LRN, Birth Date, and Phone (with live Reference Codes on Sheet 2).</span>
+                                <span>Includes the 5 core columns plus optional Academic Standing, Prior Exceptions, Lifecycle Status, Financial Hold Note, LRN, Birth Date, and Phone (with live Reference Codes on Sheet 2).</span>
                             </div>
                             <div class="tala-import-template-bar__actions">
                                 <x-filament::button
@@ -467,6 +494,8 @@
                                     outlined
                                     icon="heroicon-o-arrow-down-tray"
                                     wire:click="downloadTemplate('xlsx')"
+                                    wire:loading.attr="disabled"
+                                    wire:target="downloadTemplate"
                                 >
                                     Download Excel (.xlsx)
                                 </x-filament::button>
@@ -477,6 +506,8 @@
                                     outlined
                                     icon="heroicon-o-document-text"
                                     wire:click="downloadTemplate('csv')"
+                                    wire:loading.attr="disabled"
+                                    wire:target="downloadTemplate"
                                 >
                                     Download CSV (.csv)
                                 </x-filament::button>
@@ -496,7 +527,7 @@
 
                         <div class="tala-import-card__footer-group">
                             @if (! $hasFile)
-                                <span class="tala-import-field__help">Upload a roster file to proceed.</span>
+                                <span class="tala-import-field__help">Upload a student list to proceed.</span>
                             @endif
 
                             <x-filament::button
@@ -505,6 +536,9 @@
                                 icon="heroicon-m-arrow-right"
                                 icon-position="after"
                                 wire:click="continueFromStep1"
+                                :disabled="! $hasFile || $parsedRowCount === 0"
+                                wire:loading.attr="disabled"
+                                wire:target="continueFromStep1"
                             >
                                 Continue to review
                             </x-filament::button>
@@ -600,6 +634,7 @@
                         \App\Actions\StudentProfiles\OngoingStudentSpreadsheetParser::FieldProgramCode => 'Optional per-row override. Leave ignored to use the Step 1 cohort Program.',
                         \App\Actions\StudentProfiles\OngoingStudentSpreadsheetParser::FieldCurriculumVersionCode => 'Optional per-row override. Leave ignored to use the Step 1 cohort Curriculum.',
                         \App\Actions\StudentProfiles\OngoingStudentSpreadsheetParser::FieldEntryTermCode => 'Optional per-row entry term override.',
+                        \App\Actions\StudentProfiles\OngoingStudentSpreadsheetParser::FieldPriorExceptions => 'Optional semicolon/comma list of failed, incomplete, dropped, or untaken subjects for Irregulars (e.g. IT-101:5.00; MATH-101:INC; ENG-102:DRP; PE-101:NOT_TAKEN).',
                     ];
 
                     $requiredFieldItems = [];
@@ -851,6 +886,10 @@
                             'summary' => $summary,
                             'rows' => $rows,
                             'reviewTab' => $reviewTab,
+                            'rosterSearch' => $rosterSearch,
+                            'rosterFilter' => $rosterFilter,
+                            'rosterPerPage' => $rosterPerPage,
+                            'rosterPreviewView' => $rosterPreviewView,
                             'trackedFixRowKeys' => $trackedFixRowKeys,
                             'standingOptions' => $standingOptions,
                             'lifecycleOptions' => $lifecycleOptions,
@@ -922,6 +961,7 @@
                             color="primary"
                             icon="heroicon-m-arrow-up-tray"
                             wire:click="openConfirmImportModal"
+                            :disabled="$importableCount === 0"
                             wire:loading.attr="disabled"
                             wire:target="openConfirmImportModal,commitImport"
                         >

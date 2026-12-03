@@ -12,6 +12,8 @@ use App\Filament\Student\Pages\Enrollment as StudentEnrollmentPage;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
 use App\Models\EnrollmentSeatReservation;
+use App\Models\FeePlan;
+use App\Models\PublishedTimetableVersion;
 use App\Models\Section;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -140,6 +142,7 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
         $studentProfile = StudentProfile::factory()->create();
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $this->openEnrollmentWindow($term);
+        $this->makeProgramReadyForTerm($term, $studentProfile->program_id, $registrar);
         $service = app(StartRegistrationCase::class);
 
         $first = $service->forContinuingStudent($studentProfile, $term, $registrar, 'RegistrarAssisted', 'SYN-ASSISTED-START');
@@ -359,6 +362,7 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $profile = StudentProfile::factory()->create();
         $this->openEnrollmentWindow($term);
+        $this->makeProgramReadyForTerm($term, $profile->program_id, $registrar);
 
         Livewire::actingAs($registrar)
             ->test(ListEnrollments::class)
@@ -392,6 +396,7 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
                 'term_id' => $term->id,
                 'start_method' => 'LateAuthority',
                 'authority_reference' => 'SYN-LATE-START-UI-001',
+                'confirm_unready_override' => true,
             ])
             ->assertNotified('Enrollment started');
 
@@ -585,5 +590,25 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
         $user->assignRole($role);
 
         return $user;
+    }
+
+    private function makeProgramReadyForTerm(Term $term, int $programId, User $actor): void
+    {
+        if (! PublishedTimetableVersion::query()->where('term_id', $term->id)->exists()) {
+            PublishedTimetableVersion::factory()->for($term)->create([
+                'published_by' => $actor->id,
+            ]);
+        }
+
+        FeePlan::factory()->create([
+            'program_id' => $programId,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-TAL96D3B-PLAN-'.$term->id,
+            'published_by' => $actor->id,
+            'published_at' => now(),
+            'created_by' => $actor->id,
+        ]);
     }
 }

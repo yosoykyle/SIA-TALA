@@ -93,6 +93,7 @@ class CalendarEventForm
                         ->schema([
                             Select::make('state')
                                 ->label('Status')
+                                ->hiddenLabel()
                                 ->options(CalendarEvent::stateOptions())
                                 ->default(CalendarEvent::StateActive)
                                 ->required()

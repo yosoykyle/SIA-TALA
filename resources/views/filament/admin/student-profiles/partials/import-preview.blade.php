@@ -43,6 +43,9 @@
     $estimatedPriorCredits = (int) ($summary['estimated_prior_credits'] ?? 0);
 
     $activeTab = $reviewTab ?? ($blockedCount > 0 ? 'fix_required' : 'ready');
+    $rosterSearch = $rosterSearch ?? '';
+    $rosterFilter = $rosterFilter ?? 'all';
+    $rosterPerPage = $rosterPerPage ?? 25;
 
     $fixRows = [];
     $readyRows = [];
@@ -78,6 +81,35 @@
         'already_onboarded' => $alreadyOnboardedRows,
         default => $rows,
     };
+
+    $fallbackItems = $activeTab === 'fix_required' ? $fixRows : $tableRows;
+    $rosterPreviewView = $rosterPreviewView ?? [
+        'fix_rows_all_count' => count($fixRows),
+        'items' => $fallbackItems,
+        'page_state' => [
+            'from' => $fallbackItems === [] ? 0 : 1,
+            'to' => count($fallbackItems),
+            'total' => count($fallbackItems),
+            'page' => 1,
+            'lastPage' => 1,
+        ],
+        'total_in_tab' => count($fallbackItems),
+        'filtered_count' => count($fallbackItems),
+        'chip_counts' => [
+            'all' => count($fallbackItems),
+            'ready' => $readyCount,
+            'warnings' => count(array_filter($fallbackItems, static fn (array $r): bool => ! empty($r['warnings']))),
+            'errors' => $blockedCount,
+            'irregulars' => count(array_filter($fallbackItems, static fn (array $r): bool => strcasecmp((string) ($r['academic_standing'] ?? 'Regular'), 'Regular') !== 0 || ! empty($r['prior_exceptions']))),
+        ],
+        'has_active_filters' => false,
+    ];
+
+    $paginatedItems = $rosterPreviewView['items'] ?? [];
+    $rosterPageState = $rosterPreviewView['page_state'] ?? ['from' => 0, 'to' => 0, 'total' => 0, 'page' => 1, 'lastPage' => 1];
+    $chipCounts = $rosterPreviewView['chip_counts'] ?? [];
+    $hasActiveFilters = ! empty($rosterPreviewView['has_active_filters']);
+    $fixRowsAllCount = (int) ($rosterPreviewView['fix_rows_all_count'] ?? count($fixRows));
 @endphp
 
 <div class="tala-import-preview">
@@ -185,6 +217,80 @@
                 All students ({{ count($rows) }})
             </x-filament::tabs.item>
         </x-tala-navigation>
+
+        {{-- Search, Standing / Status Filter Chips & Page Size --}}
+        <div class="tala-import-filter-bar" role="region" aria-label="Search and filter imported student rows">
+            <div class="tala-import-filter-bar__top">
+                <div class="tala-import-filter-bar__search">
+                    <label for="tala-roster-preview-search" class="tala-import-field__label">Find student</label>
+                    <div class="tala-import-search-row">
+                        <x-filament::input.wrapper class="tala-import-search-input">
+                            <x-filament::input
+                                id="tala-roster-preview-search"
+                                type="search"
+                                wire:model.live.debounce.250ms="rosterSearch"
+                                placeholder="Student #, name, email, or subject code"
+                                aria-label="Search imported students"
+                            />
+                        </x-filament::input.wrapper>
+                        @if ($rosterSearch !== '')
+                            <x-filament::button
+                                type="button"
+                                size="sm"
+                                color="gray"
+                                outlined
+                                wire:click="$set('rosterSearch', '')"
+                            >
+                                Clear
+                            </x-filament::button>
+                        @endif
+                    </div>
+                </div>
+
+                <div class="tala-import-filter-bar__perpage">
+                    <label for="tala-roster-per-page" class="tala-import-field__label">Rows per page</label>
+                    <x-filament::input.wrapper>
+                        <x-filament::input.select
+                            id="tala-roster-per-page"
+                            wire:model.live="rosterPerPage"
+                        >
+                            <option value="25">25 per page</option>
+                            <option value="50">50 per page</option>
+                            <option value="100">100 per page</option>
+                            <option value="0">Show all ({{ (int) ($rosterPreviewView['filtered_count'] ?? 0) }})</option>
+                        </x-filament::input.select>
+                    </x-filament::input.wrapper>
+                </div>
+            </div>
+
+            @php
+                $rosterChips = [
+                    ['key' => 'all', 'label' => 'All', 'count' => (int) ($chipCounts['all'] ?? 0), 'danger' => false],
+                    ['key' => 'ready', 'label' => 'Ready', 'count' => (int) ($chipCounts['ready'] ?? 0), 'danger' => false],
+                    ['key' => 'warnings', 'label' => 'Warnings', 'count' => (int) ($chipCounts['warnings'] ?? 0), 'danger' => false],
+                    ['key' => 'errors', 'label' => 'Errors', 'count' => (int) ($chipCounts['errors'] ?? 0), 'danger' => true],
+                    ['key' => 'irregulars', 'label' => 'Irregulars', 'count' => (int) ($chipCounts['irregulars'] ?? 0), 'danger' => false],
+                ];
+            @endphp
+
+            <div class="tala-import-filter-chips" role="group" aria-label="Filter by status or standing">
+                @foreach ($rosterChips as $chip)
+                    <button
+                        type="button"
+                        wire:click="setRosterFilter('{{ $chip['key'] }}')"
+                        aria-pressed="{{ $rosterFilter === $chip['key'] ? 'true' : 'false' }}"
+                        @class([
+                            'tala-import-chip',
+                            'is-active' => $rosterFilter === $chip['key'],
+                            'is-danger' => $chip['danger'],
+                        ])
+                    >
+                        <span>{{ $chip['label'] }}</span>
+                        <span class="tala-import-chip__count tabular-nums">{{ $chip['count'] }}</span>
+                    </button>
+                @endforeach
+            </div>
+        </div>
     @endif
 
     {{-- Tab Content --}}
@@ -211,13 +317,26 @@
                 </div>
             @endif
 
-            @if ($fixRows === [])
+            @if ($fixRowsAllCount === 0)
                 <div class="tala-import-preview__empty">
                     <p>All student rows have been resolved or skipped.</p>
                 </div>
+            @elseif ($paginatedItems === [])
+                <div class="tala-import-preview__empty tala-import-preview__empty--actions">
+                    <p>
+                        @if ($rosterSearch !== '')
+                            No rows needing review match &ldquo;{{ $rosterSearch }}&rdquo; in this filter.
+                        @else
+                            No rows needing review match this filter.
+                        @endif
+                    </p>
+                    <x-filament::button type="button" size="sm" color="gray" outlined wire:click="resetRosterFilters">
+                        Clear filters
+                    </x-filament::button>
+                </div>
             @else
                 <div class="tala-import-fix-list">
-                    @foreach ($fixRows as $row)
+                    @foreach ($paginatedItems as $row)
                         @php
                             $rowKey = (string) ($row['row_key'] ?? '');
                             $rowStatus = (string) ($row['status'] ?? 'blocked');
@@ -529,6 +648,31 @@
                                         @endif
                                     </div>
 
+                                    {{-- Prior Exceptions --}}
+                                    @php $errExceptions = $errFor('prior_exceptions'); @endphp
+                                    <div class="tala-import-field tala-import-field--wide">
+                                        <label for="fix-{{ $rowKey }}-prior_exceptions" class="tala-import-field__label">Prior Exceptions (optional)</label>
+                                        <x-filament::input.wrapper :valid="$errExceptions === null">
+                                            <x-filament::input
+                                                id="fix-{{ $rowKey }}-prior_exceptions"
+                                                type="text"
+                                                wire:model.blur="rowOverrides.{{ $rowKey }}.prior_exceptions"
+                                                placeholder="e.g. IT-101:5.00; MATH-101:INC; PE-101:NOT_TAKEN"
+                                                maxlength="1000"
+                                                autocorrect="off"
+                                                autocapitalize="none"
+                                                spellcheck="false"
+                                                aria-invalid="{{ $errExceptions !== null ? 'true' : 'false' }}"
+                                                :aria-describedby="$errExceptions !== null ? 'fix-'.$rowKey.'-prior_exceptions-err' : 'fix-'.$rowKey.'-prior_exceptions-help'"
+                                            />
+                                        </x-filament::input.wrapper>
+                                        @if ($errExceptions !== null)
+                                            <p id="fix-{{ $rowKey }}-prior_exceptions-err" class="tala-import-field__error">{{ $errExceptions }}</p>
+                                        @else
+                                            <p id="fix-{{ $rowKey }}-prior_exceptions-help" class="tala-import-field__help">Use CODE:5.00, CODE:INC, CODE:DRP, or CODE:NOT_TAKEN separated by semicolons.</p>
+                                        @endif
+                                    </div>
+
                                     @if ($errFor('program_code') !== null || $errFor('curriculum_version_code') !== null)
                                         @php $errProg = $errFor('program_code'); @endphp
                                         <div class="tala-import-field">
@@ -577,12 +721,26 @@
                         </article>
                     @endforeach
                 </div>
+
+                @if (($rosterPageState['total'] ?? 0) > 0)
+                    <x-record-collection-footer
+                        :page-state="$rosterPageState"
+                        method="setRosterPage"
+                        label="students needing review"
+                    />
+                @endif
             @endif
         </div>
-    @elseif ($tableRows === [])
-        <div class="tala-import-preview__empty">
+    @elseif ($paginatedItems === [])
+        <div class="tala-import-preview__empty tala-import-preview__empty--actions">
             <p>
-                @if ($activeTab === 'ready')
+                @if ($hasActiveFilters)
+                    @if ($rosterSearch !== '')
+                        No students match &ldquo;{{ $rosterSearch }}&rdquo; in this filter.
+                    @else
+                        No students match this filter.
+                    @endif
+                @elseif ($activeTab === 'ready')
                     No new students are currently ready to onboard.
                 @elseif ($activeTab === 'update_unactivated')
                     No existing unactivated profiles match rows in this file.
@@ -592,6 +750,11 @@
                     No rows match this filter.
                 @endif
             </p>
+            @if ($hasActiveFilters)
+                <x-filament::button type="button" size="sm" color="gray" outlined wire:click="resetRosterFilters">
+                    Clear filters
+                </x-filament::button>
+            @endif
         </div>
     @else
         <div class="tala-import-preview__table-wrap is-full-page is-responsive-cards" tabindex="0" role="region" aria-label="Cohort roster validation preview">
@@ -607,7 +770,7 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach ($tableRows as $row)
+                    @foreach ($paginatedItems as $row)
                         @php
                             $status = (string) ($row['status'] ?? 'ready');
                             $badgeColor = match ($status) {
@@ -619,8 +782,9 @@
                                 default => 'gray',
                             };
                             $creditsCount = (int) ($row['prior_credits_to_apply'] ?? 0);
+                            $rowExceptions = is_array($row['prior_exceptions'] ?? null) ? $row['prior_exceptions'] : [];
                         @endphp
-                        <tr @class([
+                        <tr wire:key="roster-preview-row-{{ $row['row_key'] ?? $row['source_row'] }}" @class([
                             'is-blocked' => $status === \App\Actions\StudentProfiles\OngoingStudentSpreadsheetImportService::StatusBlocked,
                             'is-skipped' => in_array($status, [
                                 \App\Actions\StudentProfiles\OngoingStudentSpreadsheetImportService::StatusSkipped,
@@ -652,7 +816,32 @@
                                 </div>
                                 @if ($creditsCount > 0)
                                     <div class="tala-import-preview__hours-meta">
-                                        +{{ $creditsCount }} curriculum {{ \Illuminate\Support\Str::plural('subject', $creditsCount) }} (CREDIT)
+                                        +{{ $creditsCount }} prior {{ \Illuminate\Support\Str::plural('subject', $creditsCount) }} {{ $rowExceptions === [] ? '(CREDIT)' : 'credited / tracked' }}
+                                    </div>
+                                @endif
+                                @if ($rowExceptions !== [])
+                                    <div class="tala-import-exception-list" aria-label="Prior exceptions">
+                                        @foreach ($rowExceptions as $exItem)
+                                            @php
+                                                $exStatus = (string) ($exItem['status'] ?? '');
+                                                $exCode = (string) ($exItem['course_code'] ?? 'Subject');
+                                                $exBadgeColor = match ($exStatus) {
+                                                    \App\Models\PriorAcademicCredit::ResultFailed => 'danger',
+                                                    \App\Models\PriorAcademicCredit::ResultInc => 'warning',
+                                                    default => 'gray',
+                                                };
+                                                $exOutcomeLabel = $exStatus === 'not_taken'
+                                                    ? 'Not taken'
+                                                    : (string) ($exItem['final_grade'] ?? strtoupper($exStatus));
+                                            @endphp
+                                            <x-filament::badge size="sm" :color="$exBadgeColor">
+                                                {{ $exCode }}: {{ $exOutcomeLabel }}
+                                            </x-filament::badge>
+                                        @endforeach
+                                    </div>
+                                @elseif (filled($row['raw_prior_exceptions'] ?? null))
+                                    <div class="tala-import-preview__hours-meta">
+                                        Exceptions: <code>{{ $row['raw_prior_exceptions'] }}</code>
                                     </div>
                                 @endif
                             </td>
@@ -707,5 +896,13 @@
                 </tbody>
             </table>
         </div>
+
+        @if (($rosterPageState['total'] ?? 0) > 0)
+            <x-record-collection-footer
+                :page-state="$rosterPageState"
+                method="setRosterPage"
+                label="students"
+            />
+        @endif
     @endif
 </div>

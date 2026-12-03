@@ -2,6 +2,7 @@
 
 namespace App\Actions\StudentProfiles;
 
+use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
 use App\Models\AcademicYear;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
@@ -36,6 +37,7 @@ class OngoingStudentSpreadsheetImportService
         private readonly OnboardExistingStudent $onboardStudent,
         private readonly RecordPriorAcademicCredits $priorCredits,
         private readonly StudentAccountActivation $activation,
+        private readonly CohortGradeMatrixService $gradeMatrix,
     ) {}
 
     /**
@@ -255,6 +257,10 @@ class OngoingStudentSpreadsheetImportService
             $normalizedStanding = StudentProfile::StandingRegular;
             $normalizedLifecycle = StudentProfile::LifecycleActive;
             $priorCreditsToApply = 0;
+            $effectiveCompletedYear = null;
+            $effectiveCompletedTermType = null;
+            $normalizedExceptions = [];
+            $rawExceptionsText = '';
 
             if (! $isSkipped && $alreadyOnboardedReason === null) {
                 if ($studentNumber === '') {
@@ -483,23 +489,73 @@ class OngoingStudentSpreadsheetImportService
                     }
                 }
 
-                // Regular Cohort Quick-Credit estimate.
+                $rowExceptionsRaw = $row['prior_exceptions'] ?? null;
+                $resolvedExceptions = [];
+                $rawExceptionsText = is_string($rowExceptionsRaw)
+                    ? trim($rowExceptionsRaw)
+                    : '';
+
+                if ($rowExceptionsRaw !== null && $rowExceptionsRaw !== '' && $rowExceptionsRaw !== []) {
+                    try {
+                        $normalizedExceptions = RecordPriorAcademicCredits::normalizeExceptionItems($rowExceptionsRaw);
+                        if ($curriculumVersion instanceof CurriculumVersion) {
+                            $resolvedExceptions = RecordPriorAcademicCredits::resolveCurriculumExceptions((int) $curriculumVersion->id, $normalizedExceptions);
+                            $normalizedExceptions = $this->populateExceptionCourseCodes($normalizedExceptions, $resolvedExceptions);
+                        }
+                        if ($rawExceptionsText === '') {
+                            $rawExceptionsText = $this->formatExceptionsForInput($normalizedExceptions);
+                        }
+                    } catch (ValidationException $exception) {
+                        $addFieldError(
+                            OngoingStudentSpreadsheetParser::FieldPriorExceptions,
+                            collect($exception->errors())->flatten()->implode(' '),
+                            'Invalid prior exception',
+                        );
+                    }
+                }
+
+                $rowCompletedYear = filled($row['completed_through_year_level'] ?? null)
+                    ? (int) $row['completed_through_year_level']
+                    : null;
+                $rowCompletedTermType = filled($row['completed_through_term_type'] ?? null)
+                    ? trim((string) $row['completed_through_term_type'])
+                    : null;
+                $hasRowCompletedThrough = $rowCompletedYear !== null && $rowCompletedTermType !== null;
+
+                $targetCompletedYear = $hasRowCompletedThrough ? $rowCompletedYear : $scopeCompletedYear;
+                $targetCompletedTermType = $hasRowCompletedThrough ? $rowCompletedTermType : $scopeCompletedTermType;
+                $canApplyCohortCredit = $normalizedStanding === StudentProfile::StandingRegular
+                    || $normalizedExceptions !== []
+                    || $hasRowCompletedThrough
+                    || ! empty($row['apply_completed_through'])
+                    || ! empty($cohortScope['apply_completed_through_to_irregular']);
+
+                // Cohort Quick-Credit (+ Exceptions) estimate for Regular and Irregular students with explicit period/exceptions.
                 if ($curriculumVersion instanceof CurriculumVersion
-                    && $scopeCompletedYear !== null
-                    && $scopeCompletedTermType !== null) {
-                    if ($normalizedStanding === StudentProfile::StandingRegular) {
-                        $cacheKey = $curriculumVersion->id.'|'.$scopeCompletedYear.'|'.$scopeCompletedTermType;
+                    && $targetCompletedYear !== null
+                    && $targetCompletedTermType !== null) {
+                    if ($canApplyCohortCredit) {
+                        $effectiveCompletedYear = $targetCompletedYear;
+                        $effectiveCompletedTermType = $targetCompletedTermType;
+                        $cacheKey = $curriculumVersion->id.'|'.$targetCompletedYear.'|'.$targetCompletedTermType;
                         if (! array_key_exists($cacheKey, $quickCreditCountCache)) {
                             $quickCreditCountCache[$cacheKey] = $this->countCurriculumEntriesThrough(
                                 curriculumVersionId: (int) $curriculumVersion->id,
-                                yearLevel: $scopeCompletedYear,
-                                termType: $scopeCompletedTermType,
+                                yearLevel: $targetCompletedYear,
+                                termType: $targetCompletedTermType,
                             );
                         }
-                        $priorCreditsToApply = $quickCreditCountCache[$cacheKey];
+                        $notTakenExceptions = collect($resolvedExceptions)
+                            ->filter(fn (array $item): bool => $item['status'] === 'not_taken')
+                            ->count();
+                        $priorCreditsToApply = max(0, $quickCreditCountCache[$cacheKey] - $notTakenExceptions);
                     } else {
-                        $warnings[] = "Standing is {$normalizedStanding}: cohort quick-credit will not be auto-applied (routed to individual advising).";
+                        $warnings[] = "Standing is {$normalizedStanding}: specify Prior Exceptions or row-level Completed Through to apply cohort quick-credit (otherwise routed to individual advising).";
                     }
+                } elseif ($normalizedExceptions !== []) {
+                    $priorCreditsToApply = collect($resolvedExceptions)
+                        ->filter(fn (array $item): bool => $item['status'] !== 'not_taken')
+                        ->count();
                 }
             }
 
@@ -573,8 +629,10 @@ class OngoingStudentSpreadsheetImportService
                 'entry_term_code' => $entryTermCode,
                 'entry_term_id' => $entryTerm?->id !== null ? (int) $entryTerm->id : null,
                 'entry_academic_year_id' => $resolvedEntryAcademicYearId,
-                'completed_through_year_level' => ($normalizedStanding === StudentProfile::StandingRegular) ? $scopeCompletedYear : null,
-                'completed_through_term_type' => ($normalizedStanding === StudentProfile::StandingRegular) ? $scopeCompletedTermType : null,
+                'completed_through_year_level' => $effectiveCompletedYear,
+                'completed_through_term_type' => $effectiveCompletedTermType,
+                'prior_exceptions' => $normalizedExceptions,
+                'raw_prior_exceptions' => $rawExceptionsText,
                 'prior_credits_to_apply' => $priorCreditsToApply,
                 'academic_standing' => $normalizedStanding,
                 'raw_academic_standing' => $row['academic_standing'],
@@ -786,11 +844,28 @@ class OngoingStudentSpreadsheetImportService
             }
 
             $standing = (string) ($studentRow['academic_standing'] ?? StudentProfile::StandingRegular);
-            $applyQuickCredit = $standing === StudentProfile::StandingRegular
-                && filled($studentRow['completed_through_year_level'] ?? null)
-                && filled($studentRow['completed_through_term_type'] ?? null);
+            $entryAyId = filled($studentRow['entry_academic_year_id'] ?? null)
+                ? (int) $studentRow['entry_academic_year_id']
+                : null;
+            $curriculumId = filled($studentRow['curriculum_version_id'] ?? null)
+                ? (int) $studentRow['curriculum_version_id']
+                : null;
+            $entryAy = $entryAyId !== null ? AcademicYear::query()->find($entryAyId) : null;
+            $priorExceptions = $this->enrichExceptionsWithPeriodMetadata(
+                RecordPriorAcademicCredits::normalizeExceptionItems($studentRow['prior_exceptions'] ?? []),
+                $curriculumId,
+                $entryAy,
+            );
+            $applyQuickCredit = filled($studentRow['completed_through_year_level'] ?? null)
+                && filled($studentRow['completed_through_term_type'] ?? null)
+                && ($standing === StudentProfile::StandingRegular
+                    || $priorExceptions !== []
+                    || ! empty($studentRow['apply_completed_through']));
 
-            $ayLabel = $this->resolveAcademicYearLabel($studentRow['entry_academic_year_id'] ?? null);
+            $targetYearLevel = $applyQuickCredit ? (int) $studentRow['completed_through_year_level'] : null;
+            $targetTermType = $applyQuickCredit ? (string) $studentRow['completed_through_term_type'] : null;
+            $splitByYear = $applyQuickCredit && $targetYearLevel !== null && $targetYearLevel >= 2 && $entryAy instanceof AcademicYear;
+            $ayLabel = $this->resolveAcademicYearLabel($entryAyId, 1);
 
             try {
                 $result = $this->onboardStudent->execute([
@@ -802,13 +877,14 @@ class OngoingStudentSpreadsheetImportService
                     'program_id' => (int) $studentRow['program_id'],
                     'curriculum_version_id' => $studentRow['curriculum_version_id'] ?? null,
                     'entry_term_id' => $studentRow['entry_term_id'] ?? null,
-                    'entry_academic_year_id' => $studentRow['entry_academic_year_id'] ?? null,
+                    'entry_academic_year_id' => $entryAyId,
                     'import_batch_id' => $batch?->id,
-                    'completed_through_year_level' => $applyQuickCredit ? (int) $studentRow['completed_through_year_level'] : null,
-                    'completed_through_term_type' => $applyQuickCredit ? (string) $studentRow['completed_through_term_type'] : null,
+                    'completed_through_year_level' => $splitByYear ? 1 : $targetYearLevel,
+                    'completed_through_term_type' => $splitByYear ? Term::TypeSpecialTerm : $targetTermType,
+                    'prior_exceptions' => $priorExceptions,
                     'prior_academic_year_label' => $ayLabel,
                     'link_existing_applicant' => $linkApplicant,
-                    'defer_prior_credits' => ! $applyQuickCredit,
+                    'defer_prior_credits' => ! $applyQuickCredit && $priorExceptions === [],
                     'academic_standing' => $standing,
                     'lifecycle_status' => $studentRow['lifecycle_status'] ?? StudentProfile::LifecycleActive,
                     'birth_date' => $studentRow['birth_date'] ?? null,
@@ -818,6 +894,21 @@ class OngoingStudentSpreadsheetImportService
                     'financial_hold_note' => $studentRow['financial_hold_note'] ?? null,
                     'send_activation_email' => $sendActivationEmails,
                 ], $actor);
+
+                if ($splitByYear && $targetYearLevel !== null && $targetTermType !== null) {
+                    for ($yr = 2; $yr <= $targetYearLevel; $yr++) {
+                        $yrTermType = $yr < $targetYearLevel ? Term::TypeSpecialTerm : $targetTermType;
+                        $yrCreditResult = $this->priorCredits->applyCompletedThroughTerm(
+                            profile: $result['profile'],
+                            yearLevel: $yr,
+                            termType: $yrTermType,
+                            actor: $actor,
+                            academicYearLabel: $this->gradeMatrix->deriveAcademicYearLabel($entryAy, $yr),
+                            exceptions: $priorExceptions,
+                        );
+                        $priorCreditsRecorded += (int) $yrCreditResult['created'];
+                    }
+                }
             } catch (ValidationException $exception) {
                 if (! $skipBlocked) {
                     throw $exception;
@@ -1062,18 +1153,54 @@ class OngoingStudentSpreadsheetImportService
 
             $lockedProfile->forceFill($profileUpdates)->save();
 
-            if ($standing === StudentProfile::StandingRegular
-                && filled($studentRow['completed_through_year_level'] ?? null)
-                && filled($studentRow['completed_through_term_type'] ?? null)) {
-                $ayLabel = $this->resolveAcademicYearLabel($lockedProfile->entry_academic_year_id);
-                $creditResult = $this->priorCredits->applyCompletedThroughTerm(
+            $entryAy = $lockedProfile->resolvedEntryAcademicYear();
+            $priorExceptions = $this->enrichExceptionsWithPeriodMetadata(
+                RecordPriorAcademicCredits::normalizeExceptionItems($studentRow['prior_exceptions'] ?? []),
+                $lockedProfile->curriculum_version_id !== null ? (int) $lockedProfile->curriculum_version_id : null,
+                $entryAy,
+            );
+            $ayLabel = $this->resolveAcademicYearLabel($lockedProfile->resolvedEntryAcademicYearId(), 1);
+
+            if (filled($studentRow['completed_through_year_level'] ?? null)
+                && filled($studentRow['completed_through_term_type'] ?? null)
+                && ($standing === StudentProfile::StandingRegular
+                    || $priorExceptions !== []
+                    || ! empty($studentRow['apply_completed_through']))) {
+                $targetYearLevel = (int) $studentRow['completed_through_year_level'];
+                $targetTermType = (string) $studentRow['completed_through_term_type'];
+
+                if ($targetYearLevel >= 2 && $entryAy instanceof AcademicYear) {
+                    for ($yr = 1; $yr <= $targetYearLevel; $yr++) {
+                        $yrTermType = $yr < $targetYearLevel ? Term::TypeSpecialTerm : $targetTermType;
+                        $creditResult = $this->priorCredits->applyCompletedThroughTerm(
+                            profile: $lockedProfile,
+                            yearLevel: $yr,
+                            termType: $yrTermType,
+                            actor: $actor,
+                            academicYearLabel: $this->gradeMatrix->deriveAcademicYearLabel($entryAy, $yr),
+                            exceptions: $priorExceptions,
+                        );
+                        $priorCreditsCreated += (int) $creditResult['created'];
+                    }
+                } else {
+                    $creditResult = $this->priorCredits->applyCompletedThroughTerm(
+                        profile: $lockedProfile,
+                        yearLevel: $targetYearLevel,
+                        termType: $targetTermType,
+                        actor: $actor,
+                        academicYearLabel: $ayLabel,
+                        exceptions: $priorExceptions,
+                    );
+                    $priorCreditsCreated += (int) $creditResult['created'];
+                }
+            } elseif ($priorExceptions !== []) {
+                $exceptionResult = $this->priorCredits->applyCurriculumExceptions(
                     profile: $lockedProfile,
-                    yearLevel: (int) $studentRow['completed_through_year_level'],
-                    termType: (string) $studentRow['completed_through_term_type'],
+                    exceptions: $priorExceptions,
                     actor: $actor,
                     academicYearLabel: $ayLabel,
                 );
-                $priorCreditsCreated += (int) $creditResult['created'];
+                $priorCreditsCreated += (int) $exceptionResult['created'];
             }
 
             $holdNote = trim((string) ($studentRow['financial_hold_note'] ?? ''));
@@ -1210,6 +1337,12 @@ class OngoingStudentSpreadsheetImportService
             'program_code' => $programOverride !== null ? strtoupper($programOverride) : null,
             'curriculum_version_code' => $nullableText($pick('curriculum_version_code')),
             'entry_term_code' => $nullableText($pick('entry_term_code')),
+            'prior_exceptions' => $pick('prior_exceptions', $pick('completed_through_exceptions')),
+            'completed_through_year_level' => $pick('completed_through_year_level'),
+            'completed_through_term_type' => $nullableText($pick('completed_through_term_type')),
+            'apply_completed_through' => array_key_exists('apply_completed_through', $override)
+                ? (bool) $override['apply_completed_through']
+                : (bool) ($rawRow['apply_completed_through'] ?? false),
             'academic_standing' => $nullableText($pick('academic_standing')),
             'lifecycle_status' => $nullableText($pick('lifecycle_status')),
             'birth_date' => $nullableText($pick('birth_date')),
@@ -1375,8 +1508,8 @@ class OngoingStudentSpreadsheetImportService
                     return false;
                 }
 
-                $entryYear = is_numeric($entry->year_level) ? (int) $entry->year_level : null;
-                if ($entryYear === null) {
+                $entryYear = CurriculumEntry::parseYearLevelNumber($entry->year_level);
+                if ($entryYear <= 0) {
                     return false;
                 }
 
@@ -1394,7 +1527,7 @@ class OngoingStudentSpreadsheetImportService
             ->count();
     }
 
-    private function resolveAcademicYearLabel(?int $entryAcademicYearId): ?string
+    private function resolveAcademicYearLabel(?int $entryAcademicYearId, int $yearLevel = 1): ?string
     {
         if ($entryAcademicYearId === null) {
             return null;
@@ -1402,7 +1535,149 @@ class OngoingStudentSpreadsheetImportService
 
         $ay = AcademicYear::query()->find($entryAcademicYearId);
 
-        return $ay instanceof AcademicYear && filled($ay->label) ? (string) $ay->label : null;
+        return $this->gradeMatrix->deriveAcademicYearLabel($ay, $yearLevel);
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $normalizedExceptions
+     * @param  array<int, array<string, mixed>>  $resolvedExceptions
+     * @return list<array<string, mixed>>
+     */
+    private function populateExceptionCourseCodes(array $normalizedExceptions, array $resolvedExceptions): array
+    {
+        if ($normalizedExceptions === [] || $resolvedExceptions === []) {
+            return $normalizedExceptions;
+        }
+
+        foreach ($normalizedExceptions as $idx => $item) {
+            if (filled($item['course_code'] ?? null)) {
+                continue;
+            }
+
+            $entry = $this->findResolvedExceptionEntry($item, $resolvedExceptions);
+            if ($entry instanceof CurriculumEntry) {
+                $code = $entry->courseSpecification?->course?->code;
+                if (filled($code)) {
+                    $normalizedExceptions[$idx]['course_code'] = (string) $code;
+                }
+            }
+        }
+
+        return $normalizedExceptions;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $exceptions
+     */
+    private function formatExceptionsForInput(array $exceptions): string
+    {
+        $parts = [];
+
+        foreach ($exceptions as $item) {
+            $code = trim((string) ($item['course_code'] ?? ''));
+            if ($code === '') {
+                continue;
+            }
+
+            $token = match ($item['status'] ?? '') {
+                'not_taken' => 'NOT_TAKEN',
+                default => trim((string) ($item['final_grade'] ?? ($item['status'] ?? '5.00'))),
+            };
+
+            $parts[] = "{$code}:{$token}";
+        }
+
+        return implode('; ', $parts);
+    }
+
+    /**
+     * Stamp per-entry year level, term label, and Entry AY + (yearLevel - 1) onto normalized exception items.
+     *
+     * @param  list<array<string, mixed>>  $exceptions
+     * @return list<array<string, mixed>>
+     */
+    private function enrichExceptionsWithPeriodMetadata(
+        array $exceptions,
+        ?int $curriculumVersionId,
+        ?AcademicYear $entryAcademicYear,
+    ): array {
+        if ($exceptions === [] || $curriculumVersionId === null) {
+            return $exceptions;
+        }
+
+        try {
+            $resolved = RecordPriorAcademicCredits::resolveCurriculumExceptions($curriculumVersionId, $exceptions);
+        } catch (ValidationException) {
+            return $exceptions;
+        }
+
+        foreach ($exceptions as $idx => $item) {
+            $entry = $this->findResolvedExceptionEntry($item, $resolved);
+            if (! $entry instanceof CurriculumEntry) {
+                continue;
+            }
+
+            $yearLevel = filled($item['year_level'] ?? null)
+                ? (int) $item['year_level']
+                : CurriculumEntry::parseYearLevelNumber($entry->year_level);
+            if ($yearLevel > 0) {
+                $exceptions[$idx]['year_level'] = $yearLevel;
+                if (! filled($item['academic_year_label'] ?? null) && $entryAcademicYear instanceof AcademicYear) {
+                    $exceptions[$idx]['academic_year_label'] = $this->gradeMatrix->deriveAcademicYearLabel($entryAcademicYear, $yearLevel);
+                }
+            }
+
+            if (! filled($item['term_label'] ?? null)) {
+                $exceptions[$idx]['term_label'] = filled($entry->term_label)
+                    ? (string) $entry->term_label
+                    : match ($entry->term_type) {
+                        Term::TypeFirstSemester => 'First Semester',
+                        Term::TypeSecondSemester => 'Second Semester',
+                        Term::TypeSpecialTerm => 'Summer',
+                        default => 'Prior Term',
+                    };
+            }
+        }
+
+        return $exceptions;
+    }
+
+    /**
+     * @param  array<string, mixed>  $item
+     * @param  array<int, array<string, mixed>>  $resolvedExceptions
+     */
+    private function findResolvedExceptionEntry(array $item, array $resolvedExceptions): ?CurriculumEntry
+    {
+        if (filled($item['curriculum_entry_id'] ?? null)) {
+            $entry = $resolvedExceptions[(int) $item['curriculum_entry_id']]['entry'] ?? null;
+
+            return $entry instanceof CurriculumEntry ? $entry : null;
+        }
+
+        $targetSpecId = filled($item['course_specification_id'] ?? null) ? (int) $item['course_specification_id'] : null;
+        $targetCode = filled($item['course_code'] ?? null)
+            ? CurriculumSpreadsheetParser::normalizeMatchCode((string) $item['course_code'])
+            : '';
+
+        foreach ($resolvedExceptions as $resolvedItem) {
+            $entry = $resolvedItem['entry'] ?? null;
+            if (! $entry instanceof CurriculumEntry) {
+                continue;
+            }
+
+            if ($targetSpecId !== null && (int) $entry->course_specification_id === $targetSpecId) {
+                return $entry;
+            }
+
+            if ($targetCode !== '') {
+                $entryCode = CurriculumSpreadsheetParser::normalizeMatchCode((string) ($entry->courseSpecification?->course?->code ?? ''));
+                if ($entryCode !== '' && $entryCode === $targetCode) {
+                    return $entry;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

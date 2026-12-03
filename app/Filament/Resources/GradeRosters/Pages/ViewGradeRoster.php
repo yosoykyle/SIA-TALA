@@ -315,6 +315,7 @@ class ViewGradeRoster extends ViewRecord
                     ->schema([
                         Textarea::make('authority_reference')
                             ->label('Approval note or memo (optional)')
+                            ->hiddenLabel()
                             ->rows(2)
                             ->maxLength(255),
                     ]),

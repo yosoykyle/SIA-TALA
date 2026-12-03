@@ -34,10 +34,12 @@ use App\Models\ApplicationCorrectionRequest;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\DocumentEvidence;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\IdentityMatchReview;
 use App\Models\OfficialCredentialResult;
 use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -689,6 +691,20 @@ class Issue57AdmissionsPresentationTest extends TestCase
         $window = TermCalendarWindow::factory()->create([
             'term_calendar_package_id' => $package->id, 'window_type' => TermCalendarWindow::TypeEnrollment,
             'opens_on' => '2026-09-01', 'closes_on' => '2026-10-03', 'cutoff_at' => '23:59:59',
+        ]);
+        PublishedTimetableVersion::factory()->create([
+            'term_id' => $application->term_id,
+            'published_by' => $registrar->id,
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $application->program_id,
+            'term_id' => $application->term_id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-ISSUE57-FEE-PLAN-'.$application->term_id,
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'created_by' => $registrar->id,
         ]);
         $assertSurfaces = function (string $party, string $instruction, string $enrollmentStatus) use ($application, $applicant, $registrar): void {
             Filament::setCurrentPanel(Filament::getPanel('applicant'));

@@ -11,5 +11,10 @@
             <div><dt>Enrollment term</dt><dd>{{ $application->term?->label ?? 'Term not assigned' }}</dd></div>
         </dl>
     </section>
+    @if (filled($startContext['message'] ?? null))
+        <div class="tala-warning-banner mt-3" role="status">
+            <p>{{ $startContext['message'] }}</p>
+        </div>
+    @endif
     <p class="registrar-ready-start-help">You’ll review proposed subjects next. This does not make enrollment official.</p>
 @endif

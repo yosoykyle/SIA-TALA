@@ -52,6 +52,7 @@ use App\Models\Enrollment;
 use App\Models\EnrollmentSeatReservation;
 use App\Models\ExternalCompetencyRequirement;
 use App\Models\ExternalCompetencyResult;
+use App\Models\FeePlan;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\Hold;
@@ -1002,6 +1003,19 @@ final class WaveB3RegistrationGradesTorFixesTest extends TestCase
 
         $newTerm = Term::factory()->create(['state' => Term::StateActive]);
         $this->openRegistrationWindows($newTerm);
+        PublishedTimetableVersion::factory()->for($newTerm)->create([
+            'published_by' => $otherRegistrar->id,
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $profile->program_id,
+            'term_id' => $newTerm->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-WAVEB3-SOD-PLAN-'.$newTerm->id,
+            'published_by' => $otherRegistrar->id,
+            'published_at' => now(),
+            'created_by' => $otherRegistrar->id,
+        ]);
         $this->assertThrowsSelfAction(fn () => app(StartRegistrationCase::class)->forContinuingStudent(
             $profile,
             $newTerm,

@@ -31,7 +31,6 @@ use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
-use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -242,25 +241,18 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $curriculum = $setup['curriculum'];
         $section = $setup['section'];
 
-        // 1) Standard curriculum WITHOUT a Published Fee Plan -> reserves seats, fails auto-assessment, notifies Accounting.
+        // 1) Standard curriculum WITHOUT a Published Fee Plan -> must NOT reserve seats or spam Accounting.
         $standardNoPlan = $this->readyApplicantCase($program, $term, $registrar);
         app(PrepareStandardRegistration::class)->execute($standardNoPlan, $registrar);
 
         $standardNoPlan = $standardNoPlan->fresh();
-        $this->assertNotNull($standardNoPlan->current_proposal_version_id);
-        $this->assertSame(RegistrationProposalVersion::StateDraft, $standardNoPlan->currentProposalVersion->state);
+        $this->assertNull($standardNoPlan->current_proposal_version_id);
+        $this->assertSame(0, $standardNoPlan->seatReservations()->count());
 
         $assessmentAlerts = $accounting->notifications()->get()
             ->filter(fn ($n): bool => data_get($n->data, 'title') === 'Enrollment needs assessment review')
             ->values();
-        $this->assertCount(1, $assessmentAlerts);
-        $this->assertSame(
-            route('filament.admin.resources.enrollments.view', [
-                'record' => $standardNoPlan->id,
-                'from_tab' => 'assessment_required',
-            ]),
-            data_get($assessmentAlerts->first()->data, 'actions.0.url'),
-        );
+        $this->assertCount(0, $assessmentAlerts);
 
         // 2) Standard curriculum WITH a Published Fee Plan -> auto-creates Assessment, must NOT notify Accounting.
         $plan = app(CreateFeePlanDraft::class)->execute(
@@ -286,7 +278,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
 
         $standardWithPlan = $this->readyApplicantCase($program, $term, $registrar);
         app(PrepareStandardRegistration::class)->execute($standardWithPlan, $registrar);
-        $this->assertCount(1, $accounting->notifications()->get()->filter(
+        $this->assertCount(0, $accounting->notifications()->get()->filter(
             fn ($n): bool => data_get($n->data, 'title') === 'Enrollment needs assessment review',
         ));
 
@@ -312,7 +304,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
             [$section->id],
             $advisedCase->lock_version,
         );
-        $this->assertCount(1, $accounting->notifications()->get()->filter(
+        $this->assertCount(0, $accounting->notifications()->get()->filter(
             fn ($n): bool => data_get($n->data, 'title') === 'Enrollment needs assessment review',
         ));
 
@@ -320,7 +312,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $alertsAfterPlace = $accounting->notifications()->get()
             ->filter(fn ($n): bool => data_get($n->data, 'title') === 'Enrollment needs assessment review')
             ->values();
-        $this->assertCount(2, $alertsAfterPlace);
+        $this->assertCount(1, $alertsAfterPlace);
         $this->assertTrue($alertsAfterPlace->contains(
             fn ($n): bool => data_get($n->data, 'actions.0.url') === route('filament.admin.resources.enrollments.view', [
                 'record' => $advisedCase->id,
@@ -350,7 +342,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         ]);
 
         app(PrepareStandardRegistration::class)->execute($blockedCase, $registrar);
-        $this->assertCount(2, $accounting->notifications()->get()->filter(
+        $this->assertCount(1, $accounting->notifications()->get()->filter(
             fn ($n): bool => data_get($n->data, 'title') === 'Enrollment needs assessment review',
         ));
     }

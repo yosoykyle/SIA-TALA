@@ -1979,6 +1979,14 @@
     color: var(--tala-muted);
 }
 
+.tala-import-preview__empty--actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+}
+
 .tala-import-preview__empty p {
     margin: 0;
 }
@@ -2008,9 +2016,10 @@
 .tala-import-preview__table thead th {
     position: sticky;
     inset-block-start: 0;
-    z-index: 1;
+    z-index: 2;
     padding: 0.625rem 0.75rem;
-    border-block-end: 1px solid var(--tala-edge-strong);
+    border-block-end: 0;
+    box-shadow: inset 0 -1px 0 var(--tala-edge-strong);
     background: var(--tala-surface-sunken);
     font-size: 0.75rem;
     font-weight: 600;
@@ -2338,7 +2347,7 @@
     border-radius: var(--tala-card-radius);
     background: var(--tala-surface);
     box-shadow: var(--tala-material-raised);
-    overflow: hidden;
+    overflow: clip;
     min-inline-size: 0;
 }
 
@@ -2351,6 +2360,8 @@
     padding: var(--tala-card-pad-compact, 0.875rem) var(--tala-card-pad, 1.25rem);
     background: var(--tala-surface-sunken);
     border-block-end: 1px solid var(--tala-edge);
+    border-start-start-radius: var(--tala-card-radius);
+    border-start-end-radius: var(--tala-card-radius);
 }
 
 .tala-import-card__header h2 {
@@ -2382,6 +2393,8 @@
     padding: 0.875rem var(--tala-card-pad, 1.25rem);
     background: var(--tala-surface-sunken);
     border-block-start: 1px solid var(--tala-edge);
+    border-end-start-radius: var(--tala-card-radius);
+    border-end-end-radius: var(--tala-card-radius);
 }
 
 .tala-import-card__footer-group {
@@ -3162,6 +3175,194 @@
     border: 1px solid var(--tala-edge);
 }
 
+.tala-import-pill-action {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    min-block-size: 1.75rem;
+    padding: 0.125rem 0.625rem;
+    border-radius: 9999px;
+    border: 1px solid var(--tala-selected-edge);
+    background: var(--tala-surface);
+    color: var(--tala-brand-foreground);
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tala-import-pill-action,
+    .tala-import-chip {
+        transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease;
+    }
+}
+
+@media (hover: hover) {
+    .tala-import-pill-action:hover {
+        background: var(--tala-brand-tint);
+        color: var(--tala-on-brand-tint);
+    }
+}
+
+.tala-import-pill-action:focus-visible,
+.tala-import-chip:focus-visible,
+.tala-import-disclosure__summary:focus-visible {
+    outline: 2px solid var(--tala-focus-ring);
+    outline-offset: 2px;
+}
+
+/* Preview Search, Filter Chips & Quick Period Presets */
+.tala-import-filter-bar {
+    display: grid;
+    gap: 0.75rem;
+    padding: 0.75rem 0.875rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: 0.5rem;
+    background: var(--tala-surface-sunken);
+    min-inline-size: 0;
+}
+
+.tala-import-filter-bar__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    min-inline-size: 0;
+}
+
+.tala-import-filter-bar__search {
+    display: grid;
+    gap: 0.3125rem;
+    flex: 1 1 16rem;
+    max-inline-size: 28rem;
+    min-inline-size: 0;
+}
+
+.tala-import-search-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-inline-size: 0;
+}
+
+.tala-import-search-input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+}
+
+.tala-import-filter-bar__perpage {
+    display: grid;
+    gap: 0.3125rem;
+    flex: 0 0 auto;
+    min-inline-size: 8.5rem;
+}
+
+.tala-import-filter-chips,
+.tala-import-presets {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.tala-import-chip {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.375rem;
+    min-block-size: 2rem;
+    padding: 0.25rem 0.6875rem;
+    border: 1px solid var(--tala-edge-strong);
+    border-radius: 9999px;
+    background: var(--tala-surface);
+    color: var(--tala-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.25;
+    cursor: pointer;
+}
+
+@media (hover: hover) {
+    .tala-import-chip:hover {
+        border-color: var(--tala-selected-edge);
+        background: color-mix(in srgb, var(--tala-brand-tint) 42%, var(--tala-surface));
+    }
+}
+
+.tala-import-chip.is-active {
+    border-color: var(--tala-selected-edge);
+    background: var(--tala-brand-tint);
+    color: var(--tala-on-brand-tint);
+    font-weight: 600;
+}
+
+.tala-import-chip.is-danger.is-active {
+    border-color: var(--tala-status-danger-border, var(--tala-danger));
+    background: var(--tala-status-danger-bg);
+    color: var(--tala-status-danger-fg);
+}
+
+.tala-import-chip__count {
+    font-size: 0.75rem;
+    opacity: 0.85;
+}
+
+.tala-import-exception-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3125rem;
+    margin-block-start: 0.375rem;
+}
+
+.tala-import-disclosure {
+    border: 1px solid var(--tala-edge);
+    border-radius: 0.5rem;
+    background: var(--tala-surface-sunken);
+}
+
+.tala-import-disclosure__summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.6875rem 0.9375rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--tala-text);
+    cursor: pointer;
+    list-style: none;
+    border-radius: 0.5rem;
+}
+
+.tala-import-disclosure__summary::-webkit-details-marker {
+    display: none;
+}
+
+.tala-import-disclosure__chevron {
+    inline-size: 1rem;
+    block-size: 1rem;
+    color: var(--tala-muted);
+    flex-shrink: 0;
+}
+
+.tala-import-disclosure[open] .tala-import-disclosure__chevron {
+    transform: rotate(180deg);
+}
+
+.tala-import-disclosure__body {
+    padding: 0 0.75rem 0.75rem;
+}
+
+.tala-import-disclosure__body .tala-import-scope-bar {
+    border: 0;
+    padding: 0.25rem 0 0;
+    background: transparent;
+}
+
 .tala-import-pill-missing {
     background: var(--tala-status-danger-bg);
     color: var(--tala-status-danger-fg);
@@ -3185,9 +3386,9 @@
 /* Step 3 Full-Page Preview & @container Responsive Stacked Cards */
 .tala-import-preview__table-wrap.is-full-page {
     container-type: inline-size;
-    max-block-size: none;
-    overflow: visible;
-    overscroll-behavior: auto;
+    max-block-size: min(62vh, 34rem);
+    overflow: auto;
+    overscroll-behavior: contain;
 }
 
 .tala-import-preview__table tbody th[scope="row"] {
@@ -3200,6 +3401,8 @@
 
 @container (max-width: 48rem) {
     .tala-import-preview__table-wrap.is-responsive-cards {
+        max-block-size: none;
+        overflow: visible;
         border: 0;
         background: transparent;
     }
@@ -3421,7 +3624,9 @@
 
     .tala-import-step.is-active,
     .tala-import-mode-option.is-selected,
-    .tala-import-file-card {
+    .tala-import-file-card,
+    .tala-import-chip.is-active,
+    .tala-import-pill-action {
         outline: 2px solid Highlight;
     }
 }

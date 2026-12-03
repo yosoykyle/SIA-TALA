@@ -218,6 +218,7 @@ class TermForm
                 ->schema([
                     TextInput::make('default_max_units')
                         ->label('Maximum teaching units per faculty member')
+                        ->hiddenLabel()
                         ->numeric()
                         ->default(24)
                         ->minValue(0)

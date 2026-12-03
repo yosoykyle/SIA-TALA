@@ -884,6 +884,7 @@ class UsersTable
                     ->placeholder('State why this sign-in email replacement is being requested (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for this change.',
                         'min' => 'Enter at least 10 characters explaining why this change is needed.',
@@ -1036,6 +1037,7 @@ class UsersTable
                     ->placeholder('State why these account details or roles are changing (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for this change.',
                         'min' => 'Enter at least 10 characters explaining why this change is needed.',
@@ -1050,6 +1052,7 @@ class UsersTable
                     ->schema([
                         TextInput::make('authority')
                             ->label('Reference (optional)')
+                            ->hiddenLabel()
                             ->placeholder('Optional memo, ticket, or approval note')
                             ->maxLength(255),
                     ])
@@ -1207,6 +1210,7 @@ class UsersTable
                     ->placeholder('State why access for this role is being suspended (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for suspending this role.',
                         'min' => 'Enter at least 10 characters explaining why this role is being suspended.',
@@ -1355,6 +1359,7 @@ class UsersTable
                     ->placeholder('State why Staff MFA is being reset (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for resetting MFA.',
                         'min' => 'Enter at least 10 characters explaining why MFA is being reset.',
@@ -1422,6 +1427,7 @@ class UsersTable
                     ->placeholder('State why this account is being disabled (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for disabling this account.',
                         'min' => 'Enter at least 10 characters explaining why this account is being disabled.',
@@ -1436,6 +1442,7 @@ class UsersTable
                     ->schema([
                         TextInput::make('authority')
                             ->label('Reference (optional)')
+                            ->hiddenLabel()
                             ->placeholder('Optional memo, ticket, or approval note')
                             ->maxLength(255),
                     ])
@@ -1502,6 +1509,7 @@ class UsersTable
                     ->placeholder('State why this account is being reactivated (minimum 10 characters).')
                     ->required()
                     ->minLength(10)
+                    ->maxLength(1000)
                     ->validationMessages([
                         'required' => 'Enter a brief reason for reactivating this account.',
                         'min' => 'Enter at least 10 characters explaining why this account is being reactivated.',
@@ -1516,6 +1524,7 @@ class UsersTable
                     ->schema([
                         TextInput::make('authority')
                             ->label('Reference (optional)')
+                            ->hiddenLabel()
                             ->placeholder('Optional memo, ticket, or approval note')
                             ->maxLength(255),
                     ])

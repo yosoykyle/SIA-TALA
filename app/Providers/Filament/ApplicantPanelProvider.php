@@ -197,7 +197,7 @@ class ApplicantPanelProvider extends PanelProvider
                     NavigationItem::make('Application status')
                         ->icon(Heroicon::OutlinedMap)
                         ->url(fn (): string => Dashboard::getUrl(panel: 'applicant'))
-                        ->isActiveWhen(fn (): bool => request()->routeIs(
+                        ->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs(
                             'filament.applicant.pages.dashboard',
                             'filament.applicant.pages.enrollment',
                         )),
@@ -205,7 +205,7 @@ class ApplicantPanelProvider extends PanelProvider
                         ->icon(Heroicon::OutlinedDocumentText)
                         ->url(fn (): string => Application::getNavigationUrl())
                         ->badge($actionBadge, 'warning')
-                        ->isActiveWhen(fn (): bool => request()->routeIs(
+                        ->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs(
                             'filament.applicant.pages.application',
                             'filament.applicant.pages.requirements',
                             'filament.applicant.pages.submission-receipt',
@@ -215,15 +215,15 @@ class ApplicantPanelProvider extends PanelProvider
                             NavigationItem::make('Application form')
                                 ->icon(Heroicon::OutlinedPencilSquare)
                                 ->url(fn (): string => Application::getNavigationUrl())
-                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.application', 'filament.applicant.pages.submission-receipt')),
+                                ->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs('filament.applicant.pages.application', 'filament.applicant.pages.submission-receipt')),
                             NavigationItem::make('Documents')
                                 ->icon(Heroicon::OutlinedPaperClip)
                                 ->url(fn (): string => Requirements::getUrl(panel: 'applicant'))
-                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.requirements')),
+                                ->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs('filament.applicant.pages.requirements')),
                             NavigationItem::make('Receipts & activity')
                                 ->icon(Heroicon::OutlinedClock)
                                 ->url(fn (): string => ApplicationHistory::getUrl(panel: 'applicant'))
-                                ->isActiveWhen(fn (): bool => request()->routeIs('filament.applicant.pages.history')),
+                                ->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs('filament.applicant.pages.history')),
                         ]),
                 ]);
             })

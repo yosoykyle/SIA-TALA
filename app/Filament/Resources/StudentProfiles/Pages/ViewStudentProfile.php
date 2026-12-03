@@ -13,6 +13,7 @@ use App\Actions\Enrollment\CorrectRegistrationCreditEvaluation;
 use App\Actions\Enrollment\EnrollmentAcademicContextResolver;
 use App\Actions\Enrollment\RecordStudentSection;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\StudentProfiles\CohortGradeMatrixService;
 use App\Actions\StudentProfiles\RecordPriorAcademicCredits;
 use App\Actions\StudentProfiles\RecordStudentProfileCorrection;
 use App\Actions\StudentProfiles\StudentAccountActivation;
@@ -48,28 +49,33 @@ use App\Models\TermCohort;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
-use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ToggleButtons;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Schemas\Components\Actions;
 use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Html;
 use Filament\Schemas\Components\Livewire;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
-use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
+use Illuminate\Support\Js;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
@@ -357,11 +363,28 @@ class ViewStudentProfile extends ViewRecord
     public function irregularReview(): array
     {
         $reasons = app(IrregularStudentReasons::class);
+        $student = $this->studentProfile();
+        $review = $reasons->forStudent($student);
 
         return [
-            ...$reasons->forStudent($this->studentProfile()),
-            'needs_review' => $reasons->needsReview($this->studentProfile()),
+            ...$review,
+            'needs_review' => $reasons->needsReview($student),
+            'is_missing_failure_origin' => $reasons->isMissingFailureOrigin($student, $review),
         ];
+    }
+
+    public function showPriorRecordGuidance(): bool
+    {
+        return $this->isRegistrarActor() && $this->needsInitialPriorRecord();
+    }
+
+    public function showMissingIrregularOriginGuidance(): bool
+    {
+        if (! $this->isRegistrarActor() || $this->studentProfile()->curriculum_version_id === null) {
+            return false;
+        }
+
+        return (bool) ($this->irregularReview['is_missing_failure_origin'] ?? false);
     }
 
     public function recordExternalCompetencyAction(): Action
@@ -381,53 +404,17 @@ class ViewStudentProfile extends ViewRecord
         return Action::make('recordPriorSubjects')
             ->label('Manage prior subjects')
             ->icon('heroicon-o-clipboard-document-list')
-            ->color(fn (): string => $this->needsInitialPriorRecord() ? 'primary' : 'gray')
+            ->color(fn (): string => ($this->needsInitialPriorRecord() || $this->showMissingIrregularOriginGuidance()) ? 'primary' : 'gray')
             ->size('sm')
             ->visible(fn (): bool => $this->isRegistrarActor() && $this->studentProfile()->curriculum_version_id !== null)
             ->authorize(fn (): bool => $this->isRegistrarActor())
             ->modalHeading('Manage prior curriculum subjects')
-            ->modalDescription('Select subjects the student passed or received credit for before TALA, grouped by Year Level and Term. Historical failed, INC, or dropped records are preserved and never checked or revoked here.')
-            ->modalWidth(Width::FourExtraLarge)
+            ->modalDescription('Record Passed / Credited (leave grade blank for CREDIT / TC, or enter 1.00–4.00 for GWA), Failed / INC / DRP (with Year / Term / AY origin), or Not Taken.')
+            ->modalWidth(Width::FiveExtraLarge)
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->modalSubmitActionLabel('Save prior subjects')
             ->fillForm(function (): array {
-                $student = $this->studentProfile();
-                $groups = $this->groupedCurriculumEntries($student);
-
-                $activePassingEntryIds = PriorAcademicCredit::query()
-                    ->active()
-                    ->where('student_profile_id', $student->id)
-                    ->whereNotNull('curriculum_entry_id')
-                    ->get()
-                    ->filter(fn (PriorAcademicCredit $credit): bool => $credit->isPassing())
-                    ->pluck('curriculum_entry_id')
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->unique()
-                    ->values()
-                    ->all();
-
-                $termEntries = [];
-                foreach ($groups as $groupKey => $group) {
-                    $groupEntryIds = $group['entries']->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
-                    $termEntries[$groupKey] = array_values(array_intersect($groupEntryIds, $activePassingEntryIds));
-                }
-
-                $latestPrior = PriorAcademicCredit::query()
-                    ->active()
-                    ->where('student_profile_id', $student->id)
-                    ->latest('id')
-                    ->first();
-
-                return [
-                    'quick_credit_through' => null,
-                    'academic_year_label' => $latestPrior?->academic_year_label ?: 'Prior Institutional Record',
-                    'is_external_transfer' => false,
-                    'source_school' => $latestPrior?->source_school,
-                    'term_entries' => $termEntries,
-                ];
-            })
-            ->schema(function (): array {
                 $student = $this->studentProfile();
                 $groups = $this->groupedCurriculumEntries($student);
                 $lockedEntryIds = $this->nativePassedCurriculumEntryIds($student);
@@ -439,10 +426,226 @@ class ViewStudentProfile extends ViewRecord
                     ->get()
                     ->groupBy('curriculum_entry_id');
 
+                $latestPrior = PriorAcademicCredit::query()
+                    ->active()
+                    ->where('student_profile_id', $student->id)
+                    ->latest('id')
+                    ->first();
+
+                $entryOutcomes = [];
+                foreach ($groups as $group) {
+                    /** @var CurriculumEntry $entry */
+                    foreach ($group['entries'] as $entry) {
+                        $entryId = (int) $entry->id;
+                        $isLocked = in_array($entryId, $lockedEntryIds, true);
+                        /** @var Collection<int, PriorAcademicCredit> $priorForEntry */
+                        $priorForEntry = $activePriorByEntry->get($entryId, collect());
+                        $passingPrior = $priorForEntry->first(fn (PriorAcademicCredit $credit): bool => $credit->isPassing());
+                        $nonPassingPrior = $priorForEntry->first(fn (PriorAcademicCredit $credit): bool => ! $credit->isPassing());
+
+                        $defaultYear = $this->yearLevelRank($entry->year_level);
+                        $defaultYear = $defaultYear < 99 ? $defaultYear : 1;
+                        $defaultTerm = self::canonicalTermLabel($entry->term_type, $entry->term_label);
+                        $derivedAy = $this->derivedAcademicYearForYearLevel($student, $defaultYear);
+                        $fallbackAy = $derivedAy ?? ($latestPrior?->academic_year_label && $latestPrior->academic_year_label !== 'Prior Institutional Record'
+                            ? $latestPrior->academic_year_label
+                            : null);
+
+                        if ($isLocked || $passingPrior instanceof PriorAcademicCredit) {
+                            $prefillPassedGrade = ($passingPrior instanceof PriorAcademicCredit
+                                && ! $isLocked
+                                && ! $passingPrior->isExternalTransfer()
+                                && $passingPrior->result_status === PriorAcademicCredit::ResultPassed
+                                && is_numeric($passingPrior->final_grade)
+                                && (float) $passingPrior->final_grade >= 1.00
+                                && (float) $passingPrior->final_grade <= 4.00)
+                                ? number_format((float) $passingPrior->final_grade, 2, '.', '')
+                                : null;
+
+                            $existingPassingAy = $passingPrior?->academic_year_label;
+                            $resolvedAy = filled($existingPassingAy) && $existingPassingAy !== 'Prior Institutional Record'
+                                ? $existingPassingAy
+                                : $fallbackAy;
+
+                            $entryOutcomes['e'.$entryId] = [
+                                'status' => 'passed',
+                                'passed_grade' => $prefillPassedGrade,
+                                'result_status' => PriorAcademicCredit::ResultFailed,
+                                'final_grade' => '5.00',
+                                'academic_year_label' => $resolvedAy,
+                                'term_label' => $defaultTerm,
+                                'year_level' => $defaultYear,
+                            ];
+                        } elseif ($nonPassingPrior instanceof PriorAcademicCredit) {
+                            $existingDeficientAy = $nonPassingPrior->academic_year_label;
+                            $resolvedAy = filled($existingDeficientAy) && $existingDeficientAy !== 'Prior Institutional Record'
+                                ? $existingDeficientAy
+                                : $fallbackAy;
+
+                            $entryOutcomes['e'.$entryId] = [
+                                'status' => 'deficient',
+                                'passed_grade' => null,
+                                'result_status' => $nonPassingPrior->result_status,
+                                'final_grade' => $nonPassingPrior->effectiveResultCode(),
+                                'academic_year_label' => $resolvedAy,
+                                'term_label' => self::canonicalTermLabel($entry->term_type, $nonPassingPrior->term_label ?: $entry->term_label),
+                                'year_level' => $nonPassingPrior->year_level ?: $defaultYear,
+                            ];
+                        } else {
+                            $entryOutcomes['e'.$entryId] = [
+                                'status' => 'not_taken',
+                                'passed_grade' => null,
+                                'result_status' => PriorAcademicCredit::ResultFailed,
+                                'final_grade' => '5.00',
+                                'academic_year_label' => $fallbackAy,
+                                'term_label' => $defaultTerm,
+                                'year_level' => $defaultYear,
+                            ];
+                        }
+                    }
+                }
+
+                return [
+                    'filter_search' => '',
+                    'filter_year' => 'all',
+                    'filter_status' => 'all',
+                    'quick_credit_through' => null,
+                    'quick_credited_entry_ids' => [],
+                    'academic_year_label' => null,
+                    'is_external_transfer' => false,
+                    'source_school' => $latestPrior?->source_school,
+                    'entry_outcomes' => $entryOutcomes,
+                ];
+            })
+            ->schema(function (): array {
+                $student = $this->studentProfile();
+                $groups = $this->groupedCurriculumEntries($student);
+                $lockedEntryIds = $this->nativePassedCurriculumEntryIds($student);
+                $entryAcademicYear = $student->resolvedEntryAcademicYear();
+
+                $activePriorByEntry = PriorAcademicCredit::query()
+                    ->active()
+                    ->where('student_profile_id', $student->id)
+                    ->whereNotNull('curriculum_entry_id')
+                    ->get()
+                    ->groupBy('curriculum_entry_id');
+
+                $allItemsMeta = [];
+                $yearFilterOptions = ['all' => 'All'];
+                $groupMeta = [];
+
+                foreach ($groups as $groupKey => $group) {
+                    $hasDeficient = false;
+                    $hasPassingOrLocked = false;
+                    $hasNotTaken = false;
+                    $groupEntryIds = [];
+                    $groupItemsMeta = [];
+
+                    /** @var CurriculumEntry $entry */
+                    foreach ($group['entries'] as $entry) {
+                        $entryId = (int) $entry->id;
+                        $groupEntryIds[] = $entryId;
+                        $isLocked = in_array($entryId, $lockedEntryIds, true);
+                        $priorForEntry = $activePriorByEntry->get($entryId, collect());
+                        $isPassing = $isLocked || $priorForEntry->contains(fn (PriorAcademicCredit $credit): bool => $credit->isPassing());
+                        $isDeficient = ! $isPassing && $priorForEntry->contains(fn (PriorAcademicCredit $credit): bool => ! $credit->isPassing());
+
+                        if ($isDeficient) {
+                            $hasDeficient = true;
+                        } elseif ($isPassing) {
+                            $hasPassingOrLocked = true;
+                        } else {
+                            $hasNotTaken = true;
+                        }
+
+                        $yearRank = (int) $group['year_rank'];
+                        if ($yearRank < 99) {
+                            $yearFilterOptions[(string) $yearRank] = "Year {$yearRank}";
+                        }
+
+                        $spec = $entry->courseSpecification;
+                        $searchText = Str::lower(trim(collect([
+                            $spec?->course?->code,
+                            $spec?->title,
+                        ])->filter()->implode(' ')));
+
+                        $meta = [
+                            'id' => $entryId,
+                            'y' => $yearRank,
+                            'q' => $searchText,
+                        ];
+                        $groupItemsMeta[] = $meta;
+                        $allItemsMeta[] = $meta;
+                    }
+
+                    $groupMeta[$groupKey] = [
+                        'section_id' => 'prior-term-'.$groupKey,
+                        'entry_ids' => $groupEntryIds,
+                        'items_meta' => $groupItemsMeta,
+                        'has_deficient' => $hasDeficient,
+                        'has_passing_or_locked' => $hasPassingOrLocked,
+                        'has_not_taken' => $hasNotTaken,
+                    ];
+                }
+
+                // Expand terms with deficiencies, partially encoded terms, and the earliest untouched term
+                // (or the first term if every curriculum term is already completed).
+                $expandedSectionKeys = [];
+                $firstNotTakenKey = null;
+                foreach ($groupMeta as $groupKey => $meta) {
+                    if ($meta['has_not_taken'] && $firstNotTakenKey === null) {
+                        $firstNotTakenKey = $groupKey;
+                    }
+
+                    if ($meta['has_deficient'] || ($meta['has_passing_or_locked'] && $meta['has_not_taken'])) {
+                        $expandedSectionKeys[$groupKey] = true;
+                    }
+                }
+                if ($firstNotTakenKey !== null) {
+                    $expandedSectionKeys[$firstNotTakenKey] = true;
+                }
+                if ($expandedSectionKeys === [] && $groupMeta !== []) {
+                    $firstKey = array_key_first($groupMeta);
+                    if ($firstKey !== null) {
+                        $expandedSectionKeys[$firstKey] = true;
+                    }
+                }
+
+                $allItemsJson = Js::from($allItemsMeta);
+                $allSectionIdsJson = Js::from(array_values(array_map(fn (array $m): string => $m['section_id'], $groupMeta)));
+                $groupSectionMetaJson = Js::from(array_values(array_map(fn (array $m): array => [
+                    'id' => $m['section_id'],
+                    'entryIds' => $m['entry_ids'],
+                ], $groupMeta)));
+
+                $hasActiveFilterJs = "(String(\$get('filter_search') ?? '').trim() !== '' || (String(\$get('filter_year') ?? 'all') !== '' && String(\$get('filter_year') ?? 'all') !== 'all') || (String(\$get('filter_status') ?? 'all') !== '' && String(\$get('filter_status') ?? 'all') !== 'all'))";
+                $countVisibleJs = <<<JS
+                    (() => {
+                        const q = String(\$get('filter_search') ?? '').trim().toLowerCase();
+                        const y = String(\$get('filter_year') ?? 'all') || 'all';
+                        const st = String(\$get('filter_status') ?? 'all') || 'all';
+                        const outcomes = \$get('entry_outcomes') || {};
+                        const items = {$allItemsJson};
+                        let visible = 0;
+                        for (const it of items) {
+                            if (y !== 'all' && String(it.y) !== y) continue;
+                            const rowSt = String(outcomes['e' + it.id]?.status ?? 'not_taken');
+                            if (st !== 'all' && rowSt !== st) continue;
+                            if (q !== '' && !String(it.q).includes(q)) continue;
+                            visible++;
+                        }
+                        return visible;
+                    })()
+                    JS;
+
                 $termSections = [];
                 foreach ($groups as $groupKey => $group) {
-                    $options = [];
-                    $descriptions = [];
+                    $meta = $groupMeta[$groupKey];
+                    $groupEntryIds = $meta['entry_ids'];
+                    $sectionId = $meta['section_id'];
+                    $groupItemsJson = Js::from($meta['items_meta']);
+
+                    $entryRows = [];
 
                     /** @var CurriculumEntry $entry */
                     foreach ($group['entries'] as $entry) {
@@ -453,8 +656,7 @@ class ViewStudentProfile extends ViewRecord
                             ? rtrim(rtrim(number_format((float) $spec->credit_units, 2, '.', ''), '0'), '.')
                             : '0';
 
-                        $options[$entryId] = collect([$spec?->course?->code, $spec?->title])->filter()->implode(' · ');
-
+                        $titleLine = collect([$spec?->course?->code, $spec?->title])->filter()->implode(' · ');
                         $unitSummary = "{$units} ".((float) $units === 1.0 ? 'unit' : 'units');
                         $notes = [$unitSummary];
                         if ($isLocked) {
@@ -466,100 +668,543 @@ class ViewStudentProfile extends ViewRecord
                         $nonPassingPrior = $priorForEntry->first(fn (PriorAcademicCredit $credit): bool => ! $credit->isPassing());
                         $passingPrior = $priorForEntry->first(fn (PriorAcademicCredit $credit): bool => $credit->isPassing());
 
-                        if ($nonPassingPrior instanceof PriorAcademicCredit) {
-                            $code = $nonPassingPrior->effectiveResultCode();
-                            $notes[] = "Active prior {$code} (preserved — edit via Record or edit prior grade)";
-                        } elseif ($passingPrior instanceof PriorAcademicCredit && ! $isLocked) {
+                        if ($passingPrior instanceof PriorAcademicCredit && ! $isLocked) {
                             $code = $passingPrior->effectiveResultCode();
                             $sourceTag = $passingPrior->isExternalTransfer() ? 'External transfer' : 'Pre-TALA';
                             $notes[] = "{$sourceTag} · {$code}";
                         }
+                        if ($nonPassingPrior instanceof PriorAcademicCredit) {
+                            $code = $nonPassingPrior->effectiveResultCode();
+                            $originTerm = collect([
+                                $nonPassingPrior->year_level ? 'Year '.$nonPassingPrior->year_level : null,
+                                $nonPassingPrior->term_label,
+                                $nonPassingPrior->academic_year_label && $nonPassingPrior->academic_year_label !== 'Prior Institutional Record'
+                                    ? $nonPassingPrior->academic_year_label
+                                    : null,
+                            ])->filter()->implode(', ');
+                            $notes[] = "Prior {$code}".($originTerm !== '' ? " ({$originTerm})" : '');
+                        }
 
-                        $descriptions[$entryId] = implode(' · ', $notes);
+                        $defaultYear = $this->yearLevelRank($entry->year_level);
+                        $defaultYear = $defaultYear < 99 ? $defaultYear : 1;
+                        $derivedAy = $this->derivedAcademicYearForYearLevel($student, $defaultYear);
+                        $defaultTerm = self::canonicalTermLabel($entry->term_type, $entry->term_label);
+                        $periodHint = collect([
+                            "Year {$defaultYear}",
+                            $defaultTerm,
+                            $derivedAy,
+                        ])->filter()->implode(' · ');
+
+                        $rowSearchJson = Js::from(Str::lower(trim(collect([$spec?->course?->code, $spec?->title])->filter()->implode(' '))));
+                        $rowYearStr = Js::from((string) ((int) $group['year_rank']));
+                        $rowShowJs = <<<JS
+                            (() => {
+                                const q = String(\$get('filter_search') ?? '').trim().toLowerCase();
+                                const y = String(\$get('filter_year') ?? 'all') || 'all';
+                                const st = String(\$get('filter_status') ?? 'all') || 'all';
+                                const rowSt = String(\$get('entry_outcomes.e{$entryId}.status') ?? 'not_taken');
+                                if (y !== 'all' && y !== {$rowYearStr}) return false;
+                                if (st !== 'all' && rowSt !== st) return false;
+                                if (q !== '' && !{$rowSearchJson}.includes(q)) return false;
+                                return true;
+                            })()
+                            JS;
+
+                        $entryRows[] = Group::make()
+                            ->statePath('entry_outcomes.e'.$entryId)
+                            ->extraAttributes([
+                                'x-show' => $rowShowJs,
+                                'x-cloak' => true,
+                                'class' => 'border-b border-[var(--tala-edge)] pb-3 last:border-b-0 last:pb-0',
+                            ])
+                            ->schema([
+                                Grid::make(['default' => 1, 'lg' => 12])
+                                    ->extraAttributes(['class' => '[&>.fi-grid]:items-center [&>.fi-grid]:gap-3'])
+                                    ->schema([
+                                        Group::make([
+                                            Text::make($titleLine)->weight('medium'),
+                                            Text::make(implode(' · ', $notes))->size('xs')->color('gray'),
+                                        ])
+                                            ->gap(false)
+                                            ->columnSpan(['lg' => 5]),
+                                        ToggleButtons::make('status')
+                                            ->hiddenLabel()
+                                            ->inline()
+                                            ->grouped()
+                                            ->options([
+                                                'passed' => 'Passed / Credited',
+                                                'deficient' => 'Failed / INC / DRP',
+                                                'not_taken' => 'Not Taken',
+                                            ])
+                                            ->colors([
+                                                'passed' => 'success',
+                                                'deficient' => 'danger',
+                                                'not_taken' => 'gray',
+                                            ])
+                                            ->disabled($isLocked)
+                                            ->dehydrated()
+                                            ->extraFieldWrapperAttributes(['class' => 'lg:justify-items-end'])
+                                            ->columnSpan(['lg' => 7]),
+                                    ]),
+                                ...($isLocked ? [] : [
+                                    Grid::make(['default' => 1, 'md' => 2])
+                                        ->visibleJs("\$get('status') === 'passed'")
+                                        ->extraAttributes(['class' => 'mt-2'])
+                                        ->schema([
+                                            TextInput::make('passed_grade')
+                                                ->label('Numeric grade (optional)')
+                                                ->placeholder('Leave blank for CREDIT / TC, or enter 1.00–4.00')
+                                                ->maxLength(10)
+                                                ->extraInputAttributes([
+                                                    'autocorrect' => 'off',
+                                                    'autocapitalize' => 'characters',
+                                                    'spellcheck' => 'false',
+                                                ])
+                                                ->rule(fn (Get $get): \Closure => static function (string $attribute, mixed $value, \Closure $fail) use ($get): void {
+                                                    if ($get('status') !== 'passed') {
+                                                        return;
+                                                    }
+                                                    $clean = trim((string) ($value ?? ''));
+                                                    if ($clean === '' || in_array(strtoupper($clean), ['CREDIT', 'CREDITED', 'TC'], true)) {
+                                                        return;
+                                                    }
+                                                    if (! is_numeric($clean) || (float) $clean < 1.00 || (float) $clean > 4.00) {
+                                                        $fail('Enter a passing grade from 1.00 to 4.00, or leave blank for CREDIT / TC.');
+                                                    }
+                                                })
+                                                ->helperText(fn (Get $get): string => (bool) $get('../../is_external_transfer')
+                                                    ? 'External transfer credits record as TC and are excluded from SIA Cumulative GWA.'
+                                                    : 'Leave blank for CREDIT (excluded from GWA). Enter 1.00–4.00 to include in SIA Cumulative GWA.'),
+                                            Text::make('Recorded period: '.$periodHint)
+                                                ->size('xs')
+                                                ->color('gray'),
+                                        ]),
+                                ]),
+                                Grid::make(['default' => 1, 'sm' => 2, 'md' => 5])
+                                    ->visibleJs("\$get('status') === 'deficient'")
+                                    ->extraAttributes(['class' => 'mt-2'])
+                                    ->schema([
+                                        Select::make('result_status')
+                                            ->label('Outcome')
+                                            ->options([
+                                                PriorAcademicCredit::ResultFailed => 'Failed (5.00)',
+                                                PriorAcademicCredit::ResultInc => 'Incomplete (INC)',
+                                                PriorAcademicCredit::ResultDropped => 'Dropped (DRP)',
+                                            ])
+                                            ->default(PriorAcademicCredit::ResultFailed)
+                                            ->live()
+                                            ->afterStateUpdated(function (Set $set, mixed $state): void {
+                                                $set('final_grade', match ($state) {
+                                                    PriorAcademicCredit::ResultInc => 'INC',
+                                                    PriorAcademicCredit::ResultDropped => 'DRP',
+                                                    default => '5.00',
+                                                });
+                                            }),
+                                        TextInput::make('final_grade')
+                                            ->label('Grade / Code')
+                                            ->placeholder('5.00, INC, DRP')
+                                            ->maxLength(20),
+                                        Select::make('year_level')
+                                            ->label('Origin Year')
+                                            ->options(fn (): array => $this->priorYearLevelOptions($student)),
+                                        Select::make('term_label')
+                                            ->label('Origin Term')
+                                            ->options($this->priorOriginTermOptions()),
+                                        TextInput::make('academic_year_label')
+                                            ->label('Origin AY')
+                                            ->placeholder('e.g. AY 2024-2025')
+                                            ->maxLength(120),
+                                    ]),
+                            ]);
                     }
 
                     $entryCount = $group['entries']->count();
                     $groupUnits = rtrim(rtrim(number_format((float) $group['units'], 2, '.', ''), '0'), '.');
 
+                    $sectionMatchesJs = <<<JS
+                        (() => {
+                            const q = String(\$get('filter_search') ?? '').trim().toLowerCase();
+                            const y = String(\$get('filter_year') ?? 'all') || 'all';
+                            const st = String(\$get('filter_status') ?? 'all') || 'all';
+                            const outcomes = \$get('entry_outcomes') || {};
+                            const items = {$groupItemsJson};
+                            return items.some((it) => {
+                                if (y !== 'all' && String(it.y) !== y) return false;
+                                const rowSt = String(outcomes['e' + it.id]?.status ?? 'not_taken');
+                                if (st !== 'all' && rowSt !== st) return false;
+                                if (q !== '' && !String(it.q).includes(q)) return false;
+                                return true;
+                            });
+                        })()
+                        JS;
+
                     $termSections[] = Section::make($group['label'])
-                        ->description("{$entryCount} ".Str::plural('subject', $entryCount)." · {$groupUnits} units")
+                        ->id($sectionId)
+                        ->key($sectionId)
+                        ->description(function (Get $get) use ($entryCount, $groupUnits, $groupEntryIds): string {
+                            $outcomes = (array) ($get('entry_outcomes') ?? []);
+                            $passed = 0;
+                            $deficient = 0;
+                            foreach ($groupEntryIds as $id) {
+                                $st = (string) ($outcomes['e'.$id]['status'] ?? 'not_taken');
+                                if ($st === 'passed') {
+                                    $passed++;
+                                } elseif ($st === 'deficient') {
+                                    $deficient++;
+                                }
+                            }
+                            $notTaken = max(0, $entryCount - $passed - $deficient);
+
+                            return collect([
+                                "{$entryCount} ".Str::plural('subject', $entryCount)." · {$groupUnits} units",
+                                $passed > 0 ? "{$passed} passed" : null,
+                                $deficient > 0 ? "{$deficient} Failed / INC / DRP" : null,
+                                $notTaken > 0 ? "{$notTaken} not taken" : null,
+                            ])->filter()->implode(' · ');
+                        })
                         ->compact()
                         ->collapsible()
-                        ->schema([
-                            CheckboxList::make("term_entries.{$groupKey}")
-                                ->hiddenLabel()
-                                ->options($options)
-                                ->descriptions($descriptions)
-                                ->searchable()
-                                ->searchPrompt('Search by subject code or title...')
-                                ->disableOptionWhen(fn (string $value): bool => in_array((int) $value, $lockedEntryIds, true))
-                                ->bulkToggleable()
-                                ->selectAllAction(fn (Action $action): Action => $action->label('Mark entire term passed'))
-                                ->deselectAllAction(fn (Action $action): Action => $action->label('Clear term'))
-                                ->columns(['default' => 1, 'md' => 2])
-                                ->gridDirection(GridDirection::Row)
-                                ->extraAttributes(['class' => 'tala-card-picker']),
-                        ]);
-                }
+                        ->collapsed(! isset($expandedSectionKeys[$groupKey]))
+                        ->extraAlpineAttributes([
+                            'x-show' => $sectionMatchesJs,
+                            'x-effect' => "(() => { if ({$hasActiveFilterJs} && {$sectionMatchesJs}) { \$el.querySelector(':scope > section')?.dispatchEvent(new CustomEvent('expand')); } })()",
+                            'x-cloak' => true,
+                        ])
+                        ->headerActions([
+                            Action::make("markTermPassed_{$groupKey}")
+                                ->label('Mark term Passed')
+                                ->icon('heroicon-o-check-circle')
+                                ->color('success')
+                                ->size('xs')
+                                ->outlined()
+                                ->action(function (Set $set, Get $get) use ($groupEntryIds, $lockedEntryIds): void {
+                                    $marked = 0;
+                                    $preservedDeficient = 0;
 
-                return [
-                    Grid::make(['default' => 1, 'md' => 2])->schema([
-                        Select::make('quick_credit_through')
-                            ->label('Quick-credit all terms through (optional)')
-                            ->placeholder('None — choose by term below')
-                            ->options(fn (): array => StudentOnboardingActions::completedThroughOptions($student->curriculum_version_id))
-                            ->live()
-                            ->afterStateUpdated(function (Set $set, mixed $state) use ($groups, $lockedEntryIds): void {
-                                if (blank($state)) {
-                                    return;
-                                }
+                                    foreach ($groupEntryIds as $entryId) {
+                                        if (in_array($entryId, $lockedEntryIds, true)) {
+                                            continue;
+                                        }
 
-                                [$targetYear, $targetTermType] = StudentOnboardingActions::parseCompletedThroughValue((string) $state);
-                                if ($targetYear === null || $targetTermType === null) {
-                                    return;
-                                }
+                                        $currentStatus = (string) ($get("entry_outcomes.e{$entryId}.status") ?? 'not_taken');
+                                        if ($currentStatus === 'deficient') {
+                                            $preservedDeficient++;
 
-                                $targetRank = $this->termTypeRank($targetTermType);
-                                foreach ($groups as $groupKey => $group) {
-                                    $groupYear = (int) $group['year_rank'];
-                                    $groupTermRank = (int) $group['term_rank'];
-                                    $withinRange = $groupYear < $targetYear
-                                        || ($groupYear === $targetYear && $groupTermRank <= $targetRank);
+                                            continue;
+                                        }
 
-                                    if (! $withinRange) {
-                                        continue;
+                                        if ($currentStatus !== 'passed') {
+                                            $set("entry_outcomes.e{$entryId}.status", 'passed');
+                                            $marked++;
+                                        }
                                     }
 
-                                    $selectableIds = $group['entries']
-                                        ->pluck('id')
-                                        ->map(fn (mixed $id): int => (int) $id)
-                                        ->reject(fn (int $id): bool => in_array($id, $lockedEntryIds, true))
-                                        ->values()
-                                        ->all();
+                                    if ($preservedDeficient > 0) {
+                                        Notification::make()
+                                            ->info()
+                                            ->title('Term subjects updated')
+                                            ->body("Marked {$marked} subject(s) Passed. Preserved {$preservedDeficient} existing Failed / INC / DRP ".Str::plural('record', $preservedDeficient).'.')
+                                            ->send();
+                                    }
+                                }),
+                            Action::make("clearTerm_{$groupKey}")
+                                ->label('Clear term')
+                                ->icon('heroicon-o-x-circle')
+                                ->color('gray')
+                                ->size('xs')
+                                ->outlined()
+                                ->action(function (Set $set, Get $get) use ($groupEntryIds, $lockedEntryIds): void {
+                                    $prevQuickIds = array_values(array_map('intval', (array) ($get('quick_credited_entry_ids') ?? [])));
+                                    $clearedIds = [];
 
-                                    $set("term_entries.{$groupKey}", $selectableIds);
-                                }
-                            })
-                            ->helperText('Automatically checks every non-locked subject through the selected term. You can still uncheck individual exceptions below.'),
-                        TextInput::make('academic_year_label')
-                            ->label('Academic Year label')
-                            ->default('Prior Institutional Record')
-                            ->maxLength(120),
-                        Toggle::make('is_external_transfer')
-                            ->label('Record newly checked subjects as external transfer credits (TC)')
-                            ->default(false)
-                            ->live()
-                            ->helperText('External transfer credits display as TC on the TOR and are excluded from SIA Cumulative GWA.'),
-                        TextInput::make('source_school')
-                            ->label('Source school')
-                            ->placeholder('e.g. Prior campus or transfer institution')
-                            ->required(fn (Get $get): bool => (bool) $get('is_external_transfer'))
-                            ->maxLength(255),
-                    ]),
+                                    foreach ($groupEntryIds as $entryId) {
+                                        if (in_array($entryId, $lockedEntryIds, true)) {
+                                            continue;
+                                        }
+
+                                        $set("entry_outcomes.e{$entryId}.status", 'not_taken');
+                                        $set("entry_outcomes.e{$entryId}.passed_grade", null);
+                                        $clearedIds[] = $entryId;
+                                    }
+
+                                    if ($prevQuickIds !== [] && $clearedIds !== []) {
+                                        $set('quick_credited_entry_ids', array_values(array_diff($prevQuickIds, $clearedIds)));
+                                    }
+                                }),
+                        ])
+                        ->schema($entryRows);
+                }
+
+                $totalSubjectCount = count($allItemsMeta);
+                $derivedAySummary = $entryAcademicYear !== null
+                    ? collect(array_keys($yearFilterOptions))
+                        ->filter(fn (string $key): bool => ctype_digit($key))
+                        ->take(4)
+                        ->map(fn (string $yr): string => "Year {$yr}: ".$this->derivedAcademicYearForYearLevel($student, (int) $yr))
+                        ->implode(' · ')
+                    : null;
+
+                $liveSummaryHtml = new HtmlString(
+                    '<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--tala-edge)] bg-[var(--tala-surface-sunken)] px-3 py-2 text-xs text-[var(--tala-muted)]">'
+                    .'<div class="flex flex-wrap items-center gap-2 font-medium text-[var(--tala-text)]" x-text="'
+                    .e('(() => { const outcomes = $get(\'entry_outcomes\') || {}; const items = '.$allItemsJson.'; let p = 0, d = 0, n = 0; for (const it of items) { const s = String(outcomes[\'e\' + it.id]?.status ?? \'not_taken\'); if (s === \'passed\') p++; else if (s === \'deficient\') d++; else n++; } return `${p} Passed · ${d} Failed / INC / DRP · ${n} Not Taken`; })()')
+                    .'"></div>'
+                    .'<div class="flex flex-wrap items-center gap-2">'
+                    .'<span x-show="'.e($hasActiveFilterJs).'" x-cloak x-text="'.e('`Showing ${'.$countVisibleJs.'} of '.$totalSubjectCount.' subjects`').'"></span>'
+                    .'<button type="button" class="underline underline-offset-2 hover:text-[var(--tala-text)]" x-show="'.e($hasActiveFilterJs).'" x-cloak x-on:click="$set(\'filter_search\', \'\'); $set(\'filter_year\', \'all\'); $set(\'filter_status\', \'all\');">Clear filters</button>'
+                    .'<button type="button" class="underline underline-offset-2 hover:text-[var(--tala-text)]" x-on:click="(() => { ('.e($allSectionIdsJson).').forEach((id) => window.dispatchEvent(new CustomEvent(\'expand-section\', { detail: { id } }))); })()">Expand all</button>'
+                    .'<button type="button" class="underline underline-offset-2 hover:text-[var(--tala-text)]" x-on:click="(() => { const outcomes = $get(\'entry_outcomes\') || {}; ('.e($groupSectionMetaJson).').forEach((sec) => { const hasEncoded = sec.entryIds.some((id) => { const s = String(outcomes[\'e\' + id]?.status ?? \'not_taken\'); return s === \'passed\' || s === \'deficient\'; }); if (!hasEncoded) { window.dispatchEvent(new CustomEvent(\'collapse-section\', { detail: { id: sec.id } })); } }); })()">Collapse untouched</button>'
+                    .'</div>'
+                    .'</div>'
+                );
+
+                $filteredEmptyHtml = new HtmlString(
+                    '<div x-show="'.e($hasActiveFilterJs.' && ('.$countVisibleJs.') === 0').'" x-cloak class="rounded-lg border border-[var(--tala-edge)] bg-[var(--tala-surface-sunken)] p-4 text-center text-sm text-[var(--tala-muted)]">'
+                    .'<p class="font-medium text-[var(--tala-text)]">No curriculum subjects match your filter.</p>'
+                    .'<button type="button" class="mt-2 inline-flex items-center rounded-md border border-[var(--tala-edge)] bg-[var(--tala-surface)] px-3 py-1.5 text-xs font-medium text-[var(--tala-text)] hover:bg-[var(--tala-surface-sunken)]" x-on:click="$set(\'filter_search\', \'\'); $set(\'filter_year\', \'all\'); $set(\'filter_status\', \'all\');">Clear filters</button>'
+                    .'</div>'
+                );
+
+                return [
+                    Hidden::make('term_entries'),
+                    Hidden::make('quick_credited_entry_ids')->dehydrated(false),
+                    Section::make('Quick-credit & filter subjects')
+                        ->compact()
+                        ->schema([
+                            Grid::make(['default' => 1, 'md' => 2])->schema([
+                                Select::make('quick_credit_through')
+                                    ->label('Quick-credit all terms through (optional)')
+                                    ->placeholder('None — choose by term below')
+                                    ->options(fn (): array => StudentOnboardingActions::completedThroughOptions($student->curriculum_version_id))
+                                    ->live()
+                                    ->afterStateUpdated(function (Set $set, Get $get, mixed $state) use ($groups, $lockedEntryIds): void {
+                                        $prevQuickIds = array_values(array_map('intval', (array) ($get('quick_credited_entry_ids') ?? [])));
+                                        $targetYear = null;
+                                        $targetRank = null;
+
+                                        if (filled($state)) {
+                                            [$parsedYear, $parsedTermType] = StudentOnboardingActions::parseCompletedThroughValue((string) $state);
+                                            if ($parsedYear !== null && $parsedTermType !== null) {
+                                                $targetYear = $parsedYear;
+                                                $targetRank = $this->termTypeRank($parsedTermType);
+                                            }
+                                        }
+
+                                        $newQuickIds = [];
+                                        $markedCount = 0;
+                                        $preservedDeficientCount = 0;
+                                        $revertedCount = 0;
+
+                                        foreach ($groups as $group) {
+                                            $groupYear = (int) $group['year_rank'];
+                                            $groupTermRank = (int) $group['term_rank'];
+                                            $withinRange = $targetYear !== null && $targetRank !== null && (
+                                                $groupYear < $targetYear
+                                                || ($groupYear === $targetYear && $groupTermRank <= $targetRank)
+                                            );
+
+                                            foreach ($group['entries'] as $entry) {
+                                                $entryId = (int) $entry->id;
+                                                if (in_array($entryId, $lockedEntryIds, true)) {
+                                                    continue;
+                                                }
+
+                                                $currentStatus = (string) ($get("entry_outcomes.e{$entryId}.status") ?? 'not_taken');
+                                                $wasQuickCredited = in_array($entryId, $prevQuickIds, true);
+
+                                                if ($withinRange) {
+                                                    if ($currentStatus === 'not_taken' || $currentStatus === '') {
+                                                        $set("entry_outcomes.e{$entryId}.status", 'passed');
+                                                        $newQuickIds[] = $entryId;
+                                                        $markedCount++;
+                                                    } elseif ($currentStatus === 'deficient') {
+                                                        $preservedDeficientCount++;
+                                                    } elseif ($wasQuickCredited) {
+                                                        $newQuickIds[] = $entryId;
+                                                    }
+                                                } elseif ($wasQuickCredited && $currentStatus === 'passed') {
+                                                    $set("entry_outcomes.e{$entryId}.status", 'not_taken');
+                                                    $set("entry_outcomes.e{$entryId}.passed_grade", null);
+                                                    $revertedCount++;
+                                                }
+                                            }
+                                        }
+
+                                        $set('quick_credited_entry_ids', $newQuickIds);
+
+                                        if ($preservedDeficientCount > 0 || $revertedCount > 0) {
+                                            $parts = [];
+                                            if ($markedCount > 0) {
+                                                $parts[] = "Marked {$markedCount} subject(s) Passed.";
+                                            }
+                                            if ($revertedCount > 0) {
+                                                $parts[] = "Reverted {$revertedCount} subject(s) outside the adjusted range back to Not Taken.";
+                                            }
+                                            if ($preservedDeficientCount > 0) {
+                                                $parts[] = "Preserved {$preservedDeficientCount} existing Failed / INC / DRP ".Str::plural('record', $preservedDeficientCount).' inside range.';
+                                            }
+
+                                            Notification::make()
+                                                ->info()
+                                                ->title('Quick-credit range updated')
+                                                ->body(implode(' ', $parts))
+                                                ->send();
+                                        }
+                                    })
+                                    ->helperText('Marks Not Taken subjects through the chosen term as Passed / Credited. Existing Failed / INC / DRP entries are never overwritten; lowering reverts quick-credited rows outside range.'),
+                                Actions::make([
+                                    Action::make('markRemainingNotTaken')
+                                        ->label('Mark remaining Not Taken')
+                                        ->icon('heroicon-o-minus-circle')
+                                        ->color('gray')
+                                        ->size('sm')
+                                        ->action(function (Set $set, Get $get) use ($groups, $lockedEntryIds, $groupMeta): void {
+                                            $rangeState = $get('quick_credit_through');
+                                            $targetYear = null;
+                                            $targetRank = null;
+                                            if (filled($rangeState)) {
+                                                [$parsedYear, $parsedTermType] = StudentOnboardingActions::parseCompletedThroughValue((string) $rangeState);
+                                                if ($parsedYear !== null && $parsedTermType !== null) {
+                                                    $targetYear = $parsedYear;
+                                                    $targetRank = $this->termTypeRank($parsedTermType);
+                                                }
+                                            }
+
+                                            $prevQuickIds = array_values(array_map('intval', (array) ($get('quick_credited_entry_ids') ?? [])));
+                                            $keptQuickIds = [];
+                                            $resetCount = 0;
+                                            $passedCount = 0;
+                                            $deficientCount = 0;
+                                            $notTakenCount = 0;
+
+                                            foreach ($groups as $groupKey => $group) {
+                                                $groupYear = (int) $group['year_rank'];
+                                                $groupTermRank = (int) $group['term_rank'];
+                                                $withinRange = $targetYear !== null && $targetRank !== null && (
+                                                    $groupYear < $targetYear
+                                                    || ($groupYear === $targetYear && $groupTermRank <= $targetRank)
+                                                );
+                                                $sectionHasEncoded = false;
+
+                                                foreach ($group['entries'] as $entry) {
+                                                    $entryId = (int) $entry->id;
+                                                    $currentStatus = (string) ($get("entry_outcomes.e{$entryId}.status") ?? 'not_taken');
+                                                    $isLocked = in_array($entryId, $lockedEntryIds, true);
+
+                                                    if (! $isLocked && $targetYear !== null && ! $withinRange && $currentStatus === 'passed') {
+                                                        $set("entry_outcomes.e{$entryId}.status", 'not_taken');
+                                                        $set("entry_outcomes.e{$entryId}.passed_grade", null);
+                                                        $currentStatus = 'not_taken';
+                                                        $resetCount++;
+                                                    } elseif (! $isLocked && ! in_array($currentStatus, ['passed', 'deficient', 'not_taken'], true)) {
+                                                        $set("entry_outcomes.e{$entryId}.status", 'not_taken');
+                                                        $currentStatus = 'not_taken';
+                                                        $resetCount++;
+                                                    }
+
+                                                    if ($currentStatus === 'passed') {
+                                                        $passedCount++;
+                                                        $sectionHasEncoded = true;
+                                                        if (in_array($entryId, $prevQuickIds, true)) {
+                                                            $keptQuickIds[] = $entryId;
+                                                        }
+                                                    } elseif ($currentStatus === 'deficient') {
+                                                        $deficientCount++;
+                                                        $sectionHasEncoded = true;
+                                                    } else {
+                                                        $notTakenCount++;
+                                                    }
+                                                }
+
+                                                if (! $sectionHasEncoded) {
+                                                    $this->dispatch('collapse-section', id: $groupMeta[$groupKey]['section_id']);
+                                                }
+                                            }
+
+                                            $set('quick_credited_entry_ids', $keptQuickIds);
+
+                                            Notification::make()
+                                                ->info()
+                                                ->title('Remaining subjects confirmed Not Taken')
+                                                ->body($resetCount > 0
+                                                    ? "Marked {$resetCount} remaining subject(s) Not Taken ({$passedCount} Passed, {$deficientCount} Failed / INC / DRP preserved)."
+                                                    : "{$notTakenCount} remaining subject(s) are Not Taken ({$passedCount} Passed, {$deficientCount} Failed / INC / DRP preserved).")
+                                                ->send();
+                                        }),
+                                ])->key('quick_credit_actions'),
+                                Toggle::make('is_external_transfer')
+                                    ->label('Record newly passed subjects as external transfer credits (TC)')
+                                    ->default(false)
+                                    ->live()
+                                    ->helperText('External transfer credits display as TC on the TOR and are excluded from SIA Cumulative GWA.'),
+                                TextInput::make('source_school')
+                                    ->label('Source school')
+                                    ->placeholder('e.g. Prior campus or transfer institution')
+                                    ->required(fn (Get $get): bool => (bool) $get('is_external_transfer'))
+                                    ->maxLength(255),
+                                ...(
+                                    $entryAcademicYear !== null
+                                        ? [
+                                            Hidden::make('academic_year_label')->default(null),
+                                            Text::make('Origin AY auto-derives per year level from batch '.$entryAcademicYear->label.($derivedAySummary ? " ({$derivedAySummary})" : '').'.')
+                                                ->size('xs')
+                                                ->color('gray')
+                                                ->columnSpanFull(),
+                                        ]
+                                        : [
+                                            TextInput::make('academic_year_label')
+                                                ->label('Default Academic Year (optional)')
+                                                ->placeholder('e.g. AY 2024-2025')
+                                                ->helperText('Used only when this student has no Entry Academic Year batch.')
+                                                ->maxLength(120)
+                                                ->columnSpanFull(),
+                                        ]
+                                ),
+                            ]),
+                            Grid::make(['default' => 1, 'lg' => 12])
+                                ->extraAttributes(['class' => 'mt-3 pt-3 border-t border-[var(--tala-edge)] [&>.fi-grid]:items-end [&>.fi-grid]:gap-3'])
+                                ->schema([
+                                    TextInput::make('filter_search')
+                                        ->label('Search subject')
+                                        ->placeholder('Code or title...')
+                                        ->prefixIcon('heroicon-m-magnifying-glass')
+                                        ->dehydrated(false)
+                                        ->columnSpan(['lg' => 4]),
+                                    ToggleButtons::make('filter_year')
+                                        ->label('Year level')
+                                        ->inline()
+                                        ->grouped()
+                                        ->options($yearFilterOptions)
+                                        ->default('all')
+                                        ->dehydrated(false)
+                                        ->columnSpan(['lg' => 4]),
+                                    ToggleButtons::make('filter_status')
+                                        ->label('Status')
+                                        ->inline()
+                                        ->grouped()
+                                        ->options([
+                                            'all' => 'All',
+                                            'passed' => 'Passed',
+                                            'deficient' => 'Failed / INC / DRP',
+                                            'not_taken' => 'Not Taken',
+                                        ])
+                                        ->colors([
+                                            'all' => 'gray',
+                                            'passed' => 'success',
+                                            'deficient' => 'danger',
+                                            'not_taken' => 'gray',
+                                        ])
+                                        ->default('all')
+                                        ->dehydrated(false)
+                                        ->columnSpan(['lg' => 4]),
+                                ]),
+                            Html::make($liveSummaryHtml),
+                        ]),
+                    Html::make($filteredEmptyHtml),
                     ...$termSections,
                 ];
             })
-            ->action(function (array $data): void {
+            ->action(function (array $data, Action $action): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User, 403);
                 $student = $this->studentProfile();
@@ -569,56 +1214,101 @@ class ViewStudentProfile extends ViewRecord
                 $sourceSchool = filled($data['source_school'] ?? null) ? (string) $data['source_school'] : null;
                 $isExternalTransfer = (bool) ($data['is_external_transfer'] ?? false);
 
-                $selectedIds = collect((array) ($data['term_entries'] ?? []))
-                    ->flatten()
-                    ->concat((array) ($data['selected_entry_ids'] ?? []))
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->filter(fn (int $id): bool => $id > 0)
-                    ->unique()
-                    ->reject(fn (int $id): bool => in_array($id, $lockedEntryIds, true))
-                    ->values()
-                    ->all();
+                if (is_array($data['term_entries'] ?? null) || is_array($data['selected_entry_ids'] ?? null)) {
+                    $selectedIds = collect((array) ($data['term_entries'] ?? []))
+                        ->flatten()
+                        ->concat((array) ($data['selected_entry_ids'] ?? []))
+                        ->map(fn (mixed $id): int => (int) $id)
+                        ->filter(fn (int $id): bool => $id > 0)
+                        ->unique()
+                        ->reject(fn (int $id): bool => in_array($id, $lockedEntryIds, true))
+                        ->values()
+                        ->all();
 
-                if ($selectedIds === [] && filled($data['quick_credit_through'] ?? null)) {
-                    [$yearLevel, $termType] = StudentOnboardingActions::parseCompletedThroughValue((string) $data['quick_credit_through']);
-                    if ($yearLevel !== null && $termType !== null) {
-                        $summary = app(RecordPriorAcademicCredits::class)->applyCompletedThroughTerm(
-                            profile: $student,
-                            yearLevel: $yearLevel,
-                            termType: $termType,
-                            actor: $actor,
-                            academicYearLabel: $ayLabel,
-                            sourceSchool: $sourceSchool,
-                        );
+                    if ($selectedIds === [] && filled($data['quick_credit_through'] ?? null)) {
+                        [$yearLevel, $termType] = StudentOnboardingActions::parseCompletedThroughValue((string) $data['quick_credit_through']);
+                        if ($yearLevel !== null && $termType !== null) {
+                            $summary = app(RecordPriorAcademicCredits::class)->applyCompletedThroughTerm(
+                                profile: $student,
+                                yearLevel: $yearLevel,
+                                termType: $termType,
+                                actor: $actor,
+                                academicYearLabel: $ayLabel,
+                                sourceSchool: $sourceSchool,
+                            );
 
-                        $student->refresh();
-                        unset($this->academicProfile, $this->studentTerms);
+                            $student->refresh();
+                            unset($this->academicProfile, $this->studentTerms, $this->irregularReview);
 
-                        Notification::make()
-                            ->title('Prior cohort credits applied')
-                            ->body("Recorded {$summary['created']} prior subject credit(s) through Year {$yearLevel}.")
-                            ->success()
-                            ->send();
+                            Notification::make()
+                                ->title('Prior cohort credits applied')
+                                ->body("Recorded {$summary['created']} prior subject credit(s) through Year {$yearLevel}.")
+                                ->success()
+                                ->send();
 
-                        return;
+                            return;
+                        }
                     }
+
+                    $summary = app(RecordPriorAcademicCredits::class)->syncChecklistCredits(
+                        profile: $student,
+                        selectedEntryIds: $selectedIds,
+                        actor: $actor,
+                        academicYearLabel: $ayLabel,
+                        sourceSchool: $sourceSchool,
+                        isExternalTransfer: $isExternalTransfer,
+                    );
+
+                    $student->refresh();
+                    unset($this->academicProfile, $this->studentTerms, $this->irregularReview);
+
+                    Notification::make()
+                        ->title('Prior academic record updated')
+                        ->body("Added {$summary['added']} and removed {$summary['revoked']} prior subject credit(s).")
+                        ->success()
+                        ->send();
+
+                    return;
                 }
 
-                $summary = app(RecordPriorAcademicCredits::class)->syncChecklistCredits(
-                    profile: $student,
-                    selectedEntryIds: $selectedIds,
-                    actor: $actor,
-                    academicYearLabel: $ayLabel,
-                    sourceSchool: $sourceSchool,
-                    isExternalTransfer: $isExternalTransfer,
-                );
+                $outcomesByEntryId = [];
+                foreach ((array) ($data['entry_outcomes'] ?? []) as $rawKey => $outcome) {
+                    if (! is_array($outcome)) {
+                        continue;
+                    }
+
+                    $entryId = (int) ltrim((string) $rawKey, 'e');
+                    if ($entryId <= 0 || in_array($entryId, $lockedEntryIds, true)) {
+                        continue;
+                    }
+
+                    $outcomesByEntryId[$entryId] = $outcome;
+                }
+
+                try {
+                    $summary = app(RecordPriorAcademicCredits::class)->syncChecklistWithOutcomes(
+                        profile: $student,
+                        outcomesByEntryId: $outcomesByEntryId,
+                        actor: $actor,
+                        academicYearLabel: $ayLabel,
+                        sourceSchool: $sourceSchool,
+                        isExternalTransfer: $isExternalTransfer,
+                    );
+                } catch (ValidationException $exception) {
+                    Notification::make()
+                        ->danger()
+                        ->title('Prior subjects were not saved')
+                        ->body(collect($exception->errors())->flatten()->first())
+                        ->send();
+                    $action->halt();
+                }
 
                 $student->refresh();
-                unset($this->academicProfile, $this->studentTerms);
+                unset($this->academicProfile, $this->studentTerms, $this->irregularReview);
 
                 Notification::make()
                     ->title('Prior academic record updated')
-                    ->body("Added {$summary['added']} and removed {$summary['revoked']} prior subject credit(s).")
+                    ->body("Added {$summary['added']}, updated {$summary['updated']}, and removed {$summary['revoked']} prior subject record(s).")
                     ->success()
                     ->send();
             });
@@ -652,6 +1342,11 @@ class ViewStudentProfile extends ViewRecord
                         ->find($creditId);
 
                     if ($credit instanceof PriorAcademicCredit) {
+                        $creditYear = max(1, (int) ($credit->year_level ?? 1));
+                        $creditAy = filled($credit->academic_year_label) && $credit->academic_year_label !== 'Prior Institutional Record'
+                            ? $credit->academic_year_label
+                            : $this->derivedAcademicYearForYearLevel($student, $creditYear);
+
                         return [
                             'id' => $credit->id,
                             'course_specification_id' => $credit->course_specification_id,
@@ -659,7 +1354,7 @@ class ViewStudentProfile extends ViewRecord
                             'final_grade' => $credit->final_grade ?? $credit->effectiveResultCode(),
                             'is_external_transfer' => $credit->isExternalTransfer(),
                             'source_school' => $credit->source_school,
-                            'academic_year_label' => $credit->academic_year_label ?? 'Prior Institutional Record',
+                            'academic_year_label' => $creditAy,
                             'term_label' => $credit->term_label,
                             'year_level' => $credit->year_level,
                         ];
@@ -673,7 +1368,7 @@ class ViewStudentProfile extends ViewRecord
                     'final_grade' => null,
                     'is_external_transfer' => false,
                     'source_school' => null,
-                    'academic_year_label' => 'Prior Institutional Record',
+                    'academic_year_label' => $this->derivedAcademicYearForYearLevel($student, 1),
                     'term_label' => null,
                     'year_level' => null,
                 ];
@@ -760,13 +1455,7 @@ class ViewStudentProfile extends ViewRecord
                         Select::make('year_level')
                             ->label('Year level')
                             ->placeholder('Auto from curriculum')
-                            ->options([
-                                1 => 'Year 1',
-                                2 => 'Year 2',
-                                3 => 'Year 3',
-                                4 => 'Year 4',
-                                5 => 'Year 5',
-                            ]),
+                            ->options(fn (): array => $this->priorYearLevelOptions($this->studentProfile())),
                     ]),
                 ];
             })
@@ -1413,20 +2102,39 @@ class ViewStudentProfile extends ViewRecord
             .($meta !== '' ? " ({$meta})" : '');
     }
 
+    /**
+     * @return array<int, string>
+     */
+    private function priorYearLevelOptions(StudentProfile $student): array
+    {
+        $maxEntryYear = $student->curriculum_version_id !== null
+            ? CurriculumEntry::query()
+                ->where('curriculum_version_id', $student->curriculum_version_id)
+                ->pluck('year_level')
+                ->map(fn (mixed $raw): int => CurriculumEntry::parseYearLevelNumber($raw))
+                ->filter(fn (int $year): bool => $year > 0)
+                ->max()
+            : null;
+        $maxCreditYear = PriorAcademicCredit::query()
+            ->active()
+            ->where('student_profile_id', $student->id)
+            ->max('year_level');
+        $programYears = (int) ($student->program?->duration_years ?? 0);
+
+        $maxYear = max(1, (int) ($maxEntryYear ?? 0), (int) ($maxCreditYear ?? 0), $programYears);
+        $options = [];
+        for ($year = 1; $year <= $maxYear; $year++) {
+            $options[$year] = "Year {$year}";
+        }
+
+        return $options;
+    }
+
     private function yearLevelRank(mixed $yearLevel): int
     {
-        $label = strtolower(trim((string) ($yearLevel ?? '')));
-        if (preg_match('/\d+/', $label, $match) === 1) {
-            return (int) $match[0];
-        }
+        $parsed = CurriculumEntry::parseYearLevelNumber($yearLevel);
 
-        foreach (['first' => 1, 'second' => 2, 'third' => 3, 'fourth' => 4, 'fifth' => 5] as $word => $rank) {
-            if (str_contains($label, $word)) {
-                return $rank;
-            }
-        }
-
-        return 99;
+        return $parsed > 0 ? $parsed : 99;
     }
 
     private function termTypeRank(?string $termType, ?string $termLabel = null): int
@@ -1452,6 +2160,45 @@ class ViewStudentProfile extends ViewRecord
             str_contains($label, 'summer') || str_contains($label, 'special') || str_contains($label, 'mid') => 3,
             default => 9,
         };
+    }
+
+    public static function canonicalTermLabel(?string $termType, ?string $termLabel = null): string
+    {
+        return match ($termType) {
+            Term::TypeFirstSemester => 'First Semester',
+            Term::TypeSecondSemester => 'Second Semester',
+            Term::TypeSpecialTerm => 'Summer',
+            default => match (true) {
+                str_contains(strtolower(trim((string) ($termLabel ?? ''))), 'second')
+                    || str_contains(strtolower(trim((string) ($termLabel ?? ''))), '2nd') => 'Second Semester',
+                str_contains(strtolower(trim((string) ($termLabel ?? ''))), 'summer')
+                    || str_contains(strtolower(trim((string) ($termLabel ?? ''))), 'special')
+                    || str_contains(strtolower(trim((string) ($termLabel ?? ''))), 'mid') => 'Summer',
+                default => 'First Semester',
+            },
+        };
+    }
+
+    private function derivedAcademicYearForYearLevel(StudentProfile $student, int $yearLevel): ?string
+    {
+        $student->loadMissing(['entryAcademicYear', 'entryTerm.academicYear']);
+
+        return app(CohortGradeMatrixService::class)->deriveAcademicYearLabel(
+            $student->resolvedEntryAcademicYear(),
+            max(1, $yearLevel),
+        );
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function priorOriginTermOptions(): array
+    {
+        return [
+            'First Semester' => 'First Semester',
+            'Second Semester' => 'Second Semester',
+            'Summer' => 'Summer',
+        ];
     }
 
     public function updatedAcademicTerm(): void

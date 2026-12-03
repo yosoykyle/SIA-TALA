@@ -11,6 +11,9 @@ use App\Filament\Student\Pages\Academics;
 use App\Filament\Student\Pages\Enrollment as StudentEnrollment;
 use App\Models\AcademicDecision;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
+use App\Models\Program;
+use App\Models\PublishedTimetableVersion;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -89,6 +92,7 @@ class AcademicEnrollmentGuidanceTest extends TestCase
     {
         $student = $this->student();
         $first = $this->openTerm('First open Term');
+        $this->makeTermReadyForProgram($first, $student->program);
         $second = $this->openTerm('Second open Term');
 
         $guidance = app(AcademicEnrollmentGuidance::class)->forStudent($student);
@@ -186,6 +190,24 @@ class AcademicEnrollmentGuidanceTest extends TestCase
         ]);
 
         return $term;
+    }
+
+    private function makeTermReadyForProgram(Term $term, Program $program): void
+    {
+        if (! PublishedTimetableVersion::query()->where('term_id', $term->id)->exists()) {
+            PublishedTimetableVersion::factory()->for($term)->create();
+        }
+        $publisher = User::factory()->create();
+        FeePlan::factory()->create([
+            'program_id' => $program->id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-GUIDANCE-FEE-PLAN-'.$term->id,
+            'published_by' => $publisher->id,
+            'published_at' => now(),
+            'created_by' => $publisher->id,
+        ]);
     }
 
     /** @param array<string, mixed> $attributes */

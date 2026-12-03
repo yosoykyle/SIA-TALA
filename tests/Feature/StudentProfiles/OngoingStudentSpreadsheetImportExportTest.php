@@ -82,6 +82,7 @@ final class OngoingStudentSpreadsheetImportExportTest extends TestCase
         $reader->open($xlsxPath);
         $sheetNames = [];
         $studentHeaders = [];
+        $studentDataRows = [];
         $referenceContents = [];
 
         try {
@@ -90,8 +91,12 @@ final class OngoingStudentSpreadsheetImportExportTest extends TestCase
 
                 if ($sheet->getName() === 'Students') {
                     foreach ($sheet->getRowIterator() as $row) {
-                        $studentHeaders = array_map('strval', $row->toArray());
-                        break;
+                        $values = array_map('strval', $row->toArray());
+                        if ($studentHeaders === []) {
+                            $studentHeaders = $values;
+                        } else {
+                            $studentDataRows[] = $values;
+                        }
                     }
                 }
 
@@ -116,6 +121,7 @@ final class OngoingStudentSpreadsheetImportExportTest extends TestCase
             'Last Name*',
             'Email*',
             'Academic Standing',
+            'Prior Exceptions',
             'Lifecycle Status',
             'Financial Hold Note',
             'LRN',
@@ -123,9 +129,17 @@ final class OngoingStudentSpreadsheetImportExportTest extends TestCase
             'Phone',
         ], $studentHeaders);
 
+        // Irregular sample row demonstrates Prior Exceptions syntax cleanly.
+        $this->assertCount(2, $studentDataRows);
+        $this->assertSame('Irregular', $studentDataRows[1][5]);
+        $this->assertSame('IT-101:5.00; MATH-101:INC', $studentDataRows[1][6]);
+
         $joinedRef = implode("\n", $referenceContents);
         $this->assertStringContainsString($fixtures['program']->code, $joinedRef);
         $this->assertStringContainsString($fixtures['curriculum']->version_code, $joinedRef);
+        $this->assertStringContainsString('CODE:5.00', $joinedRef);
+        $this->assertStringContainsString('CODE:INC', $joinedRef);
+        $this->assertStringContainsString('CODE:NOT_TAKEN', $joinedRef);
 
         $parser = app(OngoingStudentSpreadsheetParser::class);
         $inspected = $parser->inspectWorkbook($xlsxPath, 'xlsx');
@@ -670,6 +684,237 @@ final class OngoingStudentSpreadsheetImportExportTest extends TestCase
             'source_school' => 'External Polytechnic',
             'state' => PriorAcademicCredit::StateActive,
         ]);
+    }
+
+    public function test_prior_exceptions_survive_real_xlsx_and_csv_upload_parse_preview_inline_fix_and_year2_ay_commit(): void
+    {
+        Notification::fake();
+
+        $this->staff(User::StaffRoleRegistrar);
+        $fixtures = $this->createProgramCurriculumFixture();
+
+        // Add Year 2 1st Sem subject so Year 2+ AY derivation (Entry AY + 1) is tested end-to-end.
+        $courseY2 = Course::factory()->create(['code' => 'IMPIT 201']);
+        $specY2 = CourseSpecification::factory()->for($courseY2)->create([
+            'title' => 'Data Structures & Algorithms',
+            'credit_units' => 3,
+            'state' => CourseSpecification::StateActive,
+        ]);
+        CurriculumEntry::factory()->for($fixtures['curriculum'])->for($specY2, 'courseSpecification')->create([
+            'year_level' => '2',
+            'term_type' => Term::TypeFirstSemester,
+            'term_label' => 'First Semester',
+            'sequence' => 1,
+        ]);
+
+        $rosterRows = [
+            ['Student Number*', 'First Name*', 'Last Name*', 'Email*', 'Academic Standing', 'Prior Exceptions'],
+            ['SIA-2023-8501', 'Lara', 'Santos', 'lara.8501@example.test', 'Regular', ''],
+            ['SIA-2023-8502', 'Marco', 'Reyes', 'marco.8502@example.test', 'Irregular', 'IMPGE 1:5.00; IMPIT 201:INC'],
+            ['SIA-2023-8503', 'Tessa', 'Lim', 'tessa.8503@example.test', 'Irregular', 'BADSUBJ-999:5.00'],
+        ];
+
+        $xlsxPath = $this->createSyntheticRosterWorkbook($rosterRows);
+        $csvPath = $this->createSyntheticRosterCsv($rosterRows);
+
+        // Parser must extract FieldPriorExceptions from both .xlsx and .csv!
+        $parser = app(OngoingStudentSpreadsheetParser::class);
+        $parsedXlsx = $parser->parseStudentRows($xlsxPath, 0, [], 'xlsx');
+        $parsedCsv = $parser->parseStudentRows($csvPath, 0, [], 'csv');
+
+        $this->assertSame('IMPGE 1:5.00; IMPIT 201:INC', $parsedXlsx[1][OngoingStudentSpreadsheetParser::FieldPriorExceptions]);
+        $this->assertSame('IMPGE 1:5.00; IMPIT 201:INC', $parsedCsv[1][OngoingStudentSpreadsheetParser::FieldPriorExceptions]);
+
+        $upload = UploadedFile::fake()->createWithContent(
+            'irregular-exceptions-roster.xlsx',
+            (string) file_get_contents($xlsxPath),
+        );
+
+        $component = Livewire::test(ImportOngoingStudentsSpreadsheet::class)
+            ->set('programId', $fixtures['program']->id)
+            ->set('curriculumVersionId', $fixtures['curriculum']->id)
+            ->set('entryAcademicYearId', $fixtures['academicYear']->id)
+            ->set('completedThroughKey', '2|'.Term::TypeFirstSemester)
+            ->set('uploadedFile', $upload)
+            ->assertSet('activeStep', 3)
+            ->assertSet('reviewTab', 'fix_required')
+            ->assertViewHas('summary', fn (array $summary): bool => ($summary['blocked_count'] ?? null) === 1)
+            ->assertSet('rowOverrides.student_row_4.prior_exceptions', 'BADSUBJ-999:5.00')
+            // Fix broken prior exception inline on Fix required card -> becomes Ready!
+            ->set('rowOverrides.student_row_4.prior_exceptions', 'IMPIT 101:DRP')
+            ->assertViewHas('summary', fn (array $summary): bool => ($summary['blocked_count'] ?? null) === 0
+                && ($summary['ready_new'] ?? null) === 3)
+            // Switch to Ready tab and assert parsed exception pills are rendered visibly!
+            ->call('setReviewTab', 'ready')
+            ->assertSee('IMPGE 1: 5.00')
+            ->assertSee('IMPIT 201: INC')
+            ->call('commitImport');
+
+        $importSummary = $component->get('lastImportSummary');
+        $this->assertSame(3, $importSummary['created_students']);
+        $this->assertSame(9, $importSummary['prior_credits_recorded']);
+
+        $lara = StudentProfile::query()->where('student_number', 'SIA-2023-8501')->firstOrFail();
+        $marco = StudentProfile::query()->where('student_number', 'SIA-2023-8502')->firstOrFail();
+        $tessa = StudentProfile::query()->where('student_number', 'SIA-2023-8503')->firstOrFail();
+
+        // Year 1 credits carry AY 2023-2024; Year 2 credits & exceptions carry AY 2024-2025 (Entry AY + 1)!
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $lara->id,
+            'course_specification_id' => $fixtures['spec1']->id,
+            'academic_year_label' => 'AY 2023-2024',
+            'final_grade' => 'CREDIT',
+        ]);
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $lara->id,
+            'course_specification_id' => $specY2->id,
+            'academic_year_label' => 'AY 2024-2025',
+            'final_grade' => 'CREDIT',
+        ]);
+
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $marco->id,
+            'course_specification_id' => $fixtures['spec1']->id,
+            'academic_year_label' => 'AY 2023-2024',
+            'final_grade' => '5.00',
+            'result_status' => PriorAcademicCredit::ResultFailed,
+        ]);
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $marco->id,
+            'course_specification_id' => $specY2->id,
+            'academic_year_label' => 'AY 2024-2025',
+            'final_grade' => 'INC',
+            'result_status' => PriorAcademicCredit::ResultInc,
+        ]);
+
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $tessa->id,
+            'course_specification_id' => $fixtures['spec2']->id,
+            'academic_year_label' => 'AY 2023-2024',
+            'final_grade' => 'DRP',
+            'result_status' => PriorAcademicCredit::ResultDropped,
+        ]);
+        $this->assertDatabaseHas('prior_academic_credits', [
+            'student_profile_id' => $tessa->id,
+            'course_specification_id' => $specY2->id,
+            'academic_year_label' => 'AY 2024-2025',
+            'final_grade' => 'CREDIT',
+        ]);
+
+        // Re-exporting multi-tab workbook and immediately previewing it yields ZERO AY-diff noise!
+        $matrixService = app(CohortGradeMatrixService::class);
+        $workbookPath = $matrixService->exportWorkbook(
+            program: $fixtures['program'],
+            curriculum: $fixtures['curriculum'],
+            periods: [
+                ['year_level' => 1, 'term_type' => Term::TypeFirstSemester],
+                ['year_level' => 1, 'term_type' => Term::TypeSecondSemester],
+                ['year_level' => 2, 'term_type' => Term::TypeFirstSemester],
+            ],
+            entryAcademicYear: $fixtures['academicYear'],
+        );
+        $this->tempPaths[] = $workbookPath;
+
+        $roundTripPreview = $matrixService->previewMatrix(
+            path: $workbookPath,
+            program: $fixtures['program'],
+            curriculum: $fixtures['curriculum'],
+            yearLevel: 2,
+            termType: Term::TypeFirstSemester,
+            extension: 'xlsx',
+            entryAcademicYear: $fixtures['academicYear'],
+        );
+
+        $this->assertSame(0, $roundTripPreview['summary']['error_count']);
+        $this->assertSame(0, $roundTripPreview['summary']['changes_total']);
+        $this->assertSame(9, $roundTripPreview['summary']['unchanged_count']);
+    }
+
+    public function test_roster_preview_search_standing_filters_pagination_and_extraction_caching(): void
+    {
+        Notification::fake();
+
+        $this->staff(User::StaffRoleRegistrar);
+        $fixtures = $this->createProgramCurriculumFixture();
+
+        $rows = [['Student Number', 'First Name', 'Last Name', 'Email', 'Academic Standing']];
+        for ($i = 1; $i <= 26; $i++) {
+            $num = str_pad((string) $i, 4, '0', STR_PAD_LEFT);
+            $rows[] = ["SIA-2023-{$num}", "Regular{$i}", 'Student', "regular{$i}@example.test", 'Regular'];
+        }
+        $rows[] = ['SIA-2023-0027', 'Iris', 'Special', 'iris.special@example.test', 'Irregular'];
+        $rows[] = ['SIA-2023-0028', 'Ian', 'Custom', 'ian.custom@example.test', 'Irregular'];
+        $rows[] = ['SIA-2023-0029', 'Bad', 'EmailRow', 'invalid-email', 'Regular'];
+
+        $csvPath = $this->createSyntheticRosterCsv($rows);
+        $upload = UploadedFile::fake()->createWithContent('paginated-roster.csv', (string) file_get_contents($csvPath));
+
+        $parseCallCount = 0;
+        $realParser = app(OngoingStudentSpreadsheetParser::class);
+        $mockParser = \Mockery::mock(OngoingStudentSpreadsheetParser::class)->makePartial();
+        $mockParser->shouldReceive('parseStudentRows')
+            ->andReturnUsing(function (...$args) use (&$parseCallCount, $realParser): array {
+                $parseCallCount++;
+
+                return $realParser->parseStudentRows(...$args);
+            });
+        app()->instance(OngoingStudentSpreadsheetParser::class, $mockParser);
+
+        $component = Livewire::test(ImportOngoingStudentsSpreadsheet::class)
+            ->set('programId', $fixtures['program']->id)
+            ->set('curriculumVersionId', $fixtures['curriculum']->id)
+            ->set('entryAcademicYearId', $fixtures['academicYear']->id)
+            ->set('completedThroughKey', '1|'.Term::TypeFirstSemester)
+            ->set('uploadedFile', $upload)
+            ->assertSet('activeStep', 3)
+            ->call('setReviewTab', 'all')
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => count($view['items']) === 25
+                && $view['page_state']['total'] === 29
+                && $view['page_state']['lastPage'] === 2)
+            // Page 2 shows the remaining 4 rows cleanly.
+            ->call('setRosterPage', 2)
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => count($view['items']) === 4
+                && $view['page_state']['page'] === 2)
+            // Irregulars filter shows both Irregulars with 1 page.
+            ->call('setRosterFilter', 'irregulars')
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => $view['filtered_count'] === 2
+                && $view['page_state']['page'] === 1)
+            ->assertSee('Iris Special')
+            ->assertSee('Ian Custom')
+            // Warnings chip catches Irregulars lacking Prior Exceptions when Quick-Credit is set.
+            ->call('setRosterFilter', 'warnings')
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => $view['filtered_count'] === 2)
+            // Search filters cleanly and resets to page 1.
+            ->call('setRosterFilter', 'all')
+            ->set('rosterSearch', 'iris.special')
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => $view['filtered_count'] === 1)
+            ->assertSee('SIA-2023-0027')
+            // Clear filters restores full paginated view.
+            ->call('resetRosterFilters')
+            ->assertViewHas('rosterPreviewView', fn (array $view): bool => $view['page_state']['total'] === 29);
+
+        $this->assertNotNull($component);
+        $this->assertSame(1, $parseCallCount);
+    }
+
+    /**
+     * @param  list<list<float|int|string>>  $studentRows
+     */
+    private function createSyntheticRosterCsv(array $studentRows): string
+    {
+        $dir = storage_path('app/private/exports');
+        File::ensureDirectoryExists($dir);
+        $path = $dir.DIRECTORY_SEPARATOR.'test-cohort-roster-'.uniqid('', true).'.csv';
+        $this->tempPaths[] = $path;
+
+        $handle = fopen($path, 'wb');
+        $this->assertNotFalse($handle);
+        foreach ($studentRows as $row) {
+            fputcsv($handle, $row);
+        }
+        fclose($handle);
+
+        return $path;
     }
 
     /**

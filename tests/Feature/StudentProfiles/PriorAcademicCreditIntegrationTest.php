@@ -183,10 +183,11 @@ final class PriorAcademicCreditIntegrationTest extends TestCase
         $this->assertTrue($satisfiedCourseIds->contains($fixtures['courseCredit']->id));
         $this->assertFalse($satisfiedCourseIds->contains($fixtures['courseTarget']->id));
 
-        // 3. CurriculumEvaluation counts active prior credits and leaves revoked target remaining.
+        // 3. CurriculumEvaluation counts active prior credits and leaves revoked future target remaining (0 actual deficiencies).
         $evaluation = app(CurriculumEvaluation::class)->forStudent($profile);
         $this->assertSame('11.00', $evaluation['completed_units']); // 3 + 3 + 3 + 2
-        $this->assertSame(1, $evaluation['deficiency_count']);
+        $this->assertSame(0, $evaluation['deficiency_count']);
+        $this->assertSame(1, $evaluation['checklist_totals']['remaining']);
         $this->assertSame(4, collect($evaluation['required'])->where('status', 'Completed')->count());
 
         // 4. AcademicProgressionService & GraduationEligibilitySnapshotService include active prior credits.

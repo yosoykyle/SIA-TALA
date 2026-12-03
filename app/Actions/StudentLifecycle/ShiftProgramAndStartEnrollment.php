@@ -5,6 +5,7 @@ namespace App\Actions\StudentLifecycle;
 use App\Actions\Academics\AcademicEnrollmentEffect;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Actions\Enrollment\RegistrationWindowApplicability;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
@@ -12,6 +13,7 @@ use App\Models\AcademicDecision;
 use App\Models\Enrollment;
 use App\Models\GradeRosterRow;
 use App\Models\Hold;
+use App\Models\Program;
 use App\Models\ProgramShiftCreditEntry;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
@@ -32,6 +34,7 @@ class ShiftProgramAndStartEnrollment
         private readonly AcademicEnrollmentEffect $academicEffect,
         private readonly CalendarPhaseGateService $calendar,
         private readonly RegistrationWindowApplicability $windowApplicability,
+        private readonly EnrollmentStartReadinessQuery $startReadiness,
     ) {}
 
     /**
@@ -45,6 +48,7 @@ class ShiftProgramAndStartEnrollment
         array $data,
         User $actor,
         bool $applyAndEnroll = true,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): array {
         $this->authorizeRegistrar($actor);
 
@@ -62,7 +66,7 @@ class ShiftProgramAndStartEnrollment
             StudentProfile::query()->findOrFail($studentProfileId);
         }
 
-        return DB::transaction(function () use ($shiftData, $actor, $applyAndEnroll, $studentProfileId, $termId, $studentUserId): array {
+        return DB::transaction(function () use ($shiftData, $actor, $applyAndEnroll, $allowUnreadyFeeOrTimetableOverride, $studentProfileId, $termId, $studentUserId): array {
             // Canonical lock order: User -> Term -> StudentProfile -> Enrollment -> StudentLifecycleChange -> GradeRosterRow
             User::query()->whereKey((int) $studentUserId)->lockForUpdate()->firstOrFail();
             $term = Term::query()->whereKey($termId)->lockForUpdate()->firstOrFail();
@@ -87,7 +91,17 @@ class ShiftProgramAndStartEnrollment
                 ];
             }
 
-            $this->assertEnrollmentStartPreconditions($student, $term, $existingEnrollments);
+            $targetProgram = filled($shiftData['target_program_id'] ?? null)
+                ? Program::query()->find((int) $shiftData['target_program_id'])
+                : null;
+
+            $this->assertEnrollmentStartPreconditions(
+                $student,
+                $term,
+                $existingEnrollments,
+                $targetProgram,
+                $allowUnreadyFeeOrTimetableOverride,
+            );
 
             $change = $this->lifecycle->record($shiftData, $actor, suppressNotification: true);
             $applied = $change->state === StudentLifecycleChange::StateApplied
@@ -101,6 +115,8 @@ class ShiftProgramAndStartEnrollment
                 $term,
                 $actor,
                 'RegistrarAssisted',
+                null,
+                $allowUnreadyFeeOrTimetableOverride,
             );
 
             return [
@@ -120,6 +136,7 @@ class ShiftProgramAndStartEnrollment
     public function applyExistingAndEnroll(
         StudentLifecycleChange $change,
         User $actor,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): array {
         $this->authorizeRegistrar($actor);
 
@@ -132,7 +149,7 @@ class ShiftProgramAndStartEnrollment
             StudentProfile::query()->findOrFail($snapshot->student_profile_id);
         }
 
-        return DB::transaction(function () use ($snapshot, $studentUserId, $actor): array {
+        return DB::transaction(function () use ($snapshot, $studentUserId, $actor, $allowUnreadyFeeOrTimetableOverride): array {
             // Canonical lock order: User -> Term -> StudentProfile -> Enrollment -> StudentLifecycleChange -> GradeRosterRow
             User::query()->whereKey((int) $studentUserId)->lockForUpdate()->firstOrFail();
             $term = Term::query()->whereKey($snapshot->term_id)->lockForUpdate()->firstOrFail();
@@ -154,7 +171,17 @@ class ShiftProgramAndStartEnrollment
                 ->all();
             $this->lockShiftSourceRows($student, $creditRows);
 
-            $this->assertEnrollmentStartPreconditions($student, $term, $existingEnrollments);
+            $targetProgram = $lockedChange->target_program_id !== null
+                ? Program::query()->find((int) $lockedChange->target_program_id)
+                : null;
+
+            $this->assertEnrollmentStartPreconditions(
+                $student,
+                $term,
+                $existingEnrollments,
+                $targetProgram,
+                $allowUnreadyFeeOrTimetableOverride,
+            );
 
             $applied = $this->lifecycle->applyProgramShift($lockedChange, $actor);
 
@@ -165,6 +192,8 @@ class ShiftProgramAndStartEnrollment
                 $term,
                 $actor,
                 'RegistrarAssisted',
+                null,
+                $allowUnreadyFeeOrTimetableOverride,
             );
 
             return [
@@ -182,6 +211,8 @@ class ShiftProgramAndStartEnrollment
         StudentProfile $student,
         Term $term,
         Collection $existingEnrollments,
+        ?Program $targetProgram = null,
+        bool $allowUnreadyFeeOrTimetableOverride = false,
     ): void {
         if ($student->blocksEnrollmentByLifecycle()) {
             throw new StudentLifecycleRuleViolation('The Student lifecycle does not allow registration.');
@@ -225,6 +256,18 @@ class ShiftProgramAndStartEnrollment
         if (in_array($effect['effect'], [AcademicDecision::EffectBlocked, AcademicDecision::EffectPendingDecision], true)) {
             throw ValidationException::withMessages([
                 'academic_effect' => $effect['reason'],
+            ]);
+        }
+
+        $readiness = $this->startReadiness->evaluate(
+            $term,
+            $targetProgram ?? $student->loadMissing('program')->program,
+            checkEnrollmentWindow: false,
+        );
+
+        if (! $readiness['ready'] && ! $allowUnreadyFeeOrTimetableOverride) {
+            throw ValidationException::withMessages([
+                'readiness' => $readiness['registrar_message'] ?? 'Enrollment cannot start yet for this program and term.',
             ]);
         }
     }

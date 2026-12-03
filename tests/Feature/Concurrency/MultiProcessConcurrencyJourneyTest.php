@@ -11,7 +11,6 @@ use App\Actions\Completion\RecordTranscriptRequest;
 use App\Actions\Completion\TranscriptLifecycleProjection;
 use App\Actions\Completion\VoidTranscript;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Grades\AmendIncDeadline;
 use App\Actions\Grades\ManageTeachingAssignment;
 use App\Actions\Grades\PostAndReleaseGradeRoster;
@@ -48,6 +47,7 @@ use App\Models\ProgramShiftCreditEntry;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
+use App\Models\RegistrationCaseEvent;
 use App\Models\Room;
 use App\Models\Section;
 use App\Models\StudentLifecycleChange;
@@ -62,6 +62,7 @@ use App\Models\TranscriptRequest;
 use App\Models\TranscriptSnapshot;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Permission\Models\Role;
@@ -264,9 +265,59 @@ class MultiProcessConcurrencyJourneyTest extends TestCase
         $this->registerCleanup(fn () => $section->forceDelete());
 
         $app1 = $this->createReadyApplicant($term, $program);
-        $case1 = app(StartRegistrationCase::class)->forReadyApplicant($app1, $term, $app1->user);
+        $case1 = Enrollment::query()->create([
+            'credential_user_id' => $app1->user_id,
+            'admission_application_id' => $app1->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionStandardCurriculum,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $app1->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case1->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $app1->user_id,
+            'recorded_at' => now(),
+        ]);
+        $case1->refresh();
         $app2 = $this->createReadyApplicant($term, $program);
-        $case2 = app(StartRegistrationCase::class)->forReadyApplicant($app2, $term, $app2->user);
+        $case2 = Enrollment::query()->create([
+            'credential_user_id' => $app2->user_id,
+            'admission_application_id' => $app2->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionStandardCurriculum,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $app2->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case2->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $app2->user_id,
+            'recorded_at' => now(),
+        ]);
+        $case2->refresh();
 
         $timetable = PublishedTimetableVersion::factory()->create([
             'term_id' => $term->id,

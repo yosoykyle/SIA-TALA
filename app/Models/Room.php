@@ -56,8 +56,33 @@ class Room extends Model
             self::TypeLaboratory => 'Laboratory',
             self::TypeComputerLaboratory => 'Computer Laboratory',
             self::TypeSpecialRoom => 'Special Room',
-            self::TypeOnlineNoPhysicalRoom => 'Online / No Physical Room Required',
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function formTypeOptions(?self $record = null): array
+    {
+        $options = self::typeOptions();
+
+        if ($record instanceof self && filled($record->room_type) && ! array_key_exists($record->room_type, $options)) {
+            $options[$record->room_type] = self::typeLabel($record->room_type);
+        }
+
+        return $options;
+    }
+
+    public static function typeLabel(?string $roomType): string
+    {
+        if (blank($roomType)) {
+            return '-';
+        }
+
+        return match ($roomType) {
+            self::TypeOnlineNoPhysicalRoom => 'Online / No Physical Room Required (legacy)',
+            default => self::typeOptions()[$roomType] ?? str($roomType)->headline()->toString(),
+        };
     }
 
     /**
@@ -86,7 +111,7 @@ class Room extends Model
         return collect([
             $this->code,
             $this->name,
-            self::typeOptions()[$this->room_type] ?? $this->room_type,
+            self::typeLabel($this->room_type),
             $this->building,
             "{$this->capacity} seats",
         ])->filter()->implode(' | ');

@@ -552,9 +552,7 @@ class SwarmAuditGapsRegressionTest extends TestCase
                 'room_type' => Room::TypeLaboratory,
                 'capacity' => 40,
                 'is_active' => true,
-                'features' => [
-                    ['feature_key' => 'AIR_CONDITIONED'],
-                ],
+                'features' => ['AIR_CONDITIONED'],
                 'notes' => 'Updated via modal',
             ])
             ->assertHasNoTableActionErrors();

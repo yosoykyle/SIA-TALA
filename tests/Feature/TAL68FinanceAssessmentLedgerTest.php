@@ -826,7 +826,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
             ->assertDontSee('TermPayment');
     }
 
-    public function test_fee_plan_term_options_disambiguate_academic_year_and_exclude_unlinked_draft_terms(): void
+    public function test_fee_plan_term_options_disambiguate_academic_year_and_include_draft_terms(): void
     {
         $accounting = $this->staff(User::StaffRoleAccounting);
         $yearA = AcademicYear::factory()->create(['label' => 'AY 2026-2027']);
@@ -864,8 +864,8 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $formOptions = FeePlanForm::termOptions();
         $this->assertSame('AY 2026-2027 · 1st Semester', $formOptions[$activeTerm->id] ?? null);
         $this->assertSame('AY 2027-2028 · 1st Semester', $formOptions[$closedTerm->id] ?? null);
-        $this->assertArrayNotHasKey($unlinkedDraftTerm->id, $formOptions);
-        $this->assertArrayNotHasKey($linkedDraftTerm->id, $formOptions);
+        $this->assertSame('AY 2027-2028 · Draft-Only Term', $formOptions[$unlinkedDraftTerm->id] ?? null);
+        $this->assertSame('AY 2026-2027 · Historical Draft Term', $formOptions[$linkedDraftTerm->id] ?? null);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $page = Livewire::actingAs($accounting)->test(ListFeePlans::class);
@@ -874,10 +874,10 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertSame('AY 2026-2027 · 1st Semester', $tableTermOptions[$activeTerm->id] ?? null);
         $this->assertSame('AY 2027-2028 · 1st Semester', $tableTermOptions[$closedTerm->id] ?? null);
         $this->assertSame('AY 2026-2027 · Historical Draft Term', $tableTermOptions[$linkedDraftTerm->id] ?? null);
-        $this->assertArrayNotHasKey($unlinkedDraftTerm->id, $tableTermOptions);
+        $this->assertSame('AY 2027-2028 · Draft-Only Term', $tableTermOptions[$unlinkedDraftTerm->id] ?? null);
     }
 
-    public function test_fee_plans_term_gate_ignores_unactivated_draft_terms_without_plans(): void
+    public function test_fee_plans_term_switcher_includes_draft_terms_without_enabling_blocking_gate(): void
     {
         $accounting = $this->staff(User::StaffRoleAccounting);
         Term::factory()->create(['state' => Term::StateActive]);
@@ -886,7 +886,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $page = Livewire::actingAs($accounting)->test(ListFeePlans::class);
 
-        $this->assertFalse($page->instance()->hasMultipleTerms());
+        $this->assertTrue($page->instance()->hasMultipleTerms());
         $this->assertFalse($page->instance()->feePlanGateActive());
     }
 

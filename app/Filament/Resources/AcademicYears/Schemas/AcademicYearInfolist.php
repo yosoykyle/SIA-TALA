@@ -13,7 +13,7 @@ class AcademicYearInfolist
         return $schema->components([
             Section::make('Academic Year')
                 ->schema([
-                    TextEntry::make('label')->label('Academic Year'),
+                    TextEntry::make('label')->label('School year label'),
                     TextEntry::make('state')
                         ->badge()
                         ->formatStateUsing(fn (?string $state, $record): string => $record->statusLabel())

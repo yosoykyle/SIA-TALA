@@ -14,6 +14,8 @@ use App\Actions\Admissions\ResolveAdmissionIdentity;
 use App\Actions\Admissions\ReviewPreliminaryEvidence;
 use App\Actions\Admissions\SendAdmissionProcessRemark;
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
+use App\Actions\Enrollment\RegistrationSelectionBasisResolver;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
@@ -69,6 +71,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 
@@ -231,7 +234,9 @@ class ViewAdmissionApplication extends ViewRecord
                     ->label(fn (): string => $this->application()->enrollmentClearances()->whereDoesntHave('successor')->exists() ? 'Update enrollment clearance' : 'Check enrollment papers')
                     ->modalHeading(fn (): string => $this->application()->enrollmentClearances()->whereDoesntHave('successor')->exists() ? 'Update enrollment clearance' : 'Enrollment clearance')
                     // Clearing starts the enrollment in the same step whenever the term allows it (#99 Scope 10).
-                    ->modalSubmitActionLabel(fn (): string => $this->canStartEnrollment(requireReady: false) ? 'Record clearance and start enrollment' : 'Record clearance')
+                    ->modalSubmitActionLabel(fn (): string => $this->canStartEnrollment(requireReady: false) && ! $this->applicantStartContext()['blocked']
+                        ? 'Record clearance and start enrollment'
+                        : 'Record clearance')
                     ->modalSubmitAction(fn (Action $action): Action => $action->color('success'))
                     ->modalWidth(Width::TwoExtraLarge)
                     ->icon('heroicon-o-check-badge')
@@ -241,23 +246,46 @@ class ViewAdmissionApplication extends ViewRecord
 
                         return $prefix.'Tick each original paper received in person. Ticked papers are tagged Passed; unticked papers are tagged To be followed, and clearance can still be recorded.';
                     })
-                    ->schema(fn (): array => [
-                        Hidden::make('expected_current_clearance_id')
-                            ->default(fn () => $this->application()->enrollmentClearances()->whereDoesntHave('successor')->value('id')),
-                        Hidden::make('expected_decision_id')
-                            ->default(fn () => $this->application()->decisions()->whereDoesntHave('successor')->value('id')),
-                        Hidden::make('expected_submission_version_id')
-                            ->default(fn () => $this->application()->current_submission_version_id),
-                        ...$this->paperChecklistFields(),
-                        Checkbox::make('external_checks_confirmed')
-                            ->label('I confirm the required external enrollment checks are complete.')
-                            ->visible(fn (): bool => $this->clearanceChecklist() === []),
-                        Textarea::make('reason')
-                            ->label('Reason for replacing the previous clearance')
-                            ->visible(fn (Get $get): bool => filled($get('expected_current_clearance_id')))
-                            ->required(fn (Get $get): bool => filled($get('expected_current_clearance_id')))
-                            ->maxLength(1500),
-                    ])
+                    ->schema(function (): array {
+                        $startContext = $this->canStartEnrollment(requireReady: false) ? $this->applicantStartContext() : null;
+                        $readinessFields = [];
+
+                        if ($startContext !== null && ($startContext['blocked'] || $startContext['needs_override']) && filled($startContext['message'])) {
+                            $readinessFields[] = Placeholder::make('clearance_start_readiness_notice')
+                                ->hiddenLabel()
+                                ->content(new HtmlString(
+                                    '<div class="tala-warning-banner" role="status"><p>'
+                                    .e((string) $startContext['message'])
+                                    .($startContext['blocked'] ? ' Clearance will still be recorded; enrollment can start once setup is complete.' : '')
+                                    .'</p></div>'
+                                ));
+
+                            if ($startContext['needs_override']) {
+                                $readinessFields[] = Checkbox::make('confirm_unready_override')
+                                    ->label('Also start enrollment now while Fee Plan or official timetable is pending')
+                                    ->helperText('Leave unchecked to record clearance only and start enrollment later.');
+                            }
+                        }
+
+                        return [
+                            Hidden::make('expected_current_clearance_id')
+                                ->default(fn () => $this->application()->enrollmentClearances()->whereDoesntHave('successor')->value('id')),
+                            Hidden::make('expected_decision_id')
+                                ->default(fn () => $this->application()->decisions()->whereDoesntHave('successor')->value('id')),
+                            Hidden::make('expected_submission_version_id')
+                                ->default(fn () => $this->application()->current_submission_version_id),
+                            ...$this->paperChecklistFields(),
+                            Checkbox::make('external_checks_confirmed')
+                                ->label('I confirm the required external enrollment checks are complete.')
+                                ->visible(fn (): bool => $this->clearanceChecklist() === []),
+                            Textarea::make('reason')
+                                ->label('Reason for replacing the previous clearance')
+                                ->visible(fn (Get $get): bool => filled($get('expected_current_clearance_id')))
+                                ->required(fn (Get $get): bool => filled($get('expected_current_clearance_id')))
+                                ->maxLength(1500),
+                            ...$readinessFields,
+                        ];
+                    })
                     // Gone once the papers are cleared; an Action needed clearance can still be updated (#99 Scope 10).
                     ->visible(fn (): bool => $this->canReview()
                         && $this->application()->application_state === AdmissionApplication::StateAdmitted
@@ -265,6 +293,8 @@ class ViewAdmissionApplication extends ViewRecord
                         && ! $this->readinessIsCleared())
                     ->action(function (array $data, Action $action): void {
                         $startEnrollment = $this->canStartEnrollment(requireReady: false);
+                        $startContext = $startEnrollment ? $this->applicantStartContext() : null;
+                        $allowOverride = (bool) ($data['confirm_unready_override'] ?? false);
 
                         $this->runAction(
                             fn (User $actor) => $this->recordClearanceWithChecklist($actor, $data),
@@ -272,9 +302,12 @@ class ViewAdmissionApplication extends ViewRecord
                             $action,
                         );
 
-                        if ($startEnrollment) {
+                        if ($startEnrollment && $startContext !== null && ! $startContext['blocked'] && (! $startContext['needs_override'] || $allowOverride)) {
                             $this->deadlineStatusCache = null;
-                            $this->startEnrollmentAndOpen(afterClearance: true);
+                            $this->startEnrollmentAndOpen(
+                                afterClearance: true,
+                                allowUnreadyFeeOrTimetableOverride: $allowOverride,
+                            );
                         }
                     }),
                 // #103 Scope 7: after clearance, papers still To be followed can be ticked as Passed.
@@ -304,8 +337,31 @@ class ViewAdmissionApplication extends ViewRecord
                     ->modalHeading('Start enrollment at the Registrar desk')
                     ->modalDescription(fn (): string => 'Start enrollment for '.$this->application()->first_name.' '.$this->application()->last_name.' ('.($this->application()->term?->label ?? 'admitted term').'). You will review proposed subjects next before Accounting assesses fees.')
                     ->modalSubmitActionLabel('Start enrollment')
-                    ->visible(fn (): bool => $this->canStartEnrollment())
-                    ->action(fn (): mixed => $this->startEnrollmentAndOpen()),
+                    ->schema(function (): array {
+                        $ctx = $this->applicantStartContext();
+                        if (! $ctx['needs_override']) {
+                            return [];
+                        }
+
+                        return [
+                            Placeholder::make('unready_warning')
+                                ->hiddenLabel()
+                                ->content(new HtmlString(
+                                    '<div class="tala-warning-banner" role="status"><p>'
+                                    .e((string) $ctx['message'])
+                                    .'</p></div>'
+                                )),
+                            Checkbox::make('confirm_unready_override')
+                                ->label('Proceed while Fee Plan or official timetable is pending')
+                                ->helperText('Accounting will enter an individual assessment and subjects will be advised manually.')
+                                ->accepted()
+                                ->required(),
+                        ];
+                    })
+                    ->visible(fn (): bool => $this->canStartEnrollment() && ! $this->applicantStartContext()['blocked'])
+                    ->action(fn (array $data): mixed => $this->startEnrollmentAndOpen(
+                        allowUnreadyFeeOrTimetableOverride: (bool) ($data['confirm_unready_override'] ?? false),
+                    )),
                 Action::make('openEnrollment')
                     ->label('Open enrollment')
                     ->icon('heroicon-o-arrow-top-right-on-square')
@@ -1290,18 +1346,22 @@ class ViewAdmissionApplication extends ViewRecord
                     : 'Check the papers passed on-site against the requirement list.')
                     .($clearance?->result === RegistrarEnrollmentClearance::ResultCleared && $this->followedPapers() !== [] ? ' · To be followed: '.implode(', ', $this->followedPapers()) : '')
                     .($projection['ready'] && $enrollment === null && ! $this->canStartEnrollment() ? ' · Enrollment can start once the enrollment period for this term is open.' : ''),
-                'blocker' => $clearance?->result === RegistrarEnrollmentClearance::ResultActionNeeded && filled($clearance->safe_instruction)
-                    ? 'Applicant was told: '.$clearance->safe_instruction
-                    : null,
+                'blocker' => match (true) {
+                    $clearance?->result === RegistrarEnrollmentClearance::ResultActionNeeded && filled($clearance->safe_instruction) => 'Applicant was told: '.$clearance->safe_instruction,
+                    $projection['ready'] && $enrollment === null && ($this->applicantStartContext()['blocked'] || $this->applicantStartContext()['needs_override']) => $this->applicantStartContext()['message'],
+                    default => null,
+                },
                 'action' => $projection['clearance_result'] === RegistrarEnrollmentClearance::ResultCleared ? null : 'recordEnrollmentClearance',
                 'button' => $projection['clearance_result'] === RegistrarEnrollmentClearance::ResultCleared ? null : 'Check papers',
                 // Once cleared, enrollment can start even while papers are To be followed (#103): both actions sit on this step.
-                'choices' => $projection['clearance_result'] === RegistrarEnrollmentClearance::ResultCleared ? [
+                'choices' => $projection['clearance_result'] === RegistrarEnrollmentClearance::ResultCleared ? array_values(array_filter([
                     $enrollment === null
-                        ? ['action' => 'startEnrollment', 'label' => 'Start enrollment', 'color' => 'primary', 'icon' => 'heroicon-m-user-plus']
+                        ? (! $this->applicantStartContext()['blocked']
+                            ? ['action' => 'startEnrollment', 'label' => 'Start enrollment', 'color' => 'primary', 'icon' => 'heroicon-m-user-plus']
+                            : null)
                         : ['action' => 'openEnrollment', 'label' => 'Open enrollment', 'color' => 'gray', 'icon' => 'heroicon-m-arrow-top-right-on-square'],
                     ['action' => 'updateFollowedPapers', 'label' => 'Update papers', 'color' => 'gray', 'icon' => 'heroicon-m-clipboard-document-check'],
-                ] : [],
+                ])) : [],
                 'persistent_action' => $projection['clearance_result'] === RegistrarEnrollmentClearance::ResultCleared,
             ],
             [
@@ -1510,7 +1570,46 @@ class ViewAdmissionApplication extends ViewRecord
             ->first();
     }
 
-    private function startEnrollmentAndOpen(bool $afterClearance = false): void
+    /**
+     * @return array{ready: bool, blocked: bool, needs_override: bool, message: ?string}
+     */
+    private function applicantStartContext(): array
+    {
+        $application = $this->application();
+        $term = $application->term;
+
+        if (! $term instanceof Term) {
+            return ['ready' => false, 'blocked' => true, 'needs_override' => false, 'message' => 'This application has no admitted term.'];
+        }
+
+        $readiness = app(EnrollmentStartReadinessQuery::class)->evaluate($term, $application->program);
+        if ($readiness['ready']) {
+            return ['ready' => true, 'blocked' => false, 'needs_override' => false, 'message' => null];
+        }
+
+        if ($readiness['blocked_code'] === 'window_closed') {
+            return ['ready' => false, 'blocked' => false, 'needs_override' => false, 'message' => null];
+        }
+
+        $selectionBasis = app(RegistrationSelectionBasisResolver::class)->forApplicant($application);
+        if ($selectionBasis === Enrollment::SelectionStandardCurriculum) {
+            return [
+                'ready' => false,
+                'blocked' => true,
+                'needs_override' => false,
+                'message' => $readiness['registrar_message'],
+            ];
+        }
+
+        return [
+            'ready' => false,
+            'blocked' => false,
+            'needs_override' => true,
+            'message' => $readiness['registrar_message'].' Because this applicant is Individually Advised, confirm below to proceed with manual advising and individual Accounting assessment.',
+        ];
+    }
+
+    private function startEnrollmentAndOpen(bool $afterClearance = false, bool $allowUnreadyFeeOrTimetableOverride = false): void
     {
         $actor = auth()->user();
         abort_unless($actor instanceof User, 403);
@@ -1523,7 +1622,14 @@ class ViewAdmissionApplication extends ViewRecord
                 throw ValidationException::withMessages(['term' => 'This application has no admitted term.']);
             }
 
-            $enrollment = app(StartRegistrationCase::class)->forReadyApplicant($application, $term, $actor, 'RegistrarAssisted', null);
+            $enrollment = app(StartRegistrationCase::class)->forReadyApplicant(
+                $application,
+                $term,
+                $actor,
+                'RegistrarAssisted',
+                null,
+                $allowUnreadyFeeOrTimetableOverride,
+            );
             Notification::make()
                 ->title('Enrollment started')
                 ->body('Review the proposed subjects with the Applicant, then Accounting assesses the fee and records the payment.')

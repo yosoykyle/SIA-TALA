@@ -2682,7 +2682,7 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 }
 
 @media (hover: hover) {
-    .fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:hover {
+    .fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:not(:has(.fi-checkbox-input:disabled)):hover {
         border-color: var(--tala-edge-strong);
         background: var(--tala-surface-raised);
     }
@@ -2691,6 +2691,17 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 .fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:has(.fi-checkbox-input:checked) {
     border-color: var(--tala-selected-edge);
     background: var(--tala-brand-tint);
+}
+
+.fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:has(.fi-checkbox-input:disabled) {
+    cursor: not-allowed;
+    border-color: var(--tala-edge);
+    background: color-mix(in srgb, var(--tala-surface-sunken) 65%, var(--tala-surface));
+    opacity: 0.72;
+}
+
+.fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:has(.fi-checkbox-input:disabled) .fi-fo-checkbox-list-option-label {
+    color: var(--tala-muted);
 }
 
 .fi-body :is(.tala-card-picker, .tala-catalog-subject-picker) .fi-fo-checkbox-list-option:has(.fi-checkbox-input:focus-visible) {
@@ -3913,5 +3924,80 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     :is(.fi-panel-applicant, .fi-panel-student) .servitech-empty-state__footer,
     :is(.fi-panel-applicant, .fi-panel-student) .fi-modal-footer-actions > form {
         inline-size: 100%;
+    }
+}
+
+/* System-wide live character counters for textareas and explicit [data-tala-char-limit] controls. */
+.fi-fo-field-label-ctn:has(> .tala-char-counter) {
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .75rem;
+}
+
+.tala-char-counter-sr {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+
+.tala-char-counter-row {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    margin-block-start: .375rem;
+}
+
+.tala-char-counter {
+    display: inline-flex;
+    align-items: center;
+    gap: .25rem;
+    margin-inline-start: auto;
+    font-size: .75rem;
+    line-height: 1.25;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--tala-muted, #52525c);
+    white-space: nowrap;
+    border-radius: 9999px;
+    border: 1px solid transparent;
+    padding: 0;
+}
+
+.tala-char-counter--below {
+    margin-inline-start: 0;
+}
+
+.tala-char-counter[data-tala-counter-state='warning'] {
+    padding: .0625rem .5rem;
+    font-weight: 600;
+    color: var(--tala-status-warning-fg, #92400e);
+    background-color: var(--tala-status-warning-bg, #fef3c7);
+    border-color: var(--tala-status-warning-border, rgb(217 119 6 / 35%));
+}
+
+.tala-char-counter[data-tala-counter-state='danger'] {
+    padding: .0625rem .5rem;
+    font-weight: 600;
+    color: var(--tala-status-danger-fg, #7f1d1d);
+    background-color: var(--tala-status-danger-bg, #fee2e2);
+    border-color: var(--tala-status-danger-border, rgb(185 28 28 / 38%));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tala-char-counter {
+        transition: color 120ms ease-out, background-color 120ms ease-out, border-color 120ms ease-out;
+    }
+}
+
+@media (forced-colors: active) {
+    .tala-char-counter[data-tala-counter-state='warning'],
+    .tala-char-counter[data-tala-counter-state='danger'] {
+        border-color: CanvasText;
     }
 }

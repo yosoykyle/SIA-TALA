@@ -924,6 +924,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->stickyModalFooter()
             ->modalSubmitActionLabel('Add room')
             ->createAnother(false)
+            ->databaseTransaction()
             ->schema(fn (Schema $schema): Schema => RoomForm::configure($schema))
             ->authorize(fn (): bool => ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->isTermClosed()
@@ -2173,7 +2174,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         Room::TypeLaboratory => 'warning',
                         default => 'gray',
                     })
-                    ->formatStateUsing(fn (string $state): string => Room::typeOptions()[$state] ?? $state)
+                    ->formatStateUsing(fn (?string $state): string => Room::typeLabel($state))
                     ->sortable(),
                 TextColumn::make('capacity')
                     ->label('Capacity')
@@ -2299,11 +2300,12 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     ->size('sm')
                     ->extraAttributes(['class' => 'whitespace-nowrap'])
                     ->modalHeading(fn (Room $record): string => 'Edit '.$record->code.' · '.$record->name)
-                    ->modalDescription('Shared across all terms · Updates this room in the shared campus catalog.')
+                    ->modalDescription(fn (): string => 'Shared across all terms · Updates this room in the shared campus catalog.'.(SchoolResources::activeDraftTimetableExists() ? ' Changing this will mark active draft timetables outdated.' : ''))
                     ->modalWidth(Width::TwoExtraLarge)
                     ->stickyModalHeader()
                     ->stickyModalFooter()
                     ->modalSubmitActionLabel('Save room')
+                    ->databaseTransaction()
                     ->schema(fn (Schema $schema): Schema => RoomForm::configure($schema))
                     ->visible(fn (Room $record): bool => ! ($this->getViewData()['readOnly'] ?? false)
                         && ! $this->isTermClosed()
@@ -2418,11 +2420,13 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                         ->label('From')
                                         ->timezone((string) config('app.timezone'))
                                         ->seconds(false)
+                                        ->minutesStep(30)
                                         ->required(),
                                     TimePicker::make('ends_at')
                                         ->label('To')
                                         ->timezone((string) config('app.timezone'))
                                         ->seconds(false)
+                                        ->minutesStep(30)
                                         ->after('starts_at')
                                         ->required(),
                                     Toggle::make('is_active')

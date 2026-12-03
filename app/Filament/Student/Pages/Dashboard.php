@@ -379,8 +379,12 @@ class Dashboard extends BaseDashboard
             $cardTitle = 'Your subjects are ready to review';
             $cardDescription = 'Review your proposed subjects and fees, then confirm your load to proceed to payment.';
         } elseif ($case !== null && $case->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised && $case->currentProposalVersion === null) {
-            $statusLabel = 'Advising required';
-            $statusColor = 'warning';
+            $statusLabel = $irregularRequest?->state === IrregularEnrollmentRequest::StateSubmitted
+                ? 'Under Registrar review'
+                : 'Advising required';
+            $statusColor = $irregularRequest?->state === IrregularEnrollmentRequest::StateSubmitted
+                ? 'gray'
+                : 'warning';
             $cardTitle = match ($irregularRequest?->state) {
                 IrregularEnrollmentRequest::StateSubmitted => 'Irregular application submitted',
                 IrregularEnrollmentRequest::StateReturned => 'Irregular application returned for correction',

@@ -541,6 +541,8 @@ html.dark .tala-access-theme-icon--moon { display: none; }
 .tala-context-inset--split dt { font-size:var(--tala-type-caption); color:var(--tala-muted); }
 .tala-context-inset--split dd { margin:0; font-weight:var(--tala-weight-emphasis); color:var(--tala-text); line-height:1.5; overflow-wrap:anywhere; }
 .tala-warning-banner { display:grid; gap:0.5rem; padding:var(--tala-card-pad, 1rem); border:1px solid var(--tala-edge); border-radius:var(--tala-card-radius, 0.75rem); background:var(--tala-surface); box-shadow:var(--tala-material-raised); color:var(--tala-text); font-size:0.875rem; line-height:1.5; }
+.tala-warning-banner.flex { display:flex; gap:0.75rem; }
+.tala-warning-banner > :is(.fi-btn, .fi-link, button, a.fi-btn) { justify-self:start; flex-shrink:0; }
 .tala-warning-banner :is(h2,h3,h4) { margin:0; color:var(--tala-text); font-size:1rem; font-weight:var(--tala-weight-emphasis); line-height:1.35; }
 .tala-warning-banner :is(h2,h3,h4) > .fi-icon { flex:none; color:var(--tala-status-warning-icon); }
 .tala-warning-banner p { margin:0; color:var(--tala-muted); font-size:0.875rem; line-height:1.5; }

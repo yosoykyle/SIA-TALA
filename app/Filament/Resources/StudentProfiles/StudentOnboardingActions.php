@@ -2,12 +2,16 @@
 
 namespace App\Filament\Resources\StudentProfiles;
 
+use App\Actions\StudentProfiles\CohortGradeMatrixService;
 use App\Actions\StudentProfiles\OnboardExistingStudent;
 use App\Actions\StudentProfiles\OngoingStudentSpreadsheetExportService;
 use App\Actions\StudentProfiles\StudentAccountActivation;
+use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Models\AcademicYear;
+use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\PriorAcademicCredit;
 use App\Models\Program;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -19,6 +23,7 @@ use Filament\Actions\ActionGroup;
 use Filament\Actions\BulkAction;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -186,6 +191,7 @@ final class StudentOnboardingActions
                                 ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
                                     $set('prior_curriculum_entry_ids', []);
                                     $set('completed_through_term', null);
+                                    $set('prior_exceptions', []);
 
                                     if (blank($state)) {
                                         $set('curriculum_version_id', null);
@@ -211,6 +217,10 @@ final class StudentOnboardingActions
                                     ->all())
                                 ->live()
                                 ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
+                                    $set('completed_through_term', null);
+                                    $set('prior_curriculum_entry_ids', []);
+                                    $set('prior_exceptions', []);
+
                                     $programId = $get('program_id');
                                     if (blank($programId)) {
                                         return;
@@ -221,8 +231,6 @@ final class StudentOnboardingActions
                                         entryAcademicYearId: filled($state) ? (int) $state : null,
                                     );
                                     $set('curriculum_version_id', $resolvedId);
-                                    $set('completed_through_term', null);
-                                    $set('prior_curriculum_entry_ids', []);
                                 })
                                 ->helperText('Anchors the student to their cohort batch curriculum without requiring a historical Term record.'),
                             Select::make('curriculum_version_id')
@@ -235,15 +243,18 @@ final class StudentOnboardingActions
                                 ->afterStateUpdated(function (Set $set): void {
                                     $set('completed_through_term', null);
                                     $set('prior_curriculum_entry_ids', []);
+                                    $set('prior_exceptions', []);
                                 }),
                             Select::make('completed_through_term')
                                 ->label('Prior Terms Completed (Quick-Credit)')
                                 ->placeholder('None — individual advising')
+                                ->live()
                                 ->disabled(fn (Get $get): bool => blank($get('curriculum_version_id')))
                                 ->options(fn (Get $get): array => self::completedThroughOptions($get('curriculum_version_id')))
-                                ->helperText('Credits all curriculum subjects through the chosen term as CREDIT for Day-1 next-term placement. Leave blank for irregulars or individual advising.'),
+                                ->helperText('Credits all curriculum subjects through the chosen term as CREDIT, excluding any exception subjects listed below (supports both Regular and Irregular students).'),
                             Select::make('academic_standing')
                                 ->label('Academic Standing')
+                                ->live()
                                 ->options([
                                     StudentProfile::StandingRegular => 'Regular',
                                     StudentProfile::StandingIrregular => 'Irregular',
@@ -271,6 +282,126 @@ final class StudentOnboardingActions
                                 ->columnSpanFull()
                                 ->helperText('If provided, creates active Accounting holds blocking both next-term enrollment and official TOR/graduation release.'),
                         ]),
+                        TextInput::make('prior_academic_year_label')
+                            ->label('Prior Academic Year Label (Optional)')
+                            ->placeholder('e.g. AY 2024-2025')
+                            ->maxLength(120)
+                            ->visible(fn (Get $get): bool => blank($get('entry_academic_year_id'))
+                                && (filled($get('completed_through_term'))
+                                    || ! empty($get('prior_curriculum_entry_ids'))
+                                    || ! empty($get('prior_exceptions'))
+                                    || ($get('academic_standing') !== null && $get('academic_standing') !== StudentProfile::StandingRegular)))
+                            ->dehydratedWhenHidden()
+                            ->helperText('Optional fallback when no Entry Academic Year is set. When Entry Academic Year is chosen, each year level automatically derives its own AY.'),
+                        Repeater::make('prior_exceptions')
+                            ->label('Completed-Through Exceptions (Failed / INC / DRP / Not Taken)')
+                            ->defaultItems(0)
+                            ->addActionLabel('Add exception subject')
+                            ->disabled(fn (Get $get): bool => blank($get('curriculum_version_id')))
+                            ->visible(fn (Get $get): bool => filled($get('completed_through_term'))
+                                || ($get('academic_standing') !== null && $get('academic_standing') !== StudentProfile::StandingRegular)
+                                || ! empty($get('prior_exceptions')))
+                            ->dehydratedWhenHidden()
+                            ->schema([
+                                Grid::make(['default' => 1, 'md' => 3])->schema([
+                                    Select::make('curriculum_entry_id')
+                                        ->label('Subject')
+                                        ->required()
+                                        ->searchable()
+                                        ->live()
+                                        ->options(fn (Get $get): array => self::curriculumEntryOptions($get('../../curriculum_version_id')))
+                                        ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
+                                            if (blank($state)) {
+                                                $set('year_level', null);
+                                                $set('term_label', null);
+                                                $set('academic_year_label', null);
+
+                                                return;
+                                            }
+
+                                            $entry = CurriculumEntry::query()->find((int) $state);
+                                            if (! $entry instanceof CurriculumEntry) {
+                                                return;
+                                            }
+
+                                            $parsedYear = self::parseYearNumber($entry->year_level) ?? 1;
+                                            $set('year_level', $parsedYear);
+                                            $set('term_label', ViewStudentProfile::canonicalTermLabel($entry->term_type, $entry->term_label));
+
+                                            $derivedAy = self::deriveExceptionAcademicYear(
+                                                entryAcademicYearId: $get('../../entry_academic_year_id'),
+                                                yearLevel: $parsedYear,
+                                                fallbackLabel: $get('../../prior_academic_year_label'),
+                                            );
+                                            if (filled($derivedAy)) {
+                                                $set('academic_year_label', $derivedAy);
+                                            }
+                                        }),
+                                    Select::make('status')
+                                        ->label('Exception State')
+                                        ->required()
+                                        ->live()
+                                        ->default(PriorAcademicCredit::ResultFailed)
+                                        ->options([
+                                            PriorAcademicCredit::ResultFailed => 'Failed (5.00)',
+                                            PriorAcademicCredit::ResultInc => 'Incomplete (INC)',
+                                            PriorAcademicCredit::ResultDropped => 'Dropped (DRP)',
+                                            'not_taken' => 'Not Taken (Skip credit)',
+                                        ])
+                                        ->afterStateUpdated(function (Set $set, mixed $state): void {
+                                            $set('final_grade', match ($state) {
+                                                PriorAcademicCredit::ResultFailed => '5.00',
+                                                PriorAcademicCredit::ResultInc => 'INC',
+                                                PriorAcademicCredit::ResultDropped => 'DRP',
+                                                default => null,
+                                            });
+                                        }),
+                                    TextInput::make('final_grade')
+                                        ->label('Grade / Code')
+                                        ->placeholder('5.00, INC, or DRP')
+                                        ->default('5.00')
+                                        ->hidden(fn (Get $get): bool => $get('status') === 'not_taken')
+                                        ->maxLength(20),
+                                    TextInput::make('academic_year_label')
+                                        ->label('Origin Academic Year')
+                                        ->placeholder('Auto from Entry AY + Year Level')
+                                        ->hidden(fn (Get $get): bool => $get('status') === 'not_taken')
+                                        ->maxLength(120),
+                                    Select::make('term_label')
+                                        ->label('Origin Term')
+                                        ->placeholder('Auto from curriculum')
+                                        ->options([
+                                            'First Semester' => 'First Semester',
+                                            'Second Semester' => 'Second Semester',
+                                            'Summer' => 'Summer',
+                                        ])
+                                        ->hidden(fn (Get $get): bool => $get('status') === 'not_taken'),
+                                    Select::make('year_level')
+                                        ->label('Origin Year Level')
+                                        ->placeholder('Auto from curriculum')
+                                        ->live()
+                                        ->hidden(fn (Get $get): bool => $get('status') === 'not_taken')
+                                        ->options(fn (Get $get): array => self::yearLevelOptions(
+                                            $get('../../curriculum_version_id'),
+                                            $get('../../program_id'),
+                                        ))
+                                        ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
+                                            $yearNum = is_numeric($state) ? (int) $state : null;
+                                            if ($yearNum === null || $yearNum < 1) {
+                                                return;
+                                            }
+
+                                            $derivedAy = self::deriveExceptionAcademicYear(
+                                                entryAcademicYearId: $get('../../entry_academic_year_id'),
+                                                yearLevel: $yearNum,
+                                            );
+                                            if (filled($derivedAy)) {
+                                                $set('academic_year_label', $derivedAy);
+                                            }
+                                        }),
+                                ]),
+                            ])
+                            ->helperText('For Irregular students using Completed Through: list only subjects that were Failed (5.00), INC, DRP, or Not Taken. All other subjects through the chosen term are credited automatically.'),
                         Select::make('prior_curriculum_entry_ids')
                             ->label('Additional Prior Completed Subjects (Optional)')
                             ->multiple()
@@ -610,6 +741,37 @@ final class StudentOnboardingActions
     /**
      * @return array<int, string>
      */
+    private static function yearLevelOptions(mixed $curriculumId, mixed $programId): array
+    {
+        $maxEntryYear = filled($curriculumId)
+            ? CurriculumEntry::query()
+                ->where('curriculum_version_id', (int) $curriculumId)
+                ->pluck('year_level')
+                ->map(fn (mixed $raw): int => CurriculumEntry::parseYearLevelNumber($raw))
+                ->filter(fn (int $year): bool => $year > 0)
+                ->max()
+            : null;
+
+        $programYears = filled($programId)
+            ? (int) (Program::query()->whereKey((int) $programId)->value('duration_years') ?? 0)
+            : 0;
+
+        $maxYear = max(1, (int) ($maxEntryYear ?? 0), $programYears);
+        if ($maxEntryYear === null && $programYears <= 0) {
+            $maxYear = 5;
+        }
+
+        $options = [];
+        for ($year = 1; $year <= $maxYear; $year++) {
+            $options[$year] = "Year {$year}";
+        }
+
+        return $options;
+    }
+
+    /**
+     * @return array<int, string>
+     */
     private static function programOptions(): array
     {
         return Program::query()
@@ -721,17 +883,32 @@ final class StudentOnboardingActions
 
         return CurriculumEntry::query()
             ->where('curriculum_version_id', (int) $curriculumId)
+            ->whereHas('courseSpecification', fn (Builder $query): Builder => $query->where('state', '!=', CourseSpecification::StateDraft))
             ->with('courseSpecification.course')
-            ->orderBy('year_level')
-            ->orderBy('sequence')
-            ->orderBy('id')
             ->get()
+            ->sort(function (CurriculumEntry $left, CurriculumEntry $right): int {
+                $yearCompare = (self::parseYearNumber($left->year_level) ?? 99)
+                    <=> (self::parseYearNumber($right->year_level) ?? 99);
+                if ($yearCompare !== 0) {
+                    return $yearCompare;
+                }
+
+                $termCompare = self::termTypeRank($left->term_type) <=> self::termTypeRank($right->term_type);
+                if ($termCompare !== 0) {
+                    return $termCompare;
+                }
+
+                $seqCompare = (int) ($left->sequence ?? 0) <=> (int) ($right->sequence ?? 0);
+
+                return $seqCompare !== 0 ? $seqCompare : ($left->id <=> $right->id);
+            })
             ->mapWithKeys(function (CurriculumEntry $entry): array {
                 $code = $entry->courseSpecification?->course?->code;
                 $title = $entry->courseSpecification?->title;
+                $parsedYear = self::parseYearNumber($entry->year_level);
                 $period = collect([
-                    filled($entry->year_level) ? 'Year '.$entry->year_level : null,
-                    $entry->term_label,
+                    $parsedYear !== null ? 'Year '.$parsedYear : (filled($entry->year_level) ? (string) $entry->year_level : null),
+                    filled($entry->term_label) ? $entry->term_label : self::termLabelForType($entry->term_type),
                 ])->filter()->implode(' · ');
 
                 $label = collect([$code, $title])->filter()->implode(' · ')
@@ -740,6 +917,24 @@ final class StudentOnboardingActions
                 return [$entry->id => $label];
             })
             ->all();
+    }
+
+    private static function deriveExceptionAcademicYear(
+        mixed $entryAcademicYearId,
+        int $yearLevel,
+        mixed $fallbackLabel = null,
+    ): ?string {
+        if (filled($entryAcademicYearId)) {
+            $entryAy = AcademicYear::query()->find((int) $entryAcademicYearId);
+            if ($entryAy instanceof AcademicYear) {
+                $derived = app(CohortGradeMatrixService::class)->deriveAcademicYearLabel($entryAy, max(1, $yearLevel));
+                if (filled($derived)) {
+                    return $derived;
+                }
+            }
+        }
+
+        return filled($fallbackLabel) ? trim((string) $fallbackLabel) : null;
     }
 
     private static function activeProgramFilterId(mixed $livewire): ?int
@@ -883,27 +1078,9 @@ final class StudentOnboardingActions
 
     private static function parseYearNumber(mixed $yearLevel): ?int
     {
-        if (is_numeric($yearLevel)) {
-            $num = (int) $yearLevel;
+        $parsed = CurriculumEntry::parseYearLevelNumber($yearLevel);
 
-            return $num > 0 ? $num : null;
-        }
-
-        $raw = strtolower(trim((string) ($yearLevel ?? '')));
-        if (preg_match('/(\d+)/', $raw, $matches) === 1) {
-            $num = (int) $matches[1];
-
-            return $num > 0 ? $num : null;
-        }
-
-        return match (true) {
-            str_contains($raw, 'first') => 1,
-            str_contains($raw, 'second') => 2,
-            str_contains($raw, 'third') => 3,
-            str_contains($raw, 'fourth') => 4,
-            str_contains($raw, 'fifth') => 5,
-            default => null,
-        };
+        return $parsed > 0 ? $parsed : null;
     }
 
     private static function termTypeRank(?string $termType): int

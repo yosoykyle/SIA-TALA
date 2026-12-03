@@ -4,8 +4,11 @@ namespace App\Filament\Resources\Enrollments\Pages;
 
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
 use App\Actions\Enrollment\EnrollmentContinuationSummary;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
+use App\Actions\Enrollment\PrepareStandardRegistration;
 use App\Actions\Enrollment\RegistrationPlacementValidator;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
+use App\Actions\Enrollment\RegistrationSelectionBasisResolver;
 use App\Actions\Enrollment\RegistrationWindowApplicability;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\AccountingDisplay;
@@ -40,7 +43,9 @@ use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -62,6 +67,7 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -712,6 +718,7 @@ class ListEnrollments extends ListRecords
      *     uniqueReviewCount: int,
      *     otherTermPendingCount: int,
      *     multiTermPendingNote: ?string,
+     *     feePlanReadinessAlerts: list<array<string, mixed>>,
      * }
      */
     public function accountingOverviewSummary(): array
@@ -760,6 +767,7 @@ class ListEnrollments extends ListRecords
             'multiTermPendingNote' => $activeTerm !== null && $otherTermPendingCount > 0
                 ? $otherTermPendingCount.' pending '.Str::plural('task', $otherTermPendingCount).' from other terms '.($otherTermPendingCount === 1 ? 'is' : 'are').' included in the queues below.'
                 : null,
+            'feePlanReadinessAlerts' => app(EnrollmentStartReadinessQuery::class)->accountingReadinessAlerts(),
         ];
     }
 
@@ -1294,9 +1302,14 @@ class ListEnrollments extends ListRecords
 
                 try {
                     $existingShift = ProgramShiftEnrollmentForm::existingPendingShift($studentId, $termId);
+                    $allowUnreadyOverride = (bool) ($data['confirm_unready_override'] ?? false);
 
                     if ($existingShift instanceof StudentLifecycleChange) {
-                        $result = app(ShiftProgramAndStartEnrollment::class)->applyExistingAndEnroll($existingShift, $actor);
+                        $result = app(ShiftProgramAndStartEnrollment::class)->applyExistingAndEnroll(
+                            $existingShift,
+                            $actor,
+                            $allowUnreadyOverride,
+                        );
                     } else {
                         $canApplyNow = ProgramShiftEnrollmentForm::canApplyAndEnrollNow($studentId, $termId);
                         $applyAndEnroll = $canApplyNow && (bool) ($data['apply_and_enroll'] ?? false);
@@ -1313,7 +1326,12 @@ class ListEnrollments extends ListRecords
                             'late_exception_reason' => $data['late_exception_reason'] ?? null,
                         ];
 
-                        $result = app(ShiftProgramAndStartEnrollment::class)->recordAndOptionallyEnroll($payload, $actor, $applyAndEnroll);
+                        $result = app(ShiftProgramAndStartEnrollment::class)->recordAndOptionallyEnroll(
+                            $payload,
+                            $actor,
+                            $applyAndEnroll,
+                            $allowUnreadyOverride,
+                        );
                     }
 
                     if ($result['enrollment'] instanceof Enrollment) {
@@ -1382,6 +1400,7 @@ class ListEnrollments extends ListRecords
                         $record->program?->code,
                     ])->filter()->implode(' · '))
                     ->searchable(['student_number', 'first_name', 'middle_name', 'last_name'])
+                    ->live()
                     ->required(),
                 Select::make('term_id')
                     ->label('Enrollment term')
@@ -1392,7 +1411,64 @@ class ListEnrollments extends ListRecords
                         ->get()
                         ->mapWithKeys(fn (Term $term): array => [$term->id => $term->label])
                         ->all())
+                    ->live()
                     ->required(),
+                Placeholder::make('readiness_notice')
+                    ->hiddenLabel()
+                    ->visible(function (Get $get) use ($late): bool {
+                        $ctx = $this->continuingStartContext(
+                            filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null,
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            $late,
+                        );
+
+                        return $ctx['blocked'] || $ctx['needs_override'];
+                    })
+                    ->content(function (Get $get) use ($late): HtmlString {
+                        $ctx = $this->continuingStartContext(
+                            filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null,
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            $late,
+                        );
+
+                        $message = (string) ($ctx['message'] ?? '');
+
+                        return new HtmlString(
+                            '<div class="tala-warning-banner" role="status">'
+                            .'<p>'.e($message).'</p>'
+                            .'</div>'
+                        );
+                    }),
+                Checkbox::make('confirm_unready_override')
+                    ->label('Proceed while Fee Plan or official timetable is pending')
+                    ->helperText('Accounting will enter an individual assessment and subjects will be advised manually.')
+                    ->visible(function (Get $get) use ($late): bool {
+                        $ctx = $this->continuingStartContext(
+                            filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null,
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            $late,
+                        );
+
+                        return $ctx['needs_override'];
+                    })
+                    ->accepted(function (Get $get) use ($late): bool {
+                        $ctx = $this->continuingStartContext(
+                            filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null,
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            $late,
+                        );
+
+                        return $ctx['needs_override'];
+                    })
+                    ->required(function (Get $get) use ($late): bool {
+                        $ctx = $this->continuingStartContext(
+                            filled($get('student_profile_id')) ? (int) $get('student_profile_id') : null,
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            $late,
+                        );
+
+                        return $ctx['needs_override'];
+                    }),
                 ...($late ? [
                     TextInput::make('authority_reference')
                         ->label('Approval memo or reference')
@@ -1420,6 +1496,7 @@ class ListEnrollments extends ListRecords
                         $actor,
                         $late ? 'LateAuthority' : 'RegistrarAssisted',
                         $late ? (string) ($data['authority_reference'] ?? '') : null,
+                        (bool) ($data['confirm_unready_override'] ?? false),
                     );
 
                     Notification::make()
@@ -1496,10 +1573,36 @@ class ListEnrollments extends ListRecords
                     ->required(),
                 Hidden::make('term_id')->required(),
                 SchemaView::make('filament.admin.enrollments.ready-applicant-start-context')
-                    ->viewData(fn (Get $get): array => [
-                        'application' => AdmissionApplication::query()->with(['program', 'term'])
-                            ->find($this->readyApplicantStartId ?? $get('application_id')),
-                    ]),
+                    ->viewData(function (Get $get): array {
+                        $application = AdmissionApplication::query()->with(['program', 'term'])
+                            ->find($this->readyApplicantStartId ?? $get('application_id'));
+
+                        return [
+                            'application' => $application,
+                            'startContext' => $this->readyApplicantStartContext($application),
+                        ];
+                    }),
+                Checkbox::make('confirm_unready_override')
+                    ->label('Proceed while Fee Plan or official timetable is pending')
+                    ->helperText('Accounting will enter an individual assessment and you will advise subjects manually.')
+                    ->visible(function (Get $get): bool {
+                        $application = AdmissionApplication::query()->with(['program', 'term'])
+                            ->find($this->readyApplicantStartId ?? $get('application_id'));
+
+                        return $this->readyApplicantStartContext($application)['needs_override'];
+                    })
+                    ->accepted(function (Get $get): bool {
+                        $application = AdmissionApplication::query()->with(['program', 'term'])
+                            ->find($this->readyApplicantStartId ?? $get('application_id'));
+
+                        return $this->readyApplicantStartContext($application)['needs_override'];
+                    })
+                    ->required(function (Get $get): bool {
+                        $application = AdmissionApplication::query()->with(['program', 'term'])
+                            ->find($this->readyApplicantStartId ?? $get('application_id'));
+
+                        return $this->readyApplicantStartContext($application)['needs_override'];
+                    }),
             ])
             ->action(function (array $data): void {
                 $actor = auth()->user();
@@ -1567,6 +1670,7 @@ class ListEnrollments extends ListRecords
                         $actor,
                         'RegistrarAssisted',
                         null,
+                        (bool) ($data['confirm_unready_override'] ?? false),
                     );
 
                     Notification::make()
@@ -1619,7 +1723,7 @@ class ListEnrollments extends ListRecords
         $this->resetPage('readyApplicantsPage');
     }
 
-    /** @return array{applications: LengthAwarePaginator} */
+    /** @return array{applications: LengthAwarePaginator, startContextByAppId: array<int, array<string, mixed>>} */
     public function readyApplicantListData(): array
     {
         abort_unless($this->isRegistrar(), 403);
@@ -1633,14 +1737,121 @@ class ListEnrollments extends ListRecords
             ->sortBy([['last_name', 'asc'], ['first_name', 'asc'], ['id', 'asc']])
             ->values();
         $page = max(1, min((int) $this->getPage('readyApplicantsPage'), max(1, (int) ceil($applications->count() / 10))));
-
-        return ['applications' => new LengthAwarePaginator(
+        $paginator = new LengthAwarePaginator(
             $applications->forPage($page, 10)->values(),
             $applications->count(),
             10,
             $page,
             ['path' => EnrollmentResource::getUrl('index'), 'pageName' => 'readyApplicantsPage'],
-        )];
+        );
+
+        $startContextByAppId = collect($paginator->items())
+            ->mapWithKeys(fn (AdmissionApplication $application): array => [
+                (int) $application->id => $this->readyApplicantStartContext($application),
+            ])
+            ->all();
+
+        return [
+            'applications' => $paginator,
+            'startContextByAppId' => $startContextByAppId,
+        ];
+    }
+
+    /**
+     * @return array{blocked: bool, needs_override: bool, message: ?string, selection_basis: ?string}
+     */
+    private function continuingStartContext(?int $studentProfileId, ?int $termId, bool $late): array
+    {
+        if ($studentProfileId === null || $termId === null) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => null];
+        }
+
+        $profile = StudentProfile::query()->with('program')->find($studentProfileId);
+        $term = Term::query()->find($termId);
+
+        if (! $profile instanceof StudentProfile || ! $term instanceof Term) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => null];
+        }
+
+        $hasExistingCase = Enrollment::query()
+            ->where('term_id', $term->id)
+            ->where(fn (Builder $query): Builder => $query
+                ->where('student_profile_id', $profile->id)
+                ->orWhere('credential_user_id', $profile->user_id))
+            ->exists();
+
+        if ($hasExistingCase) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => null];
+        }
+
+        $selectionBasis = app(RegistrationSelectionBasisResolver::class)->forContinuingStudent($profile, $term);
+        if ($selectionBasis === Enrollment::SelectionStandardCurriculum
+            && app(PrepareStandardRegistration::class)->hasPartialSatisfiedPosition($profile, $term)) {
+            $selectionBasis = Enrollment::SelectionIndividuallyAdvised;
+        }
+
+        $readiness = app(EnrollmentStartReadinessQuery::class)->evaluate(
+            term: $term,
+            program: $profile->program,
+            checkEnrollmentWindow: ! $late,
+        );
+
+        if ($readiness['ready']) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => $selectionBasis];
+        }
+
+        if (! $late && $selectionBasis === Enrollment::SelectionStandardCurriculum) {
+            return [
+                'blocked' => true,
+                'needs_override' => false,
+                'message' => $readiness['registrar_message'],
+                'selection_basis' => $selectionBasis,
+            ];
+        }
+
+        $overrideNote = ($readiness['missing_fee_plan'] || $readiness['missing_timetable'])
+            ? $readiness['registrar_message'].' Because this uses Registrar-assisted '.($late ? 'late' : 'individually advised').' enrollment, confirm below to proceed with manual advising and individual Accounting assessment.'
+            : $readiness['registrar_message'];
+
+        return [
+            'blocked' => false,
+            'needs_override' => $readiness['missing_fee_plan'] || $readiness['missing_timetable'],
+            'message' => $overrideNote,
+            'selection_basis' => $selectionBasis,
+        ];
+    }
+
+    /**
+     * @return array{blocked: bool, needs_override: bool, message: ?string, selection_basis: ?string}
+     */
+    private function readyApplicantStartContext(?AdmissionApplication $application): array
+    {
+        if (! $application instanceof AdmissionApplication || ! $application->term instanceof Term) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => null];
+        }
+
+        $selectionBasis = app(RegistrationSelectionBasisResolver::class)->forApplicant($application);
+        $readiness = app(EnrollmentStartReadinessQuery::class)->evaluate($application->term, $application->program);
+
+        if ($readiness['ready']) {
+            return ['blocked' => false, 'needs_override' => false, 'message' => null, 'selection_basis' => $selectionBasis];
+        }
+
+        if ($selectionBasis === Enrollment::SelectionStandardCurriculum || $readiness['blocked_code'] === 'window_closed') {
+            return [
+                'blocked' => true,
+                'needs_override' => false,
+                'message' => $readiness['registrar_message'],
+                'selection_basis' => $selectionBasis,
+            ];
+        }
+
+        return [
+            'blocked' => false,
+            'needs_override' => true,
+            'message' => $readiness['registrar_message'].' Because this applicant is Individually Advised, confirm below to proceed with manual advising and individual Accounting assessment.',
+            'selection_basis' => $selectionBasis,
+        ];
     }
 
     /** @return Collection<int, AdmissionApplication> */

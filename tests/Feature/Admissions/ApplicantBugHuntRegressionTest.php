@@ -17,6 +17,7 @@ use App\Actions\Enrollment\RegistrationEntryContext;
 use App\Actions\Enrollment\ReopenRegistrationCase;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Filament\Applicant\Pages\Application;
+use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionDecision;
@@ -26,8 +27,10 @@ use App\Models\ApplicationCorrectionItem;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\DocumentEvidence;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\Program;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -38,9 +41,11 @@ use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\AdmissionEvidenceViewer;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -639,8 +644,47 @@ class ApplicantBugHuntRegressionTest extends TestCase
             'external_checks_confirmed' => true,
             'recorded_by' => $registrar->id,
         ]);
+        PublishedTimetableVersion::factory()->for($term)->create([
+            'published_by' => $registrar->id,
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $program->id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-BUG-HUNT-FEE-PLAN-'.$term->id,
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'created_by' => $registrar->id,
+        ]);
 
         return [$application->fresh(), $applicant, $registrar, $term];
+    }
+
+    public function test_applicant_dashboard_uses_warning_visual_tone_when_enrollment_setup_is_pending(): void
+    {
+        [$application, $applicant, , $term] = $this->readyApplicantWithOpenEnrollmentWindow([
+            'period_ends_at' => now()->addMonth(),
+        ]);
+
+        FeePlan::query()
+            ->where('term_id', $term->id)
+            ->where('program_id', $application->program_id)
+            ->delete();
+
+        Filament::setCurrentPanel(Filament::getPanel('applicant'));
+
+        $component = Livewire::actingAs($applicant)->test(ApplicantDashboard::class);
+        $instance = $component->instance();
+
+        $prompt = $instance->nextPrompt($application->fresh());
+        $visual = $instance->statusVisual($application->fresh());
+
+        $this->assertSame('warning', $prompt['tone']);
+        $this->assertSame('Waiting for setup', $prompt['badge']);
+        $this->assertSame('warning', $visual['tone']);
+        $component->assertSee('Enrollment dates are open')
+            ->assertSee('Waiting for setup');
     }
 
     /** @return array{0: AdmissionApplication, 1: AdmissionRequirement, 2: User} */

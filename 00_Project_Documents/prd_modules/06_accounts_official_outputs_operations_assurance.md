@@ -73,7 +73,7 @@ These are conceptual product records and projections. They are not approved tabl
 
 #### Fee Plan — ordinary assessment authority
 
-One `FeePlan` exists per Program and Term version and is the ordinary assessment authority. A plan may combine **fixed charges** (`fixed`) and **per-unit tuition/charge rates** (`per_unit`, storing the approved PHP rate per unit) rather than forcing a single fixed unit load across all year levels. No global inheritance or cross-program precedence is allowed.
+One `FeePlan` exists per Program and Term version and is the ordinary assessment authority. A plan may combine **fixed charges** (`fixed`) and **per-unit tuition/charge rates** (`per_unit`, storing the approved PHP rate per unit) rather than forcing a single fixed unit load across all year levels. No global inheritance or cross-program precedence is allowed. To prevent cross-role setup deadlocks with Registrar Term Calendar activation, Accounting can create, edit, and publish a `FeePlan` as soon as the `Program` and `Term` records exist—including `Draft` Terms (`Term::StateDraft`) and `Inactive` teach-out Programs that still have active continuing students (`StudentProfile::LifecycleActive`, labeled `(Teach-out)` in selectors).
 
 | Field | Required meaning |
 |---|---|
@@ -248,7 +248,7 @@ Successful readiness checks use a concise summary with accessible source detail.
 
 | State or projection | Trigger/action | Actor and authorization | Guards | Resulting record/effect | Irreversible or superseding behavior | Cross-role projection |
 |---|---|---|---|---|---|---|
-| Fee Plan `Draft` | Create or edit Draft | Accounting with Fee Plan manage authority | Program and Term exist | Saved Draft and audit evidence | No financial effect | Readiness may show incomplete |
+| Fee Plan `Draft` | Create or edit Draft | Accounting with Fee Plan manage authority | Program (active or teach-out with active continuing students) and Term (including `Draft` Terms) exist | Saved Draft and audit evidence | No financial effect | Readiness may show incomplete |
 | Fee Plan `Published` | Publish plan | Accounting publisher | All Fee Plan readiness checks pass | Immutable published version | Cannot be edited; later version supersedes | Clinic 4 may create Assessment |
 | Fee Plan `Superseded` | Publish successor | Accounting publisher | Existing Published plan and valid successor | Predecessor linked to successor | Historical version retained | Existing Assessments keep their original source |
 | Ordinary Assessment current | Create/refresh `PublishedFeePlan` assessment | Authorized Clinic 4/Accounting workflow | Published plan and current Registration Case represent the current reserved proposal or authorized confirmed change exactly | Immutable Assessment version and activity | Later change creates successor | Students, applicants, and Clinic 4 see plan basis and source version |
@@ -466,8 +466,8 @@ The Clinic 6 UI Surface Blueprint owns capability coverage, hierarchy, states an
 
 Accounting navigation owns:
 
-1. **Overview**, the Accounting workspace landing summary bar + daily queue cards (`Assessment reviews`, `Submitted receipts`, `Waiting for payment`, `Student status changes`) + direct student lookup search + Setup & directories links
-2. **Fee Plans**, full-width native table auto-loading the active term with `<x-record-scope-bar>` and Curriculum unit breakdown per year level (`fixed` and `per_unit` charges, `fixed`/`percentage`/`balance` schedules)
+1. **Overview**, one unified Accounting landing operational status card (combining the `Needs review` summary bar with any consolidated proactive **Fee plan readiness alerts** when an active Regular Semester Term's `Enrollment` window is open or opening within 7 days and active or teach-out Programs still lack a published Fee Plan, collapsing >2 terms or >2 programs into an accessible disclosure and offering per-Program **Create fee plan** shortcuts) + daily queue cards (`Assessment reviews`, `Submitted receipts`, `Waiting for payment`, `Student status changes`) + direct student lookup search + Setup & directories links
+2. **Fee Plans**, full-width native table auto-loading the active term (while permitting `Draft` Term and teach-out `Inactive` Program selection) with `<x-record-scope-bar>`, one consolidated readiness alert card with per-Program **Create fee plan** triggers (collapsing overflow via disclosure), and Curriculum unit breakdown per year level (`fixed` and `per_unit` charges, `fixed`/`percentage`/`balance` schedules)
 3. **Student Accounts**, across its 5 full-width native Filament queues (`Assessment reviews`—excluding `"Waiting for Registrar"` cases, which remain searchable under `All student accounts`—`Review receipts`, `Waiting for payment`, `Student status changes`, and `All student accounts`), focused account/payment workspace (`ViewEnrollment`), onsite/cashier recording, inline Official Receipt (OR) mapping, consolidated table-toolbar CSV export (`Export filtered CSV` / `Export selected CSV`), and contextual `TOR restrictions`; no TOR approval queue
 4. **Payment channels**, a dedicated Accounting settings page (`SystemSetting` key `'payment_channels'` v2, with no generic settings table) for configuring and toggling multi-account `Bank Transfer` (PH bank presets), multi-account `E-Wallets` (PH presets replacing standalone GCash), and `Cash (Campus Cashier)` location/hours/notes
 
@@ -477,7 +477,7 @@ System Administrator has **System Health** and **Governance & Audit**. Students 
 
 | Page | User and purpose | Required information and priority | Fields, filters, actions, and evidence |
 |---|---|---|---|
-| Fee Plans | Accounting publishes the Program-and-Term authority | Current published plan, action-needed Drafts, upcoming Terms | Term/Program/state/search; reference, version, total, authority, readiness; `New draft`, `Continue`, `View` |
+| Fee Plans | Accounting publishes the Program-and-Term authority | Current published plan, action-needed Drafts, upcoming/Draft Terms, teach-out Programs, and proactive missing-plan alerts for open/imminent enrollment windows | Term (including `Draft`)/Program (active or teach-out)/state/search; reference, version, total, authority, readiness; `New draft`, `Continue`, `View`, and alert `Create fee plan` |
 | Fee Plan detail | Accounting prepares and publishes one version | Identity/authority, charge lines, obligations, readiness, history | Visible labels for authority/date; editable ordered rows only in Draft; `Save draft`, `Publish plan`; successor action on Published |
 | Student Accounts — Queues & Accounts | Accounting finds the next account decision (`Assessment reviews` excludes `"Waiting for Registrar"`; `Waiting for payment`; `Student status changes`; `All student accounts`) | Status, student/applicant (`student-record-label`), account, Program/Term, assessment basis, required/payment/coverage/due, satisfaction basis, next action | Auto-loaded active term in `<x-record-scope-bar>`, Term/Program/search filters; consolidated table-toolbar **`Export filtered CSV`** / **`Export selected CSV`** preview and export across all 5 queues; retained history; no separate assessment or coverage resource |
 | Student Accounts — Review receipts | Accounting resolves manual receipt submissions safely | Risk/reason, student/applicant and account, amount, channel/source (`channel_snapshot`), age, next action | Source/state/reason/date filters (`Receipts` / `Review receipts`); `Review`; no raw payload columns |

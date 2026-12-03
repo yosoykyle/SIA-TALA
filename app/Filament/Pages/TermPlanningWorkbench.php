@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Actions\Calendar\ActivateTermCalendarPackage;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\TermCalendarPackageReadinessService;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Actions\Scheduling\ConfirmClassOffering;
 use App\Actions\Scheduling\FacultyAvailabilityRequestService;
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
@@ -32,6 +33,7 @@ use App\Models\FacultyQualification;
 use App\Models\FacultyTermLoadOverride;
 use App\Models\FeePlan;
 use App\Models\GradeRoster;
+use App\Models\Program;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
@@ -989,6 +991,7 @@ class TermPlanningWorkbench extends Page
                         ->schema([
                             TextInput::make('default_max_units')
                                 ->label('Maximum teaching units per faculty member')
+                                ->hiddenLabel()
                                 ->numeric()
                                 ->default(24)
                                 ->minValue(0)
@@ -1652,6 +1655,28 @@ class TermPlanningWorkbench extends Page
         return [];
     }
 
+    /**
+     * @return list<array{id: int, code: string, name: string}>
+     */
+    public function missingPublishedFeePlanPrograms(?Term $term = null): array
+    {
+        $resolved = $term ?? ($this->termId !== null ? $this->selectedTerm() : null);
+
+        if (! $resolved instanceof Term || $resolved->type === Term::TypeSpecialTerm) {
+            return [];
+        }
+
+        return app(EnrollmentStartReadinessQuery::class)
+            ->programsMissingPublishedFeePlan($resolved, includeTeachOut: false)
+            ->map(fn (Program $program): array => [
+                'id' => (int) $program->id,
+                'code' => (string) $program->code,
+                'name' => (string) $program->name,
+            ])
+            ->values()
+            ->all();
+    }
+
     public function addOperationalDatesAction(): Action
     {
         return Action::make('addOperationalDates')
@@ -1687,6 +1712,32 @@ class TermPlanningWorkbench extends Page
             ->schema([
                 Hidden::make('source_package_id'),
                 Hidden::make('source_token'),
+                Placeholder::make('fee_plan_readiness_warning')
+                    ->hiddenLabel()
+                    ->visible(fn (): bool => ! $this->isTermClosed() && $this->missingPublishedFeePlanPrograms() !== [])
+                    ->content(function (): HtmlString {
+                        $missing = $this->missingPublishedFeePlanPrograms();
+                        if ($missing === []) {
+                            return new HtmlString('');
+                        }
+
+                        $termLabel = $this->selectedTerm()?->label ?? 'this term';
+                        $programLabels = collect($missing)
+                            ->map(fn (array $program): string => "{$program['name']} ({$program['code']})")
+                            ->implode(', ');
+
+                        return new HtmlString(
+                            '<div class="tala-warning-banner" role="status">'
+                            .'<p><strong>Fee plans pending in Accounting:</strong> Active '
+                            .(count($missing) === 1 ? 'program ' : 'programs ')
+                            .e($programLabels)
+                            .' '.(count($missing) === 1 ? 'has' : 'have')
+                            .' no published Fee Plan for '.e($termLabel).' yet. '
+                            .'You can still save and activate these calendar dates, and self-service enrollment for '.(count($missing) === 1 ? 'that program' : 'those programs').' will open automatically once Accounting publishes its Fee Plan.</p>'
+                            .'</div>'
+                        );
+                    })
+                    ->columnSpanFull(),
                 ...$this->operationalDateFields(),
             ])
             ->action(function (array $data, Schema $schema): void {
@@ -3814,6 +3865,7 @@ class TermPlanningWorkbench extends Page
             'calendarRecorders' => User::query()->whereIn('id', $calendarHistory->pluck('recorded_by')->filter()->unique())->pluck('name', 'id'),
 
             'operationalDates' => $operationalDates,
+            'missingFeePlanPrograms' => $this->missingPublishedFeePlanPrograms($term),
 
             'facultyDeadline' => $facultyDeadlineSource?->due_at,
 

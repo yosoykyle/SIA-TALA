@@ -46,6 +46,8 @@ class OnboardExistingStudent
      *     import_batch_id?: int|null,
      *     completed_through_year_level?: int|null,
      *     completed_through_term_type?: string|null,
+     *     prior_exceptions?: list<array<string, mixed>>|string|null,
+     *     completed_through_exceptions?: list<array<string, mixed>>|string|null,
      *     link_existing_applicant?: bool,
      *     defer_prior_credits?: bool,
      *     academic_standing?: string|null,
@@ -82,6 +84,9 @@ class OnboardExistingStudent
         $completedThroughTermType = filled($data['completed_through_term_type'] ?? null)
             ? trim((string) $data['completed_through_term_type'])
             : null;
+        $priorExceptions = RecordPriorAcademicCredits::normalizeExceptionItems(
+            $data['prior_exceptions'] ?? ($data['completed_through_exceptions'] ?? null),
+        );
 
         if (($completedThroughYearLevel !== null) !== ($completedThroughTermType !== null)) {
             throw ValidationException::withMessages([
@@ -210,6 +215,7 @@ class OnboardExistingStudent
             $curriculumId,
             $completedThroughYearLevel,
             $completedThroughTermType,
+            $priorExceptions,
             $deferPriorCredits,
             $linkingApplicantUser,
             &$createdCreditsCount,
@@ -321,8 +327,17 @@ class OnboardExistingStudent
                     termType: $completedThroughTermType,
                     actor: $actor,
                     academicYearLabel: $data['prior_academic_year_label'] ?? null,
+                    exceptions: $priorExceptions,
                 );
                 $createdCreditsCount += $cohortCredits['created'];
+            } elseif ($priorExceptions !== []) {
+                $exceptionCredits = $this->priorCredits->applyCurriculumExceptions(
+                    profile: $profile,
+                    exceptions: $priorExceptions,
+                    actor: $actor,
+                    academicYearLabel: $data['prior_academic_year_label'] ?? null,
+                );
+                $createdCreditsCount += $exceptionCredits['created'];
             }
 
             if (! empty($data['prior_credits']) && is_array($data['prior_credits'])) {

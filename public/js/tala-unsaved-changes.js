@@ -618,39 +618,330 @@ const initTalaInlineSortableTables = () => {
     });
 };
 
-// Live character counters for inputs/textareas with `data-tala-char-limit`.
+// Live character counters for all `textarea[maxlength]` (unless opted out with `data-tala-no-counter`)
+// and explicit `[data-tala-char-limit]` controls across Admin, Student, and Applicant panels.
+const talaCharCounterEntries = new WeakMap();
+const talaCharCounterNodeOwners = new WeakMap();
+let talaCharCounterSeq = 0;
+let talaCharCounterLivewireHooksBound = false;
+let talaCharCounterObserverBound = false;
+
+const talaCharNumberFormatter = typeof Intl !== 'undefined' && typeof Intl.NumberFormat === 'function'
+    ? new Intl.NumberFormat('en-US')
+    : null;
+
+const formatTalaCharCount = (value) => (talaCharNumberFormatter ? talaCharNumberFormatter.format(value) : String(value));
+
+const scheduleTalaCharMicrotask = (fn) => {
+    if (typeof queueMicrotask === 'function') {
+        queueMicrotask(fn);
+    } else {
+        Promise.resolve().then(fn);
+    }
+};
+
+const resolveTalaCharLimit = (control) => {
+    const explicitAttr = control.getAttribute('data-tala-char-limit');
+    const rawLimit = explicitAttr !== null && explicitAttr.trim() !== ''
+        ? explicitAttr
+        : (control.getAttribute('maxlength') ?? '');
+    const limit = Number.parseInt(rawLimit, 10);
+
+    return Number.isFinite(limit) && limit > 0 ? limit : null;
+};
+
+const isTalaCharCounterOptedOut = (control) => {
+    if (! control.hasAttribute('data-tala-no-counter')) {
+        return false;
+    }
+
+    return control.getAttribute('data-tala-no-counter') !== 'false';
+};
+
+const computeTalaCharState = (len, limit) => {
+    if (len >= limit) {
+        return 'danger';
+    }
+    if (len * 10 >= limit * 9) {
+        return 'warning';
+    }
+
+    return 'normal';
+};
+
+const ensureTalaAriaDescribedBy = (control, hintId) => {
+    const current = (control.getAttribute('aria-describedby') ?? '')
+        .split(/\s+/)
+        .filter(Boolean);
+
+    if (! current.includes(hintId)) {
+        current.push(hintId);
+        control.setAttribute('aria-describedby', current.join(' '));
+    }
+};
+
+const removeTalaAriaDescribedBy = (control, hintId) => {
+    if (! hintId) {
+        return;
+    }
+
+    const current = (control.getAttribute('aria-describedby') ?? '')
+        .split(/\s+/)
+        .filter((id) => id && id !== hintId);
+
+    if (current.length > 0) {
+        control.setAttribute('aria-describedby', current.join(' '));
+    } else {
+        control.removeAttribute('aria-describedby');
+    }
+};
+
+const resolveTalaCounterLabelCtn = (control, fieldWrapper) => {
+    const candidate = fieldWrapper?.querySelector('.fi-fo-field-label-ctn') ?? null;
+    if (! candidate) {
+        return null;
+    }
+
+    const candidateWrapper = typeof candidate.closest === 'function'
+        ? candidate.closest('.fi-fo-field, .fi-fo-field-wrp')
+        : null;
+
+    if (fieldWrapper && candidateWrapper && candidateWrapper !== fieldWrapper) {
+        return null;
+    }
+
+    if (
+        candidate.classList?.contains('fi-hidden')
+        || candidate.classList?.contains('sr-only')
+        || candidate.classList?.contains('fi-sr-only')
+    ) {
+        return null;
+    }
+
+    return candidate;
+};
+
+const cleanupStaleTalaCounterNodes = (container, currentControl) => {
+    if (! container || typeof container.querySelectorAll !== 'function') {
+        return;
+    }
+
+    container.querySelectorAll('.tala-char-counter, .tala-char-counter-row, [data-tala-char-hint], [data-tala-char-live]').forEach((node) => {
+        const owner = talaCharCounterNodeOwners.get(node);
+        if (owner && owner !== currentControl && owner.isConnected === false) {
+            node.remove();
+        }
+    });
+};
+
+const isTalaCharCounterControl = (control) => {
+    const isInput = typeof HTMLInputElement !== 'undefined' && control instanceof HTMLInputElement;
+    const isTextarea = typeof HTMLTextAreaElement !== 'undefined' && control instanceof HTMLTextAreaElement;
+    if (! isInput && ! isTextarea) {
+        return false;
+    }
+    if (isInput && control.type === 'hidden') {
+        return false;
+    }
+
+    return true;
+};
+
 const initTalaCharCounters = () => {
-    document.querySelectorAll('[data-tala-char-limit]').forEach((control) => {
-        if (! (control instanceof HTMLInputElement || control instanceof HTMLTextAreaElement)) {
-            return;
-        }
-        if (control.dataset.talaCounterBound === 'true') {
-            return;
-        }
-        control.dataset.talaCounterBound = 'true';
+    if (typeof document?.querySelectorAll !== 'function') {
+        return;
+    }
 
-        const limit = Number.parseInt(control.getAttribute('data-tala-char-limit') ?? '', 10);
-        if (! Number.isFinite(limit) || limit <= 0) {
+    document.querySelectorAll('textarea[maxlength], [data-tala-char-limit]').forEach((control) => {
+        if (! isTalaCharCounterControl(control)) {
             return;
         }
 
-        const fieldWrapper = control.closest('.fi-fo-field, .fi-fo-field-wrp');
-        const labelSlot = fieldWrapper?.querySelector('.fi-fo-field-label-ctn, .fi-fo-field-label-col') ?? fieldWrapper;
-        if (! labelSlot) {
+        const existingEntry = talaCharCounterEntries.get(control);
+
+        if (isTalaCharCounterOptedOut(control)) {
+            if (existingEntry) {
+                existingEntry.destroy();
+                talaCharCounterEntries.delete(control);
+            }
+
+            return;
+        }
+
+        const limit = resolveTalaCharLimit(control);
+        if (limit === null) {
+            if (existingEntry) {
+                existingEntry.destroy();
+                talaCharCounterEntries.delete(control);
+            }
+
+            return;
+        }
+
+        if (existingEntry) {
+            existingEntry.ensureMounted();
+            existingEntry.sync({ announce: false });
+
             return;
         }
 
         const badge = document.createElement('span');
-        badge.className = 'tala-char-counter ml-auto text-xs font-medium text-zinc-500 tabular-nums dark:text-zinc-400';
-        const update = () => {
-            const len = Array.from(control.value ?? '').length;
-            badge.textContent = `${len} / ${limit}`;
+        badge.className = 'tala-char-counter';
+        badge.setAttribute('aria-hidden', 'true');
+        talaCharCounterNodeOwners.set(badge, control);
+
+        const row = document.createElement('div');
+        row.className = 'tala-char-counter-row';
+        talaCharCounterNodeOwners.set(row, control);
+
+        let hintId = control.id ? `${control.id}-tala-char-hint` : `tala-char-hint-${++talaCharCounterSeq}`;
+        const existingById = typeof document.getElementById === 'function' ? document.getElementById(hintId) : null;
+        if (existingById && talaCharCounterNodeOwners.get(existingById) !== control) {
+            hintId = `${hintId}-${++talaCharCounterSeq}`;
+        }
+
+        const hintEl = document.createElement('span');
+        hintEl.id = hintId;
+        hintEl.className = 'sr-only tala-char-counter-sr';
+        hintEl.setAttribute('data-tala-char-hint', 'true');
+        hintEl.textContent = `Maximum ${formatTalaCharCount(limit)} characters.`;
+        talaCharCounterNodeOwners.set(hintEl, control);
+
+        const liveEl = document.createElement('span');
+        liveEl.className = 'sr-only tala-char-counter-sr';
+        liveEl.setAttribute('data-tala-char-live', 'true');
+        liveEl.setAttribute('role', 'status');
+        liveEl.setAttribute('aria-live', 'polite');
+        liveEl.setAttribute('aria-atomic', 'true');
+        liveEl.textContent = '';
+        talaCharCounterNodeOwners.set(liveEl, control);
+
+        const entry = {
+            limit,
+            lastState: null,
+            badge,
+            row,
+            hintId,
+            hintEl,
+            liveEl,
+            ensureMounted: () => {
+                const fieldWrapper = typeof control.closest === 'function'
+                    ? control.closest('.fi-fo-field, .fi-fo-field-wrp')
+                    : null;
+                const labelCtn = resolveTalaCounterLabelCtn(control, fieldWrapper);
+
+                cleanupStaleTalaCounterNodes(fieldWrapper ?? control.parentNode, control);
+
+                if (labelCtn) {
+                    cleanupStaleTalaCounterNodes(labelCtn, control);
+                    if (row.parentNode) {
+                        row.remove();
+                    }
+                    badge.className = 'tala-char-counter';
+                    if (badge.parentNode !== labelCtn) {
+                        labelCtn.appendChild(badge);
+                    }
+                } else {
+                    const belowAnchor = (typeof control.closest === 'function'
+                        ? (control.closest('.fi-fo-field-content-ctn') ?? control.closest('.fi-input-wrp, .fi-fo-textarea'))
+                        : null) ?? control;
+
+                    badge.className = 'tala-char-counter tala-char-counter--below';
+                    if (badge.parentNode !== row) {
+                        row.appendChild(badge);
+                    }
+                    if (belowAnchor.parentNode && belowAnchor.nextSibling !== row) {
+                        belowAnchor.parentNode.insertBefore(row, belowAnchor.nextSibling);
+                    }
+                }
+
+                const srHost = fieldWrapper ?? (labelCtn ? labelCtn : row);
+                if (srHost) {
+                    if (hintEl.parentNode !== srHost) {
+                        srHost.appendChild(hintEl);
+                    }
+                    if (liveEl.parentNode !== srHost) {
+                        srHost.appendChild(liveEl);
+                    }
+                }
+
+                ensureTalaAriaDescribedBy(control, hintId);
+            },
+            sync: ({ announce = false } = {}) => {
+                const currentLimit = resolveTalaCharLimit(control) ?? entry.limit;
+                entry.limit = currentLimit;
+
+                const expectedHint = `Maximum ${formatTalaCharCount(currentLimit)} characters.`;
+                if (hintEl.textContent !== expectedHint) {
+                    hintEl.textContent = expectedHint;
+                }
+
+                const len = Array.from(String(control.value ?? '')).length;
+                const nextState = computeTalaCharState(len, currentLimit);
+                const formattedLen = formatTalaCharCount(len);
+                const formattedLimit = formatTalaCharCount(currentLimit);
+
+                let badgeText = `${formattedLen} / ${formattedLimit}`;
+                if (nextState === 'danger') {
+                    badgeText = `${formattedLen} / ${formattedLimit} · Limit reached`;
+                } else if (nextState === 'warning') {
+                    const remaining = Math.max(0, currentLimit - len);
+                    badgeText = `${formattedLen} / ${formattedLimit} · ${formatTalaCharCount(remaining)} left`;
+                }
+
+                if (badge.getAttribute('data-tala-counter-state') !== nextState) {
+                    badge.setAttribute('data-tala-counter-state', nextState);
+                }
+                if (badge.textContent !== badgeText) {
+                    badge.textContent = badgeText;
+                }
+
+                if (announce && entry.lastState !== null && nextState !== entry.lastState) {
+                    if (nextState === 'danger') {
+                        liveEl.textContent = `Character limit of ${formattedLimit} reached.`;
+                    } else if (nextState === 'warning') {
+                        const remaining = Math.max(0, currentLimit - len);
+                        liveEl.textContent = remaining === 1
+                            ? '1 character remaining.'
+                            : `${formatTalaCharCount(remaining)} characters remaining.`;
+                    } else {
+                        liveEl.textContent = '';
+                    }
+                } else if (! announce && nextState === 'normal' && liveEl.textContent !== '') {
+                    liveEl.textContent = '';
+                }
+
+                entry.lastState = nextState;
+            },
+            destroy: () => {
+                control.removeEventListener('input', onUserChange);
+                control.removeEventListener('change', onUserChange);
+                delete control.dataset.talaCounterBound;
+                removeTalaAriaDescribedBy(control, hintId);
+                badge.remove();
+                row.remove();
+                hintEl.remove();
+                liveEl.remove();
+            },
         };
-        update();
-        control.addEventListener('input', update);
-        labelSlot.appendChild(badge);
+
+        const onUserChange = () => {
+            entry.ensureMounted();
+            entry.sync({ announce: true });
+        };
+
+        control.dataset.talaCounterBound = 'true';
+        talaCharCounterEntries.set(control, entry);
+
+        entry.ensureMounted();
+        entry.sync({ announce: false });
+
+        control.addEventListener('input', onUserChange);
+        control.addEventListener('change', onUserChange);
     });
 };
+
+window.initTalaCharCounters = initTalaCharCounters;
 
 // Lightweight local draft recovery for Public Content create/edit forms.
 const initTalaPublicContentDraftRecovery = () => {
@@ -734,11 +1025,71 @@ const initTalaPublicContentDraftRecovery = () => {
     });
 };
 
+const isTalaCharCounterOnlyMutation = (mutation) => {
+    const isCounterNode = (node) => (
+        typeof Element !== 'undefined'
+        && node instanceof Element
+        && (
+            node.classList?.contains('tala-char-counter')
+            || node.classList?.contains('tala-char-counter-row')
+            || node.classList?.contains('tala-char-counter-sr')
+        )
+    );
+
+    if (isCounterNode(mutation?.target)) {
+        return true;
+    }
+
+    const added = Array.from(mutation?.addedNodes ?? []);
+    const removed = Array.from(mutation?.removedNodes ?? []);
+
+    return (added.length > 0 || removed.length > 0)
+        && added.every(isCounterNode)
+        && removed.every(isCounterNode);
+};
+
+const registerTalaCharCounterLivewireHooks = () => {
+    if (talaCharCounterLivewireHooksBound) {
+        return;
+    }
+
+    if (window?.Livewire && typeof window.Livewire.hook === 'function') {
+        talaCharCounterLivewireHooksBound = true;
+        window.Livewire.hook('morph.updated', () => {
+            initTalaCharCounters();
+            scheduleTalaCharMicrotask(() => initTalaCharCounters());
+        });
+        window.Livewire.hook('commit', ({ succeed }) => {
+            if (typeof succeed === 'function') {
+                succeed(() => {
+                    scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                });
+            }
+        });
+    }
+};
+
+const attachTalaBodyMutationObserver = () => {
+    if (talaCharCounterObserverBound || ! document?.body || typeof MutationObserver !== 'function') {
+        return;
+    }
+
+    talaCharCounterObserverBound = true;
+    new MutationObserver((mutations) => {
+        if (Array.isArray(mutations) && mutations.length > 0 && mutations.every(isTalaCharCounterOnlyMutation)) {
+            return;
+        }
+        bootTalaPublicContentEnhancements();
+    }).observe(document.body, { childList: true, subtree: true });
+};
+
 const bootTalaPublicContentEnhancements = () => {
     if (typeof document?.querySelectorAll !== 'function' || typeof window?.location === 'undefined') {
         return;
     }
 
+    registerTalaCharCounterLivewireHooks();
+    attachTalaBodyMutationObserver();
     initTalaInlineSortableTables();
     initTalaCharCounters();
     initTalaPublicContentDraftRecovery();
@@ -746,7 +1097,13 @@ const bootTalaPublicContentEnhancements = () => {
 
 bootTalaPublicContentEnhancements();
 document.addEventListener('DOMContentLoaded', bootTalaPublicContentEnhancements);
+document.addEventListener('livewire:init', registerTalaCharCounterLivewireHooks);
 document.addEventListener('livewire:navigated', bootTalaPublicContentEnhancements);
-if (document.body) {
-    new MutationObserver(() => bootTalaPublicContentEnhancements()).observe(document.body, { childList: true, subtree: true });
-}
+document.addEventListener('livewire:morph.updated', () => {
+    initTalaCharCounters();
+    scheduleTalaCharMicrotask(() => initTalaCharCounters());
+});
+window.addEventListener('open-modal', () => {
+    initTalaCharCounters();
+    scheduleTalaCharMicrotask(() => initTalaCharCounters());
+});

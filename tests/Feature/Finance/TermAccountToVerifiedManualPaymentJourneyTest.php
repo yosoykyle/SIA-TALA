@@ -6,7 +6,6 @@ use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
 use App\Actions\Enrollment\RecordCourseDrop;
 use App\Actions\Enrollment\RecordRegistrationCreditEvaluation;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Actions\Finance\CreateContextualFinanceExport;
 use App\Actions\Finance\CreateFeePlanDraft;
@@ -55,6 +54,7 @@ use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
+use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationProposalConfirmation;
 use App\Models\RegistrationProposalItem;
 use App\Models\RegistrationProposalVersion;
@@ -77,6 +77,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use RuntimeException;
@@ -1185,8 +1186,32 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $section = Section::factory()->for($offering, 'termOffering')->create(['state' => Section::StateOpen]);
         $timetable = PublishedTimetableVersion::factory()->for($term)->create();
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
-        $case = app(StartRegistrationCase::class)->forContinuingStudent($profile, $term, $profile->user);
-        $case->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $profile->user_id,
+            'admission_application_id' => null,
+            'student_profile_id' => $profile->id,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $profile->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $profile->user_id,
+            'recorded_at' => now(),
+        ]);
+        $case->refresh();
         $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
         $query = app(IndividualAssessmentSources::class);
@@ -1531,7 +1556,32 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $section = Section::factory()->for($offering, 'termOffering')->create(['state' => Section::StateOpen, 'capacity' => 2]);
         $timetable = PublishedTimetableVersion::factory()->for($term)->create();
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
-        $case = app(StartRegistrationCase::class)->forReadyApplicant($application->fresh(), $term, $application->user);
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $application->user_id,
+            'admission_application_id' => $application->id,
+            'student_profile_id' => null,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $application->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $application->user_id,
+            'recorded_at' => now(),
+        ]);
+        $case->refresh();
         app(RecordRegistrationCreditEvaluation::class)->execute($case, $registrar, [], 'SYN-APPROVED-TRANSFER-EVALUATION', CarbonImmutable::today(), (int) $application->current_submission_version_id, $curriculum->id, $case->lock_version);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);

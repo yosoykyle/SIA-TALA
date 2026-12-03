@@ -9,6 +9,7 @@ use App\Models\FeePlan;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\Program;
+use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Support\DecimalMoney;
 use App\Support\DisplayDate;
@@ -43,8 +44,8 @@ class FeePlanForm
         return [
             View::make('filament.admin.fee-plans.styles')->columnSpanFull(),
             ...($includeScope ? [Grid::make()->gridContainer()->columns(['default' => 1, '@md' => 2])->schema([
-                Select::make('program_id')->label('Program')->options(fn (): array => Program::query()->where('is_active', true)->orderBy('name')->get()->mapWithKeys(fn (Program $program): array => [$program->id => $program->name.' · '.$program->code])->all())->required()->searchable()->live(),
-                Select::make('term_id')->label('Term')->options(fn (): array => self::termOptions($includeTermId))->required()->searchable()->live(),
+                Select::make('program_id')->label('Program')->options(fn (): array => self::programOptions($includeProgramId))->default($includeProgramId)->required()->searchable()->live(),
+                Select::make('term_id')->label('Term')->options(fn (): array => self::termOptions($includeTermId))->default($includeTermId)->required()->searchable()->live(),
             ])->columnSpanFull()] : []),
             Hidden::make('reviewed_content_fingerprint'),
             SchemaSection::make('Charges')
@@ -295,17 +296,35 @@ class FeePlanForm
     }
 
     /** @return array<int, string> */
+    public static function programOptions(?int $includeProgramId = null): array
+    {
+        return Program::query()
+            ->where(function (Builder $query) use ($includeProgramId): void {
+                $query->where('is_active', true)
+                    ->orWhereHas('studentProfiles', fn (Builder $profiles): Builder => $profiles
+                        ->active()
+                        ->where('lifecycle_status', StudentProfile::LifecycleActive));
+
+                if ($includeProgramId !== null) {
+                    $query->orWhere('id', $includeProgramId);
+                }
+            })
+            ->orderBy('name')
+            ->get()
+            ->mapWithKeys(fn (Program $program): array => [
+                $program->getKey() => $program->is_active
+                    ? $program->name.' · '.$program->code
+                    : $program->name.' · '.$program->code.' (Teach-out)',
+            ])
+            ->all();
+    }
+
+    /** @return array<int, string> */
     public static function termOptions(?int $includeTermId = null): array
     {
         return Term::query()
             ->with('academicYear')
-            ->where(function (Builder $query) use ($includeTermId): void {
-                $query->where('state', '!=', Term::StateDraft);
-
-                if ($includeTermId !== null) {
-                    $query->orWhereKey($includeTermId);
-                }
-            })
+            ->when($includeTermId !== null, fn (Builder $query): Builder => $query->orderByRaw('CASE WHEN id = ? THEN 0 ELSE 1 END', [$includeTermId]))
             ->orderByDesc('starts_on')
             ->get()
             ->mapWithKeys(fn (Term $term): array => [

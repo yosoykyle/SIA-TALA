@@ -508,6 +508,9 @@
             <div class="student-overview-bento-row">
                 <section class="student-overview-card student-overview-welcome tala-task-surface student-card--two-tone" aria-labelledby="overview-readiness-heading">
                     <div class="student-card__body">
+                        @php
+                            $blockedByReadiness = ($context['missing_fee_plan'] ?? false) || ($context['missing_timetable'] ?? false);
+                        @endphp
                         <div class="student-overview-card__head">
                             <div class="student-overview-card__title-group">
                                 <span class="student-overview-card__icon" aria-hidden="true">
@@ -515,8 +518,8 @@
                                 </span>
                                 <h2 id="overview-readiness-heading">{{ $hasPriorCredits ? 'Welcome back, '.($student?->first_name ?: 'Student') : $identityMeta['enrollment_card_title'] }}</h2>
                             </div>
-                            <x-filament::badge :color="$hasFinancialHolds ? 'danger' : (($context['can_start'] ?? false) ? 'success' : 'gray')" size="sm">
-                                {{ $hasFinancialHolds ? 'On hold' : (($context['can_start'] ?? false) ? 'Enrollment open' : 'Pending') }}
+                            <x-filament::badge :color="$hasFinancialHolds ? 'danger' : (($context['can_start'] ?? false) ? 'success' : ($blockedByReadiness ? 'warning' : 'gray'))" size="sm">
+                                {{ $hasFinancialHolds ? 'On hold' : (($context['can_start'] ?? false) ? 'Enrollment open' : ($blockedByReadiness ? 'Awaiting setup' : 'Pending')) }}
                             </x-filament::badge>
                         </div>
                         <p class="student-tile-meta">{{ $context['term']?->label ?? 'The Registrar will confirm the enrollment period.' }}</p>
@@ -524,8 +527,8 @@
                             <p>Enrollment is open for {{ $context['term']?->label }}. Review your study plan or go to Enrollment when you are ready to register.</p>
                         @elseif ($hasFinancialHolds)
                             <p>Your student record is active. Coordinate with Accounting to clear your prior-balance hold before next-term enrollment.</p>
-                        @elseif ($context['reason'] !== null)
-                            <p>{{ $context['reason'] }}</p>
+                        @elseif (($context['blocked_reason'] ?? $context['reason']) !== null)
+                            <p>{{ $context['blocked_reason'] ?? $context['reason'] }}</p>
                         @else
                             <p>Your student record is active. No enrollment period is open right now — review your study plan and recorded credits while waiting for next term.</p>
                         @endif
@@ -580,7 +583,7 @@
                                 >Review your study plan</x-filament::button>
                                 @if ($hasPriorCredits || $openIncCount > 0)
                                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
-                                @else
+                                @elseif (! $blockedByReadiness)
                                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')">Go to Enrollment</x-filament::button>
                                 @endif
                             @endif

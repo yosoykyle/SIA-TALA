@@ -7,6 +7,7 @@ use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\CancelRegistrationCase;
 use App\Actions\Enrollment\ConfirmRegistrationProposal;
+use App\Actions\Enrollment\RegistrationClassChoices;
 use App\Actions\Enrollment\RegistrationEntryContext;
 use App\Actions\Enrollment\RegistrationNotificationLedger;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
@@ -24,6 +25,7 @@ use App\Models\IrregularEnrollmentRequest;
 use App\Models\OperationalEvent;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\RegistrationProposalVersion;
+use App\Models\Section;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
@@ -75,6 +77,9 @@ class Enrollment extends Page
 
     private ?bool $cachedIsIrregular = null;
 
+    /** @var array<string, mixed>|null */
+    private ?array $cachedIrregularPreStartReview = null;
+
     public static function canAccess(): bool
     {
         return auth()->user()?->hasRole('student') ?? false;
@@ -110,18 +115,27 @@ class Enrollment extends Page
         return Action::make('startRegistration')
             ->label(fn (): string => $this->isIrregularStudent() ? 'Enroll as irregular' : 'Enroll now')
             ->icon('heroicon-o-play')
-            ->visible(fn (): bool => $this->entryContext()['can_start'])
+            ->visible(fn (): bool => $this->canStartRegistrationSelfService())
             ->action(function (): void {
                 $this->resetEnrollmentCache();
                 $context = $this->entryContext();
-                abort_unless($context['can_start'] && $context['term'] !== null, 403);
+                abort_unless($this->canStartRegistrationSelfService() && $context['term'] !== null, 403);
                 try {
                     $starter = app(StartRegistrationCase::class);
                     if ($context['application'] !== null) {
-                        $starter->forReadyApplicant($context['application'], $context['term'], $this->actor());
+                        $createdCase = $starter->forReadyApplicant($context['application'], $context['term'], $this->actor());
                     } else {
-                        $starter->forContinuingStudent($context['student_profile'], $context['term'], $this->actor());
+                        $createdCase = $starter->forContinuingStudent($context['student_profile'], $context['term'], $this->actor());
                     }
+                    $this->resetEnrollmentCache();
+
+                    if ($createdCase->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised
+                        && IrregularEnrollmentRequestAction::canApply($this->currentEnrollment())) {
+                        $this->replaceMountedAction('applyAsIrregular');
+
+                        return;
+                    }
+
                     Notification::make()->title('Enrollment opened')->body('Review the prepared proposal, or the named Registrar or Accounting action.')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Enrollment could not be prepared', $exception);
@@ -138,17 +152,49 @@ class Enrollment extends Page
             ->after(fn () => $this->resetEnrollmentCache());
     }
 
+    private function canStartRegistrationSelfService(): bool
+    {
+        return (bool) ($this->entryContext()['can_start'] ?? false)
+            && ! $this->blockedByMissingPriorHistory();
+    }
+
+    private function blockedByMissingPriorHistory(): bool
+    {
+        if (! $this->actor()->hasRole('student')) {
+            return false;
+        }
+
+        $review = $this->irregularPreStartReview();
+
+        return (bool) ($review['has_missing_prior_history'] ?? false)
+            && (bool) ($review['is_irregular'] ?? false);
+    }
+
+    /** @return array<string, mixed>|null */
+    private function irregularPreStartReview(): ?array
+    {
+        if ($this->cachedIrregularPreStartReview !== null) {
+            return $this->cachedIrregularPreStartReview;
+        }
+
+        $context = $this->entryContext();
+        $student = $context['student_profile'] ?? null;
+        if (! $student instanceof StudentProfile) {
+            return null;
+        }
+
+        return $this->cachedIrregularPreStartReview = app(IrregularStudentReasons::class)->forStudent($student, $context['term'] ?? null);
+    }
+
     private function isIrregularStudent(): bool
     {
         if ($this->cachedIsIrregular !== null) {
             return $this->cachedIsIrregular;
         }
 
-        $context = $this->entryContext();
-        $student = $context['student_profile'] ?? null;
+        $review = $this->irregularPreStartReview();
 
-        return $this->cachedIsIrregular = $student instanceof StudentProfile
-            && app(IrregularStudentReasons::class)->forStudent($student, $context['term'] ?? null)['is_irregular'];
+        return $this->cachedIsIrregular = (bool) ($review['is_irregular'] ?? false);
     }
 
     public function confirmProposalAction(): Action
@@ -338,8 +384,44 @@ class Enrollment extends Page
         $howToPayDisplay = ! $official ? $paymentChannelsClient->forDisplay() : null;
         $hasEnabledDigitalPaymentChannels = ! $official && (bool) ($howToPayDisplay['hasEnabledDigitalChannels'] ?? false);
 
+        $irregularRequest = (! $official && $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised)
+            ? IrregularEnrollmentRequest::query()->where('enrollment_id', $case->id)->first()
+            : null;
+        $irregularReview = $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised && $case->studentProfile !== null
+            ? app(IrregularStudentReasons::class)->forStudent($case->studentProfile, $case->term)
+            : null;
+        $submittedIrregularSections = [];
+        if ($irregularRequest instanceof IrregularEnrollmentRequest && $proposal === null && $case instanceof EnrollmentRecord) {
+            $sectionIds = $irregularRequest->sectionIds();
+            if ($sectionIds !== []) {
+                $sectionsById = Section::query()
+                    ->with(['termOffering.curriculumEntry.courseSpecification.course'])
+                    ->whereIn('id', $sectionIds)
+                    ->get()
+                    ->keyBy('id');
+                $descriptions = app(RegistrationClassChoices::class)->sectionDescriptions($case);
+                foreach ($sectionIds as $sectionId) {
+                    $section = $sectionsById->get($sectionId);
+                    if (! $section instanceof Section) {
+                        continue;
+                    }
+                    $spec = $section->termOffering?->courseSpecification();
+                    $submittedIrregularSections[] = [
+                        'id' => $section->id,
+                        'code' => (string) ($section->termOffering?->course()?->code ?? $section->code),
+                        'title' => (string) ($spec?->title ?? 'Untitled subject'),
+                        'section_code' => (string) $section->code,
+                        'units' => (float) ($spec?->credit_units ?? 0),
+                        'description' => (string) ($descriptions[$section->id] ?? ''),
+                    ];
+                }
+            }
+        }
+
         return [
             'entryContext' => $context, 'enrollment' => $case, 'proposal' => $proposal,
+            'canStartSelfService' => $this->canStartRegistrationSelfService(),
+            'irregularPreStartReview' => $case === null ? $this->irregularPreStartReview() : null,
             'academicGuidance' => $context['student_profile'] !== null
                 ? app(AcademicEnrollmentGuidance::class)->forStudent($context['student_profile'], $context['guidance_term']) : null,
             'readiness' => ! $official && $case !== null ? app(RegistrationReadinessQuery::class)->for($case) : null,
@@ -356,11 +438,9 @@ class Enrollment extends Page
                 ->with(['termOffering.curriculumEntry.courseSpecification.course', 'section'])->get() : collect(),
             'latestEvidence' => $case?->termAccount?->latestPaymentEvidenceVersion,
             'isStudent' => $this->actor()->hasAssignedRole('student'),
-            'irregularRequest' => (! $official && $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised)
-                ? IrregularEnrollmentRequest::query()->where('enrollment_id', $case->id)->first()
-                : null,
-            'irregularReview' => $case?->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised && $case->studentProfile !== null
-                ? app(IrregularStudentReasons::class)->forStudent($case->studentProfile, $case->term) : null,
+            'irregularRequest' => $irregularRequest,
+            'irregularReview' => $irregularReview,
+            'submittedIrregularSections' => $submittedIrregularSections,
         ];
     }
 
@@ -414,6 +494,7 @@ class Enrollment extends Page
         $this->cachedCurrentEnrollment = null;
         $this->currentEnrollmentResolved = false;
         $this->cachedIsIrregular = null;
+        $this->cachedIrregularPreStartReview = null;
     }
 
     /** @return array<string, mixed>|null */

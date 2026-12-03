@@ -15,10 +15,12 @@ use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\Hold;
+use App\Models\PublishedTimetableVersion;
 use App\Models\Section;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -59,6 +61,19 @@ final class Issue111EnrollmentAndCorThemesTest extends TestCase
     {
         $student = $this->student();
         $term = $this->openTerm('Second Semester 2026-2027');
+        PublishedTimetableVersion::factory()->for($term)->create([
+            'published_by' => $student->user_id,
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $student->program_id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-ISSUE111-PLAN-'.$term->id,
+            'published_by' => $student->user_id,
+            'published_at' => now(),
+            'created_by' => $student->user_id,
+        ]);
 
         DB::flushQueryLog();
         DB::enableQueryLog();

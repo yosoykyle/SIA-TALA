@@ -91,6 +91,7 @@ class CourseSpecificationForm
                 ->schema([
                     Repeater::make('requirements')
                         ->label('Subject requirements')
+                        ->hiddenLabel()
                         ->relationship()
                         ->extraAttributes(['class' => 'tala-record-repeater'])
                         ->schema([

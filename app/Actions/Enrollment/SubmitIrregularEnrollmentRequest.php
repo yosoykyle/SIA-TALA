@@ -48,6 +48,13 @@ class SubmitIrregularEnrollmentRequest
             throw ValidationException::withMessages(['request' => 'Your irregular application is already with the Registrar. You can change it only if the Registrar returns it for correction.']);
         }
 
+        $review = $this->reasons->forStudent($student, $case->term);
+        if ($review['has_missing_prior_history'] ?? false) {
+            throw ValidationException::withMessages([
+                'request' => $review['missing_prior_history_reason'] ?? 'Prior academic history from earlier academic years has not been encoded yet. Ask the Registrar to record prior subjects before irregular self-enrollment.',
+            ]);
+        }
+
         $choices = $this->classChoices->forCase($case);
         $selected = collect($sectionIds)->map(fn (mixed $id): int => (int) $id)->filter()->unique()->values();
         if ($selected->isEmpty()) {
@@ -77,9 +84,13 @@ class SubmitIrregularEnrollmentRequest
             }
         }
 
-        $offeredCourseIds = $choices['sections']->map(fn (Section $section): int => (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0));
+        $openOfferedCourseIds = $choices['sections']
+            ->filter(fn (Section $section): bool => $this->classChoices->seats($case, $section)['remaining'] > 0)
+            ->map(fn (Section $section): int => (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0))
+            ->filter()
+            ->unique();
         $missingRetakes = $this->reasons->mandatoryRetakeCourseIds($student)
-            ->filter(fn (int $courseId): bool => $offeredCourseIds->contains($courseId) && ! $courseIds->contains($courseId));
+            ->filter(fn (int $courseId): bool => $openOfferedCourseIds->contains($courseId) && ! $courseIds->contains($courseId));
         if ($missingRetakes->isNotEmpty()) {
             $codes = $choices['sections']
                 ->filter(fn (Section $section): bool => $missingRetakes->contains((int) ($section->termOffering?->courseSpecification()?->course_id ?? 0)))
@@ -100,7 +111,6 @@ class SubmitIrregularEnrollmentRequest
         }
 
         $units = $sections->sum(fn (Section $section): float => (float) $section->termOffering?->courseSpecification()?->credit_units);
-        $review = $this->reasons->forStudent($student, $case->term);
 
         return DB::transaction(fn (): IrregularEnrollmentRequest => IrregularEnrollmentRequest::query()->updateOrCreate(
             ['enrollment_id' => $case->id],

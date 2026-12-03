@@ -2,6 +2,7 @@
 
 namespace App\Actions\Enrollment;
 
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Models\AcademicDecision;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
@@ -116,13 +117,22 @@ class AcademicProgressionService
         }
 
         $gwa = $this->computePrd05Gwa($allAcademicRows, $allPriorCredits, $shiftCredits, $entries);
-        $standing = $this->recommendedStanding($studentProfile, $entries, $completed, $backSubjects, $blockers, $currentCourseIds);
-        $recommendation = $this->recommendationResult($studentProfile, $standing);
+        $hasMissingPriorHistory = app(IrregularStudentReasons::class)->hasMissingPriorHistory($studentProfile, $targetTerm);
+        $standing = $this->recommendedStanding($studentProfile, $entries, $completed, $backSubjects, $blockers, $currentCourseIds, $hasMissingPriorHistory);
+        $recommendation = $this->recommendationResult($studentProfile, $standing, hasMissingPriorHistory: $hasMissingPriorHistory);
+
+        $normalizedYears = $entries
+            ->map(fn (CurriculumEntry $entry): int => CurriculumEntry::parseYearLevelNumber($entry->year_level))
+            ->filter(fn (int $year): bool => $year > 0)
+            ->unique();
+        $curriculumLength = $normalizedYears->isNotEmpty()
+            ? $normalizedYears->count()
+            : $entries->pluck('year_level')->unique()->count();
 
         return [
             'student_profile_id' => (int) $studentProfile->id,
             'curriculum_version_id' => (int) $studentProfile->curriculum_version_id,
-            'curriculum_length' => $entries->pluck('year_level')->unique()->count(),
+            'curriculum_length' => $curriculumLength,
             'standing' => $standing,
             'authorized_standing' => $studentProfile->academic_standing,
             'recommendation' => $recommendation,
@@ -132,6 +142,7 @@ class AcademicProgressionService
             'suggestions' => $suggestions,
             'current_course_ids' => $currentCourseIds->values()->all(),
             'gwa' => $gwa,
+            'has_missing_prior_history' => $hasMissingPriorHistory,
             'facts' => [
                 'required_count' => $entries->where('requirement_group', CurriculumEntry::RequirementGroupRequired)->count(),
                 'completed_count' => count($completed),
@@ -697,7 +708,9 @@ class AcademicProgressionService
 
     private function requirementReason(CourseRequirement $requirement, Collection $rows, Collection $priorCredits): string
     {
-        $row = $rows->get((int) $requirement->related_course_id);
+        $relatedCourseId = (int) $requirement->related_course_id;
+        $matchingCourseIds = $this->expandCourseIdEquivalencyMap(collect([$relatedCourseId]))[$relatedCourseId] ?? [$relatedCourseId];
+        $row = $this->resolveMatchingAcademicRow($matchingCourseIds, $rows);
 
         if ($row instanceof GradeRosterRow) {
             if ($row->released_at === null) {
@@ -710,7 +723,7 @@ class AcademicProgressionService
             };
         }
 
-        $priorCredit = $priorCredits->get((int) $requirement->related_course_id);
+        $priorCredit = $this->resolveMatchingPriorCredit($matchingCourseIds, $priorCredits);
 
         if ($priorCredit instanceof PriorAcademicCredit) {
             if ($priorCredit->result_status === PriorAcademicCredit::ResultInc || $priorCredit->effectiveResultCode() === 'INC') {
@@ -859,8 +872,15 @@ class AcademicProgressionService
         return null;
     }
 
-    private function recommendedStanding(StudentProfile $studentProfile, EloquentCollection $entries, array $completed, array $backSubjects, array $blockers, Collection $currentCourseIds): string
-    {
+    private function recommendedStanding(
+        StudentProfile $studentProfile,
+        EloquentCollection $entries,
+        array $completed,
+        array $backSubjects,
+        array $blockers,
+        Collection $currentCourseIds,
+        bool $hasMissingPriorHistory = false,
+    ): string {
         $authorized = [
             StudentProfile::StandingGraduationCandidate, StudentProfile::StandingCompletionCandidate,
             StudentProfile::StandingMustRepeatYear, StudentProfile::StandingProbationary,
@@ -868,6 +888,26 @@ class AcademicProgressionService
 
         if (in_array($studentProfile->academic_standing, $authorized, true)) {
             return $studentProfile->academic_standing;
+        }
+
+        $hasNonHistoryBlocker = collect($blockers)->contains(function (array $blocker): bool {
+            if (($blocker['kind'] ?? null) === 'outcome') {
+                return true;
+            }
+
+            if (($blocker['kind'] ?? null) === 'prerequisite') {
+                $altReasons = collect((array) ($blocker['alternative_blockers'] ?? []))
+                    ->pluck('reason')
+                    ->filter();
+
+                return $altReasons->isEmpty() || $altReasons->contains(fn (string $reason): bool => $reason !== 'missing_history');
+            }
+
+            return true;
+        });
+
+        if ($hasMissingPriorHistory && $backSubjects === [] && ! $hasNonHistoryBlocker) {
+            return StudentProfile::StandingNotYetEvaluated;
         }
 
         if (collect($blockers)->contains(fn (array $blocker): bool => ($blocker['kind'] ?? null) === 'prerequisite')) {
@@ -900,14 +940,27 @@ class AcademicProgressionService
     /**
      * @return array{available: bool, standing: ?string, label: string, explanation: string}
      */
-    private function recommendationResult(StudentProfile $studentProfile, string $standing, bool $hasCurriculumBaseline = true): array
-    {
+    private function recommendationResult(
+        StudentProfile $studentProfile,
+        string $standing,
+        bool $hasCurriculumBaseline = true,
+        bool $hasMissingPriorHistory = false,
+    ): array {
         if (! $hasCurriculumBaseline) {
             return [
                 'available' => false,
                 'standing' => null,
                 'label' => StudentProfile::StandingNotYetEvaluated,
                 'explanation' => 'The system cannot evaluate progression until the curriculum baseline is available.',
+            ];
+        }
+
+        if ($hasMissingPriorHistory && $standing === StudentProfile::StandingNotYetEvaluated) {
+            return [
+                'available' => false,
+                'standing' => null,
+                'label' => StudentProfile::StandingNotYetEvaluated,
+                'explanation' => 'Prior academic history from earlier academic years has not been encoded yet. Record prior subjects before evaluating progression standing.',
             ];
         }
 

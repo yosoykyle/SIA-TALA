@@ -125,6 +125,8 @@ class TermCohort extends Model
             str_contains($normalized, 'fourth') => 4,
             str_contains($normalized, 'fifth') => 5,
             str_contains($normalized, 'sixth') => 6,
+            str_contains($normalized, 'seventh') => 7,
+            str_contains($normalized, 'eighth') => 8,
             default => null,
         };
     }

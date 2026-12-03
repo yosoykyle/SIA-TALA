@@ -23,6 +23,7 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\EnrollmentSeatReservation;
+use App\Models\FeePlan;
 use App\Models\OfficialCredentialResult;
 use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
@@ -192,7 +193,10 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
             'student_profile_id' => null, 'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
         ]);
         $curriculum = CurriculumVersion::factory()->for($application->program)->create(['state' => CurriculumVersion::StateActive, 'effective_entry_term_id' => $term->id]);
-        $timetable = PublishedTimetableVersion::factory()->for($term)->create();
+        $timetable = PublishedTimetableVersion::query()
+            ->where('term_id', $term->id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->first() ?? PublishedTimetableVersion::factory()->for($term)->create();
         $sections = collect();
         foreach ([false, true] as $external) {
             $specification = CourseSpecification::factory()->create([
@@ -694,7 +698,7 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
             ->callMountedAction()->assertHasActionErrors(['authority_reference' => 'required']);
         $this->assertDatabaseMissing('enrollments', ['student_profile_id' => $profile->id, 'term_id' => $term->id]);
 
-        $late->setActionData([...$data, 'start_method' => 'RegistrarAssisted', 'authority_reference' => 'EXISTING-LATE-APPROVAL'])
+        $late->setActionData([...$data, 'start_method' => 'RegistrarAssisted', 'authority_reference' => 'EXISTING-LATE-APPROVAL', 'confirm_unready_override' => true])
             ->callMountedAction()->assertHasNoActionErrors()->assertNotified('Enrollment started');
         $case = Enrollment::query()->where('student_profile_id', $profile->id)->where('term_id', $term->id)->sole();
         $this->assertSame('LateAuthority', $case->start_method);
@@ -735,6 +739,11 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
         $profile = StudentProfile::factory()->create([
             'user_id' => $studentUser->id,
             'academic_standing' => StudentProfile::StandingRegular,
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $profile->program_id,
+            'term_id' => $term->id,
+            'state' => FeePlan::StatePublished,
         ]);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -1160,6 +1169,8 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
             'closes_on' => now()->addDays(5)->toDateString(),
         ]);
 
+        PublishedTimetableVersion::factory()->create(['term_id' => $term->id]);
+
         return $term;
     }
 
@@ -1261,6 +1272,11 @@ class RegistrarAssistedReadyApplicantRegistrationTest extends TestCase
         $applicant = User::factory()->create(['status' => User::StatusActive]);
         $applicant->assignRole('applicant');
         $program = Program::factory()->create();
+        FeePlan::factory()->create([
+            'program_id' => $program->id,
+            'term_id' => $term->id,
+            'state' => FeePlan::StatePublished,
+        ]);
 
         $application = AdmissionApplication::factory()->create([
             'user_id' => $applicant->id,

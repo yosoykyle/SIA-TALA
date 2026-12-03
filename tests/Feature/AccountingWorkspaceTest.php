@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
-use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\AccountingDisplay;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
@@ -28,6 +27,7 @@ use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
+use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
 use App\Models\StudentLifecycleChange;
@@ -41,6 +41,7 @@ use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -431,6 +432,8 @@ class AccountingWorkspaceTest extends TestCase
             ->assertSee('Across all active and prior terms')
             ->assertDontSee('Active term:')
             ->assertSee('Active terms: SYN Overview Active Term')
+            ->assertDontSee('accounting-readiness', false)
+            ->assertDontSee('tala-warning-banner', false)
             ->assertDontSee('Open any step directly')
             ->assertSeeInOrder(['Fee plans', '2', 'published'])
             ->assertSee('All terms · 1 draft')
@@ -646,8 +649,31 @@ class AccountingWorkspaceTest extends TestCase
         $timetable = PublishedTimetableVersion::factory()->for($term)->create();
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
 
-        $case = app(StartRegistrationCase::class)->forContinuingStudent($profile, $term, $profile->user);
-        $case->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $case = Enrollment::query()->create([
+            'credential_user_id' => $profile->user_id,
+            'admission_application_id' => null,
+            'student_profile_id' => $profile->id,
+            'term_id' => $term->id,
+            'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+            'status' => 'pending_review',
+            'student_type' => null,
+            'started_by' => $profile->user_id,
+            'start_method' => Enrollment::StartSelfService,
+            'started_at' => now(),
+            'status_reason' => 'Registration Case started from authoritative source facts.',
+        ]);
+        RegistrationCaseEvent::query()->create([
+            'enrollment_id' => $case->id,
+            'sequence' => 1,
+            'event_type' => 'Started',
+            'from_outcome' => null,
+            'to_outcome' => Enrollment::OutcomeInProgress,
+            'reason' => Enrollment::StartSelfService,
+            'actor_id' => $profile->user_id,
+            'recorded_at' => now(),
+        ]);
         $proposal = app(PrepareRegistrationProposal::class)->execute($case->fresh(), $registrar, [$section->id], $case->fresh()->lock_version);
         app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
 

@@ -392,8 +392,12 @@ class Profile extends Page
                 $statusColor = 'success';
                 $description = 'Your proposed subjects are ready for confirmation in Enrollment.';
             } elseif ($case->selection_basis === EnrollmentRecord::SelectionIndividuallyAdvised && $case->currentProposalVersion === null) {
-                $statusLabel = 'Advising required';
-                $statusColor = 'warning';
+                $statusLabel = $irregularRequest?->state === IrregularEnrollmentRequest::StateSubmitted
+                    ? 'Under Registrar review'
+                    : 'Advising required';
+                $statusColor = $irregularRequest?->state === IrregularEnrollmentRequest::StateSubmitted
+                    ? 'gray'
+                    : 'warning';
                 $description = match ($irregularRequest?->state) {
                     IrregularEnrollmentRequest::StateSubmitted => 'Your irregular subject request has been submitted for Registrar review.',
                     IrregularEnrollmentRequest::StateReturned => 'Your irregular application was returned for correction in Enrollment.',

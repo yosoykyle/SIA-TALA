@@ -11,6 +11,7 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\EnrollmentSeatReservation;
+use App\Models\FeePlan;
 use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
@@ -61,9 +62,11 @@ class PrepareStandardRegistration
         try {
             $proposal = $enrollment->currentProposalVersion;
             if ($proposal === null) {
+                $this->assertPublishedFeePlanExists($enrollment);
                 $proposal = $this->prepare->execute($enrollment, $actor, $this->sectionIds($enrollment), $enrollment->lock_version);
             }
             if ($proposal->state === RegistrationProposalVersion::StateDraft) {
+                $this->assertPublishedFeePlanExists($enrollment);
                 $itemCount = $proposal->items()->count();
                 $hadAllActiveReservations = $itemCount > 0
                     && $proposal->items()
@@ -351,6 +354,24 @@ class PrepareStandardRegistration
         }
 
         return $this->eligibility->satisfiedCourseIds($profile)->isEmpty();
+    }
+
+    private function assertPublishedFeePlanExists(Enrollment $enrollment): void
+    {
+        $programId = $enrollment->admissionApplication()->value('program_id')
+            ?? $enrollment->studentProfile()->value('program_id');
+
+        $hasPublishedFeePlan = $programId !== null && FeePlan::query()
+            ->where('program_id', $programId)
+            ->where('term_id', $enrollment->term_id)
+            ->where('state', FeePlan::StatePublished)
+            ->exists();
+
+        if (! $hasPublishedFeePlan) {
+            throw ValidationException::withMessages([
+                'assessment' => 'Unavailable: publish the exact Program-and-Term Fee Plan.',
+            ]);
+        }
     }
 
     private function unavailable(string $reason): never

@@ -3,6 +3,7 @@
 namespace App\Queries\Admissions;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionDecision;
@@ -40,7 +41,10 @@ use Illuminate\Support\Collection;
  */
 class ReadyApplicantProjectionQuery
 {
-    public function __construct(private readonly CalendarPhaseGateService $calendar) {}
+    public function __construct(
+        private readonly CalendarPhaseGateService $calendar,
+        private readonly EnrollmentStartReadinessQuery $startReadiness,
+    ) {}
 
     /** @return ReadyApplicantProjection */
     public function forApplication(AdmissionApplication $application): array
@@ -246,7 +250,7 @@ class ReadyApplicantProjectionQuery
             : $availability['explanation'];
     }
 
-    /** @return array{available: bool, status: string, explanation: string, opens_at: ?CarbonImmutable, closes_at: ?CarbonImmutable} */
+    /** @return array{available: bool, status: string, explanation: string, opens_at: ?CarbonImmutable, closes_at: ?CarbonImmutable, missing_fee_plan?: bool, missing_timetable?: bool, blocked_code?: ?string} */
     public function enrollmentAvailability(AdmissionApplication $application): array
     {
         $term = $application->term;
@@ -323,12 +327,31 @@ class ReadyApplicantProjectionQuery
             ];
         }
 
+        $application->loadMissing('program');
+        $readiness = $this->startReadiness->evaluate($term, $application->program, checkEnrollmentWindow: false, at: $now);
+
+        if (! $readiness['ready']) {
+            return [
+                'available' => false,
+                'status' => $readiness['blocked_code'] ?? 'not_ready',
+                'explanation' => (string) $readiness['learner_message'],
+                'opens_at' => $opensAt,
+                'closes_at' => $closesAt,
+                'missing_fee_plan' => $readiness['missing_fee_plan'],
+                'missing_timetable' => $readiness['missing_timetable'],
+                'blocked_code' => $readiness['blocked_code'],
+            ];
+        }
+
         return [
             'available' => true,
             'status' => 'open',
             'explanation' => 'Enrollment is open until '.$closesAt->timezone(config('app.display_timezone'))->format('F j, Y, g:i A').'.',
             'opens_at' => $opensAt,
             'closes_at' => $closesAt,
+            'missing_fee_plan' => false,
+            'missing_timetable' => false,
+            'blocked_code' => null,
         ];
     }
 

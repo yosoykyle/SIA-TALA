@@ -14,9 +14,13 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\FacultyQualification;
 use App\Models\Program;
+use App\Models\PublishedTimetableMeeting;
+use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -214,7 +218,7 @@ final class SchoolResources extends Page implements HasTable
                         Room::TypeLaboratory => 'warning',
                         default => 'gray',
                     })
-                    ->formatStateUsing(fn (string $state): string => Room::typeOptions()[$state] ?? $state)
+                    ->formatStateUsing(fn (?string $state): string => Room::typeLabel($state))
                     ->sortable(),
                 TextColumn::make('capacity')
                     ->label('Capacity')
@@ -267,6 +271,7 @@ final class SchoolResources extends Page implements HasTable
                     ->stickyModalFooter()
                     ->modalSubmitActionLabel('Add room')
                     ->createAnother(false)
+                    ->databaseTransaction()
                     ->schema(fn (Schema $schema): Schema => RoomForm::configure($schema))
                     ->authorize(fn (): bool => ! $this->isReadOnly() && RoomResource::canCreate())
                     ->visible(fn (): bool => ! $this->isReadOnly() && RoomResource::canCreate())
@@ -293,6 +298,7 @@ final class SchoolResources extends Page implements HasTable
                     ->stickyModalHeader()
                     ->stickyModalFooter()
                     ->modalSubmitActionLabel('Save room')
+                    ->databaseTransaction()
                     ->schema(fn (Schema $schema): Schema => RoomForm::configure($schema))
                     ->visible(fn (Room $record): bool => ! $this->isReadOnly() && RoomResource::canEdit($record))
                     ->before(function (Room $record, array $data, Action $action): void {
@@ -1409,7 +1415,11 @@ final class SchoolResources extends Page implements HasTable
 
     private static function resolveMeetingRequiredRoomType(SectionMeeting $meeting): ?string
     {
-        $demand = $meeting->schedulingDemand;
+        return self::resolveDemandRequiredRoomType($meeting->schedulingDemand);
+    }
+
+    private static function resolveDemandRequiredRoomType(?SchedulingDemand $demand): ?string
+    {
         $component = $demand?->courseComponent;
         $offering = $demand?->termOffering;
 
@@ -1424,6 +1434,129 @@ final class SchoolResources extends Page implements HasTable
         $snapshotType = $demand?->source_snapshot['room_type_requirement'] ?? null;
 
         return filled($snapshotType) ? (string) $snapshotType : null;
+    }
+
+    /**
+     * @return Collection<int, PublishedTimetableMeeting>
+     */
+    private static function activePublishedTimetableMeetingsFor(Room $room): Collection
+    {
+        return PublishedTimetableMeeting::query()
+            ->where('room_id', $room->id)
+            ->whereHas('timetableVersion', fn (Builder $query): Builder => $query
+                ->where('state', PublishedTimetableVersion::StatePublished)
+                ->whereHas('term', fn (Builder $termQuery): Builder => $termQuery->where('state', '!=', Term::StateClosed)))
+            ->with([
+                'timetableVersion.term',
+                'classOffering.cohorts',
+                'classOffering.deliveryGroups',
+                'classOffering.termOffering.curriculumEntry.courseSpecification.course',
+                'classOffering.courseRevision.course',
+                'schedulingDemand.sectionDeliveryGroup.section',
+                'schedulingDemand.courseComponent',
+                'schedulingDemand.termOffering.term',
+            ])
+            ->get();
+    }
+
+    /**
+     * @return Collection<int, array{
+     *     termLabel: string,
+     *     classLabel: string,
+     *     requiredType: string,
+     *     expectedCount: int,
+     *     requiredFeatureKeys: list<string>,
+     * }>
+     */
+    private static function officialRoomMeetingImpacts(Room $record): Collection
+    {
+        $sectionImpacts = self::activeOfficialRoomMeetingsFor($record)
+            ->map(function (SectionMeeting $meeting) use ($record): array {
+                $demand = $meeting->schedulingDemand;
+                $snapshotKeys = data_get($demand?->source_snapshot, 'required_room_feature_keys');
+                $rawRequiredKeys = is_array($snapshotKeys)
+                    ? $snapshotKeys
+                    : ($demand?->courseComponent?->required_room_feature_keys ?? []);
+
+                return [
+                    'termLabel' => (string) ($meeting->scheduleRun?->term?->label ?? 'Active term'),
+                    'classLabel' => (string) ($demand?->sectionDeliveryGroup?->section?->code ?? 'Class'),
+                    'requiredType' => self::resolveMeetingRequiredRoomType($meeting) ?? (string) $record->room_type,
+                    'expectedCount' => (int) ($demand?->sectionDeliveryGroup?->expected_count
+                        ?? $demand?->sectionDeliveryGroup?->section?->capacity
+                        ?? 0),
+                    'requiredFeatureKeys' => RoomEquipment::mergeFeatureKeys($rawRequiredKeys),
+                ];
+            });
+
+        $publishedImpacts = self::activePublishedTimetableMeetingsFor($record)
+            ->map(function (PublishedTimetableMeeting $meeting) use ($record): array {
+                $demand = $meeting->schedulingDemand;
+                $section = $meeting->classOffering;
+                $courseCode = $section?->courseRevision?->course?->code
+                    ?? $section?->termOffering?->curriculumEntry?->courseSpecification?->course?->code;
+                $sectionCode = $section?->class_reference ?: $section?->code;
+                $classLabel = collect([$courseCode, $sectionCode])->filter()->implode(' · ') ?: 'Section #'.$meeting->section_id;
+
+                $snapshotKeys = data_get($demand?->source_snapshot, 'required_room_feature_keys');
+                $rawRequiredKeys = is_array($snapshotKeys)
+                    ? $snapshotKeys
+                    : ($demand?->courseComponent?->required_room_feature_keys ?? []);
+
+                return [
+                    'termLabel' => (string) ($meeting->timetableVersion?->term?->label ?? $demand?->termOffering?->term?->label ?? 'Active term'),
+                    'classLabel' => $classLabel,
+                    'requiredType' => self::resolveDemandRequiredRoomType($demand) ?? (string) $record->room_type,
+                    'expectedCount' => self::publishedMeetingExpectedCount($meeting),
+                    'requiredFeatureKeys' => RoomEquipment::mergeFeatureKeys($rawRequiredKeys),
+                ];
+            });
+
+        return $sectionImpacts->concat($publishedImpacts)->values();
+    }
+
+    private static function publishedMeetingExpectedCount(PublishedTimetableMeeting $meeting): int
+    {
+        $demandGroup = $meeting->schedulingDemand?->sectionDeliveryGroup;
+        if ($demandGroup instanceof SectionDeliveryGroup) {
+            return max(0, (int) $demandGroup->expected_count);
+        }
+
+        $section = $meeting->classOffering;
+        if (! $section instanceof Section) {
+            return 0;
+        }
+
+        $activeGroups = $section->deliveryGroups
+            ->whereNotIn('state', [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled]);
+
+        if ($activeGroups->isNotEmpty()) {
+            return max(0, (int) $activeGroups->max('expected_count'));
+        }
+
+        if ($section->cohorts->isNotEmpty()) {
+            return max(0, (int) $section->cohorts->sum('pivot.expected_count'));
+        }
+
+        return max(0, (int) ($section->termOffering?->expected_count ?? $section->capacity ?? 0));
+    }
+
+    /**
+     * @param  Collection<int, array{termLabel: string, classLabel: string}>  $impacts
+     */
+    private static function formatRoomImpactSummary(Collection $impacts): string
+    {
+        return $impacts
+            ->groupBy('termLabel')
+            ->map(function (Collection $termImpacts, string $termLabel): string {
+                $sections = $termImpacts
+                    ->pluck('classLabel')
+                    ->unique()
+                    ->implode(', ');
+
+                return "{$termLabel}: {$sections}";
+            })
+            ->implode('; ');
     }
 
     public static function roomDeactivationDescription(Room $record): string
@@ -1469,12 +1602,12 @@ final class SchoolResources extends Page implements HasTable
      */
     public static function validateRoomEdit(Room $record, array $data, ?Schema $schema = null): void
     {
-        $officialMeetings = self::activeOfficialRoomMeetingsFor($record);
-        if ($officialMeetings->isEmpty()) {
+        $impacts = self::officialRoomMeetingImpacts($record);
+        if ($impacts->isEmpty()) {
             return;
         }
 
-        $summary = self::formatOfficialMeetingImpactSummary($officialMeetings);
+        $summary = self::formatRoomImpactSummary($impacts);
         $guidance = 'Update the published schedule via Timetable → Revise official schedule first.';
         $errors = [];
 
@@ -1483,64 +1616,34 @@ final class SchoolResources extends Page implements HasTable
         }
 
         $newType = (string) ($data['room_type'] ?? $record->room_type);
-        $typeConflict = $officialMeetings->contains(function (SectionMeeting $meeting) use ($record, $newType): bool {
-            $requiredType = self::resolveMeetingRequiredRoomType($meeting) ?? (string) $record->room_type;
-
-            return $newType !== $requiredType;
-        });
+        $typeConflict = $impacts->contains(fn (array $impact): bool => $newType !== $impact['requiredType']);
 
         if ($typeConflict) {
             $errors['room_type'] = "Cannot change room type for {$record->code} while assigned to active official classes ({$summary}). {$guidance}";
         }
 
-        $maxRequiredSeats = $officialMeetings->map(
-            fn (SectionMeeting $meeting): int => (int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->expected_count
-                ?? $meeting->schedulingDemand?->sectionDeliveryGroup?->section?->capacity
-                ?? 0)
-        )->max() ?? 0;
+        $maxRequiredSeats = (int) ($impacts->max('expectedCount') ?? 0);
 
         if ($maxRequiredSeats > 0 && (int) ($data['capacity'] ?? 0) < $maxRequiredSeats) {
             $errors['capacity'] = "Cannot reduce {$record->code} capacity below {$maxRequiredSeats} seats while assigned to active official classes ({$summary}). {$guidance}";
         }
 
-        $rawFeatures = array_key_exists('features', $data)
-            ? $data['features']
-            : ($schema?->getRawState()['features'] ?? null);
+        $submittedFeatureKeys = RoomEquipment::extractSubmittedKeys($data, $schema);
 
-        if (is_array($rawFeatures)) {
-            $submittedFeatureKeys = collect($rawFeatures)
-                ->map(function (mixed $item): ?string {
-                    if (is_array($item)) {
-                        $key = $item['feature_key'] ?? null;
-
-                        return filled($key) ? strtoupper(trim((string) $key)) : null;
-                    }
-
-                    return filled($item) ? strtoupper(trim((string) $item)) : null;
-                })
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
-
+        if ($submittedFeatureKeys !== null) {
             $submittedLookup = array_flip($submittedFeatureKeys);
             $missingFeatureKeys = [];
-            $featureConflictMeetings = collect();
+            $featureConflictImpacts = collect();
 
-            foreach ($officialMeetings as $meeting) {
-                $snapshotKeys = data_get($meeting->schedulingDemand?->source_snapshot, 'required_room_feature_keys');
-                $requiredKeys = is_array($snapshotKeys)
-                    ? $snapshotKeys
-                    : ($meeting->schedulingDemand?->courseComponent?->required_room_feature_keys ?? []);
-
-                if (! is_array($requiredKeys) || $requiredKeys === []) {
+            foreach ($impacts as $impact) {
+                $requiredKeys = $impact['requiredFeatureKeys'];
+                if ($requiredKeys === []) {
                     continue;
                 }
 
                 $meetingMissing = false;
-                foreach ($requiredKeys as $requiredKey) {
-                    $normalizedKey = strtoupper(trim((string) $requiredKey));
-                    if ($normalizedKey === '' || isset($submittedLookup[$normalizedKey])) {
+                foreach ($requiredKeys as $normalizedKey) {
+                    if (isset($submittedLookup[$normalizedKey])) {
                         continue;
                     }
 
@@ -1549,7 +1652,7 @@ final class SchoolResources extends Page implements HasTable
                 }
 
                 if ($meetingMissing) {
-                    $featureConflictMeetings->push($meeting);
+                    $featureConflictImpacts->push($impact);
                 }
             }
 
@@ -1557,7 +1660,7 @@ final class SchoolResources extends Page implements HasTable
                 $removedLabels = collect($missingFeatureKeys)
                     ->map(fn (string $key): string => RoomEquipment::label($key))
                     ->implode(', ');
-                $affectedSummary = self::formatOfficialMeetingImpactSummary($featureConflictMeetings);
+                $affectedSummary = self::formatRoomImpactSummary($featureConflictImpacts);
                 $errors['features'] = "Cannot remove required equipment ({$removedLabels}) from {$record->code} while assigned to active official classes ({$affectedSummary}). {$guidance}";
             }
         }
@@ -1671,7 +1774,7 @@ final class SchoolResources extends Page implements HasTable
         ]);
     }
 
-    private function hasActiveDraftTimetable(): bool
+    public static function activeDraftTimetableExists(): bool
     {
         return ScheduleGenerationRun::query()
             ->whereIn('status', [
@@ -1685,6 +1788,11 @@ final class SchoolResources extends Page implements HasTable
             })
             ->whereHas('term', fn (Builder $query): Builder => $query->where('state', '!=', Term::StateClosed))
             ->exists();
+    }
+
+    private function hasActiveDraftTimetable(): bool
+    {
+        return self::activeDraftTimetableExists();
     }
 
     private function refreshActiveTermScheduling(User $actor): void

@@ -489,13 +489,19 @@ class StudentProfileResource extends Resource
                     ->wrapHeader(),
                 TextColumn::make('irregular_status')
                     ->label('Standing')
-                    ->state(fn (StudentProfile $record): string => app(IrregularStudentReasons::class)->forStudent($record)['status_label'])
+                    ->state(fn (StudentProfile $record): string => app(IrregularStudentReasons::class)->standingBadgeLabel($record))
                     ->description(function (StudentProfile $record): ?string {
                         $reasons = app(IrregularStudentReasons::class);
                         $review = $reasons->forStudent($record);
                         $parts = [];
                         if ($reasons->needsReview($record)) {
                             $parts[] = 'Needs Irregular review';
+                        }
+                        if ((bool) ($review['has_missing_prior_history'] ?? false)) {
+                            $parts[] = 'Missing prior history';
+                        }
+                        if ($reasons->isMissingFailureOrigin($record, $review)) {
+                            $parts[] = 'Missing failure origin';
                         }
                         if ($review['has_high_deficiency_count']) {
                             $parts[] = $review['unresolved_deficiency_count'].' unresolved deficiencies (advisory)';
@@ -659,6 +665,10 @@ class StudentProfileResource extends Resource
                     $safe['filters'][$filter][$field] = (int) $value;
                 }
             }
+        }
+        $queueValue = data_get($parameters, 'filters.standing_queue.value');
+        if (is_string($queueValue) && in_array($queueValue, ['irregular_all', 'irregular_missing_origin', 'missing_prior_history', 'needs_irregular_review'], true)) {
+            $safe['filters']['standing_queue']['value'] = $queueValue;
         }
         if (is_string($parameters['search'] ?? null) && trim($parameters['search']) !== '') {
             $safe['search'] = mb_substr(trim($parameters['search']), 0, 200);

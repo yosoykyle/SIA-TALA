@@ -40,12 +40,14 @@ use App\Filament\Pages\TermTimetable;
 use App\Filament\Resources\AcademicYears\AcademicYearResource;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
+use App\Filament\Resources\AdmissionApplications\Pages\ViewAdmissionApplication;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\CampusPhotos\CampusPhotoResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
+use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\FacultyQualifications\FacultyQualificationResource;
 use App\Filament\Resources\FacultyTermLoadOverrides\FacultyTermLoadOverrideResource;
 use App\Filament\Resources\FaqEntries\FaqEntryResource;
@@ -437,16 +439,9 @@ class AdminPanelProvider extends PanelProvider
         $badgeCounts = new NavigationBadgeCounts;
         $termPlanningContext = $this->focusedTermPlanningContext();
         if ($selectedContext === User::StaffRoleRegistrar) {
-            $enrollmentItems = array_map(
-                fn (NavigationItem $item): NavigationItem => $item
-                    ->badge(fn (): ?string => ($count = $badgeCounts->registrarEnrollment()['total']) > 0 ? (string) $count : null, 'warning')
-                    ->badgeTooltip(fn (): ?string => $badgeCounts->registrarEnrollmentTooltip()),
-                $this->labeledNavigationItems(['Students & Enrollment' => EnrollmentResource::class]),
-            );
-
             return $builder->group('Learner work', [
                 ...$this->admissionsWithQueues($this->labeledNavigationItems(['Admissions' => Admissions::class]), $badgeCounts),
-                ...$enrollmentItems,
+                ...$this->enrollmentsWithChildren($this->labeledNavigationItems(['Students & Enrollment' => EnrollmentResource::class]), $badgeCounts),
                 ...$this->gradesWithChildren($this->labeledNavigationItems(['Students Record' => GradesAndCompletion::class]), $badgeCounts),
             ])->group('Academic setup', $this->catalogWithChildren($this->planningWithChildren($this->labeledNavigationItems([
                 'Programs & Curricula' => CatalogCurriculaWorkbench::class,
@@ -728,7 +723,13 @@ class AdminPanelProvider extends PanelProvider
             }
 
             if ($context === null) {
-                return $item;
+                return $item->getLabel() === 'Term Planning'
+                    ? $item->isActiveWhen(fn (): bool => \Filament\Support\original_request()->routeIs(
+                        'filament.admin.term-planning',
+                        'filament.admin.term-planning.*',
+                        'filament.admin.resources.academic-years.*',
+                    ))
+                    : $item;
             }
 
             $resolvedTermId = $context['termId']
@@ -888,12 +889,23 @@ class AdminPanelProvider extends PanelProvider
         if (EnrollmentResource::canAccess()) {
             $request = \Filament\Support\original_request();
             $inside = $request->routeIs('filament.admin.resources.enrollments.*', 'filament.admin.resources.student-lifecycle-changes.*', 'filament.admin.resources.transcript-requests.*');
-            $overview = $request->routeIs('filament.admin.resources.enrollments.index') && $request->query('tab', 'overview') === 'overview';
+            $rawTab = $request->routeIs('filament.admin.resources.enrollments.index')
+                ? (string) $request->query('tab', 'overview')
+                : null;
+            $normalizedTab = $rawTab === 'assessment_reviews' ? 'assessment_required' : $rawTab;
+            if ($normalizedTab !== null && ! in_array($normalizedTab, ListEnrollments::ACCOUNTING_TAB_KEYS, true)) {
+                $normalizedTab = 'overview';
+            }
+            $overview = $request->routeIs('filament.admin.resources.enrollments.index') && $normalizedTab === 'overview';
             $selected = match (true) {
-                $request->routeIs('filament.admin.resources.enrollments.index') => (string) $request->query('tab', 'overview'),
+                $request->routeIs('filament.admin.resources.enrollments.index') => $normalizedTab,
                 $request->routeIs('filament.admin.resources.transcript-requests.*') => 'tor_restrictions',
+                $request->routeIs('filament.admin.resources.student-lifecycle-changes.*') => (string) ($request->query('from_tab') ?: $request->query('queue', 'student_changes')),
                 default => (string) ($request->query('from_tab') ?: $request->query('queue', 'accounts')),
             };
+            if ($selected === 'assessment_reviews') {
+                $selected = 'assessment_required';
+            }
             $badgeKey = [
                 'assessment_required' => 'assessment',
                 'payment_proof' => 'proof',
@@ -1298,8 +1310,11 @@ class AdminPanelProvider extends PanelProvider
         }
 
         $request = \Filament\Support\original_request();
+        $isEnrollmentDirectory = $request->routeIs('filament.admin.resources.student-profiles.index')
+            && $request->query('viewTab') === 'directory';
         $inside = $request->routeIs(GradesAndCompletion::getRouteName(), CompletionAndTor::getRouteName())
-            || $request->routeIs('filament.admin.resources.grade-rosters.*', 'filament.admin.resources.student-lifecycle-changes.*', 'filament.admin.resources.transcript-requests.*', 'filament.admin.resources.student-profiles.*');
+            || ($request->routeIs('filament.admin.resources.grade-rosters.*', 'filament.admin.resources.student-lifecycle-changes.*', 'filament.admin.resources.transcript-requests.*', 'filament.admin.resources.student-profiles.*')
+                && ! $isEnrollmentDirectory);
 
         $isOverview = $request->routeIs(GradesAndCompletion::getRouteName())
             && ! array_key_exists((string) $request->query('viewTab', 'overview'), GradesAndCompletion::tabs());
@@ -1352,6 +1367,77 @@ class AdminPanelProvider extends PanelProvider
     }
 
     /**
+     * Attach the Registrar Students & Enrollment queue and record sub-options using the shared
+     * expand-on-active sidebar pattern so clicking Students & Enrollment or visiting any
+     * enrollment sub-view immediately reveals its sub-options and highlights the active queue.
+     *
+     * @param  list<NavigationItem>  $items
+     * @return list<NavigationItem>
+     */
+    private function enrollmentsWithChildren(array $items, NavigationBadgeCounts $badgeCounts): array
+    {
+        if ($items === [] || ! EnrollmentResource::canAccess()) {
+            return $items;
+        }
+
+        $request = \Filament\Support\original_request();
+        $isDirectoryProfiles = $request->routeIs('filament.admin.resources.student-profiles.index')
+            && $request->query('viewTab') === 'directory';
+        $inside = $request->routeIs('filament.admin.resources.enrollments.*') || $isDirectoryProfiles;
+
+        $queues = [
+            'ready_applicants' => ['Ready applicants', Heroicon::OutlinedUserPlus, null],
+            'ready_to_prepare' => ['Prepare subjects', Heroicon::OutlinedClipboardDocumentList, 'prepare'],
+            'waiting_for_learner' => ['Waiting for confirmation', Heroicon::OutlinedClock, null],
+            'placement_shortages' => ['Resolve enrollment issues', Heroicon::OutlinedExclamationTriangle, 'issues'],
+            'finance_pending' => ['Waiting for payment or fee review', Heroicon::OutlinedBanknotes, null],
+            'ready_to_finalize' => ['Make enrollment official', Heroicon::OutlinedCheckBadge, 'ready'],
+            'adjustments_drops' => ['Changes and drops history', Heroicon::OutlinedArrowsRightLeft, null],
+            'official_history' => ['Official and closed enrollments', Heroicon::OutlinedArchiveBox, null],
+            'all_cases' => ['Enrollment records', Heroicon::OutlinedFolderOpen, null],
+        ];
+
+        $selected = match (true) {
+            ! $inside || $isDirectoryProfiles => null,
+            $request->routeIs('filament.admin.resources.enrollments.index') => (string) $request->query('tab', 'overview'),
+            $request->routeIs('filament.admin.resources.enrollments.view') => (string) $request->query('queue', ''),
+            default => null,
+        };
+
+        if ($selected !== null && ! array_key_exists($selected, $queues)) {
+            $selected = null;
+        }
+
+        $children = collect($queues)->map(function (array $area, string $key) use ($selected, $badgeCounts): NavigationItem {
+            $child = NavigationItem::make($area[0])
+                ->icon($area[1])
+                ->url(EnrollmentResource::getUrl('index', ['tab' => $key]))
+                ->isActiveWhen(fn (): bool => $selected === $key);
+
+            if ($area[2] !== null) {
+                $metric = $area[2];
+                $child->badge(
+                    fn (): ?string => ($count = $badgeCounts->registrarEnrollment()[$metric]) > 0 ? (string) $count : null,
+                    'warning',
+                );
+            }
+
+            return $child;
+        })->values()->all();
+
+        return array_map(
+            fn (NavigationItem $item): NavigationItem => $this->expandableNavigationItem(
+                $item
+                    ->badge(fn (): ?string => ($count = $badgeCounts->registrarEnrollment()['total']) > 0 ? (string) $count : null, 'warning')
+                    ->badgeTooltip(fn (): ?string => $badgeCounts->registrarEnrollmentTooltip()),
+                $children,
+                fn (): bool => $inside,
+            ),
+            $items,
+        );
+    }
+
+    /**
      * Admissions shows the Registrar-action count and, while inside Admissions, one sub-item per working queue (#61 F101).
      * Expired and Closed applications stay reachable from the Admissions page and the queue tabs, not the sidebar.
      *
@@ -1364,9 +1450,22 @@ class AdminPanelProvider extends PanelProvider
             return $items;
         }
 
-        $onList = fn (): bool => request()->routeIs(ListAdmissionApplications::getRouteName());
+        $request = \Filament\Support\original_request();
+        $inside = $request->routeIs(
+            'filament.admin.admissions',
+            'filament.admin.admissions.*',
+            AssistedAdmissionApplication::getRouteName(),
+        );
+        $onList = $request->routeIs(ListAdmissionApplications::getRouteName());
+        $onView = $request->routeIs(ViewAdmissionApplication::getRouteName());
+        $requestedQueue = $request->query('queue');
+        $selectedQueue = match (true) {
+            $onList => (string) ($request->query('tab') ?? AdmissionQueueCounts::NeedsReview),
+            $onView => is_string($requestedQueue) && array_key_exists($requestedQueue, AdmissionQueueCounts::labels()) ? $requestedQueue : null,
+            default => null,
+        };
 
-        $children = collect(AdmissionQueueCounts::labels())->except([AdmissionQueueCounts::Expired, AdmissionQueueCounts::Closed])->map(function (string $label, string $queue) use ($badgeCounts, $onList): NavigationItem {
+        $children = collect(AdmissionQueueCounts::labels())->except([AdmissionQueueCounts::Expired, AdmissionQueueCounts::Closed])->map(function (string $label, string $queue) use ($badgeCounts, $selectedQueue): NavigationItem {
             $child = NavigationItem::make($label)
                 ->icon(match ($queue) {
                     AdmissionQueueCounts::NeedsReview => Heroicon::OutlinedDocumentMagnifyingGlass,
@@ -1376,7 +1475,7 @@ class AdminPanelProvider extends PanelProvider
                     default => Heroicon::OutlinedQueueList,
                 })
                 ->url(ListAdmissionApplications::getUrl(['tab' => $queue]))
-                ->isActiveWhen(fn (): bool => $onList() && (request()->query('tab') ?? AdmissionQueueCounts::NeedsReview) === $queue);
+                ->isActiveWhen(fn (): bool => $selectedQueue === $queue);
 
             return $child->badge(
                 fn (): ?string => ($count = $badgeCounts->admissions()[$queue]) > 0 ? (string) $count : null,
@@ -1394,6 +1493,7 @@ class AdminPanelProvider extends PanelProvider
             fn (NavigationItem $item): NavigationItem => $this->expandableNavigationItem(
                 $item->badge(fn (): ?string => ($count = $badgeCounts->admissions()['action']) > 0 ? (string) $count : null, 'warning'),
                 $children,
+                fn (): bool => $inside,
             ),
             $items,
         );

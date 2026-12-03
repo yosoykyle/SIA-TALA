@@ -337,6 +337,70 @@ class RegistrationClassChoices
     }
 
     /**
+     * Offered courses in the current term that the student has already passed or had credited.
+     *
+     * @return list<array{course_id: int, code: string, title: string}>
+     */
+    public function passedOfferedCourses(Enrollment $case, ?array $choices = null): array
+    {
+        $choices ??= $this->forCase($case);
+        $satisfiedCourseIds = $choices['satisfiedCourseIds'];
+
+        return $choices['sections']
+            ->filter(function (Section $section) use ($satisfiedCourseIds): bool {
+                $courseId = (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0);
+
+                return $courseId > 0 && $satisfiedCourseIds->contains($courseId);
+            })
+            ->unique(fn (Section $section): int => (int) $section->termOffering?->courseSpecification()?->course_id)
+            ->sortBy(function (Section $section): array {
+                [$yearRank, $termRank] = $this->curriculumPositionRank($section);
+
+                return [$yearRank, $termRank, (string) ($section->termOffering?->course()?->code ?? '')];
+            })
+            ->map(function (Section $section): array {
+                $specification = $section->termOffering?->courseSpecification();
+
+                return [
+                    'course_id' => (int) ($specification?->course_id ?? 0),
+                    'code' => (string) ($section->termOffering?->course()?->code ?? $section->code),
+                    'title' => (string) ($specification?->title ?? 'Untitled subject'),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Offered sections for the student-facing irregular picker (excluding already passed or credited subjects).
+     *
+     * @return Collection<int, Section>
+     */
+    public function studentSelectableSections(Enrollment $case, ?array $choices = null): Collection
+    {
+        $choices ??= $this->forCase($case);
+        $satisfiedCourseIds = $choices['satisfiedCourseIds'];
+
+        return $choices['sections']
+            ->reject(function (Section $section) use ($satisfiedCourseIds): bool {
+                $courseId = (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0);
+
+                return $courseId > 0 && $satisfiedCourseIds->contains($courseId);
+            })
+            ->values();
+    }
+
+    /** @return array{int, int} */
+    public function curriculumPositionRank(Section $section): array
+    {
+        $entry = $section->termOffering?->curriculumEntry;
+
+        return $entry instanceof CurriculumEntry
+            ? $this->curriculumRank($entry)
+            : [99, 99];
+    }
+
+    /**
      * @param  Collection<int, Section>  $sections
      * @param  array<int, int|string>|null  $selectedSectionIds
      * @return Collection<int, int>
@@ -455,7 +519,8 @@ class RegistrationClassChoices
     }
 
     /**
-     * Computes selected units, unit-load ceiling via {@see StudentUnitLoadService}, and schedule clashes.
+     * Computes selected units, unit-load ceiling via {@see StudentUnitLoadService}, schedule clashes,
+     * and duplicate course selections.
      *
      * @param  list<int|string>  $selectedSectionIds
      * @return array{
@@ -463,7 +528,8 @@ class RegistrationClassChoices
      *     selected_units: float,
      *     max_units: float|null,
      *     over_unit_limit: bool,
-     *     clashes: list<array{first_code: string, second_code: string, detail: string}>
+     *     clashes: list<array{first_code: string, second_code: string, detail: string}>,
+     *     duplicate_courses: list<array{course_id: int, course_code: string, section_codes: list<string>, detail: string}>
      * }
      */
     public function evaluateSelection(Enrollment $case, array $selectedSectionIds, ?array $choices = null): array
@@ -477,6 +543,7 @@ class RegistrationClassChoices
         );
         $maxUnits = $this->resolveMaxUnits($case, $selectedSections, $choices['sections']);
         $clashes = $this->detectClashes($selectedSections, $choices['meetings']);
+        $duplicateCourses = $this->detectDuplicateCourses($selectedSections);
 
         return [
             'sections' => $selectedSections,
@@ -484,6 +551,7 @@ class RegistrationClassChoices
             'max_units' => $maxUnits,
             'over_unit_limit' => $maxUnits !== null && $selectedUnits > ($maxUnits + 0.0001),
             'clashes' => $clashes,
+            'duplicate_courses' => $duplicateCourses,
         ];
     }
 
@@ -661,7 +729,9 @@ class RegistrationClassChoices
             return 99;
         };
 
-        return [$ordinal((string) $entry->year_level), $ordinal((string) $entry->term_label)];
+        $yearRank = CurriculumEntry::parseYearLevelNumber($entry->year_level);
+
+        return [$yearRank > 0 ? $yearRank : 99, $ordinal((string) $entry->term_label)];
     }
 
     /**
@@ -724,5 +794,31 @@ class RegistrationClassChoices
         }
 
         return $clashes;
+    }
+
+    /**
+     * @param  Collection<int, Section>  $selectedSections
+     * @return list<array{course_id: int, course_code: string, section_codes: list<string>, detail: string}>
+     */
+    private function detectDuplicateCourses(Collection $selectedSections): array
+    {
+        return $selectedSections
+            ->filter(fn (Section $section): bool => (int) ($section->termOffering?->courseSpecification()?->course_id ?? 0) > 0)
+            ->groupBy(fn (Section $section): int => (int) $section->termOffering?->courseSpecification()?->course_id)
+            ->filter(fn (Collection $group): bool => $group->count() > 1)
+            ->map(function (Collection $group, int $courseId): array {
+                $first = $group->first();
+                $code = (string) ($first?->termOffering?->course()?->code ?? 'Course #'.$courseId);
+                $sectionCodes = $group->pluck('code')->filter()->values()->all();
+
+                return [
+                    'course_id' => $courseId,
+                    'course_code' => $code,
+                    'section_codes' => $sectionCodes,
+                    'detail' => 'Choose only one class for '.$code.' ('.implode(', ', $sectionCodes).')',
+                ];
+            })
+            ->values()
+            ->all();
     }
 }

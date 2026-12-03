@@ -18,6 +18,7 @@ use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
 use App\Models\FinancialAccommodation;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRosterRow;
@@ -291,6 +292,16 @@ final class TAL67EnrollmentPlacementTest extends TestCase
         $section = Section::factory()->for($offering, 'termOffering')->create(['state' => Section::StateOpen, 'capacity' => 30]);
         $timetable = PublishedTimetableVersion::factory()->for($term)->create(['state' => PublishedTimetableVersion::StatePublished]);
         PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create(['section_id' => $section->id]);
+        FeePlan::factory()->create([
+            'program_id' => $profile->program_id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-TAL67-HOLD-PLAN-'.$term->id,
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'created_by' => $registrar->id,
+        ]);
 
         $hold = Hold::factory()->create([
             'student_profile_id' => $profile->id,
@@ -464,6 +475,16 @@ final class TAL67EnrollmentPlacementTest extends TestCase
             'day_of_week' => 2,
             'starts_at' => '10:00:00',
             'ends_at' => '11:30:00',
+        ]);
+        FeePlan::factory()->create([
+            'program_id' => $profile->program_id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-TAL67-EARLY-PLAN-'.$term->id,
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'created_by' => $registrar->id,
         ]);
 
         $started = app(StartRegistrationCase::class)->forContinuingStudent($profile, $term, $registrar, 'RegistrarAssisted', 'EARLY-CREDIT-START');
