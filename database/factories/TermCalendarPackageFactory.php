@@ -23,7 +23,7 @@ class TermCalendarPackageFactory extends Factory
             'term_id' => Term::factory(),
             'version' => 1,
             'state' => TermCalendarPackage::StateDraft,
-            'administrative_starts_on' => '2026-06-01',
+            'administrative_starts_on' => '2026-08-01',
             'administrative_ends_on' => '2026-12-31',
             'classes_start_on' => '2026-08-03',
             'classes_end_on' => '2026-12-05',

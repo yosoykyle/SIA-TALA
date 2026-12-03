@@ -2,12 +2,25 @@
 
 namespace App\Models;
 
+use App\Support\ActiveRoleSuspensionRegistry;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class UserRoleSuspension extends Model
 {
+    protected static function booted(): void
+    {
+        $flush = static function (): void {
+            if (app()->bound(ActiveRoleSuspensionRegistry::class)) {
+                app(ActiveRoleSuspensionRegistry::class)->flush();
+            }
+        };
+
+        static::saved($flush);
+        static::deleted($flush);
+    }
+
     /** @var list<string> */
     protected $fillable = [
         'user_id',

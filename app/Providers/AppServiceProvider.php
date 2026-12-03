@@ -73,6 +73,7 @@ use App\Policies\SectionDeliveryGroupPolicy;
 use App\Policies\SectionMeetingPolicy;
 use App\Policies\SectionPolicy;
 use App\Policies\TermPolicy;
+use App\Support\ActiveRoleSuspensionRegistry;
 use App\Support\SafeUserNotification;
 use App\Support\TalaPanelTheme;
 use Filament\Actions\Action;
@@ -106,6 +107,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->scoped(ActiveRoleSuspensionRegistry::class);
+
         $this->app->singleton(FilamentLoginResponse::class, ContextualFilamentLoginResponse::class);
 
         $this->app->singleton(CloudRunIdTokenProvider::class, function (): CloudRunIdTokenProvider {

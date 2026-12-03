@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Pages\Auth\ContextualLogin;
+use App\Support\ActiveRoleSuspensionRegistry;
 use Database\Factories\UserFactory;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthentication;
 use Filament\Auth\MultiFactor\App\Contracts\HasAppAuthenticationRecovery;
@@ -225,11 +226,19 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         $this->suspendedRolesMemo = null;
         $this->unsetRelation('activeRoleSuspensions');
         $this->unsetRelation('roleSuspensions');
+
+        if (app()->bound(ActiveRoleSuspensionRegistry::class)) {
+            app(ActiveRoleSuspensionRegistry::class)->flush();
+        }
     }
 
     public function refresh(): static
     {
         $this->suspendedRolesMemo = null;
+
+        if (app()->bound(ActiveRoleSuspensionRegistry::class)) {
+            app(ActiveRoleSuspensionRegistry::class)->flush();
+        }
 
         return parent::refresh();
     }
@@ -241,15 +250,22 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             return $this->suspendedRolesMemo;
         }
 
-        $source = $this->relationLoaded('activeRoleSuspensions')
-            ? $this->activeRoleSuspensions->pluck('role_name')
-            : $this->activeRoleSuspensions()->pluck('role_name');
+        if ($this->relationLoaded('activeRoleSuspensions')) {
+            return $this->suspendedRolesMemo = $this->activeRoleSuspensions
+                ->pluck('role_name')
+                ->filter(static fn (mixed $role): bool => is_string($role) && $role !== '')
+                ->unique()
+                ->values()
+                ->all();
+        }
 
-        return $this->suspendedRolesMemo = $source
-            ->filter(static fn (mixed $role): bool => is_string($role) && $role !== '')
-            ->unique()
-            ->values()
-            ->all();
+        $userId = $this->getKey();
+
+        if (! is_int($userId) && ! is_string($userId)) {
+            return $this->suspendedRolesMemo = [];
+        }
+
+        return $this->suspendedRolesMemo = app(ActiveRoleSuspensionRegistry::class)->forUser((int) $userId);
     }
 
     public function isRoleSuspended(string $role): bool
