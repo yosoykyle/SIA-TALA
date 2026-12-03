@@ -96,6 +96,8 @@ class TopbarRoleSwitcherTest extends TestCase
             ->assertSee('data-target-context="student"', false)
             ->assertSee('data-target-label="Student"', false)
             ->assertSee('tala-role-switch-field', false)
+            ->assertSee('tala-role-switch-brand', false)
+            ->assertSee('servitech-crest-outlined-192.webp', false)
             ->assertSee('tala-role-switch-slot', false)
             ->assertSee('data-tala-workspace-switch-form', false)
             ->assertSee('action="'.route('workspace-chooser.select').'"', false)

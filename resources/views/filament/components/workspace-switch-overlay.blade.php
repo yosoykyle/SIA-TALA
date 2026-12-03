@@ -78,6 +78,24 @@
     </div>
 
     <div class="tala-role-switch-stage">
+        <div class="tala-role-switch-brand" translate="no" aria-hidden="true">
+            <img
+                src="{{ asset('images/brand/servitech-crest-outlined-192.webp') }}"
+                alt=""
+                class="tala-role-switch-brand__crest tala-crest-outlined"
+                width="40"
+                height="40"
+                decoding="sync"
+                fetchpriority="high"
+            >
+            <span class="tala-role-switch-brand__name">
+                <span class="tala-role-switch-brand__school">Servitech</span>
+                <span class="tala-role-switch-brand__institution">Institute Asia</span>
+            </span>
+        </div>
+
+        <span class="tala-role-switch-divider" aria-hidden="true"></span>
+
         <p class="tala-role-switch-kicker" aria-hidden="true">
             <span class="tala-role-switch-kicker__indicator">
                 <span class="tala-role-switch-pulse-dot"></span>

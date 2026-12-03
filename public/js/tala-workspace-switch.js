@@ -369,7 +369,7 @@
             : 0;
         const endTransform = Number.isFinite(measuredRowPx) && measuredRowPx > 0
             ? `translateY(-${steps * measuredRowPx}px)`
-            : `translateY(calc(-${steps} * var(--slot-row-h, 4.5rem)))`;
+            : `translateY(calc(-${steps} * var(--slot-row-h, 4.75rem)))`;
 
         if (typeof reelEl.animate === 'function') {
             rollAnimation = reelEl.animate(
