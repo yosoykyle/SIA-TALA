@@ -8,6 +8,7 @@ use App\Models\PublicNotice;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
@@ -151,7 +152,8 @@ trait EditsPublicContent
                     ->success()
                     ->send();
 
-                $this->redirect($this->getResourceUrl());
+                $url = $this->getResourceUrl();
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 

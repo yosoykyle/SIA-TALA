@@ -56,6 +56,7 @@ use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
@@ -118,7 +119,8 @@ class Application extends Page
                 ->whereBelongsTo($this->applicationOwner(), 'user')
                 ->findOrFail($this->sourceApplicationId);
             if (! in_array($source->application_state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true) && ! $source->allowsSubmittedEdit()) {
-                $this->redirect($this->nonDraftRedirectUrl($source));
+                $url = $this->nonDraftRedirectUrl($source);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
                 return;
             }
@@ -136,7 +138,8 @@ class Application extends Page
                     && app(AdmissionDeadlineStatus::class)->for($existing)['status'] !== AdmissionDeadlineStatus::Closed) {
                     $this->sourceApplicationId = $existing->id;
                 } elseif (! (static::isTerminalApplication($existing) && static::openCycleWithoutApplication($owner) instanceof AdmissionCycle)) {
-                    $this->redirect($this->nonDraftRedirectUrl($existing));
+                    $url = $this->nonDraftRedirectUrl($existing);
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
                     return;
                 }

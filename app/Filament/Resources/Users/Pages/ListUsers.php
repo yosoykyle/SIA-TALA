@@ -10,6 +10,7 @@ use App\Support\NavigationBadgeCounts;
 use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\EmbeddedTable;
+use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\RenderHook;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
@@ -26,10 +27,17 @@ class ListUsers extends ListRecords
     #[Url(as: 'queue', history: true)]
     public string $queue = 'all';
 
+    public function setQueue(string $queue): void
+    {
+        $this->queue = $queue;
+        $this->updatedQueue();
+    }
+
     public function updatedQueue(): void
     {
         $this->queue = $this->normalizedQueue();
         $this->resetPage();
+        $this->flushCachedTableRecords();
     }
 
     /** @return array<string|int, string> */
@@ -59,7 +67,13 @@ class ListUsers extends ListRecords
                     'activeQueue' => $this->normalizedQueue(),
                 ]),
             RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_BEFORE),
-            EmbeddedTable::make(),
+            Group::make([
+                EmbeddedTable::make(),
+            ])->extraAttributes([
+                'wire:loading.class.delay.default' => 'tala-live-pending',
+                'wire:loading.attr' => 'aria-busy',
+                'wire:target' => 'setQueue',
+            ]),
             RenderHook::make(PanelsRenderHook::RESOURCE_PAGES_LIST_RECORDS_TABLE_AFTER),
         ]);
     }

@@ -65,12 +65,17 @@ class StaffInvitationService
                 $this->backfillBlankUserName($user, $validated);
             }
 
+            $existingProfile = $user->staffAccessProfile()->first();
+            $staffIdentifier = match (true) {
+                filled($validated['staff_identifier'] ?? null) => Str::squish((string) $validated['staff_identifier']),
+                filled($existingProfile?->staff_identifier) => trim((string) $existingProfile->staff_identifier),
+                default => app(AllocateStaffIdentifier::class)->execute(),
+            };
+
             $user->staffAccessProfile()->updateOrCreate(
                 ['user_id' => $user->id],
                 [
-                    'staff_identifier' => filled($validated['staff_identifier'] ?? null)
-                        ? Str::squish((string) $validated['staff_identifier'])
-                        : null,
+                    'staff_identifier' => $staffIdentifier,
                     'first_name' => $validated['first_name'],
                     'middle_name' => $validated['middle_name'] ?? null,
                     'last_name' => $validated['last_name'],
@@ -295,6 +300,25 @@ class StaffInvitationService
                 'email_verified_at' => $user->email_verified_at ?? $acceptedAt,
                 'status' => User::StatusActive,
             ])->save();
+
+            $existingProfile = $user->staffAccessProfile()->first();
+            if ($existingProfile === null || blank($existingProfile->staff_identifier)) {
+                $nameParts = preg_split('/\s+/', trim((string) $user->name)) ?: [];
+                $fallbackFirst = $nameParts[0] ?? 'Staff';
+                $fallbackLast = count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 1)) : $fallbackFirst;
+
+                $user->staffAccessProfile()->updateOrCreate(
+                    ['user_id' => $user->id],
+                    [
+                        'staff_identifier' => app(AllocateStaffIdentifier::class)->execute(),
+                        'first_name' => $existingProfile?->first_name ?: ($user->first_name ?: $fallbackFirst),
+                        'middle_name' => $existingProfile?->middle_name ?? $user->middle_name,
+                        'last_name' => $existingProfile?->last_name ?: ($user->last_name ?: $fallbackLast),
+                        'suffix' => $existingProfile?->suffix,
+                    ],
+                );
+            }
+
             $locked->update(['accepted_at' => $acceptedAt]);
 
             activity()
@@ -365,7 +389,7 @@ class StaffInvitationService
             && ! $user->staffInvitations()->whereNotNull('accepted_at')->exists();
     }
 
-    private function hasActiveInProgressApplication(User $user): bool
+    public function hasActiveInProgressApplication(User $user): bool
     {
         $applications = $user->admissionApplications()
             ->canonical()

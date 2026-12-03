@@ -110,7 +110,7 @@
                                 <p class="tala-resource-readiness-bar__meta">
                                     <strong>This term:</strong> faculty availability, load limits, and room closures.
                                     <strong>Shared across terms:</strong> <em>Assign subjects</em> and <em>Subjects</em> update the same catalog as
-                                    <a href="{{ $schoolFacultyUrl }}" class="underline">School Resources</a>.
+                                    <a {{ \Filament\Support\generate_href_html($schoolFacultyUrl) }} class="underline">School Resources</a>.
                                 </p>
                             </div>
                             @if (! $readOnly && ! $isLiveOrClosed)
@@ -409,7 +409,7 @@
                                 <p class="tala-resource-readiness-bar__meta">
                                     <strong>This term:</strong> weekly maintenance closures.
                                     <strong>Shared across terms:</strong> <em>Add room</em>, <em>Edit</em>, and <em>Activate</em> update the same room catalog as
-                                    <a href="{{ $schoolRoomsUrl }}" class="underline">School Resources</a>.
+                                    <a {{ \Filament\Support\generate_href_html($schoolRoomsUrl) }} class="underline">School Resources</a>.
                                 </p>
                             </div>
                         </div>
@@ -472,7 +472,13 @@
                     </div>
                 @endif
 
-                {{ $this->table }}
+                <div
+                    wire:loading.class.delay.default="tala-live-pending"
+                    wire:loading.attr="aria-busy"
+                    wire:target="chooseResourceView,applyFacultyTriageFilter,applyRoomTriageFilter"
+                >
+                    {{ $this->table }}
+                </div>
 
                 @if (! $readOnly && ! $isLiveOrClosed && $timetableUnlocked)
                     <div class="tala-stage-next">

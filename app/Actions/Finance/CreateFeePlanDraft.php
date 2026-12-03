@@ -24,7 +24,7 @@ class CreateFeePlanDraft
     public function __construct(private readonly DecimalMoney $money) {}
 
     /**
-     * @param  list<array{code:string,label:string,category?:string,calculation_type?:string,amount:string}>  $charges
+     * @param  list<array{code:string,label:string,category?:string,calculation_type?:string,applies_to_year_levels?:?list<int>,new_entrants_only?:bool,amount:string}>  $charges
      * @param  list<array{code:string,label:string,purpose:string,amount?:string,allocation_mode?:string,percentage?:string|null,due_at:string,required_for_enrollment?:bool}>  $obligations
      */
     public function execute(Program $program, Term $term, array $charges, User $actor, array $obligations = []): FeePlan
@@ -69,7 +69,7 @@ class CreateFeePlanDraft
      *
      * @param  list<array<string,mixed>>  $charges
      * @param  list<array<string,mixed>>  $obligations
-     * @return array{charges:list<array{code:string,label:string,category:?string,calculation_type:string,amount:string}>,obligations:list<array{code:string,label:string,purpose:string,amount:string,allocation_mode:string,percentage:?string,due_at:mixed,required_for_enrollment:bool}>}
+     * @return array{charges:list<array{code:string,label:string,category:?string,calculation_type:string,applies_to_year_levels:?list<int>,new_entrants_only:bool,amount:string}>,obligations:list<array{code:string,label:string,purpose:string,amount:string,allocation_mode:string,percentage:?string,due_at:mixed,required_for_enrollment:bool}>}
      */
     public function normalizeAndValidate(
         array $charges,
@@ -97,11 +97,26 @@ class CreateFeePlanDraft
                 throw ValidationException::withMessages(['charges' => 'Each Fee Plan line requires a code, label, and non-negative fixed amount.']);
             }
 
+            $rawYearLevels = $charge['applies_to_year_levels'] ?? null;
+            if ($rawYearLevels !== null && $rawYearLevels !== '' && ! is_array($rawYearLevels)) {
+                throw ValidationException::withMessages(['charges' => 'Year-level applicability must be a valid list of year levels.']);
+            }
+
+            if (is_array($rawYearLevels)) {
+                foreach ($rawYearLevels as $rawLevel) {
+                    if (! (is_int($rawLevel) || (is_string($rawLevel) && ctype_digit(trim($rawLevel)))) || (int) $rawLevel < 1 || (int) $rawLevel > 8) {
+                        throw ValidationException::withMessages(['charges' => 'Selected year levels must be between 1st Year and 8th Year.']);
+                    }
+                }
+            }
+
             $normalizedCharges[] = [
                 'code' => $code,
                 'label' => $label,
                 'category' => isset($charge['category']) && $charge['category'] !== '' ? (string) $charge['category'] : null,
                 'calculation_type' => $calculationType,
+                'applies_to_year_levels' => FeePlanCharge::normalizeYearLevels($rawYearLevels),
+                'new_entrants_only' => (bool) ($charge['new_entrants_only'] ?? false),
                 'amount' => $this->money->normalize($rawAmount),
             ];
         }
@@ -174,6 +189,10 @@ class CreateFeePlanDraft
         $hasPerUnit = collect($charges)->contains(
             fn (array $row): bool => ($row['calculation_type'] ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit,
         );
+        $hasScopedCharges = collect($charges)->contains(
+            fn (array $row): bool => (bool) ($row['new_entrants_only'] ?? false)
+                || FeePlanCharge::normalizeYearLevels($row['applies_to_year_levels'] ?? null) !== null,
+        );
         $hasPercentage = collect($obligations)->contains(
             fn (array $row): bool => ($row['allocation_mode'] ?? FeePlanObligation::AllocationFixed) === FeePlanObligation::AllocationPercentage,
         );
@@ -182,7 +201,7 @@ class CreateFeePlanDraft
         );
         $usesVariableSchedule = $hasPercentage || $hasBalance;
 
-        if (! $hasPerUnit && ! $usesVariableSchedule) {
+        if (! $hasPerUnit && ! $hasScopedCharges && ! $usesVariableSchedule) {
             $chargeCents = collect($charges)->sum(fn (array $row): int => $this->money->toCents((string) $row['amount']));
             $obligationCents = collect($obligations)->sum(fn (array $row): int => $this->money->toCents((string) $row['amount']));
 
@@ -197,9 +216,11 @@ class CreateFeePlanDraft
             return;
         }
 
-        if ($hasPerUnit && ! $usesVariableSchedule) {
+        if (($hasPerUnit || $hasScopedCharges) && ! $usesVariableSchedule) {
             throw ValidationException::withMessages([
-                $errorKey => 'Use Percentage (%) or Remaining balance for payment installments because per-unit tuition varies by year level and enrolled units.',
+                $errorKey => $hasPerUnit
+                    ? 'Use Percentage (%) or Remaining balance for payment installments because per-unit tuition varies by year level and enrolled units.'
+                    : 'Use Percentage (%) or Remaining balance for payment installments because scoped charges vary by year level or entrant status.',
             ]);
         }
 
@@ -256,7 +277,7 @@ class CreateFeePlanDraft
     /**
      * Persist normalized charges and obligations onto a FeePlan.
      *
-     * @param  list<array{code:string,label:string,category:?string,calculation_type:string,amount:string}>  $charges
+     * @param  list<array{code:string,label:string,category:?string,calculation_type:string,applies_to_year_levels?:?list<int>,new_entrants_only?:bool,amount:string}>  $charges
      * @param  list<array{code:string,label:string,purpose:string,amount:string,allocation_mode:string,percentage:?string,due_at:mixed,required_for_enrollment:bool}>  $obligations
      */
     public function persistRows(FeePlan $plan, array $charges, array $obligations): void
@@ -269,6 +290,8 @@ class CreateFeePlanDraft
                 'label' => $charge['label'],
                 'category' => $charge['category'],
                 'calculation_type' => $charge['calculation_type'],
+                'applies_to_year_levels' => $charge['applies_to_year_levels'] ?? null,
+                'new_entrants_only' => (bool) ($charge['new_entrants_only'] ?? false),
                 'amount' => $charge['amount'],
             ]);
         }

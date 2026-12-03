@@ -22,6 +22,7 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Illuminate\Validation\ValidationException;
 
 class ViewAdmissionCycle extends ViewRecord
@@ -335,7 +336,8 @@ class ViewAdmissionCycle extends ViewRecord
                         ->success()
                         ->send();
 
-                    $this->redirect(AdmissionCycleResource::getUrl('index'));
+                    $url = AdmissionCycleResource::getUrl('index');
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 }),
         ];
 

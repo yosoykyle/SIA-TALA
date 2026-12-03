@@ -31,7 +31,8 @@
             <x-tala-navigation label="Grades sections" stretch class="student-workspace-nav">
                 <x-filament::tabs.item
                     tag="a"
-                    wire:navigate
+                    :spa-mode="false"
+                    wire:click.prevent="setAcademicView('record')"
                     :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'record'], panel: 'student')"
                     :active="$academicView === 'record'"
                     icon="heroicon-o-academic-cap"
@@ -40,7 +41,8 @@
                 </x-filament::tabs.item>
                 <x-filament::tabs.item
                     tag="a"
-                    wire:navigate
+                    :spa-mode="false"
+                    wire:click.prevent="setAcademicView('plan')"
                     :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')"
                     :active="$academicView === 'plan'"
                     icon="heroicon-o-map"
@@ -59,7 +61,7 @@
                     @endif
                 </div>
             @endif
-            <div @class(['student-academic-workspace', 'tala-task-surface' => ! in_array($academicView, ['plan', 'record'], true), 'student-plan-workspace' => $academicView === 'plan', 'student-record-workspace' => $academicView === 'record'])>
+            <div @class(['student-academic-workspace', 'tala-content-region', 'tala-task-surface' => ! in_array($academicView, ['plan', 'record'], true), 'student-plan-workspace' => $academicView === 'plan', 'student-record-workspace' => $academicView === 'record']) wire:loading.class.delay.default="tala-live-pending" wire:loading.attr="aria-busy" wire:target="setAcademicView">
                 <div class="student-academic-body">
             @if ($academicView === 'plan')
                 @if ($curriculum['required'] !== [])

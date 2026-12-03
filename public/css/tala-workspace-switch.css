@@ -1,0 +1,903 @@
+/* Interactive topbar role switcher & perceptual Aura-Glow workspace-switch choreography
+   (DRY with .tala-clock topbar trigger, .tala-idle frosted veil, and .tala-solver-stage WAAPI energy). */
+
+.tala-topbar-switcher {
+    display: inline-flex;
+    min-width: 0;
+    max-inline-size: 100%;
+}
+
+/* Match .tala-clock topbar button behavior cleanly: calm surface/border/color transition only, zero press bounce. */
+.tala-topbar-switcher__trigger {
+    cursor: pointer;
+    padding-inline-end: 0.625rem;
+    font: inherit;
+    text-align: start;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.tala-topbar-switcher__trigger:focus-visible {
+    outline: 3px solid var(--tala-focus);
+    outline-offset: 2px;
+}
+
+@media (hover: hover) {
+    .tala-topbar-switcher__trigger:hover {
+        background: var(--tala-surface-sunken);
+        border-color: var(--tala-edge-strong);
+    }
+}
+
+.tala-topbar-switcher__trigger[aria-expanded="true"] {
+    background: var(--tala-surface-sunken);
+    border-color: var(--tala-edge-strong);
+}
+
+.tala-topbar-switcher__chevron {
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex: none;
+    color: var(--tala-muted);
+}
+
+.tala-topbar-switcher__trigger[aria-expanded="true"] .tala-topbar-switcher__chevron {
+    color: var(--tala-brand-foreground);
+}
+
+@media (pointer: coarse) {
+    .tala-topbar-switcher__trigger,
+    .tala-topbar-switcher__item {
+        min-block-size: 2.75rem;
+    }
+}
+
+@media (max-width: 39.999rem) {
+    .tala-applicant-topbar .tala-topbar-switcher__trigger,
+    .tala-staff-topbar[data-tala-workspace="student"] .tala-topbar-switcher__trigger {
+        padding-inline-end: 0.5625rem;
+    }
+}
+
+.tala-topbar-switcher__menu {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.375rem;
+}
+
+.tala-topbar-switcher__heading {
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--tala-muted);
+}
+
+.tala-topbar-switcher__list {
+    display: grid;
+    gap: 0.125rem;
+    padding: 0;
+}
+
+.tala-topbar-switcher__form {
+    display: block;
+    margin: 0;
+}
+
+.tala-topbar-switcher__item {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    inline-size: 100%;
+    min-block-size: 2.375rem;
+    padding: 0.4375rem 0.625rem;
+    border: 1px solid transparent;
+    border-radius: var(--tala-control-radius, 0.5rem);
+    background: transparent;
+    color: var(--tala-text);
+    font-size: 0.875rem;
+    font-weight: 500;
+    line-height: 1.35;
+    text-align: start;
+    cursor: pointer;
+}
+
+.tala-topbar-switcher__item:not(.is-current):is(:hover, :focus-visible) {
+    background: var(--tala-surface-sunken);
+    border-color: var(--tala-edge);
+}
+
+.tala-topbar-switcher__item:focus-visible {
+    outline: 2px solid var(--tala-focus);
+    outline-offset: -2px;
+}
+
+.tala-topbar-switcher__item.is-current,
+.tala-topbar-switcher__item[aria-current="true"] {
+    background: var(--tala-brand-tint);
+    border-color: var(--tala-selected-edge);
+    color: var(--tala-on-brand-tint);
+    font-weight: 600;
+    cursor: default;
+    opacity: 1;
+}
+
+.tala-topbar-switcher__item-icon {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    flex: none;
+    color: var(--tala-muted);
+}
+
+.tala-topbar-switcher__item.is-current .tala-topbar-switcher__item-icon {
+    color: var(--tala-brand-foreground);
+}
+
+.tala-topbar-switcher__item-label {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.tala-topbar-switcher__current-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    flex: 0 0 auto;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--tala-on-brand-tint);
+}
+
+.tala-topbar-switcher__check-icon {
+    inline-size: 0.875rem;
+    block-size: 0.875rem;
+    flex: none;
+}
+
+/* ==========================================================================
+   See-through Frosted Aura-Glow Veil + Living Mesh + Sonar Rings
+   ========================================================================== */
+.tala-role-switch-veil {
+    --switch-stage: var(--tala-canvas, #f4f4f5);
+    --switch-stage-center: #ffffff;
+    --switch-veil-blur: 5px;
+    --switch-veil-saturate: 1.04;
+    --switch-accent: #23652d;
+    --switch-accent-bright: #459e54;
+    --switch-accent-soft: rgb(47 125 59 / 12%);
+    --switch-glow-a: #3b9149;
+    --switch-glow-b: #d4a644;
+    --switch-glow-c: #64b872;
+    --switch-trinket-secondary: #9c7426;
+    --switch-trinket-opacity: 0.34;
+    --switch-ink: var(--tala-text, #18181b);
+    --switch-muted: var(--tala-muted, #52525b);
+    /* Light mode: refined botanical editorial shimmer & subtle sunlit mist (zero harsh neon smear) */
+    --switch-shimmer-base: #1c5325;
+    --switch-shimmer-mid: #2b7337;
+    --switch-shimmer-peak: #5ab16b;
+    --switch-shimmer-gold: #c7983b;
+    --switch-loading-text-filter: none;
+    --switch-text-halo-inner: rgb(255 255 255 / 75%);
+    --switch-text-halo-mid: rgb(47 125 59 / 18%);
+    --switch-text-halo-outer: rgb(201 151 44 / 12%);
+    --switch-bloom-core: rgb(47 125 59 / 14%);
+    --switch-bloom-outer: rgb(201 151 44 / 10%);
+    --switch-beam-glow: rgb(47 125 59 / 28%);
+    --switch-sonar-ring: rgb(47 125 59 / 15%);
+    --switch-edge-mix: 14%;
+    --switch-glow-opacity: 0.17;
+    --slot-row-h: 4.5rem;
+
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: none;
+    place-items: center;
+    box-sizing: border-box;
+    padding: 1.25rem;
+    color: var(--switch-ink);
+    overflow: clip;
+    overscroll-behavior: none;
+    touch-action: none;
+    isolation: isolate;
+    background: radial-gradient(
+        circle at 50% 48%,
+        color-mix(in srgb, var(--switch-stage-center) 92%, transparent) 0,
+        color-mix(in srgb, var(--switch-stage) 78%, transparent) 16rem,
+        color-mix(in srgb, var(--switch-stage) 44%, transparent) 34rem,
+        color-mix(in srgb, var(--switch-stage) 26%, transparent) 100%
+    );
+    -webkit-backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+    backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+}
+
+html[data-tala-role-switching="arriving"] .tala-role-switch-veil,
+html[data-tala-role-switching="revealing"] .tala-role-switch-veil,
+html[data-tala-role-switching="departing"] .tala-role-switch-veil,
+html[data-tala-role-switching="leaving"] .tala-role-switch-veil,
+.tala-role-switch-veil:not([hidden]) {
+    display: grid;
+}
+
+html[data-tala-role-switching="leaving"] .tala-role-switch-veil,
+.tala-role-switch-veil[data-phase="leaving"] {
+    pointer-events: none;
+}
+
+.tala-role-switch-veil[data-settled="true"] {
+    --switch-edge-mix: 20%;
+    --switch-glow-opacity: 0.23;
+}
+
+.dark .tala-role-switch-veil,
+[data-theme="dark"] .tala-role-switch-veil,
+[data-tala-appearance="dark"] .tala-role-switch-veil {
+    --switch-stage: var(--tala-canvas, #111215);
+    --switch-stage-center: var(--tala-canvas, #111215);
+    --switch-veil-blur: 2.5px;
+    --switch-veil-saturate: 0.94;
+    --switch-accent: var(--tala-brand-foreground, #6bc47c);
+    --switch-accent-bright: #86efac;
+    --switch-accent-soft: rgb(107 196 124 / 16%);
+    --switch-glow-a: var(--tala-brand-foreground, #6bc47c);
+    --switch-glow-b: #ebca90;
+    --switch-glow-c: #4ade80;
+    --switch-trinket-secondary: #ebca90;
+    --switch-trinket-opacity: 0.56;
+    --switch-ink: var(--tala-text, #f4f4f5);
+    --switch-muted: var(--tala-muted, #a1a1aa);
+    --switch-shimmer-base: #52b066;
+    --switch-shimmer-mid: #6bc47c;
+    --switch-shimmer-peak: #ecfdf5;
+    --switch-shimmer-gold: #f6dfaa;
+    --switch-loading-text-filter: drop-shadow(0 0 12px var(--switch-text-halo-inner)) drop-shadow(0 0 22px var(--switch-text-halo-mid));
+    --switch-text-halo-inner: rgb(134 239 172 / 50%);
+    --switch-text-halo-mid: rgb(107 196 124 / 58%);
+    --switch-text-halo-outer: rgb(235 202 144 / 36%);
+    --switch-bloom-core: rgb(107 196 124 / 34%);
+    --switch-bloom-outer: rgb(235 202 144 / 18%);
+    --switch-beam-glow: rgb(107 196 124 / 62%);
+    --switch-sonar-ring: rgb(107 196 124 / 30%);
+    --switch-edge-mix: 34%;
+    --switch-glow-opacity: 0.32;
+}
+
+.dark .tala-role-switch-veil[data-settled="true"],
+[data-theme="dark"] .tala-role-switch-veil[data-settled="true"],
+[data-tala-appearance="dark"] .tala-role-switch-veil[data-settled="true"] {
+    --switch-edge-mix: 44%;
+    --switch-glow-opacity: 0.42;
+}
+
+/* 3-orb living Aura-Glow mesh + subtle architectural 28px dot matrix */
+.tala-role-switch-glow {
+    position: absolute;
+    z-index: -2;
+    inline-size: 38rem;
+    block-size: 38rem;
+    border-radius: 50%;
+    filter: blur(100px);
+    opacity: var(--switch-glow-opacity);
+    pointer-events: none;
+    will-change: transform;
+    transition: opacity 480ms ease;
+}
+
+.tala-role-switch-glow--a {
+    background: var(--switch-glow-a);
+    inset-block-start: -12rem;
+    inset-inline-start: -12rem;
+}
+
+.tala-role-switch-glow--b {
+    background: var(--switch-glow-b);
+    inset-block-end: -12rem;
+    inset-inline-end: -12rem;
+}
+
+.tala-role-switch-glow--c {
+    inline-size: 28rem;
+    block-size: 28rem;
+    background: radial-gradient(circle, var(--switch-glow-c) 0%, var(--switch-glow-b) 65%, transparent 100%);
+    opacity: calc(var(--switch-glow-opacity) * 0.58);
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    translate: -50% -50%;
+}
+
+.tala-role-switch-edge {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    box-shadow: inset 0 0 5.25rem 0 color-mix(in srgb, var(--switch-accent) var(--switch-edge-mix), transparent);
+    transition: box-shadow 480ms ease;
+}
+
+/* Layer 3: Expanding ambient sonar rings behind the center stage while loading */
+.tala-role-switch-sonar-wrap {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+}
+
+.tala-role-switch-sonar {
+    position: absolute;
+    inline-size: clamp(11rem, 26vw, 15.5rem);
+    block-size: clamp(11rem, 26vw, 15.5rem);
+    border-radius: 9999px;
+    border: 1.5px solid var(--switch-sonar-ring);
+    opacity: 0;
+    transform: scale(0.55);
+}
+
+/* Layer 4: 18 coordinated ambient SIA trinkets */
+.tala-role-switch-field {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+}
+
+.tala-role-switch-trinket {
+    position: absolute;
+    display: block;
+}
+
+.tala-role-switch-trinket__inner {
+    display: block;
+    inline-size: 100%;
+    color: var(--switch-accent);
+    opacity: var(--switch-trinket-opacity, 0.34);
+}
+
+.tala-role-switch-trinket[data-tone="secondary"] .tala-role-switch-trinket__inner {
+    color: var(--switch-trinket-secondary);
+}
+
+.tala-role-switch-trinket svg {
+    display: block;
+    inline-size: 100%;
+    block-size: auto;
+    fill: currentColor;
+    overflow: visible;
+}
+
+.tala-role-switch-trinket-line {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+}
+
+.tala-role-switch-trinket-dot {
+    display: block;
+    inline-size: var(--trinket-size, 0.5rem);
+    block-size: var(--trinket-size, 0.5rem);
+    border-radius: 50%;
+    background: currentColor;
+}
+
+/* ==========================================================================
+   Layer 5: Center Kinetic Typography Stage + Shimmer Sweep + Checkmark Settle
+   ========================================================================== */
+.tala-role-switch-stage {
+    display: grid;
+    justify-items: center;
+    align-items: center;
+    gap: 0.625rem;
+    inline-size: min(100%, 34rem);
+    text-align: center;
+}
+
+.tala-role-switch-kicker {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    margin: 0;
+    font-size: 0.75rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--switch-muted);
+    transition: color 360ms ease;
+}
+
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-kicker {
+    color: var(--switch-accent);
+}
+
+.tala-role-switch-kicker__sep[hidden] {
+    display: none;
+}
+
+.tala-role-switch-kicker__indicator {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    inline-size: 0.95rem;
+    block-size: 0.95rem;
+    flex: none;
+}
+
+.tala-role-switch-pulse-dot {
+    inline-size: 0.45rem;
+    block-size: 0.45rem;
+    border-radius: 9999px;
+    background: var(--switch-accent);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--switch-accent) 55%, transparent);
+    transition: opacity 200ms ease, transform 220ms ease;
+}
+
+.tala-role-switch-check {
+    position: absolute;
+    inline-size: 0.95rem;
+    block-size: 0.95rem;
+    color: var(--switch-accent);
+    opacity: 0;
+    transform: scale(0.45);
+    transition: opacity 220ms ease, transform 320ms cubic-bezier(0.18, 1.25, 0.3, 1);
+}
+
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-pulse-dot {
+    opacity: 0;
+    transform: scale(0.2);
+}
+
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-check {
+    opacity: 1;
+    transform: scale(1);
+}
+
+/* Single-row clipped typography window: nothing rolls outside, zero card/box background */
+.tala-role-switch-slot {
+    position: relative;
+    inline-size: min(92vw, 34rem);
+    block-size: var(--slot-row-h);
+    display: grid;
+    place-items: center;
+}
+
+/* Pure soft radial glow aura behind the settled word */
+.tala-role-switch-bloom {
+    position: absolute;
+    inset: -75% 6%;
+    border-radius: 9999px;
+    background: radial-gradient(
+        ellipse at center,
+        var(--switch-bloom-core) 0%,
+        var(--switch-bloom-outer) 48%,
+        transparent 74%
+    );
+    filter: blur(22px);
+    opacity: 0;
+    transform: scale(0.8);
+    pointer-events: none;
+    transition: opacity 420ms ease, transform 480ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tala-role-switch-veil[data-state="loading-glow"] .tala-role-switch-bloom,
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-bloom {
+    opacity: 1;
+    transform: scale(1.06);
+}
+
+.tala-role-switch-reel-viewport {
+    position: relative;
+    inline-size: 100%;
+    block-size: var(--slot-row-h);
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000000 16%,
+        #000000 84%,
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        #000000 16%,
+        #000000 84%,
+        transparent 100%
+    );
+}
+
+.tala-role-switch-reel {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    will-change: transform;
+}
+
+.tala-role-switch-reel__item {
+    display: grid;
+    place-items: center;
+    block-size: var(--slot-row-h);
+    padding-inline: 1rem;
+    font-family: var(--tala-font-heading, Inter, system-ui, sans-serif);
+    font-size: clamp(1.85rem, 1.35rem + 2.2vw, 2.75rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -0.035em;
+    color: var(--switch-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    transition: color 280ms ease, text-shadow 360ms ease, transform 360ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tala-role-switch-reel__item.is-outgoing {
+    color: var(--switch-muted);
+}
+
+/* Kinetic light-sweep inside the landed workspace title while loading (Apple / Vercel pattern) */
+.tala-role-switch-veil[data-state="loading-glow"]:not([data-settled="true"]) .tala-role-switch-reel__item.is-target {
+    color: var(--switch-accent);
+    background-image: linear-gradient(
+        115deg,
+        var(--switch-shimmer-base) 0%,
+        var(--switch-shimmer-mid) 36%,
+        var(--switch-shimmer-peak) 49%,
+        var(--switch-shimmer-gold) 55%,
+        var(--switch-shimmer-mid) 66%,
+        var(--switch-shimmer-base) 100%
+    );
+    background-size: 260% 100%;
+    background-position: 100% 50%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: var(--switch-loading-text-filter, none);
+}
+
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-reel__item.is-target {
+    color: var(--switch-accent);
+    -webkit-text-fill-color: currentColor;
+    transform: scale(1.035);
+    text-shadow:
+        0 0 12px var(--switch-text-halo-inner),
+        0 0 26px var(--switch-text-halo-mid),
+        0 0 42px var(--switch-text-halo-outer);
+}
+
+/* Slim emerald-to-gold kinetic sweep beam beneath the typography */
+.tala-role-switch-beam {
+    position: relative;
+    inline-size: min(68%, 13.5rem);
+    block-size: 3px;
+    border-radius: 9999px;
+    overflow: hidden;
+    background: var(--switch-accent-soft);
+    transition: box-shadow 380ms ease;
+}
+
+.tala-role-switch-veil[data-settled="true"] .tala-role-switch-beam {
+    box-shadow: 0 0 18px var(--switch-beam-glow);
+}
+
+.tala-role-switch-beam__fill {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 9999px;
+    background: linear-gradient(90deg, var(--switch-glow-a), var(--switch-accent-bright), var(--switch-glow-b));
+    transform-origin: left center;
+}
+
+/* ==========================================================================
+   Keyframes (compositor-friendly transform / opacity / background-position)
+   ========================================================================== */
+@keyframes tala-role-switch-veil-in {
+    from {
+        opacity: 0;
+        -webkit-backdrop-filter: blur(0px) saturate(100%);
+        backdrop-filter: blur(0px) saturate(100%);
+    }
+    to {
+        opacity: 1;
+        -webkit-backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+        backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+    }
+}
+
+@keyframes tala-role-switch-stage-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes tala-role-switch-veil-out {
+    from {
+        opacity: 1;
+        transform: scale(1);
+        -webkit-backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+        backdrop-filter: blur(var(--switch-veil-blur)) saturate(var(--switch-veil-saturate));
+    }
+    to {
+        opacity: 0;
+        transform: scale(1.02);
+        -webkit-backdrop-filter: blur(0px) saturate(100%);
+        backdrop-filter: blur(0px) saturate(100%);
+    }
+}
+
+@keyframes tala-role-switch-dot-pulse {
+    0%, 100% {
+        transform: scale(1);
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--switch-accent) 55%, transparent);
+    }
+    55% {
+        transform: scale(1.18);
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--switch-accent) 0%, transparent);
+    }
+}
+
+@keyframes tala-role-switch-text-sweep {
+    0% {
+        background-position: 115% 50%;
+    }
+    100% {
+        background-position: -15% 50%;
+    }
+}
+
+@keyframes tala-role-switch-bloom-breathe {
+    0%, 100% {
+        opacity: 0.56;
+        transform: scale(0.92);
+    }
+    50% {
+        opacity: 1;
+        transform: scale(1.14);
+    }
+}
+
+@keyframes tala-role-switch-sonar {
+    0% {
+        opacity: 0;
+        transform: scale(0.55);
+    }
+    20% {
+        opacity: 0.65;
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2.45);
+    }
+}
+
+@keyframes tala-role-switch-sonar-settle {
+    0% {
+        opacity: 0.72;
+        transform: scale(0.75);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2.8);
+    }
+}
+
+@keyframes tala-role-switch-beam-slide {
+    0% {
+        transform: translateX(-100%) scaleX(0.45);
+    }
+    50% {
+        transform: translateX(0%) scaleX(0.85);
+    }
+    100% {
+        transform: translateX(100%) scaleX(0.45);
+    }
+}
+
+/* CSS fallback ambient motions (handed over to WAAPI when data-switch-waa="active" for dynamic playbackRate) */
+@keyframes tala-role-switch-glow-a {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(8rem, 6rem) scale(1.24); }
+}
+
+@keyframes tala-role-switch-glow-b {
+    0%, 100% { transform: translate(0, 0) scale(1); }
+    50% { transform: translate(-8rem, -5.5rem) scale(1.24); }
+}
+
+@keyframes tala-role-switch-glow-c {
+    0%, 100% { transform: translate(-1.5rem, -1rem) scale(0.92); }
+    50% { transform: translate(1.5rem, 1rem) scale(1.16); }
+}
+
+@keyframes tala-role-switch-edge-pulse {
+    0%, 100% { opacity: 0.36; }
+    50% { opacity: 1; }
+}
+
+@keyframes tala-role-switch-bob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-0.55rem); }
+}
+
+@keyframes tala-role-switch-sway {
+    0%, 100% { transform: rotate(-7deg); }
+    50% { transform: rotate(7deg); }
+}
+
+@keyframes tala-role-switch-twinkle {
+    0%, 100% { opacity: 0.32; }
+    50% { opacity: 0.82; }
+}
+
+@keyframes tala-role-switch-turn {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
+@keyframes tala-role-switch-glide {
+    0%, 100% { transform: translate(0, 0) rotate(-4deg); }
+    50% { transform: translate(1.25rem, -1rem) rotate(6deg); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tala-role-switch-pulse-dot {
+        animation: tala-role-switch-dot-pulse 2.2s ease-in-out infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-glow--a {
+        animation: tala-role-switch-glow-a 12s ease-in-out infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-glow--b {
+        animation: tala-role-switch-glow-b 15s ease-in-out infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-glow--c {
+        animation: tala-role-switch-glow-c 9s ease-in-out infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-edge {
+        animation: tala-role-switch-edge-pulse 3.4s ease-in-out infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-trinket[data-motion="bob"] .tala-role-switch-trinket__inner {
+        animation: tala-role-switch-bob var(--trinket-duration, 7s) ease-in-out var(--trinket-delay, 0s) infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-trinket[data-motion="sway"] .tala-role-switch-trinket__inner {
+        animation: tala-role-switch-sway var(--trinket-duration, 8s) ease-in-out var(--trinket-delay, 0s) infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-trinket[data-motion="twinkle"] .tala-role-switch-trinket__inner {
+        animation: tala-role-switch-twinkle var(--trinket-duration, 5s) ease-in-out var(--trinket-delay, 0s) infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-trinket[data-motion="turn"] .tala-role-switch-trinket__inner {
+        animation: tala-role-switch-turn var(--trinket-duration, 18s) linear var(--trinket-delay, 0s) infinite;
+    }
+
+    .tala-role-switch-veil:not([data-switch-waa="active"]) .tala-role-switch-trinket[data-motion="glide"] .tala-role-switch-trinket__inner {
+        animation: tala-role-switch-glide var(--trinket-duration, 11s) ease-in-out var(--trinket-delay, 0s) infinite;
+    }
+
+    .tala-role-switch-veil[data-phase="departing"] {
+        animation: tala-role-switch-veil-in 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .tala-role-switch-veil[data-phase="departing"] .tala-role-switch-stage {
+        animation: tala-role-switch-stage-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .tala-role-switch-veil[data-phase="leaving"] {
+        animation: tala-role-switch-veil-out 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    /* Calm brushed-silk light sweep through landed typography while loading */
+    .tala-role-switch-veil[data-state="loading-glow"]:not([data-settled="true"]) .tala-role-switch-reel__item.is-target {
+        animation: tala-role-switch-text-sweep 2.3s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    }
+
+    .tala-role-switch-veil[data-state="loading-glow"]:not([data-settled="true"]) .tala-role-switch-bloom {
+        animation: tala-role-switch-bloom-breathe 2.8s ease-in-out infinite;
+    }
+
+    /* Serene expanding ambient sonar rings synced with loading heartbeat */
+    .tala-role-switch-veil[data-state="loading-glow"]:not([data-settled="true"]) .tala-role-switch-sonar--1 {
+        animation: tala-role-switch-sonar 2.8s cubic-bezier(0.22, 0.6, 0.36, 1) infinite;
+    }
+
+    .tala-role-switch-veil[data-state="loading-glow"]:not([data-settled="true"]) .tala-role-switch-sonar--2 {
+        animation: tala-role-switch-sonar 2.8s cubic-bezier(0.22, 0.6, 0.36, 1) 1.4s infinite;
+    }
+
+    /* Single graceful confirmation ring burst on settle */
+    .tala-role-switch-veil[data-settled="true"] .tala-role-switch-sonar--1 {
+        border-color: var(--switch-accent);
+        animation: tala-role-switch-sonar-settle 760ms cubic-bezier(0.16, 1, 0.3, 1) 1 forwards;
+    }
+
+    .tala-role-switch-beam__fill {
+        animation: tala-role-switch-beam-slide 2.2s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+    }
+
+    .tala-role-switch-veil[data-settled="true"] .tala-role-switch-beam__fill {
+        animation: none;
+        transform: translateX(0) scaleX(1);
+        transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+}
+
+@media (max-width: 40rem) {
+    .tala-role-switch-veil {
+        --slot-row-h: 3.5rem;
+    }
+
+    .tala-role-switch-field > .tala-role-switch-trinket:nth-child(odd) {
+        display: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .tala-topbar-switcher__trigger,
+    .tala-topbar-switcher__item {
+        border: 1px solid ButtonText;
+        background: ButtonFace;
+        color: ButtonText;
+        box-shadow: none;
+    }
+
+    .tala-topbar-switcher__item.is-current,
+    .tala-topbar-switcher__item[aria-current="true"] {
+        border: 2px solid Highlight;
+        background: Canvas;
+        color: CanvasText;
+    }
+
+    .tala-role-switch-veil {
+        background: Canvas;
+        color: CanvasText;
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
+
+    .tala-role-switch-glow,
+    .tala-role-switch-edge,
+    .tala-role-switch-field,
+    .tala-role-switch-sonar-wrap,
+    .tala-role-switch-bloom {
+        display: none;
+    }
+
+    .tala-role-switch-veil[data-state="loading-glow"] .tala-role-switch-reel__item.is-target {
+        background-image: none;
+        -webkit-text-fill-color: CanvasText;
+        color: CanvasText;
+        filter: none;
+    }
+
+    .tala-role-switch-beam {
+        border: 1px solid CanvasText;
+        background: Canvas;
+    }
+
+    .tala-role-switch-beam__fill {
+        background: Highlight;
+        box-shadow: none;
+    }
+}
+
+@media print {
+    .tala-role-switch-veil {
+        display: none !important;
+    }
+}

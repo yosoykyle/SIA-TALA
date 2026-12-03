@@ -27,6 +27,7 @@
     $balanceClass = '';
     $balanceLabel = 'Balance due';
     $balanceText = 'Under review';
+    $dueDateSubtitle = null;
     if ($ordinary && $position !== null) {
         $dueCents = $money->toCents((string) ($position['current_due'] ?? '0'));
         $remainingCents = $money->toCents((string) ($position['remaining_balance'] ?? '0'));
@@ -34,9 +35,20 @@
             $balanceClass = 'is-due';
             $balanceLabel = 'Due now';
             $balanceText = \App\Actions\Finance\AccountingDisplay::money($position['current_due']);
+            $nextDue = collect($position['obligations'] ?? [])->first(
+                fn (array $obligation): bool => (bool) ($obligation['is_due'] ?? false)
+                    && $money->toCents((string) ($obligation['balance'] ?? '0')) > 0,
+            ) ?? ($position['next_obligation'] ?? null);
+            if (is_array($nextDue) && filled($nextDue['due_at'] ?? null)) {
+                $dueDateSubtitle = 'Due '.\App\Actions\Finance\AccountingDisplay::date($nextDue['due_at']);
+            }
         } elseif ($remainingCents > 0) {
             $balanceLabel = 'Remaining term fees';
             $balanceText = \App\Actions\Finance\AccountingDisplay::money($position['remaining_balance']);
+            $nextUpcoming = $position['next_obligation'] ?? null;
+            if (is_array($nextUpcoming) && filled($nextUpcoming['due_at'] ?? null)) {
+                $dueDateSubtitle = 'Next due '.\App\Actions\Finance\AccountingDisplay::date($nextUpcoming['due_at']);
+            }
         } else {
             $balanceClass = 'is-cleared';
             $balanceLabel = 'Balance due';
@@ -52,6 +64,11 @@
     };
 
     $outcomeLabel = \App\Actions\Finance\AccountingDisplay::enrollmentOutcomeLabel($case->canonical_outcome);
+    $outcomeColor = match (true) {
+        $case->canonical_outcome === \App\Models\Enrollment::OutcomeOfficiallyEnrolled => 'success',
+        in_array($case->canonical_outcome, \App\Models\Enrollment::cancelledOutcomes(), true) || $case->canonical_outcome === \App\Models\Enrollment::OutcomeNotEnrolled => 'danger',
+        default => 'warning',
+    };
     $termLabel = collect([$case->term?->academicYear?->label, $case->term?->label])->filter()->implode(' · ') ?: 'Term unavailable';
     $reservationDeadline = $proposal?->items?->map(fn ($item) => $item->reservation?->deadline)->filter()->sort()->first();
 
@@ -134,34 +151,33 @@
         :initials="$initials"
         :photo-url="$student?->adminPhotoUrl()"
         :heading-level="$headingLevel"
-        class="tala-record-identity--compact accounting-identity-card"
+        class="tala-record-hero accounting-identity-card"
     >
+        <x-slot:status>
+            <x-filament::badge :color="$outcomeColor">{{ $outcomeLabel }}</x-filament::badge>
+        </x-slot:status>
         <x-slot:details>
             <section class="accounting-context-strip" aria-labelledby="accounting-enrollment-details-heading">
                 <h2 id="accounting-enrollment-details-heading" class="sr-only">Enrollment details</h2>
-                <dl class="accounting-context-strip__items">
-                    <div>
-                        <dt>Status</dt>
-                        <dd>{{ $outcomeLabel }}</dd>
-                    </div>
-                    <div>
+                <dl class="accounting-context-strip__grid">
+                    <div class="accounting-context-strip__item">
                         <dt>Term</dt>
                         <dd>{{ $termLabel }}</dd>
                     </div>
                     @if ($case->case_reference)
-                        <div>
+                        <div class="accounting-context-strip__item">
                             <dt>Ref</dt>
-                            <dd>{{ $case->case_reference }}</dd>
+                            <dd><x-application-reference :value="$case->case_reference" filament /></dd>
                         </div>
                     @endif
                     @if ($case->updated_at)
-                        <div>
+                        <div class="accounting-context-strip__item">
                             <dt>Updated</dt>
                             <dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($case->updated_at) }}</dd>
                         </div>
                     @endif
                     @if ($reservationDeadline)
-                        <div>
+                        <div class="accounting-context-strip__item">
                             <dt>Seats reserved until</dt>
                             <dd>{{ \App\Actions\Finance\AccountingDisplay::dateTime($reservationDeadline) }}</dd>
                         </div>
@@ -173,7 +189,16 @@
 
     @if ($account)
         <section class="tala-task-surface accounting-balance-bar" aria-label="Account financial summary">
-            <dl class="accounting-balance-bar__metrics">
+            <dl class="accounting-balance-bar__metrics accounting-kpi-grid">
+                <div @class(['accounting-balance-bar__metric', $balanceClass])>
+                    <dt>{{ $balanceLabel }}</dt>
+                    <dd>
+                        {{ $balanceText }}
+                        @if ($dueDateSubtitle)
+                            <span class="accounting-kpi-sub">{{ $dueDateSubtitle }}</span>
+                        @endif
+                    </dd>
+                </div>
                 <div class="accounting-balance-bar__metric">
                     <dt>Total assessed</dt>
                     <dd>{{ $recordedAssessment !== null ? \App\Actions\Finance\AccountingDisplay::money($recordedAssessment->total) : 'Not assessed' }}</dd>
@@ -182,17 +207,13 @@
                     <dt>Paid</dt>
                     <dd>{{ $position !== null ? \App\Actions\Finance\AccountingDisplay::cents($paidCents) : 'Not recorded' }}</dd>
                 </div>
-                <div @class(['accounting-balance-bar__metric', $balanceClass])>
-                    <dt>{{ $balanceLabel }}</dt>
-                    <dd>{{ $balanceText }}</dd>
-                </div>
                 <div class="accounting-balance-bar__metric">
                     <dt>Status</dt>
                     <dd><x-filament::badge :color="$accountStatusBadge['color']">{{ $accountStatusBadge['label'] }}</x-filament::badge></dd>
                 </div>
             </dl>
             @if ($canRecordOnsite || $canRecordCoverage || $recordedAssessment)
-                <div class="accounting-balance-bar__actions">
+                <div class="accounting-balance-bar__actions accounting-balance-bar__actions--balanced">
                     @if ($canRecordOnsite){{ $this->getAction('recordOnsitePayment', isMounting: false) }}@endif
                     @if ($canRecordCoverage){{ $this->getAction('recordApprovedCoverage', isMounting: false)->color('gray') }}@endif
                     @if ($recordedAssessment)
@@ -211,7 +232,7 @@
 
     @if ($account && $paymentsMissingOr->isNotEmpty())
         @php($latestMissingOr = $paymentsMissingOr->first())
-        <div class="tala-notice--warning accounting-or-cue" role="status">
+        <div class="tala-notice-card tala-notice-card--warning accounting-or-cue" role="status">
             <div class="accounting-or-cue__copy">
                 <h3>{{ $paymentsMissingOr->count() === 1 ? 'Official Receipt (OR) needed' : $paymentsMissingOr->count().' verified payments need an Official Receipt (OR)' }}</h3>
                 <p>{{ \App\Actions\Finance\AccountingDisplay::money($latestMissingOr->amount) }} verified payment on {{ \App\Actions\Finance\AccountingDisplay::date($latestMissingOr->paid_at) }} has no OR number yet.</p>

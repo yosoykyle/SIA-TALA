@@ -5,7 +5,7 @@
         :program="$student->program?->name"
         :photo-url="$student->adminPhotoUrl()"
         :initials="mb_strtoupper(mb_substr($student->first_name, 0, 1) . mb_substr($student->last_name, 0, 1))"
-        class="tala-lifecycle-identity tala-record-identity--compact"
+        class="tala-lifecycle-identity tala-record-hero"
     >
         <x-slot:actions>
         <div class="tala-lifecycle-identity-actions">

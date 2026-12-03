@@ -13,7 +13,7 @@
             @endunless
             <p class="accounting-payment-row__meta">Recorded payments, approved coverage and scheduled fees remain on this account. Review the school's financial decision before making a change. Cancellation does not create a refund or transfer.</p>
             @if ($case->status_reason)<p>{{ $case->status_reason }}</p>@endif
-            <div class="accounting-action-row"><x-filament::button tag="a" href="#account-audit-disclosure" color="gray">Review financial history</x-filament::button></div>
+            <div class="accounting-action-row"><x-filament::button tag="a" href="#account-audit-disclosure" :spa-mode="false" color="gray">Review financial history</x-filament::button></div>
         </div>
     @elseif ($reviewState === 'reconciliation')
         <header class="accounting-pending-card__header">

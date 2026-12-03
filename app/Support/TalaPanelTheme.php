@@ -131,8 +131,6 @@ class TalaPanelTheme
                 url('/'.$panel->getPath().'/logout*'),
                 url('/'.$panel->getPath().'/password-reset*'),
                 url('/'.$panel->getPath().'/email-verification*'),
-                url('/'.$panel->getPath().'/account-profile*'),
-                ...($panel->getId() === 'admin' ? [url('/'.$panel->getPath().'/enrollments*')] : []),
             ])
             ->viteTheme('resources/css/filament/tala/theme.css')
             ->brandLogo(fn (): View => self::brand($panel))
@@ -158,9 +156,18 @@ class TalaPanelTheme
             ])
             ->maxContentWidth(Width::Full)
             ->unsavedChangesAlerts()
+            ->renderHook(PanelsRenderHook::HEAD_START, fn (): HtmlString => $panel->auth()->check()
+                ? new HtmlString(view('filament.components.workspace-switch-head-bootstrap')->render())
+                : new HtmlString(''))
+            ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): HtmlString => $panel->auth()->check()
+                ? new HtmlString('<link rel="stylesheet" href="'.e(asset('css/tala-workspace-switch.css').'?v='.self::publicAssetVersion('css/tala-workspace-switch.css')).'">')
+                : new HtmlString(''))
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => new HtmlString(
                 '<script src="'.e(asset('js/tala-unsaved-changes.js')).'" data-navigate-once></script>',
             ))
+            ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => $panel->auth()->check()
+                ? new HtmlString('<script src="'.e(asset('js/tala-workspace-switch.js').'?v='.self::publicAssetVersion('js/tala-workspace-switch.js')).'" data-navigate-once></script>')
+                : new HtmlString(''))
             ->userMenuItems([
                 'logout' => fn (Action $action): Action => $action
                     ->url(null)
@@ -201,47 +208,62 @@ class TalaPanelTheme
             // The application form opens the same Data Privacy Notice dialog as sign-up instead of leaving for the landing page (#94).
             ->renderHook(PanelsRenderHook::BODY_END, fn (): HtmlString => new HtmlString(view('filament.components.auth-info-modals', ['teleport' => null])->render()), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
             ->renderHook(PanelsRenderHook::BODY_START, fn (): View => view('filament.components.skip-link'))
+            ->renderHook(PanelsRenderHook::BODY_START, fn (): HtmlString => $panel->auth()->check()
+                ? new HtmlString(view('filament.components.workspace-switch-overlay')->render())
+                : new HtmlString(''))
             ->renderHook(PanelsRenderHook::LAYOUT_END, fn (): View => view('filament.components.idle-countdown'))
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View => view('filament.components.content-anchor'))
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): View => view('filament.components.form-accessibility'))
             ->renderHook(PanelsRenderHook::SIMPLE_PAGE_END, fn (): View => view('filament.components.form-accessibility'))
             ->renderHook(PanelsRenderHook::BODY_END, fn (): View => view('filament.components.validation-summary'))
-            ->renderHook(PanelsRenderHook::CONTENT_BEFORE, fn (): HtmlString => new HtmlString(match (true) {
-                self::isApplicantPanel($panel) => view('filament.components.applicant-topbar', [
-                    'brand' => new HtmlString(self::brand($panel)->render()),
-                    'person' => self::applicantName($panel),
-                    'roleLabel' => 'Applicant',
-                    'user' => $panel->auth()->user(),
-                    'topbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
-                    'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
-                    'profileUrl' => AccountSecurity::getUrl(panel: 'applicant'),
-                    'historyUrl' => ApplicantApplicationHistory::getUrl(panel: 'applicant'),
-                ])->render(),
-                self::isRegistrarWorkspace($panel) => view('filament.components.registrar-topbar', [
-                    'brand' => new HtmlString(self::brand($panel)->render()),
-                    'person' => self::staffName($panel),
-                    'roleLabel' => 'Registrar',
-                ])->render(),
-                self::otherStaffWorkspace($panel) !== null => view('filament.components.staff-workspace-topbar', [
-                    'workspace' => self::otherStaffWorkspace($panel),
-                    'brand' => new HtmlString(self::brand($panel)->render()),
-                    'person' => self::staffName($panel),
-                    'roleLabel' => self::otherStaffRoleLabel($panel),
-                ])->render(),
-                self::isStudentPanel($panel) => view('filament.components.staff-workspace-topbar', [
-                    'workspace' => 'student',
-                    'brand' => new HtmlString(self::brand($panel)->render()),
-                    'person' => self::staffName($panel),
-                    'user' => $panel->auth()->user(),
-                    'studentNumber' => self::studentNumber($panel),
-                    'roleLabel' => self::studentNumber($panel) === null ? 'Student' : null,
-                    'studentTopbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
-                    'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
-                    'studentProfileUrl' => StudentProfilePage::getUrl(panel: 'student'),
-                    'accountProfileUrl' => AccountSecurity::getUrl(panel: 'student'),
-                ])->render(),
-                default => '',
-            }))
+            ->renderHook(PanelsRenderHook::CONTENT_BEFORE, function () use ($panel): HtmlString {
+                $contexts = self::availableContexts($panel);
+
+                return new HtmlString(match (true) {
+                    self::isApplicantPanel($panel) => view('filament.components.applicant-topbar', [
+                        'brand' => new HtmlString(self::brand($panel)->render()),
+                        'person' => self::applicantName($panel),
+                        'roleLabel' => 'Applicant',
+                        'user' => $panel->auth()->user(),
+                        'topbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
+                        'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                        'profileUrl' => AccountSecurity::getUrl(panel: 'applicant'),
+                        'historyUrl' => ApplicantApplicationHistory::getUrl(panel: 'applicant'),
+                        'availableContexts' => $contexts,
+                        'currentContext' => 'applicant',
+                    ])->render(),
+                    self::isRegistrarWorkspace($panel) => view('filament.components.registrar-topbar', [
+                        'brand' => new HtmlString(self::brand($panel)->render()),
+                        'person' => self::staffName($panel),
+                        'roleLabel' => 'Registrar',
+                        'availableContexts' => $contexts,
+                        'currentContext' => User::StaffRoleRegistrar,
+                    ])->render(),
+                    self::otherStaffWorkspace($panel) !== null => view('filament.components.staff-workspace-topbar', [
+                        'workspace' => self::otherStaffWorkspace($panel),
+                        'brand' => new HtmlString(self::brand($panel)->render()),
+                        'person' => self::staffName($panel),
+                        'roleLabel' => self::otherStaffRoleLabel($panel),
+                        'availableContexts' => $contexts,
+                        'currentContext' => self::selectedStaffContext($panel),
+                    ])->render(),
+                    self::isStudentPanel($panel) => view('filament.components.staff-workspace-topbar', [
+                        'workspace' => 'student',
+                        'brand' => new HtmlString(self::brand($panel)->render()),
+                        'person' => self::staffName($panel),
+                        'user' => $panel->auth()->user(),
+                        'studentNumber' => self::studentNumber($panel),
+                        'roleLabel' => self::studentNumber($panel) === null ? 'Student' : null,
+                        'studentTopbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
+                        'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                        'studentProfileUrl' => StudentProfilePage::getUrl(panel: 'student'),
+                        'accountProfileUrl' => AccountSecurity::getUrl(panel: 'student'),
+                        'availableContexts' => $contexts,
+                        'currentContext' => 'student',
+                    ])->render(),
+                    default => '',
+                });
+            })
             ->renderHook(PanelsRenderHook::CONTENT_START, fn (): HtmlString => new HtmlString(
                 self::hasWorkspaceTopBar($panel)
                     ? ''
@@ -274,6 +296,29 @@ class TalaPanelTheme
         return view('components.tala-panel-brand', [
             'workspace' => $panel->getBrandName(),
         ]);
+    }
+
+    /** @return array<string, array{label: string, destination: string, panel: string}> */
+    private static function availableContexts(Panel $panel): array
+    {
+        if (self::isMandatoryMfaSetupRoute()) {
+            return [];
+        }
+
+        $user = $panel->auth()->user();
+
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        return app(WorkspaceContextResolver::class)->availableContexts($user);
+    }
+
+    private static function publicAssetVersion(string $relativePath): string
+    {
+        $path = public_path($relativePath);
+
+        return is_file($path) ? (string) filemtime($path) : '1';
     }
 
     private static function isApplicantPanel(Panel $panel): bool

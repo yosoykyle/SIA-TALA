@@ -242,11 +242,11 @@ A disabled account with a correct password sees only that access is disabled and
 
 ### 6.3 System Administrator to activated Staff
 
-1. System Administrator selects **Invite staff**.
-2. The form collects institutional email, first and last name, one or more fixed Staff roles, optional Staff ID, and an optional concise note.
-3. TALA prevents self-escalation that bypasses authorization and prevents removal of the final active System Administrator.
+1. System Administrator selects **Invite staff** to provision a brand-new external Staff member, or uses **Assign role** / **Manage roles** on an existing active, email-verified Student or Staff account.
+2. **Invite staff** collects institutional email, first and last name, and one or more fixed Staff roles; the system auto-generates a canonical `Staff ID` (`STF-YYYY-NNNN`) without manual ID entry.
+3. TALA prevents self-escalation that bypasses authorization and prevents removal or suspension of the final active System Administrator.
 4. For a new email, TALA creates one **InvitationPending** account and sends a single-use 60-minute activation link.
-5. For an existing verified active account (email verified, non-disabled, and holding no actively in-progress non-closed admission application), TALA reuses the account, supersedes prior pending invitations, backfills blank names, keeps the existing password unchanged without prompting to set a new password, records the Staff-role change, and requires MFA enrollment before Staff workspace or protected file/output route access. Unverified self-registered accounts, disabled accounts, and accounts with actively in-progress admission applications are rejected cleanly (#94).
+5. For an existing verified active account (email verified, non-disabled, and holding no actively in-progress non-closed admission application), System Administrator can either reuse the account via invitation or grant Staff role(s) directly via **Assign role** / **Manage roles**. Direct assignment keeps existing roles (such as `'student'`) intact, auto-allocates a canonical `Staff ID` (`STF-YYYY-NNNN`) when absent, records governance audit evidence, and lets `EnsureStaffMfaIsEnabled` enforce MFA enrollment on next Staff sign-in. Unverified self-registered accounts, disabled accounts, and accounts with actively in-progress non-closed admission applications are rejected cleanly (#94).
 6. The administrator never enters or sees the Staff password. Dual-role accounts (e.g., learner + Staff) retain universal Object-Level Separation of Duties across Clinics (`actor !== subject` on institutional reviews, decisions, clearances, assessments, payments, coverage, adjustments, accommodations, exceptions, and grading), and System Administrator may revoke a dual-role account's final Staff role while preserving learner access and protecting the final active System Administrator (#94).
 7. New-account activation proves email ownership, sets a compliant password, records activation, and continues to authenticator-app MFA enrollment.
 8. TALA shows recovery codes once and requires confirmation that the Staff member stored them.
@@ -288,13 +288,14 @@ Clinic 4 owns the transaction:
 - Regenerating MFA recovery codes on **Profile** confirms with per-submission `Current password` (and offers **Forgot your password?**) without requiring an authenticator code, while presenting role-specific lost-authenticator guidance (Staff contact a System Administrator for MFA reset; Applicant/Student accounts may turn off optional MFA with `Current password` or a recovery code).
 - Email-based password recovery never bypasses `Current password` inline, never reveals or regenerates MFA recovery codes, and never bypasses or resets MFA.
 
-### 6.7 Disable, reactivate, and Staff access change
+### 6.7 Disable, reactivate, per-role suspension, and Staff access change
 
 - Disable requires reason and authority, records actor and time, ends active sessions, and blocks every workspace.
 - Disable preserves roles, profiles, applications, Student records, and audit history.
 - Reactivate restores the same authorized contexts and notifies the account.
-- Self-disable is prohibited for System Administrator actions.
-- The final active System Administrator cannot be disabled or have that role removed.
+- **Per-role suspension (`user_role_suspensions`) vs. whole-account disable:** System Administrator may suspend a single assigned role (with a recorded reason) without disabling the whole account or stripping the role assignment. Suspending one role (e.g., `faculty`) blocks workspace entry for that role while leaving other active roles (such as `student` or `registrar`) fully accessible; **Restore role** lifts the suspension and restores workspace access.
+- Self-disable is prohibited for System Administrator actions, and an administrator cannot suspend their own `system-super-admin` role.
+- The final active System Administrator cannot be disabled or have that role removed or suspended.
 - Staff roles remain until deliberately revoked. Term teaching assignments constrain Faculty work without expiring the base Faculty role.
 - Assignment and revocation use fixed roles and require reason and authority plus optional evidence reference.
 
@@ -362,7 +363,7 @@ Audit high-value events only:
 - Email verification
 - Password change (`password_changed`, including **Profile** password changes) and completed password recovery
 - Email change
-- Role assignment and revocation
+- Role assignment, revocation, and per-role suspension/restoration
 - Disable/reactivate
 - MFA enrollment, challenge outcome, recovery-code use and regeneration, and authorized reset
 - Last successful sign-in
@@ -423,6 +424,11 @@ Sidebar queues:
 - Multi-role
 - Learners
 
+Toolbar actions:
+
+- **Assign role** (visible on `All accounts` and `Multi-role` queues; grants Staff roles directly to active, email-verified Student or Staff accounts)
+- **Invite staff** (provisions brand-new external Staff accounts with auto-generated canonical `STF-YYYY-NNNN` Staff ID)
+
 Row actions:
 
 - View account
@@ -431,7 +437,8 @@ Row actions:
 - Cancel invitation (unactivated pending invitations)
 - Change sign-in email (active Staff, Student, or Applicant accounts with administrator current-password confirmation)
 - Send recovery link
-- Edit role & details (Change Staff access)
+- Manage roles (Staff and active email-verified Student accounts; updates Staff workspaces, grants Staff roles directly to Students, or requests verified email change)
+- Suspend role / Restore role (per-role access suspension and restoration without blocking other active roles on the account)
 - Disable (hidden on signed-in administrator's own row)
 - Reactivate
 - Reset Staff MFA
@@ -443,8 +450,8 @@ There is no delete, archive, password input, role creation, or permission editin
 Account review requires the following information, with current state and permitted action readily identifiable:
 
 1. Account state and next action
-2. Staff access profile when applicable
-3. Assigned role contexts
+2. Staff access profile and system-managed `Staff ID` (`STF-YYYY-NNNN`) alongside `Student No.` when applicable
+3. Assigned role contexts (with visible `Suspended` badge on any suspended role)
 4. Linked Applicant/Student domain profiles
 5. Security facts
 6. High-value audit history

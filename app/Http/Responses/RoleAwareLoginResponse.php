@@ -31,7 +31,8 @@ class RoleAwareLoginResponse implements LoginResponseContract
 
         $available = $this->contexts->availableContexts($user);
         $requested = $request->input('context');
-        $this->contexts->explainUnavailableEntry(is_string($requested) ? $requested : null, $available);
+        $requested = is_string($requested) && $requested !== '' ? $requested : null;
+        $this->contexts->explainUnavailableEntry($requested, $available);
         $contextCount = count($available);
 
         $workspacePath = match (true) {

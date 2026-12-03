@@ -66,6 +66,15 @@ class Academics extends Page
         }
     }
 
+    public function setAcademicView(string $view): void
+    {
+        if (! in_array($view, ['record', 'plan'], true)) {
+            return;
+        }
+
+        $this->academicView = $view;
+    }
+
     public function getTitle(): string
     {
         return match ($this->academicView) {

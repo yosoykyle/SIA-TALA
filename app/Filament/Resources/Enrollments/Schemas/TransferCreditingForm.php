@@ -113,7 +113,7 @@ class TransferCreditingForm
                     JS)
                 ->schema(fn (Get $get): array => self::termSections($curriculumVersionId($get), $flagStudent)),
             Grid::make(['default' => 1, 'md' => 2])->schema([
-                TextInput::make('authority_reference')->label('Approval memo or reference')
+                TextInput::make('authority_reference')->label('External approval memo or reference')
                     ->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
                 DatePicker::make('approved_on')
                     ->label('External approval date')
@@ -125,7 +125,6 @@ class TransferCreditingForm
                         'before_or_equal' => 'External approval date cannot be in the future (Philippine Time).',
                     ]),
             ]),
-            SchemaView::make('filament.components.auto-attribution-strip'),
             Text::make('Earlier crediting stays in history.'),
         ];
     }

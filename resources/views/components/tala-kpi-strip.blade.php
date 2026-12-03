@@ -16,22 +16,34 @@
         @foreach ($items as $item)
             @php
                 $href = $item['href'] ?? null;
+                $action = $item['action'] ?? null;
+                $spa = (bool) ($item['spa'] ?? true);
+                $isInteractive = filled($href) || filled($action);
                 $active = (bool) ($item['active'] ?? false);
                 $tone = in_array(($item['tone'] ?? 'default'), ['default', 'success', 'warning', 'danger'], true)
                     ? (string) $item['tone']
                     : 'default';
                 $icon = $item['icon'] ?? null;
                 $meta = $item['meta'] ?? null;
-                $tag = filled($href) ? 'a' : 'div';
+                $tag = filled($href) ? 'a' : (filled($action) ? 'button' : 'div');
             @endphp
             <{{ $tag }}
                 @if (filled($href))
                     href="{{ $href }}"
+                    @if (filled($action))
+                        wire:click.prevent="{{ $action }}"
+                    @elseif ($spa)
+                        wire:navigate
+                    @endif
                     @if ($active) aria-current="page" @endif
+                @elseif (filled($action))
+                    type="button"
+                    wire:click="{{ $action }}"
+                    @if ($active) aria-pressed="true" @endif
                 @endif
                 @class([
                     'tala-kpi-tile',
-                    'tala-kpi-tile--interactive' => filled($href),
+                    'tala-kpi-tile--interactive' => $isInteractive,
                     'tala-kpi-tile--'.$tone => ! $active,
                     'is-active' => $active,
                 ])

@@ -34,7 +34,6 @@ class Payment extends Model
         return [
             'cash' => 'Cash (Campus Cashier)',
             'e_wallet' => 'E-Wallet',
-            'gcash_manual' => 'GCash',
             'bank_transfer' => 'Bank Transfer',
         ];
     }

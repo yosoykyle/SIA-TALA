@@ -123,7 +123,7 @@
                                                     <tr>
                                                         <td class="tala-prospectus-table__code">
                                                             @if ($row['url'])
-                                                                <a href="{{ $row['url'] }}">{{ $row['code'] }}</a>
+                                                                <a {{ \Filament\Support\generate_href_html($row['url']) }}>{{ $row['code'] }}</a>
                                                             @else
                                                                 {{ $row['code'] }}
                                                             @endif

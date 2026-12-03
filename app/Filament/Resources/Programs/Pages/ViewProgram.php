@@ -38,6 +38,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
@@ -48,6 +49,8 @@ use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
+
+use function Filament\Support\generate_href_html;
 
 class ViewProgram extends ViewRecord
 {
@@ -352,7 +355,8 @@ class ViewProgram extends ViewRecord
                         ->success()
                         ->send();
 
-                    $this->redirect(CatalogCurriculaWorkbench::getUrl($this->oversightQueryParameters()));
+                    $url = CatalogCurriculaWorkbench::getUrl($this->oversightQueryParameters());
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 }),
         ];
     }
@@ -459,7 +463,7 @@ class ViewProgram extends ViewRecord
                                 (CurriculumVersionForm::availableBatchOptions($program->id) === []
                                     ? 'All configured academic years already have a curriculum for this program. Use + to add an academic year, or '
                                     : 'Select the first incoming batch that will follow this curriculum. Use + to add an academic year, or ')
-                                .'<a class="fi-link" href="'.e($academicYearsUrl).'">manage academic years in Term Planning</a>.'
+                                .'<a class="fi-link" '.generate_href_html($academicYearsUrl)->toHtml().'>manage academic years in Term Planning</a>.'
                             )),
                     ),
                     Radio::make('creation_mode')
@@ -562,7 +566,8 @@ class ViewProgram extends ViewRecord
                     ->success()
                     ->send();
 
-                $this->redirect($this->reviewUrl($draft));
+                $url = $this->reviewUrl($draft);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 
@@ -585,7 +590,8 @@ class ViewProgram extends ViewRecord
 
                 $this->activateProgramWithAudit('continue_draft_curriculum');
 
-                $this->redirect($this->reviewUrl($draft));
+                $url = $this->reviewUrl($draft);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 
@@ -699,7 +705,7 @@ class ViewProgram extends ViewRecord
                                 (CurriculumVersionForm::availableBatchOptions($program->id) === []
                                     ? 'All configured academic years are already assigned to a curriculum for this program. Use + to add an academic year, or '
                                     : 'Only unassigned academic years are listed. Use + to add an academic year, or ')
-                                .'<a class="fi-link" href="'.e($academicYearsUrl).'">manage academic years in Term Planning</a>.'
+                                .'<a class="fi-link" '.generate_href_html($academicYearsUrl)->toHtml().'>manage academic years in Term Planning</a>.'
                             )),
                     ),
                 ];

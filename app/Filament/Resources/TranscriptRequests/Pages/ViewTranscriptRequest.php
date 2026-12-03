@@ -9,6 +9,7 @@ use App\Filament\Resources\TranscriptRequests\TranscriptRequestResource;
 use App\Models\TranscriptRequest;
 use App\Models\User;
 use Filament\Resources\Pages\ViewRecord;
+use Filament\Support\Facades\FilamentView;
 
 class ViewTranscriptRequest extends ViewRecord
 {
@@ -20,7 +21,8 @@ class ViewTranscriptRequest extends ViewRecord
     {
         parent::mount($record);
         if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
-            $this->redirect(CompletionAndTor::getUrl(['request' => $this->request()->id, 'find' => $this->request()->external_request_reference]));
+            $url = CompletionAndTor::getUrl(['request' => $this->request()->id, 'find' => $this->request()->external_request_reference]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

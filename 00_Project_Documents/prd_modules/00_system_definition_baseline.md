@@ -561,7 +561,7 @@ This annex supplies the normalized controls used by PRDs 01–06. An owning PRD 
 
 | Capability | Authority owner | Authoritative source | Consumers may | Consumers may not |
 |---|---|---|---|---|
-| Identity and access | PRD 01; System Administrator for bounded Staff access | Credential account, verified contact, fixed role assignment, access-change evidence | Read authorized identity and context projections | Edit another clinic's domain record or merge people silently |
+| Identity and access | PRD 01; System Administrator for bounded Staff access | Credential account, verified contact, fixed role assignment, per-role suspension/restoration, canonical Staff ID (`STF-YYYY-NNNN`), access-change evidence | Read authorized identity and context projections | Edit another clinic's domain record or merge people silently |
 | Admissions | PRD 02; Registrar | Admission Cycle, Application/versioned evidence, decision, current Registrar enrollment clearance | Consume `ReadyApplicantProjection` | Create Student identity, enrollment, placement, or assessment |
 | Academic authority and timetable | PRD 03; Registrar, with external institutional authority where required | Program, Course Revision, Curriculum Version, Calendar Package, Class Offering, Published Timetable Version | Consume immutable effective versions | Edit source authority or treat a candidate as published |
 | Registration and official enrollment | PRD 04; Registrar | Registration Case, proposal version, placement/reservation, official enrollment, COR version | Consume source-owned readiness projections | Recreate admissions, curriculum, grades, or finance authority |
@@ -578,7 +578,7 @@ This annex supplies the normalized controls used by PRDs 01–06. An owning PRD 
 | Historically used setup record | Effective-dated retirement/reactivation or successor | Removing it from historical projections | Keep prior effective facts and use a later effective version |
 | Authoritative or submitted personal-data record | Retain securely with least-privilege access; no ordinary UI deletion | Automatic disposal, disposal-candidate generation, or history erasure inside the MVP | Institution handles lawful retention schedules, privacy requests, legal holds, and secure disposal outside TALA |
 
-Exactly one active mutable draft or pending request exists per logical scope unless an owning PRD explicitly authorizes multiple simultaneous records. Accounts use disable/reactivate; public content uses publish/unpublish; Programs, Courses, Curricula, rooms, and resources use effective-dated retirement/reactivation; Cycles and Terms use close/cancel; institutional transactions and official outputs remain append-only.
+Exactly one active mutable draft or pending request exists per logical scope unless an owning PRD explicitly authorizes multiple simultaneous records. Accounts use whole-account disable/reactivate or per-role suspend/restore (`user_role_suspensions`, suspending an individual role while keeping other assigned roles active); public content uses publish/unpublish; Programs, Courses, Curricula, rooms, and resources use effective-dated retirement/reactivation; Cycles and Terms use close/cancel; institutional transactions and official outputs remain append-only.
 
 #### Matrix 3 — Role permissions and field visibility
 

@@ -1523,6 +1523,50 @@ class StaffMfaAndAccountSecurityJourneyTest extends TestCase
         Storage::disk('local')->assertMissing($savedPath);
     }
 
+    public function test_staff_mfa_challenge_renders_and_ignores_remember_device_from_student_login_and_brand_links_home(): void
+    {
+        $provider = app(TalaAppAuthentication::class)->recoverable();
+
+        $staff = User::factory()->create([
+            'email' => 'accounting.crosspanel@example.test',
+            'password' => 'strong-pass-2026',
+            'remember_token' => null,
+        ]);
+        $staff->assignRole(User::StaffRoleAccounting);
+        $secret = $provider->generateSecret();
+        $provider->saveSecret($staff, $secret);
+        $provider->saveRecoveryCodes($staff, ['CROSS-PANEL-REC-01']);
+
+        $this->get('/student/login')
+            ->assertOk()
+            ->assertSeeHtml('class="tala-auth-school__link"')
+            ->assertSeeHtml('href="'.url('/').'"')
+            ->assertSee('For student and applicant accounts only; ignored for staff.');
+
+        Filament::setCurrentPanel(Filament::getPanel('student'));
+
+        $login = Livewire::test(ContextualLogin::class)
+            ->set('data.email', $staff->email)
+            ->set('data.password', 'strong-pass-2026')
+            ->set('data.remember', true)
+            ->call('authenticate')
+            ->assertHasNoErrors();
+
+        $this->assertFalse((bool) $login->get('data.remember'));
+        $this->assertNotNull($login->get('userUndertakingMultiFactorAuthentication'));
+        $this->assertGuest();
+
+        $login->assertSeeHtml('id="multiFactorChallengeForm"')
+            ->assertSeeHtml('id="multiFactorChallengeForm.app.code"')
+            ->callAction(TestAction::make('useRecoveryCode')->schemaComponent('app.code', 'multiFactorChallengeForm'))
+            ->set('data.multiFactor.app.recoveryCode', 'CROSS-PANEL-REC-01')
+            ->call('authenticate')
+            ->assertHasNoErrors();
+
+        $this->assertAuthenticatedAs($staff);
+        $this->assertSame('', (string) $staff->fresh()->getRememberToken());
+    }
+
     /**
      * Assert the chained recovery-code modal uses shared MFA shell styling and displays plaintext codes matching the stored hashes.
      *

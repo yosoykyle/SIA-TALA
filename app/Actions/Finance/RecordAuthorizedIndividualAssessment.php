@@ -31,16 +31,19 @@ class RecordAuthorizedIndividualAssessment
      * @param  list<array{code:string,label:string,amount:string}>  $charges
      * @param  list<array{code:string,label:string,purpose:string,amount:string,due_at:string,required_for_enrollment?:bool}>  $obligations
      */
-    public function execute(Enrollment $enrollment, User $actor, string $category, string $authorityReference, CarbonImmutable $authorityDate, array $charges, array $obligations, ?string $noPaymentRequiredAuthorityReference = null, ?CourseDropRecord $courseDrop = null, ?int $expectedProposalVersionId = null): Assessment
+    public function execute(Enrollment $enrollment, User $actor, string $category, ?string $authorityReference, ?CarbonImmutable $authorityDate, array $charges, array $obligations, ?string $noPaymentRequiredAuthorityReference = null, ?CourseDropRecord $courseDrop = null, ?int $expectedProposalVersionId = null): Assessment
     {
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleAccounting)) {
             throw new AuthorizationException('Only Accounting staff may record an authorized individual assessment.');
         }
-        if (! in_array($category, Assessment::IndividualCategories, true) || blank($authorityReference) || $charges === [] || $obligations === []) {
-            throw ValidationException::withMessages(['assessment' => 'Exact authority and fixed charges are required.']);
+        if (! in_array($category, Assessment::IndividualCategories, true) || $charges === [] || $obligations === []) {
+            throw ValidationException::withMessages(['assessment' => 'Exact assessment category, charges, and payment schedule are required.']);
         }
-        $parsedAuthorityDate = DisplayDate::parseDate($authorityDate);
-        if ($parsedAuthorityDate !== null && $parsedAuthorityDate->greaterThan(DisplayDate::today())) {
+        $normalizedAuthorityReference = filled($authorityReference) ? trim($authorityReference) : null;
+        $parsedAuthorityDate = $authorityDate !== null
+            ? (DisplayDate::parseDate($authorityDate) ?? DisplayDate::today())
+            : DisplayDate::today();
+        if ($parsedAuthorityDate->greaterThan(DisplayDate::today())) {
             throw ValidationException::withMessages([
                 'authority_date' => 'External approval date cannot be in the future.',
             ]);
@@ -105,7 +108,7 @@ class RecordAuthorizedIndividualAssessment
             throw ValidationException::withMessages(['obligations' => 'Name the first enrollment obligation and record explicit institutional authority when no enrollment payment is required.']);
         }
 
-        return DB::transaction(function () use ($enrollment, $actor, $category, $authorityReference, $authorityDate, $normalizedCharges, $normalizedObligations, $noPaymentRequiredAuthorityReference, $courseDrop, $expectedProposalVersionId): Assessment {
+        return DB::transaction(function () use ($enrollment, $actor, $category, $normalizedAuthorityReference, $parsedAuthorityDate, $normalizedCharges, $normalizedObligations, $noPaymentRequiredAuthorityReference, $courseDrop, $expectedProposalVersionId): Assessment {
             $locked = Enrollment::query()
                 ->with(['term', 'currentProposalVersion.items.reservation', 'currentProposalVersion.confirmation'])
                 ->whereKey($enrollment->id)
@@ -169,8 +172,8 @@ class RecordAuthorizedIndividualAssessment
                 $actor,
                 'AuthorizedIndividualAssessment',
                 $category,
-                $authorityReference,
-                $authorityDate,
+                $normalizedAuthorityReference,
+                $parsedAuthorityDate,
                 null,
                 $normalizedCharges,
                 $normalizedObligations,

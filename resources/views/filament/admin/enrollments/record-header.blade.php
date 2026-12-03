@@ -16,7 +16,7 @@
 <div class="tala-enrollment-record-context tala-task-surface">
     <div><x-filament::icon icon="heroicon-o-calendar-days" /><strong>{{ collect([$case->term?->label, $case->term?->academicYear?->label])->filter()->implode(' · ') ?: 'Term not recorded' }}</strong></div>
     <x-filament::tabs label="Enrollment record views">
-        <x-filament::tabs.item tag="a" :href="$this->enrollmentUrl()" :active="! $historyActive" icon="heroicon-o-document-text">Current enrollment</x-filament::tabs.item>
-        <x-filament::tabs.item tag="a" :href="$this->enrollmentUrl(['view' => 'history'])" :active="$historyActive" icon="heroicon-o-clock">History</x-filament::tabs.item>
+        <x-filament::tabs.item tag="a" :href="$this->enrollmentUrl()" :spa-mode="false" wire:click.prevent="setEnrollmentView('overview')" :active="! $historyActive" icon="heroicon-o-document-text">Current enrollment</x-filament::tabs.item>
+        <x-filament::tabs.item tag="a" :href="$this->enrollmentUrl(['view' => 'history'])" :spa-mode="false" wire:click.prevent="setEnrollmentView('history')" :active="$historyActive" icon="heroicon-o-clock">History</x-filament::tabs.item>
     </x-filament::tabs>
 </div>

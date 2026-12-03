@@ -114,6 +114,10 @@ class HumanCenteredSharedThemeTest extends TestCase
 
         $internalUrl = url('/'.$panelId.'/records');
         $this->assertStringContainsString('wire:navigate', (string) \Filament\Support\generate_href_html($internalUrl));
+        $this->assertTrue(FilamentView::hasSpaMode(url('/'.$panelId.'/account-profile')));
+        if ($panelId === 'admin') {
+            $this->assertTrue(FilamentView::hasSpaMode(url('/admin/enrollments')));
+        }
 
         foreach ([
             url('/outputs/cor/1'),
@@ -123,12 +127,38 @@ class HumanCenteredSharedThemeTest extends TestCase
             url('/'.$panelId.'/login'),
             url('/'.$panelId.'/password-reset/request'),
             url('/'.($panelId === 'admin' ? 'student' : 'admin').'/login'),
+            url('/'.($panelId === 'admin' ? 'student' : 'admin').'/account-profile'),
             'https://example.org/help',
         ] as $normalUrl) {
+            $this->assertFalse(FilamentView::hasSpaMode($normalUrl));
             $this->assertStringNotContainsString('wire:navigate', (string) \Filament\Support\generate_href_html($normalUrl));
         }
 
         $this->assertStringNotContainsString('wire:navigate', (string) \Filament\Support\generate_href_html($internalUrl, true));
+    }
+
+    public function test_admin_enrollments_and_account_profile_routes_use_spa_mode(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Filament::bootCurrentPanel();
+
+        $this->assertTrue(FilamentView::hasSpaMode(url('/admin/enrollments')));
+        $this->assertTrue(FilamentView::hasSpaMode(url('/admin/enrollments/1')));
+        $this->assertTrue(FilamentView::hasSpaMode(url('/admin/account-profile')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/student/account-profile')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/admin/login')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/outputs/cor/1')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/')));
+    }
+
+    public function test_student_account_profile_route_uses_spa_mode(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('student'));
+        Filament::bootCurrentPanel();
+
+        $this->assertTrue(FilamentView::hasSpaMode(url('/student/account-profile')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/admin/account-profile')));
+        $this->assertFalse(FilamentView::hasSpaMode(url('/admin/enrollments')));
     }
 
     #[DataProvider('panels')]

@@ -200,9 +200,7 @@
                                     <p class="tala-channel-preview-empty">{{ $isBankGroup ? 'Add bank account details above to preview payment instructions.' : 'Add e-wallet account details above to preview payment instructions.' }}</p>
                                 @else
                                     <header class="tala-channel-card__head">
-                                        <span class="tala-workspace-card__icon tala-channel-card__icon" aria-hidden="true">
-                                            <x-filament::icon :icon="$group['icon']" />
-                                        </span>
+                                        <x-payment-channel-mark :provider="$cardTitle" :channel-type="$group['key']" />
                                         <div class="tala-channel-card__heading-wrap">
                                             <{{ $accountHeadingTag }} class="tala-channel-card__title">{{ $cardTitle }}</{{ $accountHeadingTag }}>
                                         </div>
@@ -298,9 +296,7 @@
         @else
             <article class="tala-channel-card tala-channel-card--cash">
                 <header class="tala-channel-card__head">
-                    <span class="tala-workspace-card__icon tala-channel-card__icon tala-channel-card__icon--neutral" aria-hidden="true">
-                        <x-filament::icon icon="heroicon-o-banknotes" />
-                    </span>
+                    <x-payment-channel-mark :provider="$cashLabel" channel-type="cash" />
                     <div class="tala-channel-card__heading-wrap">
                         <{{ $cardHeadingTag }} class="tala-channel-card__title">{{ $cashLabel }}</{{ $cardHeadingTag }}>
                     </div>

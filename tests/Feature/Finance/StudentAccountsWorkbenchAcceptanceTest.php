@@ -1518,8 +1518,8 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Filament::bootCurrentPanel();
 
-        // Targeted SPA exception protects /admin/enrollments* without disabling panel-wide SPA mode.
-        $this->assertFalse(FilamentView::hasSpaMode(EnrollmentResource::getUrl('index', ['tab' => 'accounts'])));
+        // /admin/enrollments* uses SPA mode alongside other panel resources.
+        $this->assertTrue(FilamentView::hasSpaMode(EnrollmentResource::getUrl('index', ['tab' => 'accounts'])));
         $this->assertTrue(FilamentView::hasSpaMode(FeePlanResource::getUrl('index')));
 
         // Accounting: non-gated workspace always mounts action-modals container and header actions execute.

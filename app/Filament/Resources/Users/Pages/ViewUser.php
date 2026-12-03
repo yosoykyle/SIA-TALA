@@ -127,6 +127,20 @@ class ViewUser extends ViewRecord
             ->after(fn () => $this->refreshProfile());
     }
 
+    public function suspendRoleAction(): Action
+    {
+        return UsersTable::suspendRoleAction()
+            ->size(Size::Small)
+            ->after(fn () => $this->refreshProfile());
+    }
+
+    public function restoreRoleAction(): Action
+    {
+        return UsersTable::restoreRoleAction()
+            ->size(Size::Small)
+            ->after(fn () => $this->refreshProfile());
+    }
+
     public function viewFullActivityLogAction(): Action
     {
         return Action::make('viewFullActivityLog')
@@ -158,7 +172,10 @@ class ViewUser extends ViewRecord
     {
         $record = $this->userRecord();
         $record->refresh();
+        $record->clearSuspendedRolesMemo();
         $record->unsetRelation('roles');
+        $record->unsetRelation('activeRoleSuspensions');
+        $record->unsetRelation('roleSuspensions');
         $record->unsetRelation('staffAccessProfile');
         $record->unsetRelation('staffInvitations');
         $record->unsetRelation('pendingEmailChanges');

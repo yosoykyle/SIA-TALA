@@ -166,10 +166,14 @@
         }
 
         .official-output-notice {
-            background: #fff7ed;
-            border: 1px solid #fed7aa;
-            margin-top: 24px;
-            padding: 12px;
+            background: var(--tala-surface-sunken, #f4f4f5);
+            border: 1px solid var(--tala-border, #d4d4d8);
+            border-radius: 6px;
+            color: var(--tala-text, #18181b);
+            font-size: 12px;
+            line-height: 1.5;
+            margin-top: 18px;
+            padding: 10px 12px;
         }
 
         .official-output-footer {

@@ -28,7 +28,9 @@
         @if ($statement['assessment']->lines->isNotEmpty())
             <div class="official-output-table finance-responsive-table"><table><thead><tr><th scope="col">Description</th><th scope="col">Amount</th></tr></thead><tbody>
                 @foreach ($statement['assessment']->lines as $line)<tr><td data-label="Description">{{ $line->description_snapshot }}</td><td data-label="Amount">{{ $money($line->amount) }}</td></tr>@endforeach
-            </tbody></table></div>
+            </tbody><tfoot>
+                <tr class="accounting-fee-plan-table-total finance-table-total"><th scope="row">Total</th><td data-label="Total">{{ $money($statement['assessment']->total) }}</td></tr>
+            </tfoot></table></div>
         @else<p>Charge details are not recorded. Contact Accounting for the assessment breakdown.</p>@endif
     </section>
     <section><h2>{{ $available ? 'Account activity' : 'Recorded account activity' }}</h2>

@@ -6,6 +6,7 @@ use App\Actions\Authentication\DispatchPasswordRecovery;
 use App\Actions\Authentication\StaffMfaService;
 use App\Actions\SystemAdministration\StaffInvitationService;
 use App\Actions\SystemAdministration\UserAccessService;
+use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\User;
 use App\Support\DisplayDateTime;
 use Filament\Actions\Action;
@@ -218,9 +219,13 @@ class UsersTable
                 TextColumn::make('roles.name')
                     ->label('Role')
                     ->state(fn (User $record): array => $record->roles->pluck('name')->values()->all())
-                    ->formatStateUsing(fn (mixed $state): string => self::roleLabel($state))
+                    ->formatStateUsing(fn (mixed $state, User $record): string => is_string($state) && $record->isRoleSuspended($state)
+                        ? self::roleLabel($state).' (Suspended)'
+                        : self::roleLabel($state))
                     ->badge()
-                    ->color(fn (mixed $state): string => self::roleColor($state))
+                    ->color(fn (mixed $state, User $record): string => is_string($state) && $record->isRoleSuspended($state)
+                        ? 'gray'
+                        : self::roleColor($state))
                     ->icon(fn (mixed $state): ?string => self::roleIcon($state))
                     ->wrap()
                     ->placeholder('Unassigned'),
@@ -344,7 +349,7 @@ class UsersTable
             ->columnManager(false)
             ->searchPlaceholder('Search name, email, or ID')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->with(['roles', 'staffAccessProfile', 'staffInvitations', 'studentProfile', 'currentAdmissionApplication'])
+                ->with(['roles', 'activeRoleSuspensions', 'staffAccessProfile', 'staffInvitations', 'studentProfile', 'currentAdmissionApplication'])
                 ->orderByRaw("CASE status WHEN 'invitation_pending' THEN 0 WHEN 'verification_required' THEN 1 WHEN 'disabled' THEN 2 ELSE 3 END")
                 ->orderBy('name'))
             ->recordActions([
@@ -358,6 +363,8 @@ class UsersTable
                     self::resendVerificationAction(),
                     self::sendRecoveryLinkAction(),
                     self::editRoleAndDetailsAction(),
+                    self::suspendRoleAction(),
+                    self::restoreRoleAction(),
                     self::changeSignInEmailAction(),
                     self::reactivateAction(),
                     self::resetMfaAction(),
@@ -380,8 +387,96 @@ class UsersTable
                 ? 'Clear the search or adjust the filters to see other accounts.'
                 : 'Invited staff and registered learner accounts matching this queue appear here.')
             ->toolbarActions([
+                self::assignRoleAction(),
                 self::inviteStaffAction(),
             ]);
+    }
+
+    public static function assignRoleAction(): Action
+    {
+        return Action::make('assignRole')
+            ->label('Assign role')
+            ->icon(Heroicon::OutlinedShieldCheck)
+            ->color('gray')
+            ->size(Size::Small)
+            ->visible(fn ($livewire): bool => $livewire instanceof ListUsers
+                && in_array($livewire->normalizedQueue(), ['all', 'multi-role'], true))
+            ->modalHeading('Assign staff role to existing user')
+            ->modalDescription('Grant one or more Staff roles directly to an active, email-verified Student or Staff account. Existing roles stay intact, a canonical Staff ID is assigned automatically if needed, and MFA enrollment is enforced on next Staff sign-in.')
+            ->modalSubmitActionLabel('Assign roles')
+            ->modalCancelActionLabel('Cancel')
+            ->modalAlignment(Alignment::Start)
+            ->modalFooterActionsAlignment(Alignment::End)
+            ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->extraModalWindowAttributes(['class' => 'tala-user-access-modal'], merge: true)
+            ->schema([
+                Select::make('user_id')
+                    ->label('Existing account')
+                    ->searchable()
+                    ->placeholder('Search active Student or Staff by name, email, or ID')
+                    ->searchPrompt('Type a name, email, Staff ID, or Student No.')
+                    ->getSearchResultsUsing(fn (string $search): array => self::assignableUserOptions($search))
+                    ->getOptionLabelUsing(fn (mixed $value): ?string => self::assignableUserOptionLabel($value))
+                    ->required(),
+                Select::make('roles')
+                    ->label('Assigned staff roles')
+                    ->options(User::staffRoleOptions())
+                    ->multiple()
+                    ->required()
+                    ->helperText('Select one or more Staff workspaces to grant to this existing account.'),
+                Textarea::make('reason')
+                    ->label('Reason (optional)')
+                    ->placeholder('Optional note on why Staff roles are being granted (minimum 10 characters if entered).')
+                    ->rows(2)
+                    ->maxLength(500),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Assigned automatically by']),
+            ])
+            ->action(function (array $data, Action $action, ?Schema $schema = null): void {
+                $actor = auth()->user();
+                abort_unless($actor instanceof User, 403);
+
+                $target = User::query()->find((int) ($data['user_id'] ?? 0));
+
+                if (! $target instanceof User) {
+                    Notification::make()
+                        ->title('Role assignment failed')
+                        ->body('Select an existing active account before continuing.')
+                        ->danger()
+                        ->send();
+
+                    $action->halt();
+
+                    return;
+                }
+
+                $succeeded = self::runAccessAction(
+                    $action,
+                    $schema,
+                    static function () use ($actor, $target, $data): void {
+                        app(UserAccessService::class)->grantStaffRolesToExistingUser(
+                            $target,
+                            (array) ($data['roles'] ?? []),
+                            $actor,
+                            filled($data['reason'] ?? null) ? (string) $data['reason'] : null,
+                        );
+                    },
+                    failureTitle: 'Role assignment blocked',
+                    fieldMap: ['target' => 'user_id'],
+                );
+
+                if (! $succeeded) {
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Staff role assigned')
+                    ->body('The selected Staff roles were granted while preserving existing account roles.')
+                    ->success()
+                    ->send();
+            });
     }
 
     public static function inviteStaffAction(): Action
@@ -402,17 +497,13 @@ class UsersTable
             ->stickyModalFooter()
             ->extraModalWindowAttributes(['class' => 'tala-user-access-modal'], merge: true)
             ->schema([
+                TextInput::make('email')
+                    ->label('Institutional email')
+                    ->email()
+                    ->required()
+                    ->maxLength(255)
+                    ->helperText('Existing verified accounts with this email are reused safely.'),
                 Grid::make(['default' => 1, 'md' => 2])->schema([
-                    TextInput::make('email')
-                        ->label('Institutional email')
-                        ->email()
-                        ->required()
-                        ->maxLength(255)
-                        ->helperText('Existing verified accounts with this email are reused safely.'),
-                    TextInput::make('staff_identifier')
-                        ->label('Staff ID')
-                        ->placeholder('Optional employee or faculty ID')
-                        ->maxLength(100),
                     TextInput::make('first_name')
                         ->label('First name')
                         ->required()
@@ -428,8 +519,6 @@ class UsersTable
                     ->multiple()
                     ->required()
                     ->helperText('Select one or more workspaces this staff member is approved to access.'),
-                SchemaView::make('filament.components.auto-attribution-strip')
-                    ->viewData(['actionLabel' => 'Invited automatically by']),
             ])
             ->action(function (array $data, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -536,7 +625,6 @@ class UsersTable
                     ->email()
                     ->required()
                     ->maxLength(255),
-                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -602,7 +690,6 @@ class UsersTable
                     ->placeholder('e.g., Entered wrong email address or invitation no longer needed')
                     ->rows(2)
                     ->maxLength(500),
-                SchemaView::make('filament.components.auto-attribution-strip'),
             ])
             ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
                 $actor = auth()->user();
@@ -842,10 +929,24 @@ class UsersTable
     public static function editRoleAndDetailsAction(): Action
     {
         return Action::make('editRoleAndDetails')
-            ->label('Edit role & details')
+            ->label('Manage roles')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->color('gray')
-            ->visible(fn (?User $record, $livewire): bool => (bool) self::resolveUserRecord($record, $livewire)?->isStaffCapable())
+            ->visible(function (?User $record, $livewire): bool {
+                $target = self::resolveUserRecord($record, $livewire);
+
+                if (! $target instanceof User) {
+                    return false;
+                }
+
+                if ($target->isStaffCapable()) {
+                    return true;
+                }
+
+                return $target->hasAssignedRole('student')
+                    && $target->status === User::StatusActive
+                    && $target->email_verified_at !== null;
+            })
             ->requiresConfirmation()
             ->modalWidth(Width::TwoExtraLarge)
             ->modalAlignment(Alignment::Start)
@@ -853,7 +954,7 @@ class UsersTable
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->extraModalWindowAttributes(['class' => 'tala-user-access-modal'], merge: true)
-            ->modalHeading('Edit role & details')
+            ->modalHeading('Manage roles')
             ->modalDescription('Update assigned Staff workspaces, Staff ID, or request a sign-in email change under recorded approval. If you enter a new email, the current verified email remains active until the new address is verified. Learner roles, linked records, and access history stay intact; cancel to preserve the current Staff access.')
             ->modalSubmitActionLabel('Save changes')
             ->modalCancelActionLabel('Cancel')
@@ -878,7 +979,11 @@ class UsersTable
                         ->required(function (?User $record, $livewire): bool {
                             $target = self::resolveUserRecord($record, $livewire);
 
-                            return ! ($target instanceof User && $target->hasAnyAssignedRole(['applicant', 'student']));
+                            if (! $target instanceof User || ! $target->isStaffCapable()) {
+                                return true;
+                            }
+
+                            return ! $target->hasAnyAssignedRole(['applicant', 'student']);
                         })
                         ->disabled(function (?User $record, $livewire): bool {
                             $target = self::resolveUserRecord($record, $livewire);
@@ -895,6 +1000,10 @@ class UsersTable
                                 return 'You cannot change your own staff roles.';
                             }
 
+                            if ($target instanceof User && ! $target->isStaffCapable()) {
+                                return 'Grants one or more Staff workspaces while keeping this Student role intact.';
+                            }
+
                             if ($target instanceof User && $target->hasAnyAssignedRole(['applicant', 'student'])) {
                                 return 'Replaces this account’s current Staff workspaces. Clear all Staff roles to return this account to learner-only access.';
                             }
@@ -903,8 +1012,9 @@ class UsersTable
                         }),
                     TextInput::make('staff_identifier')
                         ->label('Staff ID')
-                        ->placeholder('Optional employee or faculty ID')
-                        ->maxLength(100),
+                        ->placeholder('System-managed STF-YYYY-NNNN')
+                        ->maxLength(100)
+                        ->visible(fn (?User $record, $livewire): bool => (bool) self::resolveUserRecord($record, $livewire)?->isStaffCapable()),
                 ]),
                 Grid::make(['default' => 1, 'md' => 2])->schema([
                     TextInput::make('new_email')
@@ -953,6 +1063,7 @@ class UsersTable
                 abort_unless($actor instanceof User && $target instanceof User, 403);
 
                 $service = app(UserAccessService::class);
+                $wasStaffCapable = $target->isStaffCapable();
                 $currentRoles = $target->roles()
                     ->whereIn('name', User::staffRoleNames())
                     ->pluck('name')
@@ -973,7 +1084,7 @@ class UsersTable
                 $requestedStaffId = filled($data['staff_identifier'] ?? null)
                     ? Str::squish((string) $data['staff_identifier'])
                     : null;
-                $staffIdChanged = $requestedStaffId !== $currentStaffId;
+                $staffIdChanged = $wasStaffCapable && $requestedStaffId !== $currentStaffId;
 
                 $requestedEmail = filled($data['new_email'] ?? null)
                     ? Str::lower(trim((string) $data['new_email']))
@@ -995,15 +1106,25 @@ class UsersTable
                 $succeeded = self::runAccessAction(
                     $action,
                     $schema,
-                    static function () use ($service, $actor, $target, $rolesChanged, $requestedRoles, $staffIdChanged, $requestedStaffId, $emailChanged, $requestedEmail, $data, $reason, $authority): void {
+                    static function () use ($service, $actor, $target, $wasStaffCapable, $rolesChanged, $requestedRoles, $staffIdChanged, $requestedStaffId, $emailChanged, $requestedEmail, $data, $reason, $authority): void {
                         if ($rolesChanged) {
-                            $service->changeStaffRoles(
-                                $actor,
-                                $target,
-                                $requestedRoles,
-                                $reason,
-                                $authority,
-                            );
+                            if ($wasStaffCapable) {
+                                $service->changeStaffRoles(
+                                    $actor,
+                                    $target,
+                                    $requestedRoles,
+                                    $reason,
+                                    $authority,
+                                );
+                            } else {
+                                $service->grantStaffRolesToExistingUser(
+                                    $target,
+                                    $requestedRoles,
+                                    $actor,
+                                    $reason,
+                                    $authority,
+                                );
+                            }
                         }
 
                         if ($staffIdChanged) {
@@ -1028,7 +1149,7 @@ class UsersTable
                         }
                     },
                     failureTitle: 'Staff details could not be updated',
-                    fieldMap: ['email' => 'new_email'],
+                    fieldMap: ['email' => 'new_email', 'target' => 'roles'],
                 );
 
                 if (! $succeeded) {
@@ -1044,6 +1165,154 @@ class UsersTable
                 Notification::make()
                     ->title('Staff details updated')
                     ->body(implode(' ', $summary))
+                    ->success()
+                    ->send();
+            });
+    }
+
+    public static function suspendRoleAction(): Action
+    {
+        return Action::make('suspendRole')
+            ->label('Suspend role')
+            ->icon(Heroicon::OutlinedPauseCircle)
+            ->color('warning')
+            ->modalSubmitAction(fn (Action $action): Action => $action->color('warning'))
+            ->requiresConfirmation()
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalAlignment(Alignment::Start)
+            ->modalFooterActionsAlignment(Alignment::End)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->extraModalWindowAttributes(['class' => 'tala-user-access-modal'], merge: true)
+            ->modalHeading('Suspend role')
+            ->modalDescription('Temporarily suspend workspace access for one assigned role without removing the role or blocking this account\'s other active workspaces.')
+            ->modalSubmitActionLabel('Suspend role')
+            ->modalCancelActionLabel('Cancel')
+            ->visible(fn (?User $record, $livewire): bool => self::suspendableRoleOptions(self::resolveUserRecord($record, $livewire), auth()->user()) !== [])
+            ->fillForm(function (?User $record, $livewire): array {
+                $options = self::suspendableRoleOptions(self::resolveUserRecord($record, $livewire), auth()->user());
+
+                return [
+                    'role' => count($options) === 1 ? array_key_first($options) : null,
+                ];
+            })
+            ->schema([
+                self::targetContextSchemaView('Suspends only the selected role while keeping all other assigned roles, records, and active workspaces intact.'),
+                Select::make('role')
+                    ->label('Role to suspend')
+                    ->options(fn (?User $record, $livewire): array => self::suspendableRoleOptions(self::resolveUserRecord($record, $livewire), auth()->user()))
+                    ->required(),
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->placeholder('State why access for this role is being suspended (minimum 10 characters).')
+                    ->required()
+                    ->minLength(10)
+                    ->validationMessages([
+                        'required' => 'Enter a brief reason for suspending this role.',
+                        'min' => 'Enter at least 10 characters explaining why this role is being suspended.',
+                    ])
+                    ->rows(3)
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->columnSpanFull(),
+            ])
+            ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
+                $actor = auth()->user();
+                $target = self::resolveUserRecord($record, $livewire);
+                abort_unless($actor instanceof User && $target instanceof User, 403);
+
+                $succeeded = self::runAccessAction(
+                    $action,
+                    $schema,
+                    static function () use ($actor, $target, $data): void {
+                        app(UserAccessService::class)->suspendRole(
+                            $target,
+                            (string) ($data['role'] ?? ''),
+                            (string) ($data['reason'] ?? ''),
+                            $actor,
+                        );
+                    },
+                    failureTitle: 'Role suspension blocked',
+                );
+
+                if (! $succeeded) {
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Role suspended')
+                    ->body('Access to the selected workspace was suspended while other active roles remain intact.')
+                    ->success()
+                    ->send();
+            });
+    }
+
+    public static function restoreRoleAction(): Action
+    {
+        return Action::make('restoreRole')
+            ->label('Restore role')
+            ->icon(Heroicon::OutlinedPlayCircle)
+            ->color('success')
+            ->requiresConfirmation()
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalAlignment(Alignment::Start)
+            ->modalFooterActionsAlignment(Alignment::End)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->extraModalWindowAttributes(['class' => 'tala-user-access-modal'], merge: true)
+            ->modalHeading('Restore suspended role')
+            ->modalDescription('Lift the suspension on a previously suspended role so this account can access that workspace again.')
+            ->modalSubmitActionLabel('Restore role')
+            ->modalCancelActionLabel('Cancel')
+            ->visible(fn (?User $record, $livewire): bool => self::restorableRoleOptions(self::resolveUserRecord($record, $livewire)) !== [])
+            ->fillForm(function (?User $record, $livewire): array {
+                $options = self::restorableRoleOptions(self::resolveUserRecord($record, $livewire));
+
+                return [
+                    'role' => count($options) === 1 ? array_key_first($options) : null,
+                ];
+            })
+            ->schema([
+                self::targetContextSchemaView('Restores workspace access for the selected suspended role.'),
+                Select::make('role')
+                    ->label('Suspended role to restore')
+                    ->options(fn (?User $record, $livewire): array => self::restorableRoleOptions(self::resolveUserRecord($record, $livewire)))
+                    ->required(),
+                Textarea::make('reason')
+                    ->label('Reason (optional)')
+                    ->placeholder('Optional note explaining why this role is being restored (minimum 10 characters if entered).')
+                    ->rows(2)
+                    ->maxLength(500)
+                    ->columnSpanFull(),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->columnSpanFull(),
+            ])
+            ->action(function (array $data, ?User $record, $livewire, Action $action, ?Schema $schema = null): void {
+                $actor = auth()->user();
+                $target = self::resolveUserRecord($record, $livewire);
+                abort_unless($actor instanceof User && $target instanceof User, 403);
+
+                $succeeded = self::runAccessAction(
+                    $action,
+                    $schema,
+                    static function () use ($actor, $target, $data): void {
+                        app(UserAccessService::class)->restoreRole(
+                            $target,
+                            (string) ($data['role'] ?? ''),
+                            $actor,
+                            filled($data['reason'] ?? null) ? (string) $data['reason'] : null,
+                        );
+                    },
+                    failureTitle: 'Role restoration blocked',
+                );
+
+                if (! $succeeded) {
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Role restored')
+                    ->body('The selected role suspension was lifted and workspace access restored.')
                     ->success()
                     ->send();
             });
@@ -1343,18 +1612,28 @@ class UsersTable
             ];
         }
 
-        $target->loadMissing(['roles', 'staffAccessProfile', 'studentProfile', 'currentAdmissionApplication']);
+        $target->loadMissing([
+            'roles',
+            'activeRoleSuspensions',
+            'staffAccessProfile',
+            'studentProfile',
+            'currentAdmissionApplication',
+        ]);
 
         $identity = self::institutionalIdentity($target);
 
         $roles = $target->roles
             ->pluck('name')
             ->values()
-            ->map(fn (string $role): array => [
-                'label' => self::roleLabel($role),
-                'color' => self::roleColor($role),
-                'icon' => self::roleIcon($role),
-            ])
+            ->map(function (string $role) use ($target): array {
+                $suspended = $target->isRoleSuspended($role);
+
+                return [
+                    'label' => $suspended ? self::roleLabel($role).' (Suspended)' : self::roleLabel($role),
+                    'color' => $suspended ? 'gray' : self::roleColor($role),
+                    'icon' => self::roleIcon($role),
+                ];
+            })
             ->all();
 
         return [
@@ -1458,5 +1737,103 @@ class UsersTable
         }
 
         return null;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private static function assignableUserOptions(string $search): array
+    {
+        $needle = trim($search);
+        $actorId = auth()->id();
+
+        return User::query()
+            ->with(['roles', 'staffAccessProfile', 'studentProfile', 'currentAdmissionApplication'])
+            ->where('status', User::StatusActive)
+            ->whereNotNull('email_verified_at')
+            ->when(is_int($actorId) || is_string($actorId), fn (Builder $query): Builder => $query->whereKeyNot($actorId))
+            ->whereHas('roles', fn (Builder $roles): Builder => $roles->whereIn('name', ['student', ...User::staffRoleNames()]))
+            ->when($needle !== '', function (Builder $query) use ($needle): void {
+                $query->where(function (Builder $identity) use ($needle): void {
+                    $identity->where('name', 'like', '%'.$needle.'%')
+                        ->orWhere('email', 'like', '%'.$needle.'%')
+                        ->orWhereHas('staffAccessProfile', fn (Builder $profile): Builder => $profile->where('staff_identifier', 'like', '%'.$needle.'%'))
+                        ->orWhereHas('studentProfile', fn (Builder $student): Builder => $student->where('student_number', 'like', '%'.$needle.'%'));
+                });
+            })
+            ->orderBy('name')
+            ->limit(25)
+            ->get()
+            ->mapWithKeys(fn (User $user): array => [(int) $user->getKey() => self::formatAssignableUserLabel($user)])
+            ->all();
+    }
+
+    private static function assignableUserOptionLabel(mixed $value): ?string
+    {
+        if (! is_numeric($value)) {
+            return null;
+        }
+
+        $user = User::query()
+            ->with(['roles', 'staffAccessProfile', 'studentProfile', 'currentAdmissionApplication'])
+            ->find((int) $value);
+
+        return $user instanceof User ? self::formatAssignableUserLabel($user) : null;
+    }
+
+    private static function formatAssignableUserLabel(User $user): string
+    {
+        $identity = self::institutionalIdentity($user);
+
+        return $identity['value'] !== null
+            ? sprintf('%s (%s) · %s', self::displayName($user), $user->email, $identity['pill'])
+            : sprintf('%s (%s)', self::displayName($user), $user->email);
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function suspendableRoleOptions(?User $target, mixed $actor): array
+    {
+        if (! $target instanceof User || $target->status === User::StatusDisabled) {
+            return [];
+        }
+
+        $target->loadMissing(['roles', 'activeRoleSuspensions']);
+
+        $options = [];
+
+        foreach ($target->activeAssignedRoleNames() as $role) {
+            if ($actor instanceof User && $actor->is($target) && $role === User::StaffRoleSystemSuperAdmin) {
+                continue;
+            }
+
+            $options[$role] = self::roleLabel($role);
+        }
+
+        return $options;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private static function restorableRoleOptions(?User $target): array
+    {
+        if (! $target instanceof User) {
+            return [];
+        }
+
+        $target->loadMissing(['roles', 'activeRoleSuspensions']);
+
+        $assigned = $target->roles->pluck('name')->all();
+        $options = [];
+
+        foreach ($target->suspendedRoleNames() as $role) {
+            if (in_array($role, $assigned, true)) {
+                $options[$role] = self::roleLabel($role);
+            }
+        }
+
+        return $options;
     }
 }

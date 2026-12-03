@@ -13,6 +13,7 @@ use App\Models\Term;
 use App\Models\User;
 use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Select;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ListRecords;
@@ -22,6 +23,7 @@ use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Database\Eloquent\Builder;
@@ -335,55 +337,64 @@ class ListFeePlans extends ListRecords
         ]);
     }
 
+    /** @return list<Action|ActionGroup> */
     protected function getHeaderActions(): array
     {
         return [
-            Action::make('showAllTerms')
-                ->label('All terms')
-                ->color('gray')
-                ->visible(fn (): bool => $this->hasActiveFilterValue('term'))
-                ->action(fn () => $this->showAllTerms()),
-            Action::make('changeTerm')
-                ->label('Change term')
+            ActionGroup::make([
+                Action::make('changeTerm')
+                    ->label('Change term')
+                    ->icon(Heroicon::OutlinedCalendarDays)
+                    ->visible(fn (): bool => $this->hasMultipleTerms())
+                    ->modalHeading('Switch term')
+                    ->modalDescription('Choose a term to filter fee plans, or show all terms.')
+                    ->modalWidth(Width::Medium)
+                    ->modalSubmitActionLabel('Apply term')
+                    ->fillForm(fn (): array => [
+                        'term_id' => filled(data_get($this->tableFilters, 'term.value'))
+                            ? (int) data_get($this->tableFilters, 'term.value')
+                            : null,
+                    ])
+                    ->schema([
+                        Select::make('term_id')
+                            ->label('Term')
+                            ->placeholder('All terms')
+                            ->searchable()
+                            ->options(fn (): array => Term::query()
+                                ->with('academicYear')
+                                ->where(fn (Builder $query): Builder => $query
+                                    ->where('state', '!=', Term::StateDraft)
+                                    ->orWhereIn('id', FeePlan::query()->select('term_id')))
+                                ->orderByDesc('starts_on')
+                                ->get()
+                                ->mapWithKeys(fn (Term $term): array => [
+                                    $term->getKey() => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · '),
+                                ])
+                                ->all()),
+                    ])
+                    ->action(function (array $data): void {
+                        $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
+                        if ($termId === null) {
+                            $this->showAllTerms();
+
+                            return;
+                        }
+
+                        $this->selectFeePlanTerm($termId);
+                    }),
+                Action::make('showAllTerms')
+                    ->label('All terms')
+                    ->icon(Heroicon::OutlinedQueueList)
+                    ->visible(fn (): bool => $this->hasActiveFilterValue('term'))
+                    ->action(fn () => $this->showAllTerms()),
+            ])
+                ->label(fn (): string => $this->hasActiveFilterValue('term')
+                    ? ($this->feePlanScopeDetails()['title'] ?? 'Term scope')
+                    : 'All terms')
                 ->icon(Heroicon::OutlinedCalendarDays)
                 ->color('gray')
-                ->visible(fn (): bool => $this->hasMultipleTerms())
-                ->modalHeading('Switch term')
-                ->modalDescription('Choose a term to filter fee plans, or show all terms.')
-                ->modalWidth(Width::Medium)
-                ->modalSubmitActionLabel('Apply term')
-                ->fillForm(fn (): array => [
-                    'term_id' => filled(data_get($this->tableFilters, 'term.value'))
-                        ? (int) data_get($this->tableFilters, 'term.value')
-                        : null,
-                ])
-                ->schema([
-                    Select::make('term_id')
-                        ->label('Term')
-                        ->placeholder('All terms')
-                        ->searchable()
-                        ->options(fn (): array => Term::query()
-                            ->with('academicYear')
-                            ->where(fn (Builder $query): Builder => $query
-                                ->where('state', '!=', Term::StateDraft)
-                                ->orWhereIn('id', FeePlan::query()->select('term_id')))
-                            ->orderByDesc('starts_on')
-                            ->get()
-                            ->mapWithKeys(fn (Term $term): array => [
-                                $term->getKey() => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · '),
-                            ])
-                            ->all()),
-                ])
-                ->action(function (array $data): void {
-                    $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
-                    if ($termId === null) {
-                        $this->showAllTerms();
-
-                        return;
-                    }
-
-                    $this->selectFeePlanTerm($termId);
-                }),
+                ->button()
+                ->visible(fn (): bool => $this->hasMultipleTerms() || $this->hasActiveFilterValue('term')),
             Action::make('createDraft')
                 ->label('New draft')
                 ->icon(Heroicon::Plus)
@@ -410,7 +421,8 @@ class ListFeePlans extends ListRecords
                         throw $exception;
                     }
                     Notification::make()->title('Fee plan draft created')->body('Review the charges and payment schedule, then publish when approved.')->success()->send();
-                    $this->redirect(FeePlanResource::getUrl('view', ['record' => $plan]));
+                    $url = FeePlanResource::getUrl('view', ['record' => $plan]);
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 }),
         ];
     }

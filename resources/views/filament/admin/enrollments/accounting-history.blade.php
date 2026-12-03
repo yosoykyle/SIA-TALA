@@ -85,14 +85,69 @@
     @forelse ($visibleHistoryGroups as $kind => $group)
         <section class="accounting-history-group" aria-labelledby="account-history-{{ $kind }}-heading">
             <h3 id="account-history-{{ $kind }}-heading"><x-filament::icon :icon="$group['icon']" aria-hidden="true" />{{ $group['title'] }}</h3>
-            <x-data-table :label="$group['title'].' · newest first'" class="accounting-history-table" records>
-                <thead><tr><th scope="col">Recorded on</th><th scope="col">{{ $group['recordLabel'] }}</th>@if ($group['amountLabel'] !== '')<th scope="col" class="tala-data-table-number">{{ $group['amountLabel'] }}</th>@endif</tr></thead>
-                <tbody>
+            @if ($kind === 'proof')
+                <ul class="accounting-receipt-list" aria-label="{{ $group['title'] }} · newest first">
                     @foreach ($group['records'] as $entry)
-                        @include('filament.admin.enrollments.accounting-history-entry', ['record' => $entry['record'], 'kind' => $entry['kind']])
+                        @php
+                            $proofRecord = $entry['record'];
+                            $proofStatusLabel = \App\Actions\Finance\AccountingDisplay::evidenceStateLabel($proofRecord->state);
+                            $proofStatusColor = match ($proofRecord->state) {
+                                \App\Models\PaymentEvidenceVersion::StateVerified => 'success',
+                                \App\Models\PaymentEvidenceVersion::StateRejected => 'danger',
+                                \App\Models\PaymentEvidenceVersion::StateSubmitted => 'warning',
+                                default => 'gray',
+                            };
+                            $proofTargets = collect($proofRecord->obligation_snapshot ?? [])->pluck('label')->filter()->implode(', ');
+                            $proofFacts = collect([
+                                'Submitted' => \App\Actions\Finance\AccountingDisplay::dateTime($entry['at'], fallback: 'Date not recorded'),
+                                'Paid on' => \App\Actions\Finance\AccountingDisplay::dateTime($proofRecord->paid_at, fallback: 'Date not recorded'),
+                                'Targets' => $proofTargets !== '' ? $proofTargets : null,
+                                'Reviewed' => $proofRecord->reviewed_at ? \App\Actions\Finance\AccountingDisplay::dateTime($proofRecord->reviewed_at, fallback: 'Date not recorded') : null,
+                                'Review note' => filled($proofRecord->review_note) ? $proofRecord->review_note : null,
+                            ])->filter(fn ($value): bool => filled($value));
+                        @endphp
+                        <li class="accounting-receipt-row" wire:key="account-history-proof-{{ $proofRecord->id }}">
+                            <div class="accounting-receipt-row__main">
+                                <div class="accounting-receipt-row__header">
+                                    <strong>Submitted receipt</strong>
+                                    <x-filament::badge :color="$proofStatusColor">{{ $proofStatusLabel }}</x-filament::badge>
+                                </div>
+                                <p class="accounting-payment-row__meta">
+                                    {{ \App\Actions\Finance\AccountingDisplay::channelDetailLabel($proofRecord->channel, $proofRecord->channel_snapshot) }}@if ($proofRecord->payment_reference) · {{ $proofRecord->payment_reference }}@endif
+                                </p>
+                                @if ($proofFacts->isNotEmpty())
+                                    <dl class="accounting-details-grid">
+                                        @foreach ($proofFacts as $label => $value)
+                                            <div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>
+                                        @endforeach
+                                    </dl>
+                                @endif
+                                @if ($proofRecord->possible_duplicate)
+                                    <p class="accounting-review-note">Possible duplicate: check recorded payments before verifying.</p>
+                                @endif
+                            </div>
+                            <div class="accounting-receipt-row__aside">
+                                <div class="accounting-receipt-row__amount-group">
+                                    <strong class="accounting-payment-row__amount">{{ \App\Actions\Finance\AccountingDisplay::money($proofRecord->claimed_amount) }}</strong>
+                                    <span class="accounting-receipt-row__caption">claimed</span>
+                                </div>
+                                <div class="accounting-payment-row__actions">
+                                    <x-payment-proof-viewer :proof="$proofRecord" label="View receipt" />
+                                </div>
+                            </div>
+                        </li>
                     @endforeach
-                </tbody>
-            </x-data-table>
+                </ul>
+            @else
+                <x-data-table :label="$group['title'].' · newest first'" class="accounting-history-table" records>
+                    <thead><tr><th scope="col">Recorded on</th><th scope="col">{{ $group['recordLabel'] }}</th>@if ($group['amountLabel'] !== '')<th scope="col" class="tala-data-table-number">{{ $group['amountLabel'] }}</th>@endif</tr></thead>
+                    <tbody>
+                        @foreach ($group['records'] as $entry)
+                            @include('filament.admin.enrollments.accounting-history-entry', ['record' => $entry['record'], 'kind' => $entry['kind']])
+                        @endforeach
+                    </tbody>
+                </x-data-table>
+            @endif
             @if ($group['records']->hasPages())<x-record-collection-footer :paginator="$group['records']" :label="str($group['recordLabel'])->lower()->plural()->toString()" />@endif
         </section>
     @empty

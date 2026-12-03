@@ -37,7 +37,7 @@
                         $itemWireClick = $item['wireClick'] ?? null;
                     @endphp
                     @if (filled($itemHref))
-                        <a href="{{ $itemHref }}" class="tala-gate-attention__item">
+                        <a {{ \Filament\Support\generate_href_html($itemHref) }} class="tala-gate-attention__item">
                             <x-filament::icon :icon="$itemIcon" class="tala-gate-attention__icon" aria-hidden="true" />
                             <span class="tala-gate-attention__label">{{ $item['label'] }}</span>
                             @isset($item['count'])

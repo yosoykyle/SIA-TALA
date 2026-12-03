@@ -370,16 +370,17 @@ final class Issue93PrintOutputsStandardsTest extends TestCase
             ->assertOk()
             ->assertSee('2026-77889')
             ->assertSee('BS Information Technology')
-            ->assertSee('Manual Cashier Verification')
+            ->assertSee('Manual confirmation')
             ->assertDontSee('TERM-ACCOUNT-'.$account->id)
             ->assertDontSee('INTERNAL-PROV-REF-555');
 
         $this->actingAs($accounting)
             ->get(route('finance.payments.acknowledgement', $payment))
             ->assertOk()
-            ->assertSee('TERM-ACCOUNT-'.$account->id)
+            ->assertDontSee('TERM-ACCOUNT-'.$account->id)
+            ->assertSee($enrollment->case_reference)
             ->assertSee('INTERNAL-PROV-REF-555')
-            ->assertSee('Manual Cashier Verification')
+            ->assertSee('Manual confirmation')
             ->assertSee($accounting->getFilamentName());
 
         $corBase = [

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Authentication\TalaAppAuthentication;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Filament\Resources\FeePlans\Pages\ListFeePlans;
 use App\Models\Program;
@@ -167,5 +168,43 @@ class ValidationReadabilityAndSummaryTest extends TestCase
         $this->assertSame('persistent', $notifications[0]['duration']);
         $this->assertStringContainsString('Publish window cannot start before term opening.', $notifications[0]['body']);
         $this->assertStringContainsString('Resolve incomplete scheduling blocks first.', $notifications[0]['body']);
+    }
+
+    public function test_validation_summary_script_suppresses_banner_for_compact_auth_forms_when_all_errors_are_visible_fields(): void
+    {
+        $html = view('filament.components.validation-summary')->render();
+
+        $this->assertStringContainsString('isCompactAuthForm', $html);
+        $this->assertStringContainsString('.tala-auth-main', $html);
+        $this->assertStringContainsString('allErrorsMapToVisibleFields', $html);
+        $this->assertStringContainsString('expandAndFocusWrapper(linkedItems[0].wrapper)', $html);
+    }
+
+    public function test_mfa_challenge_code_input_uses_plain_language_validation_message(): void
+    {
+        Role::findOrCreate(User::StaffRoleAccounting, 'web');
+
+        $user = User::factory()->create([
+            'status' => User::StatusActive,
+            'password' => 'a secure password 2026',
+        ]);
+        $user->assignRole(User::StaffRoleAccounting);
+
+        $provider = app(TalaAppAuthentication::class)->recoverable();
+        $provider->saveSecret($user, $provider->generateSecret());
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $login = Livewire::test(ContextualLogin::class)
+            ->set('data.email', $user->email)
+            ->set('data.password', 'a secure password 2026')
+            ->call('authenticate')
+            ->assertHasNoErrors();
+
+        $login->set('data.multiFactor.app.code', '')
+            ->call('authenticate')
+            ->assertHasErrors(['data.multiFactor.app.code'])
+            ->assertSee('Enter the 6-digit code from your authenticator app.')
+            ->assertDontSee('Enter 6 digits for code.');
     }
 }

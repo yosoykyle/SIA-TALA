@@ -11,7 +11,9 @@
     @endphp
     <main id="tala-main-content" class="tala-auth-main" tabindex="-1">
         <div class="tala-auth-school">
-            <x-tala-panel-brand crest="outlined" />
+            <a href="{{ url('/') }}" class="tala-auth-school__link" aria-label="Servitech Institute Asia home">
+                <x-tala-panel-brand crest="outlined" />
+            </a>
         </div>
         @if ($authSlideUrls !== [])
             <div

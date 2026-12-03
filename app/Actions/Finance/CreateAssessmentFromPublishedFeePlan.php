@@ -50,7 +50,14 @@ class CreateAssessmentFromPublishedFeePlan
         }
 
         return DB::transaction(function () use ($enrollment, $actor, $expectedProposalVersionId, $expectedFeePlanId): Assessment {
-            $locked = Enrollment::query()->with(['admissionApplication', 'studentProfile', 'currentProposalVersion.items', 'term'])->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
+            $locked = Enrollment::query()->with([
+                'admissionApplication',
+                'studentProfile',
+                'currentProposalVersion.items.termOffering.curriculumEntry',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry',
+                'courseEnrollments.termOffering.curriculumEntry',
+                'term',
+            ])->whereKey($enrollment->id)->lockForUpdate()->firstOrFail();
             $this->authorizePublishedAssessment($locked, $actor);
             if ($locked->term?->state === Term::StateClosed) {
                 throw ValidationException::withMessages([
@@ -126,7 +133,13 @@ class CreateAssessmentFromPublishedFeePlan
             }
 
             $feePlan->loadMissing(['charges', 'obligations']);
-            $enrollment->loadMissing('currentProposalVersion.items');
+            $enrollment->loadMissing([
+                'admissionApplication',
+                'studentProfile',
+                'currentProposalVersion.items.termOffering.curriculumEntry',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry',
+                'courseEnrollments.termOffering.curriculumEntry',
+            ]);
             [$expectedCharges, $expectedObligations] = $this->expectedPublishedRows($feePlan, $enrollment);
 
             if (json_encode($charges, JSON_THROW_ON_ERROR) !== json_encode($expectedCharges, JSON_THROW_ON_ERROR)
@@ -322,15 +335,16 @@ class CreateAssessmentFromPublishedFeePlan
      */
     private function expectedPublishedRows(FeePlan $feePlan, Enrollment $enrollment): array
     {
-        if (! $feePlan->hasPerUnitCharges() && ! $feePlan->usesVariableSchedule()) {
+        $hasScopedCharges = $this->calculator->hasScopedCharges($feePlan->charges);
+
+        if (! $feePlan->hasPerUnitCharges() && ! $feePlan->usesVariableSchedule() && ! $hasScopedCharges) {
             return [
                 $feePlan->charges->map->only(['id', 'code', 'label', 'category', 'amount'])->all(),
                 $feePlan->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment'])->all(),
             ];
         }
 
-        $enrolledUnits = (float) ($enrollment->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
-        $charges = $this->calculator->materializeChargesForUnits($feePlan->charges, $enrolledUnits);
+        $charges = $this->calculator->materializeChargesForEnrollment($feePlan->charges, $enrollment);
         $totalCents = array_reduce(
             $charges,
             fn (int $carry, array $row): int => $carry + $this->money->toCents($row['amount']),

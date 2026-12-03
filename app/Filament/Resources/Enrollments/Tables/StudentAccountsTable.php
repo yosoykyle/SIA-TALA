@@ -62,7 +62,7 @@ class StudentAccountsTable
             ->stackedOnMobile()
             ->deferFilters(false)
             ->extraAttributes([
-                'class' => 'tala-data-table accounting-records-table',
+                'class' => 'tala-data-table accounting-records-table student-accounts-table',
             ])
             ->modifyQueryUsing(fn (Builder $query, $livewire): Builder => $query->with([
                 'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term.academicYear',
@@ -81,11 +81,21 @@ class StudentAccountsTable
             ->columns([
                 ViewColumn::make('learner')
                     ->label('Student')
-                    ->view('filament.components.student-record-label'),
+                    ->view('filament.components.student-record-label')
+                    ->extraHeaderAttributes(['class' => 'accounting-col-student'])
+                    ->extraCellAttributes(['class' => 'accounting-col-student'])
+                    ->tooltip(fn (Enrollment $record): string => collect([
+                        AccountingDisplay::learnerName($record),
+                        AccountingDisplay::learnerIdentifier($record),
+                        AccountingDisplay::learnerProgram($record),
+                    ])->filter()->implode(' · ')),
                 TextColumn::make('term.label')
                     ->label('Term')
                     ->state(fn (Enrollment $record): string => $record->term?->label ?? 'Term unavailable')
                     ->description(fn (Enrollment $record): ?string => $record->term?->academicYear?->label)
+                    ->extraHeaderAttributes(['class' => 'accounting-col-term'])
+                    ->extraCellAttributes(['class' => 'accounting-col-term'])
+                    ->toggleable()
                     ->wrap(),
                 TextColumn::make('account_status')
                     ->label('Status')
@@ -93,6 +103,8 @@ class StudentAccountsTable
                     ->state(fn (Enrollment $record, $livewire): string => self::statusBadge($record, $livewire)['label'])
                     ->color(fn (Enrollment $record, $livewire): string => self::statusBadge($record, $livewire)['color'])
                     ->description(fn (Enrollment $record, $livewire): ?string => self::statusBadge($record, $livewire)['detail'])
+                    ->extraHeaderAttributes(['class' => 'accounting-col-status'])
+                    ->extraCellAttributes(['class' => 'accounting-col-status'])
                     ->wrap(),
                 TextColumn::make('balance')
                     ->label('Balance')
@@ -101,6 +113,7 @@ class StudentAccountsTable
                     ->color(fn (Enrollment $record): ?string => self::balanceSummary($record)['color'])
                     ->extraHeaderAttributes(['class' => 'accounting-col-money'])
                     ->extraCellAttributes(['class' => 'accounting-col-money tabular-nums'])
+                    ->wrap()
                     ->alignStart(),
             ])
             ->searchable([fn (Builder $query, string $search): Builder => self::searchLearner($query, $search)])
@@ -131,7 +144,9 @@ class StudentAccountsTable
             ->recordActions([
                 Action::make('openAccount')
                     ->button()
-                    ->label('Open account')
+                    ->size('sm')
+                    ->label('Open')
+                    ->tooltip('Open student account')
                     ->icon(Heroicon::Eye)
                     ->color('gray')
                     ->url(fn (Enrollment $record, $livewire): string => self::accountUrl($record, $livewire)),

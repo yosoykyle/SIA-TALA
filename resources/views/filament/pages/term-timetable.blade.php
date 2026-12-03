@@ -841,7 +841,7 @@
                     </span>
                     <div class="tala-timetable-next-strip__links">
                         @foreach ($postPublishLinks as $nextLink)
-                            <a href="{{ $nextLink['url'] }}" class="tala-timetable-next-strip__link">
+                            <a {{ \Filament\Support\generate_href_html($nextLink['url']) }} class="tala-timetable-next-strip__link">
                                 <x-filament::icon :icon="$nextLink['icon']" aria-hidden="true" />
                                 <span>{{ $nextLink['label'] }}</span>
                                 <span class="tala-timetable-next-strip__arrow" aria-hidden="true">&rarr;</span>
@@ -1065,7 +1065,7 @@
                                 @if ($historyRuns->count() > 10)
                                     <p class="tala-work-footnote">
                                         Showing latest 10 attempts of {{ $historyRuns->count() }}.
-                                        <a class="fi-link" href="{{ \App\Filament\Resources\ScheduleGenerationRuns\ScheduleGenerationRunResource::getUrl('index', ['termId' => $term?->id]) }}">View full solver history</a>
+                                        <a class="fi-link" {{ \Filament\Support\generate_href_html(\App\Filament\Resources\ScheduleGenerationRuns\ScheduleGenerationRunResource::getUrl('index', ['termId' => $term?->id])) }}>View full solver history</a>
                                     </p>
                                 @endif
                             </section>

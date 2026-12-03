@@ -19,6 +19,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\ViewColumn;
@@ -87,7 +88,8 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
     public function mount(): void
     {
         if ($this->programId !== null) {
-            $this->redirect(ProgramResource::getUrl('view', ['record' => $this->programId, ...$this->oversightQueryParameters()]));
+            $url = ProgramResource::getUrl('view', ['record' => $this->programId, ...$this->oversightQueryParameters()]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
             return;
         }
@@ -441,11 +443,12 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
                     ->success()
                     ->send();
 
-                $this->redirect(ProgramResource::getUrl('view', [
+                $url = ProgramResource::getUrl('view', [
                     'record' => $program,
                     'tab' => 'curricula',
                     ...$this->oversightQueryParameters(),
-                ]));
+                ]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 

@@ -1,6 +1,6 @@
 @props(['number', 'label', 'href', 'summary', 'locked' => false])
 
-<a href="{{ $href }}" {{ $attributes->class('tala-stage-bar__step') }}>
+<a {{ \Filament\Support\generate_href_html($href) }} {{ $attributes->class('tala-stage-bar__step') }}>
     <span class="tala-stage-bar__top">
         <span class="tala-stage-bar__title">
             @if ($locked)

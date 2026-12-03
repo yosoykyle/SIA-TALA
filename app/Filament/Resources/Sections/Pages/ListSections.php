@@ -11,6 +11,7 @@ use App\Support\HasTermPlanningContext;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Schema;
+use Filament\Support\Facades\FilamentView;
 
 class ListSections extends ListRecords
 {
@@ -22,7 +23,8 @@ class ListSections extends ListRecords
     {
         parent::mount();
         if ($this->termId !== null) {
-            $this->redirect(TermClasses::getUrl(['termId' => $this->termId, ...($this->defaultAction === 'create' ? ['action' => 'addClass'] : [])]));
+            $url = TermClasses::getUrl(['termId' => $this->termId, ...($this->defaultAction === 'create' ? ['action' => 'addClass'] : [])]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

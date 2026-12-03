@@ -291,8 +291,6 @@ class CompletionAndTor extends Page implements HasTable
                     ->label('Position or title')
                     ->required()
                     ->maxLength(255),
-                SchemaView::make('filament.components.auto-attribution-strip')
-                    ->viewData(['actionLabel' => 'Updated automatically by']),
             ])->fillForm(fn (): array => $this->torSignatory)
             ->modalSubmitActionLabel('Save TOR signatory')
             ->action(function (array $data): void {

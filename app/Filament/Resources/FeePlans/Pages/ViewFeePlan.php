@@ -25,6 +25,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -116,6 +117,8 @@ class ViewFeePlan extends ViewRecord
                 'charges' => $plan->charges->map(fn (FeePlanCharge $charge): array => [
                     ...$charge->only(['code', 'label', 'category', 'amount']),
                     'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                    'applies_to_year_levels' => $charge->applies_to_year_levels ?? [],
+                    'new_entrants_only' => (bool) $charge->new_entrants_only,
                 ])->all(),
                 'obligations' => $plan->obligations->map(fn (FeePlanObligation $obligation): array => [
                     ...$obligation->only(['code', 'label', 'purpose', 'amount', 'due_at', 'required_for_enrollment']),
@@ -129,6 +132,7 @@ class ViewFeePlan extends ViewRecord
                     'authority_reference' => $plan->authority_reference,
                     'total' => $plan->charges->sum('amount'),
                     'has_per_unit' => $hasPerUnit,
+                    'has_scoped_charges' => $calculator->hasScopedCharges($plan->charges),
                     'uses_variable_schedule' => $usesVariableSchedule,
                     'fixed_total_cents' => $fixedTotalCents,
                     'per_unit_rate_cents' => $perUnitRateCents,
@@ -140,6 +144,9 @@ class ViewFeePlan extends ViewRecord
                         'label' => $charge->label,
                         'amount' => $charge->amount,
                         'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                        'applies_to_year_levels' => $charge->applies_to_year_levels,
+                        'new_entrants_only' => (bool) $charge->new_entrants_only,
+                        'scope_summary' => $charge->scopeSummary(),
                     ])->all(),
                     'payments' => $plan->obligations->map(fn (FeePlanObligation $payment): array => [
                         'label' => $payment->label,
@@ -193,7 +200,7 @@ class ViewFeePlan extends ViewRecord
                     $this->draftReadinessResolved = false;
                     $this->draftReadinessCache = null;
                     Notification::make()->title('Fee plan draft saved')->success()->send();
-                    $this->redirect(FeePlanResource::getUrl('view', ['record' => $this->getRecord()]));
+                    $this->redirectToFeePlan($this->getRecord());
                 }),
             Action::make('publish')
                 ->label('Publish plan')->icon(Heroicon::Check)
@@ -235,7 +242,7 @@ class ViewFeePlan extends ViewRecord
                         throw $exception;
                     }
                     Notification::make()->title('Fee plan published')->body('This plan now auto-fills standard student assessments for the term.')->success()->send();
-                    $this->redirect(FeePlanResource::getUrl('view', ['record' => $this->getRecord()]));
+                    $this->redirectToFeePlan($this->getRecord());
                 }),
             Action::make('createSuccessor')
                 ->label('Edit plan')->icon(Heroicon::PencilSquare)
@@ -258,8 +265,14 @@ class ViewFeePlan extends ViewRecord
                         throw $exception;
                     }
                     Notification::make()->title('Updated fee plan draft created')->body('Edit charges or schedule, then publish to replace the current version.')->success()->send();
-                    $this->redirect(FeePlanResource::getUrl('view', ['record' => $successor]));
+                    $this->redirectToFeePlan($successor);
                 }),
         ];
+    }
+
+    private function redirectToFeePlan(FeePlan $feePlan): void
+    {
+        $url = FeePlanResource::getUrl('view', ['record' => $feePlan]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 }

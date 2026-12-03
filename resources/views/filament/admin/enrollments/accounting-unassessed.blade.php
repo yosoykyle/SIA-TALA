@@ -20,18 +20,31 @@
                     $calculator = app(\App\Actions\Finance\FeePlanCalculator::class);
                     $money = app(\App\Support\DecimalMoney::class);
                     $proposalUnits = (float) $proposal->items->sum('units_snapshot');
-                    $planHasPerUnit = $plan->hasPerUnitCharges();
-                    if ($planHasPerUnit) {
-                        $materializedCharges = $calculator->materializeChargesForUnits($plan->charges, $proposalUnits);
-                        $studentTotalCents = collect($materializedCharges)->sum(fn (array $row): int => $money->toCents($row['amount']));
-                        $perUnitRateCents = $calculator->perUnitRateTotalCents($plan->charges);
-                        $fixedCents = $calculator->fixedChargesTotalCents($plan->charges);
-                        $unitsLabel = $calculator->formatUnitCount($proposalUnits).' '.($calculator->formatUnitCount($proposalUnits) === '1' ? 'unit' : 'units');
+                    $yearLevel = $calculator->resolveEnrollmentYearLevel($case);
+                    $isNewEntrant = $calculator->isNewEntrantForEnrollment($case);
+                    $hasScopedCharges = $calculator->hasScopedCharges($plan->charges);
+                    $applicableCharges = $calculator->filterChargesForCohort($plan->charges, $yearLevel, $isNewEntrant);
+                    $materializedCharges = $calculator->materializeChargesForUnits($applicableCharges, $proposalUnits);
+                    $studentTotalCents = collect($materializedCharges)->sum(fn (array $row): int => $money->toCents($row['amount']));
+                    $perUnitRateCents = $calculator->perUnitRateTotalCents($applicableCharges);
+                    $fixedCents = $calculator->fixedChargesTotalCents($applicableCharges);
+                    $planHasPerUnit = $perUnitRateCents > 0 || $plan->hasPerUnitCharges();
+
+                    if ($perUnitRateCents > 0) {
+                        $unitsFormatted = $calculator->formatUnitCount($proposalUnits);
+                        $unitsLabel = $unitsFormatted.' '.($unitsFormatted === '1' ? 'unit' : 'units');
                         $rateDetail = \App\Actions\Finance\AccountingDisplay::cents($perUnitRateCents).'/unit'
                             .($fixedCents > 0 ? ' + '.\App\Actions\Finance\AccountingDisplay::cents($fixedCents).' fixed' : '');
                         $planSummary = \App\Actions\Finance\AccountingDisplay::cents($studentTotalCents)." for {$unitsLabel} ({$rateDetail})";
+                    } elseif ($hasScopedCharges) {
+                        $cohortParts = array_filter([
+                            $yearLevel !== null ? \App\Actions\Academics\YearLevelStanding::label($yearLevel) : null,
+                            $isNewEntrant ? 'New entrant' : 'Continuing',
+                        ]);
+                        $cohortSuffix = $cohortParts !== [] ? ' ('.implode(' · ', $cohortParts).')' : '';
+                        $planSummary = \App\Actions\Finance\AccountingDisplay::cents($studentTotalCents)." total{$cohortSuffix}";
                     } else {
-                        $planSummary = \App\Actions\Finance\AccountingDisplay::money($plan->charges->sum('amount')).' total';
+                        $planSummary = \App\Actions\Finance\AccountingDisplay::cents($studentTotalCents).' total';
                     }
                 @endphp
                 <article class="accounting-assessment-source-card">

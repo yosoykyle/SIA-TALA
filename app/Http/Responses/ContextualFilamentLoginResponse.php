@@ -30,8 +30,9 @@ class ContextualFilamentLoginResponse implements LoginResponse
         }
 
         $requested = session()->pull('tala.requested_context');
+        $requested = is_string($requested) && $requested !== '' ? $requested : null;
         $available = $this->contexts->availableContexts($user);
-        $this->contexts->explainUnavailableEntry(is_string($requested) ? $requested : null, $available);
+        $this->contexts->explainUnavailableEntry($requested, $available);
 
         if (is_string($requested) && array_key_exists($requested, $available)) {
             if ($requested === 'applicant' && session()->has('public_entry.program_id')) {

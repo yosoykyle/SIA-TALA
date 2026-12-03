@@ -36,12 +36,14 @@
     $showResults = $official && ($academicSnapshot['subjects'] ?? 0) > 0;
     $showPlan = ($academicSnapshot['total_units'] ?? 0) > 0;
     $planPercent = $showPlan ? (int) round($academicSnapshot['completed_units'] / $academicSnapshot['total_units'] * 100) : 0;
-    $planParts = $showPlan ? array_filter([
-        $academicSnapshot['plan']['done'] ? $academicSnapshot['plan']['done'].' completed' : null,
-        $academicSnapshot['plan']['active'] ? $academicSnapshot['plan']['active'].' this term' : null,
-        $academicSnapshot['plan']['attention'] ? $academicSnapshot['plan']['attention'].' to discuss with the Registrar' : null,
-        $academicSnapshot['plan']['later'] ? $academicSnapshot['plan']['later'].' not yet enrolled' : null,
-    ]) : [];
+    $planDoneCount = (int) ($academicSnapshot['plan']['done'] ?? 0);
+    $planActiveCount = (int) ($academicSnapshot['plan']['active'] ?? 0);
+    $planLaterCount = (int) ($academicSnapshot['plan']['later'] ?? 0);
+    $planAttentionCount = (int) ($academicSnapshot['plan']['attention'] ?? 0);
+    $planSupplementaryMeta = implode(' · ', array_filter([
+        $planActiveCount > 0 ? $planActiveCount.' this term' : null,
+        $planAttentionCount > 0 ? $planAttentionCount.' to discuss with the Registrar' : null,
+    ]));
 
     $financialHoldShownInDedicatedCard = $isAwaitingEnrollment && $hasFinancialHolds;
     $financialHoldShownInPaymentCard = ! $isAwaitingEnrollment && ! $proofPending && ($position['state'] ?? 'Unavailable') === 'Unavailable' && $hasFinancialHolds;
@@ -245,7 +247,7 @@
                 </div>
 
                 @if ($noticeHasActions)
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <div class="flex flex-wrap items-center gap-2">
                             <x-filament::button
                                 tag="a"
@@ -259,7 +261,7 @@
                         </div>
                     </div>
                 @elseif ($isRejectedPaymentNotice)
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <div class="flex flex-wrap items-center gap-2">
                             <x-filament::button
                                 tag="a"
@@ -271,7 +273,7 @@
                         </div>
                     </div>
                 @elseif (in_array($tier, ['Enrollment Blocked', 'COR Blocked'], true))
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <x-filament::button
                             tag="a"
                             color="gray"
@@ -282,7 +284,7 @@
                         >{{ ($notice['office_to_contact'] ?? null) === 'Accounting Office' ? 'View fees and payments' : 'View enrollment' }}</x-filament::button>
                     </div>
                 @elseif ($tier === 'Security / Account Notice')
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <x-filament::button tag="a" color="primary" :href="\App\Filament\Pages\Auth\AccountSecurity::getUrl(panel: 'student')">Review account &amp; security</x-filament::button>
                     </div>
                 @endif
@@ -317,7 +319,7 @@
                     @endforeach
                     <p class="student-tile-meta">Once settled, the Accounting Office or Registrar will lift this hold so you can enroll and request official records.</p>
                 </div>
-                <div class="student-card__footer">
+                <div class="student-card__footer tala-card__footer">
                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
                 </div>
             </section>
@@ -340,7 +342,7 @@
                     @endforeach
                     <p class="student-tile-meta">Settle this balance with the Accounting Office so your Transcript of Records can be released.</p>
                 </div>
-                <div class="student-card__footer">
+                <div class="student-card__footer tala-card__footer">
                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
                 </div>
             </section>
@@ -379,7 +381,7 @@
                             @endif
                         </dl>
                     </div>
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <div class="flex flex-wrap items-center gap-2">
                             <x-filament::button tag="a" color="primary" :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')" icon="heroicon-m-arrow-right" icon-position="after">View grades</x-filament::button>
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\CorView::getUrl(panel: 'student')">View Certificate (COR)</x-filament::button>
@@ -409,9 +411,25 @@
                             >
                                 <span style="inline-size: {{ $planPercent }}%"></span>
                             </div>
-                            <p class="student-tile-meta">{{ implode(' · ', $planParts) }}</p>
+                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
+                                <div>
+                                    <dt>Completed</dt>
+                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Not yet enrolled</dt>
+                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Progress</dt>
+                                    <dd>{{ $planPercent }}%</dd>
+                                </div>
+                            </dl>
+                            @if ($planSupplementaryMeta !== '')
+                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
+                            @endif
                         </div>
-                        <div class="student-card__footer">
+                        <div class="student-card__footer tala-card__footer">
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
                         </div>
                     </section>
@@ -432,7 +450,7 @@
                         </div>
                         <p>{{ $identityMeta['enrollment_card_description'] }}</p>
                     </div>
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <div class="flex flex-wrap items-center gap-2">
                             <x-filament::button tag="a" color="primary" :href="\App\Filament\Student\Pages\Profile::getUrl(panel: 'student')">Student details</x-filament::button>
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
@@ -462,9 +480,25 @@
                             >
                                 <span style="inline-size: {{ $planPercent }}%"></span>
                             </div>
-                            <p class="student-tile-meta">{{ implode(' · ', $planParts) }}</p>
+                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
+                                <div>
+                                    <dt>Completed</dt>
+                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Not yet enrolled</dt>
+                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Progress</dt>
+                                    <dd>{{ $planPercent }}%</dd>
+                                </div>
+                            </dl>
+                            @if ($planSupplementaryMeta !== '')
+                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
+                            @endif
                         </div>
-                        <div class="student-card__footer">
+                        <div class="student-card__footer tala-card__footer">
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
                         </div>
                     </section>
@@ -518,7 +552,7 @@
                             </div>
                         </dl>
                     </div>
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <div class="flex flex-wrap items-center gap-2">
                             @if (($context['can_start'] ?? false) && ! $hasFinancialHolds)
                                 <x-filament::button
@@ -529,7 +563,9 @@
                                     icon="heroicon-m-arrow-right"
                                     icon-position="after"
                                 >Go to Enrollment</x-filament::button>
-                                <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">Review your study plan</x-filament::button>
+                                @if (! $showPlan)
+                                    <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">Review your study plan</x-filament::button>
+                                @endif
                                 @if ($hasPriorCredits || $openIncCount > 0)
                                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
                                 @endif
@@ -574,9 +610,25 @@
                             >
                                 <span style="inline-size: {{ $planPercent }}%"></span>
                             </div>
-                            <p class="student-tile-meta">{{ implode(' · ', $planParts) }}</p>
+                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
+                                <div>
+                                    <dt>Completed</dt>
+                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Not yet enrolled</dt>
+                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                </div>
+                                <div>
+                                    <dt>Progress</dt>
+                                    <dd>{{ $planPercent }}%</dd>
+                                </div>
+                            </dl>
+                            @if ($planSupplementaryMeta !== '')
+                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
+                            @endif
                         </div>
-                        <div class="student-card__footer">
+                        <div class="student-card__footer tala-card__footer">
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
                         </div>
                     </section>
@@ -671,7 +723,7 @@
                         @endif
                     </div>
 
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <x-filament::button
                             tag="a"
                             :color="$primaryCtaTarget === 'payment' ? 'primary' : 'gray'"
@@ -715,7 +767,7 @@
                             <p>{{ $identityMeta['enrollment_card_description'] }}</p>
                         @endif
                     </div>
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <x-filament::button
                             tag="a"
                             :color="$primaryCtaTarget === 'enrollment' ? 'primary' : 'gray'"
@@ -741,7 +793,7 @@
                                     </div>
                                 </div>
                             </div>
-                            <div class="student-card__footer">
+                            <div class="student-card__footer tala-card__footer">
                                 <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
                             </div>
                         </section>
@@ -769,9 +821,25 @@
                                 >
                                     <span style="inline-size: {{ $planPercent }}%"></span>
                                 </div>
-                                <p class="student-tile-meta">{{ implode(' · ', $planParts) }}</p>
+                                <dl class="student-overview-facts-strip" aria-label="Study plan progress">
+                                    <div>
+                                        <dt>Completed</dt>
+                                        <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Not yet enrolled</dt>
+                                        <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Progress</dt>
+                                        <dd>{{ $planPercent }}%</dd>
+                                    </div>
+                                </dl>
+                                @if ($planSupplementaryMeta !== '')
+                                    <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
+                                @endif
                             </div>
-                            <div class="student-card__footer">
+                            <div class="student-card__footer tala-card__footer">
                                 <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
                             </div>
                         </section>
@@ -792,7 +860,7 @@
                     <p>{{ $infoNotice['student_reason'] }}</p>
                 </div>
                 @if (($infoNotice['tier'] ?? null) === 'Grades Released')
-                    <div class="student-card__footer">
+                    <div class="student-card__footer tala-card__footer">
                         <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
                     </div>
                 @endif

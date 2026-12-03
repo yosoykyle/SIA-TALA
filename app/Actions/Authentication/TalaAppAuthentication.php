@@ -113,6 +113,11 @@ class TalaAppAuthentication extends AppAuthentication
                     })
                     ->visible(fn (): bool => $isRecoverable && (! (bool) $get('useRecoveryCode'))))
                 ->validationAttribute(__('filament-panels::auth/multi-factor/app/provider.login_form.code.validation_attribute'))
+                ->validationMessages([
+                    'required' => 'Enter the 6-digit code from your authenticator app.',
+                    'numeric' => 'Enter the 6-digit code from your authenticator app.',
+                    'digits' => 'Enter the 6-digit code from your authenticator app.',
+                ])
                 ->visible(fn (Get $get): bool => (! $isRecoverable) || (! (bool) $get('useRecoveryCode')))
                 ->required(fn (Get $get): bool => (! $isRecoverable) || (! (bool) $get('useRecoveryCode')))
                 ->rule(function () use ($user): Closure {
@@ -266,6 +271,14 @@ class TalaAppAuthentication extends AppAuthentication
                 [$connect, $recovery] = $wizard->getDefaultChildComponents();
 
                 [$setup, $code, $password] = $connect->getDefaultChildComponents();
+
+                if ($code instanceof OneTimeCodeInput) {
+                    $code->validationMessages([
+                        'required' => 'Enter the 6-digit code from your authenticator app.',
+                        'numeric' => 'Enter the 6-digit code from your authenticator app.',
+                        'digits' => 'Enter the 6-digit code from your authenticator app.',
+                    ]);
+                }
 
                 if ($password instanceof TextInput) {
                     $password->belowContent(DispatchPasswordRecovery::authenticatedAction(inMfaModal: true));

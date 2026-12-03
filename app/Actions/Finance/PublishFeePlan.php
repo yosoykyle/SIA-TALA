@@ -69,7 +69,7 @@ class PublishFeePlan
                 'term_id' => $locked->term_id,
                 'version' => $locked->version,
                 'no_payment_required_authority_reference' => $noPaymentRequiredAuthorityReference,
-                'charges' => $locked->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'amount'])->all(),
+                'charges' => $locked->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'applies_to_year_levels', 'new_entrants_only', 'amount'])->all(),
                 'obligations' => $locked->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'allocation_mode', 'percentage', 'due_at', 'required_for_enrollment'])->all(),
             ];
             $locked->update([

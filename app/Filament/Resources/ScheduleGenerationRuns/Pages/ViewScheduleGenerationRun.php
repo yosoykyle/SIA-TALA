@@ -31,6 +31,7 @@ use Filament\Schemas\Components\Livewire as LivewireComponent;
 use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Blade;
@@ -205,7 +206,8 @@ class ViewScheduleGenerationRun extends ViewRecord
                         ->send();
 
                     if ($this->record->id !== $run->id) {
-                        $this->redirect(ScheduleGenerationRunResource::getUrl('view', ['record' => $this->record, 'termId' => $run->term_id]));
+                        $url = ScheduleGenerationRunResource::getUrl('view', ['record' => $this->record, 'termId' => $run->term_id]);
+                        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                     }
                 } catch (ValidationException $exception) {
                     Notification::make()

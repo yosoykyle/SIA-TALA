@@ -7,6 +7,7 @@ use App\Models\FaqEntry;
 use App\Models\PublicNotice;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Validation\ValidationException;
@@ -113,7 +114,8 @@ trait CreatesPublicContent
                     ->success()
                     ->send();
 
-                $this->redirect($this->getResourceUrl());
+                $url = $this->getResourceUrl();
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 }

@@ -7,22 +7,21 @@
     'unreadNotificationsCount' => 0,
     'profileUrl' => null,
     'historyUrl' => null,
+    'availableContexts' => [],
+    'currentContext' => 'applicant',
 ])
 
 <header class="tala-applicant-topbar">
     <div class="tala-applicant-topbar__identity">{{ $brand }}</div>
 
-    @if (filled($person))
-        <p class="tala-applicant-topbar__person" data-tala-brand-person>
-            <span class="fi-sr-only">Signed in as </span>
-            <span class="tala-applicant-topbar__person-name">{{ $person }}</span>
-            @if (filled($roleLabel))
-                <span class="tala-topbar-role-badge" data-tala-topbar-role>
-                    <span class="fi-sr-only">Role </span>{{ $roleLabel }}
-                </span>
-            @endif
-        </p>
-    @endif
+    @include('filament.components.topbar-identity-pill', [
+        'person' => $person,
+        'personClass' => 'tala-applicant-topbar__person',
+        'personNameClass' => 'tala-applicant-topbar__person-name',
+        'roleLabel' => $roleLabel,
+        'availableContexts' => $availableContexts,
+        'currentContext' => $currentContext,
+    ])
 
     @if ($topbarUtilities)
         @include('filament.components.workspace-topbar-utilities', [

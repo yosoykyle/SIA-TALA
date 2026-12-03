@@ -26,6 +26,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -243,7 +244,8 @@ class ViewCourse extends ViewRecord
                     'oversightTermId' => $this->oversightTermId,
                 ], fn (mixed $value): bool => $value !== null);
 
-                $this->redirect(CourseResource::getUrl('index', $params));
+                $url = CourseResource::getUrl('index', $params);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 

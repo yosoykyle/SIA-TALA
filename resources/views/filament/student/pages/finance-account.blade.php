@@ -19,7 +19,7 @@
 @endphp
 <div class="student-finance student-finance-workspace">
     @if ($hasFinancialHolds)
-        <section class="tala-notice--warning student-finance-hold-banner" role="status" aria-labelledby="finance-prior-hold-heading">
+        <section class="tala-notice-card tala-notice-card--warning student-finance-hold-banner" role="status" aria-labelledby="finance-prior-hold-heading">
             <div class="student-finance-hold-banner__head">
                 <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
                 <h2 id="finance-prior-hold-heading">Prior-balance financial hold on your account</h2>
@@ -284,7 +284,7 @@
             <section class="tala-task-surface student-finance-cashier-summary" aria-labelledby="finance-cashier-heading">
                 <div class="student-finance-cashier-summary__head">
                     <h2 class="student-record-heading" id="finance-cashier-heading">
-                        <x-filament::icon icon="heroicon-o-building-storefront" aria-hidden="true" />
+                        <x-payment-channel-mark :provider="$cashChannel['label'] ?? 'Cash (Campus Cashier)'" channel-type="cash" size="sm" />
                         <span>Pay in cash · {{ $cashChannel['label'] ?? 'Campus Cashier' }}</span>
                     </h2>
                     <div class="student-finance-cashier-summary__badges">

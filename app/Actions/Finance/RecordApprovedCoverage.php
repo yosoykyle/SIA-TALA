@@ -35,12 +35,16 @@ class RecordApprovedCoverage
         Validator::make($data, [
             'category' => ['required', 'in:'.implode(',', ApprovedCoverage::Categories)],
             'safe_source_description' => ['required', 'string', 'max:2000'], 'authority_reference' => ['required', 'string', 'max:255'],
-            'authority_date' => ['required', 'date', "before_or_equal:{$today}"], 'effective_date' => ['required', 'date'], 'amount' => ['required', 'numeric', 'gt:0'],
+            'authority_date' => ['nullable', 'date', "before_or_equal:{$today}"], 'effective_date' => ['required', 'date'], 'amount' => ['required', 'numeric', 'gt:0'],
         ], [
             'authority_date.before_or_equal' => 'External approval date cannot be in the future.',
         ])->validate();
 
-        return DB::transaction(function () use ($account, $obligation, $data, $actor): ApprovedCoverage {
+        $authorityDate = filled($data['authority_date'] ?? null)
+            ? (string) $data['authority_date']
+            : $today;
+
+        return DB::transaction(function () use ($account, $obligation, $data, $actor, $authorityDate): ApprovedCoverage {
             $lockedAccount = TermAccount::query()->whereKey($account->id)->lockForUpdate()->firstOrFail();
             SeparationOfDuties::authorizeNotSelfTermAccount($actor, $lockedAccount);
             $lockedObligation = AssessmentObligation::query()->with('assessment')->whereKey($obligation->id)->lockForUpdate()->firstOrFail();
@@ -54,7 +58,7 @@ class RecordApprovedCoverage
             if ($existing instanceof ApprovedCoverage) {
                 if ($existing->state === ApprovedCoverage::StateApplied && $existing->amount === $amount
                     && $existing->category === $data['category'] && $existing->safe_source_description === trim($data['safe_source_description'])
-                    && $existing->authority_date?->toDateString() === CarbonImmutable::parse($data['authority_date'])->toDateString()
+                    && $existing->authority_date?->toDateString() === CarbonImmutable::parse($authorityDate)->toDateString()
                     && $existing->effective_date?->toDateString() === CarbonImmutable::parse($data['effective_date'])->toDateString()) {
                     return $existing;
                 }
@@ -77,7 +81,7 @@ class RecordApprovedCoverage
                 || ! $this->money->greaterThanZero($amount) || $this->money->toCents($amount) > $this->money->toCents($remaining)
                 || ! in_array($data['category'], ApprovedCoverage::Categories, true)
                 || blank($data['safe_source_description']) || blank($data['authority_reference'])
-                || blank($data['authority_date']) || blank($data['effective_date'])) {
+                || blank($authorityDate) || blank($data['effective_date'])) {
                 throw ValidationException::withMessages(['coverage' => 'Coverage must belong to this exact obligation, remain within its amount, and cite authority.']);
             }
 
@@ -90,7 +94,7 @@ class RecordApprovedCoverage
                 'safe_source_description' => trim($data['safe_source_description']),
                 'amount' => $amount,
                 'authority_reference' => trim($data['authority_reference']),
-                'authority_date' => $data['authority_date'],
+                'authority_date' => $authorityDate,
                 'effective_date' => $data['effective_date'],
                 'approved_by' => $actor->id,
                 'approved_at' => now(),

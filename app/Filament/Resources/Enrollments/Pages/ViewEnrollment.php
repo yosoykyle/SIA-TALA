@@ -58,6 +58,7 @@ use App\Models\AdmissionApplication;
 use App\Models\ApprovedCoverage;
 use App\Models\Assessment;
 use App\Models\AssessmentObligation;
+use App\Models\CorVersion;
 use App\Models\CourseDropRecord;
 use App\Models\CourseEnrollment;
 use App\Models\CurriculumEntry;
@@ -111,6 +112,7 @@ use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\RawJs;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -143,7 +145,7 @@ class ViewEnrollment extends ViewRecord
     /** @var array<string, array<string, mixed>|null> */
     private array $advisedSuggestions = [];
 
-    #[Url(as: 'view')]
+    #[Url(as: 'view', except: 'overview', history: true)]
     public string $enrollmentView = 'overview';
 
     #[Url(as: 'queue')]
@@ -944,6 +946,17 @@ class ViewEnrollment extends ViewRecord
         ]);
     }
 
+    public function setEnrollmentView(string $view): void
+    {
+        $this->enrollmentView = $view === 'history' ? 'history' : 'overview';
+    }
+
+    private function redirectToEnrollment(): void
+    {
+        $url = $this->enrollmentUrl();
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+    }
+
     private function enrollmentOversightReturnUrl(): string
     {
         return EnrollmentResource::getUrl('index', [
@@ -1200,32 +1213,91 @@ class ViewEnrollment extends ViewRecord
 
     /**
      * @param  array<string, string>  $facts
-     * @return array{identity:string, lead:?string, facts:array<string,string>, unavailable:?string}
+     * @param  list<array{code:string,title:string,section:string,units:float}>  $subjects
+     * @return array{identity:string, lead:?string, facts:array<string,string>, subjects:list<array{code:string,title:string,section:string,units:float}>, unavailable:?string}
      */
-    private function correctionContext(array $facts = [], ?string $lead = null, ?string $unavailable = null): array
+    private function correctionContext(array $facts = [], ?string $lead = null, ?string $unavailable = null, array $subjects = []): array
     {
-        return ['identity' => $this->correctionIdentity(), 'lead' => $lead, 'facts' => $facts, 'unavailable' => $unavailable];
+        return ['identity' => $this->correctionIdentity(), 'lead' => $lead, 'facts' => $facts, 'subjects' => $subjects, 'unavailable' => $unavailable];
     }
 
-    /** @return array{identity:string, lead:?string, facts:array<string,string>, unavailable:?string} */
+    /**
+     * Resolve sorted subject rows for Custom Assessment context and unit prefill.
+     * Prefers post-drop active COR courses when applicable, falling back to current proposal items.
+     *
+     * @return list<array{code:string,title:string,section:string,units:float}>
+     */
+    private function individualAssessmentSubjectRows(Enrollment $case): array
+    {
+        $case->loadMissing(['currentProposalVersion.items.section', 'currentCorVersion']);
+        $proposal = $case->currentProposalVersion;
+        $cor = $case->currentCorVersion;
+
+        $useCorCourses = $cor instanceof CorVersion
+            && (int) $cor->enrollment_id === (int) $case->id
+            && ! empty($cor->snapshot['courses'])
+            && (
+                data_get($cor->snapshot, 'change.type') === 'CourseDrop'
+                || $proposal === null
+                || $proposal->purpose !== RegistrationProposalVersion::PurposeAdjustment
+                || (int) $cor->registration_proposal_version_id === (int) $proposal->id
+            );
+
+        if ($useCorCourses) {
+            return collect($cor->snapshot['courses'])
+                ->sortBy([
+                    fn (array $a, array $b): int => strtoupper((string) ($a['course_code'] ?? '')) <=> strtoupper((string) ($b['course_code'] ?? '')),
+                    fn (array $a, array $b): int => ((int) ($a['course_enrollment_id'] ?? 0)) <=> ((int) ($b['course_enrollment_id'] ?? 0)),
+                ])
+                ->values()
+                ->map(fn (array $row): array => [
+                    'code' => (string) ($row['course_code'] ?? ''),
+                    'title' => (string) ($row['course_title'] ?? ''),
+                    'section' => (string) ($row['section_code'] ?? $row['section_id'] ?? 'Not assigned'),
+                    'units' => (float) ($row['units'] ?? 0),
+                ])
+                ->all();
+        }
+
+        return ($proposal?->items ?? collect())
+            ->sortBy([
+                fn ($a, $b): int => strtoupper((string) ($a->course_code_snapshot ?? '')) <=> strtoupper((string) ($b->course_code_snapshot ?? '')),
+                fn ($a, $b): int => ((int) $a->id) <=> ((int) $b->id),
+            ])
+            ->values()
+            ->map(fn ($item): array => [
+                'code' => (string) ($item->course_code_snapshot ?? ''),
+                'title' => (string) ($item->course_title_snapshot ?? ''),
+                'section' => (string) ($item->section?->displayReference() ?? $item->section?->code ?? 'Not assigned'),
+                'units' => (float) ($item->units_snapshot ?? 0),
+            ])
+            ->all();
+    }
+
+    /** @return array{identity:string, lead:?string, facts:array<string,string>, subjects:list<array{code:string,title:string,section:string,units:float}>, unavailable:?string} */
     private function individualAssessmentModalContext(): array
     {
         $case = $this->getRecord();
         $proposal = $case->currentProposalVersion;
-        $items = $proposal?->items ?? collect();
-        $itemCount = $items->count();
-        $units = (float) $items->sum('units_snapshot');
-        $subjects = $items->isNotEmpty()
-            ? $items->map(fn ($item): string => collect([$item->course_code_snapshot, $item->course_title_snapshot, $item->section?->code])->filter()->implode(' · '))->implode('; ')
-            : 'No current subjects';
+        $subjectRows = $this->individualAssessmentSubjectRows($case);
+        $itemCount = count($subjectRows);
+        $units = (float) collect($subjectRows)->sum('units');
+
+        $selectionLabel = match (true) {
+            $case->selection_basis === Enrollment::SelectionIndividuallyAdvised => 'Individually Advised',
+            $case->canonical_outcome === Enrollment::OutcomeOfficiallyEnrolled => 'Authorized adjustment',
+            default => 'Special Term / Exception',
+        };
 
         return $this->correctionContext(
             facts: [
-                'Selection' => $case->selection_basis === Enrollment::SelectionIndividuallyAdvised ? 'Individually Advised' : 'Special Term / Exception',
-                'Selected load' => $proposal !== null ? $itemCount.' '.Str::plural('subject', $itemCount).' · '.$units.' '.Str::plural('unit', $units) : 'No current proposal',
-                'Subjects' => $subjects,
+                'Selection' => $selectionLabel,
+                'Selected load' => ($itemCount > 0 || $proposal !== null)
+                    ? $itemCount.' '.Str::plural('subject', $itemCount).' · '.FeePlanForm::formatUnitCount($units).' '.Str::plural('unit', $units)
+                    : 'No current proposal',
             ],
             lead: 'Review the selected subject load below before entering the school-approved charges and payment dates.',
+            subjects: $subjectRows,
         );
     }
 
@@ -1377,7 +1449,7 @@ class ViewEnrollment extends ViewRecord
                         ->body('The subjects are official and the Certificate of Registration is ready.')
                         ->success()
                         ->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Official enrollment was not finalized', $exception);
                 }
@@ -1616,7 +1688,7 @@ class ViewEnrollment extends ViewRecord
                             ->warning()
                             ->send();
                     }
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Subjects were not saved', $exception);
                 }
@@ -1694,7 +1766,7 @@ class ViewEnrollment extends ViewRecord
 
                 $this->advisedSuggestions = [];
                 $this->record = $this->getRecord()->refresh();
-                $this->redirect($this->enrollmentUrl());
+                $this->redirectToEnrollment();
             });
     }
 
@@ -1736,7 +1808,7 @@ class ViewEnrollment extends ViewRecord
                             ->body('Seats are reserved, the subjects are confirmed and the assessment is ready. Payment completes enrollment.')
                             ->success()
                             ->send();
-                        $this->redirect($this->enrollmentUrl());
+                        $this->redirectToEnrollment();
 
                         return;
                     }
@@ -1953,7 +2025,7 @@ class ViewEnrollment extends ViewRecord
                         ->title($sent->state === RegistrationProposalVersion::StateConfirmed ? 'Subjects sent and confirmed' : 'Subjects sent for confirmation')
                         ->success()
                         ->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Subjects were not sent', $exception);
                 }
@@ -2019,7 +2091,7 @@ class ViewEnrollment extends ViewRecord
                     );
                     $this->record = $this->getRecord()->refresh();
                     Notification::make()->title('Seats reserved')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Seats were not reserved', $exception);
                 }
@@ -2098,7 +2170,7 @@ class ViewEnrollment extends ViewRecord
                     $this->reservedInitialContext = null;
                     $this->refreshAccountingState();
                     Notification::make()->title('Assessment recorded')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Assessment was not recorded', $exception);
                 }
@@ -2129,7 +2201,7 @@ class ViewEnrollment extends ViewRecord
             ->authorize(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting))
             ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting) && $sources['categories'] !== [])
             ->fillForm(function () use ($categories, $sources): array {
-                $units = (float) ($this->getRecord()->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+                $units = (float) collect($this->individualAssessmentSubjectRows($this->getRecord()))->sum('units');
 
                 return [
                     'reviewed_proposal_id' => $this->getRecord()->current_proposal_version_id,
@@ -2137,7 +2209,7 @@ class ViewEnrollment extends ViewRecord
                     'category' => array_key_first($categories),
                     'tuition_rate_per_unit' => null,
                     'tuition_units' => $units > 0 ? FeePlanForm::formatUnitCount($units) : null,
-                    'charges' => [['label' => '', 'amount' => null]],
+                    'charges' => [['label' => '', 'amount' => null, 'quantity' => null, 'rate' => null, 'line_type' => null]],
                     'enrollment_payment' => ['amount' => null, 'due_at' => null],
                     'later_payments' => [],
                 ];
@@ -2165,7 +2237,7 @@ class ViewEnrollment extends ViewRecord
 
                                 $calculator = app(FeePlanCalculator::class);
                                 $money = app(DecimalMoney::class);
-                                $proposalUnits = (float) ($this->getRecord()->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+                                $proposalUnits = (float) collect($this->individualAssessmentSubjectRows($this->getRecord()))->sum('units');
                                 $rawUnits = $get('tuition_units');
                                 $units = filled($rawUnits) && is_numeric(str_replace(',', '', trim((string) $rawUnits)))
                                     ? max(0.0, (float) str_replace(',', '', trim((string) $rawUnits)))
@@ -2184,6 +2256,9 @@ class ViewEnrollment extends ViewRecord
                                     ->map(fn (array $charge): array => [
                                         'label' => $charge['label'],
                                         'amount' => $charge['amount'],
+                                        'quantity' => $charge['quantity'] ?? null,
+                                        'rate' => $charge['rate'] ?? null,
+                                        'line_type' => $charge['line_type'] ?? 'fixed',
                                     ])
                                     ->values()
                                     ->all();
@@ -2213,6 +2288,7 @@ class ViewEnrollment extends ViewRecord
                                         $dueAt = $obligation['due_at'] ?? null;
 
                                         return [
+                                            'label' => (string) ($obligation['label'] ?? ''),
                                             'amount' => (string) $obligation['amount'],
                                             'due_at' => $dueAt instanceof \DateTimeInterface
                                                 ? CarbonImmutable::instance($dueAt)->timezone(config('app.display_timezone'))->format('Y-m-d H:i:s')
@@ -2230,6 +2306,9 @@ class ViewEnrollment extends ViewRecord
                             ->itemLabel(fn (array $state): string => filled($state['label'] ?? null) ? (string) $state['label'] : 'Charge')
                             ->deletable(fn (?array $state): bool => count($state ?? []) > 1)
                             ->schema([
+                                Hidden::make('quantity'),
+                                Hidden::make('rate'),
+                                Hidden::make('line_type'),
                                 TextInput::make('label')->label('Charge name')->required()->maxLength(255),
                                 TextInput::make('amount')->label('Amount')->numeric()->minValue(0)->prefix('PHP')->required()->live(onBlur: true),
                             ])->minItems(1)->columns(['default' => 1, 'md' => 2]),
@@ -2272,8 +2351,17 @@ class ViewEnrollment extends ViewRecord
                             ->visible(fn (Get $get): bool => filled($get('enrollment_payment.amount')) && (float) $get('enrollment_payment.amount') === 0.0)
                             ->maxLength(255),
                         Repeater::make('later_payments')->hiddenLabel()->addActionLabel('Add later payment')->defaultItems(0)->reorderable(false)
-                            ->itemLabel('Later payment')
+                            ->itemLabel(fn (array $state): string => filled($state['label'] ?? null) ? (string) $state['label'] : 'Later payment')
                             ->schema([
+                                TextInput::make('label')
+                                    ->label('Payment label')
+                                    ->placeholder('e.g., Midterm, Finals, or Installment 2')
+                                    ->default(fn (Get $get): string => match (count((array) ($get('../../later_payments') ?? []))) {
+                                        0, 1 => 'Midterm',
+                                        2 => 'Finals',
+                                        default => 'Installment '.(count((array) ($get('../../later_payments') ?? [])) + 1),
+                                    })
+                                    ->maxLength(255),
                                 TextInput::make('amount')->label('Amount')->numeric()->minValue(0)->prefix('PHP')->required()->live(onBlur: true),
                                 DateTimePicker::make('due_at')
                                     ->label('Due date and time')
@@ -2328,23 +2416,19 @@ class ViewEnrollment extends ViewRecord
                                             }
                                         };
                                     }),
-                            ])->columns(['default' => 1, 'md' => 2]),
+                            ])->columns(['default' => 1, 'md' => 3]),
                     ])->columnSpanFull(),
                 SchemaSection::make('School approval')
-                    ->description('Provide the external approval details for this assessment.')
+                    ->description('Optionally note an external approval memo or reference; the recording timestamp is stamped automatically.')
                     ->contained(false)
                     ->extraAttributes(['class' => 'accounting-finance-form-section'])
                     ->schema([
-                        Grid::make(['default' => 1, 'md' => 2])->schema([
-                            TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
-                            DatePicker::make('authority_date')
-                                ->label('External approval date')
-                                ->required()
-                                ->maxDate(fn (): string => DisplayDate::todayString())
-                                ->validationMessages([
-                                    'before_or_equal' => 'External approval date cannot be in the future.',
-                                ]),
-                        ]),
+                        TextInput::make('authority_reference')
+                            ->label('External approval memo or reference (optional)')
+                            ->placeholder('e.g., Memo 2026-014 or approving office')
+                            ->helperText('Optional for routine irregular loads; record when an external memo or approval document applies.')
+                            ->maxLength(255)
+                            ->columnSpanFull(),
                         SchemaView::make('filament.components.auto-attribution-strip')
                             ->viewData(['actionLabel' => 'Recorded automatically by']),
                     ])->columnSpanFull(),
@@ -2354,30 +2438,65 @@ class ViewEnrollment extends ViewRecord
             ])
             ->action(function (array $data): void {
                 try {
-                    $charges = collect($data['charges'])->values()->map(fn (array $row, int $index): array => [
-                        'code' => 'CHARGE-'.($index + 1), 'label' => $row['label'], 'amount' => (string) $row['amount'],
-                    ])->all();
+                    $money = app(DecimalMoney::class);
+                    $charges = collect($data['charges'])->values()->map(function (array $row, int $index) use ($money): array {
+                        $amount = $money->normalize((string) $row['amount']);
+                        $charge = [
+                            'code' => 'CHARGE-'.($index + 1),
+                            'label' => $row['label'],
+                            'amount' => $amount,
+                        ];
+
+                        if (($row['line_type'] ?? null) === 'per_unit'
+                            && filled($row['quantity'] ?? null)
+                            && filled($row['rate'] ?? null)
+                            && (int) round((float) $row['quantity'] * (float) $row['rate'] * 100) === $money->toCents($amount)) {
+                            $charge['quantity'] = number_format((float) $row['quantity'], 4, '.', '');
+                            $charge['rate'] = $money->normalize((string) $row['rate']);
+                            $charge['line_type'] = 'per_unit';
+                        } elseif (preg_match('/\(\s*([\d.]+)\s+units?\s*@\s*PHP\s*([\d,]+\.\d{2})\/unit\s*\)/i', (string) ($row['label'] ?? ''), $matches) === 1) {
+                            $parsedUnits = (float) $matches[1];
+                            $parsedRate = str_replace(',', '', $matches[2]);
+                            if ((int) round($parsedUnits * (float) $parsedRate * 100) === $money->toCents($amount)) {
+                                $charge['quantity'] = number_format($parsedUnits, 4, '.', '');
+                                $charge['rate'] = $money->normalize($parsedRate);
+                                $charge['line_type'] = 'per_unit';
+                            }
+                        } else {
+                            $charge['quantity'] = '1.0000';
+                            $charge['rate'] = $amount;
+                            $charge['line_type'] = 'fixed';
+                        }
+
+                        return $charge;
+                    })->all();
                     $payments = collect([$data['enrollment_payment'], ...array_values($data['later_payments'] ?? [])])
                         ->map(fn (array $row, int $index): array => [
                             'code' => $index === 0 ? 'ENROLLMENT' : 'PAYMENT-'.($index + 1),
                             'label' => $index === 0
                                 ? ($data['category'] === Assessment::CategoryAuthorizedAdjustment ? 'Additional payment for this change' : 'Enrollment payment')
-                                : 'Later payment '.($index),
+                                : (filled($row['label'] ?? null) ? trim((string) $row['label']) : 'Later payment '.($index)),
                             'purpose' => $index === 0 ? 'Enrollment' : 'TermPayment',
                             'amount' => (string) $row['amount'], 'due_at' => $row['due_at'], 'required_for_enrollment' => $index === 0,
                         ])->all();
                     $drop = filled($data['reviewed_drop_id'] ?? null)
                         ? CourseDropRecord::query()->where('enrollment_id', $this->getRecord()->id)->findOrFail((int) $data['reviewed_drop_id']) : null;
                     app(RecordAuthorizedIndividualAssessment::class)->execute(
-                        $this->getRecord(), $this->actor(), $data['category'], $data['authority_reference'],
-                        DisplayDate::parseDate((string) $data['authority_date']),
-                        $charges, $payments, $data['no_payment_required_authority_reference'] ?? null,
-                        courseDrop: $drop, expectedProposalVersionId: (int) $data['reviewed_proposal_id'],
+                        $this->getRecord(),
+                        $this->actor(),
+                        $data['category'],
+                        filled($data['authority_reference'] ?? null) ? trim((string) $data['authority_reference']) : null,
+                        DisplayDate::today(),
+                        $charges,
+                        $payments,
+                        $data['no_payment_required_authority_reference'] ?? null,
+                        courseDrop: $drop,
+                        expectedProposalVersionId: (int) $data['reviewed_proposal_id'],
                     );
                     $this->individualAssessmentContext = null;
                     $this->refreshAccountingState();
                     Notification::make()->title('Assessment recorded')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Assessment was not recorded', $exception);
                 }
@@ -2441,16 +2560,7 @@ class ViewEnrollment extends ViewRecord
                     TextInput::make('amount')->label('Amount')->numeric()->minValue(0.01)->prefix('PHP')->required(),
                 ]),
                 TextInput::make('safe_source_description')->label('Funding source')->required()->maxLength(255),
-                Grid::make(['md' => 2])->schema([
-                    TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Voucher 2026-014 or approving office')->required()->maxLength(255),
-                    DatePicker::make('authority_date')
-                        ->label('External approval date')
-                        ->required()
-                        ->maxDate(fn (): string => DisplayDate::todayString())
-                        ->validationMessages([
-                            'before_or_equal' => 'External approval date cannot be in the future.',
-                        ]),
-                ]),
+                TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Voucher 2026-014 or approving office')->required()->maxLength(255),
                 DatePicker::make('effective_date')->label('Effective from')->helperText('Coverage reduces the balance from this date.')->required(),
                 SchemaView::make('filament.components.auto-attribution-strip')
                     ->viewData(['actionLabel' => 'Recorded automatically by']),
@@ -2477,7 +2587,7 @@ class ViewEnrollment extends ViewRecord
                             'safe_source_description' => $data['safe_source_description'],
                             'amount' => (string) $data['amount'],
                             'authority_reference' => $data['authority_reference'],
-                            'authority_date' => $data['authority_date'],
+                            'authority_date' => DisplayDate::todayString(),
                             'effective_date' => $data['effective_date'],
                             'supersedes_coverage_id' => $previous?->id,
                         ],
@@ -2547,7 +2657,7 @@ class ViewEnrollment extends ViewRecord
                         $this->resetPage('accountHistoryPaymentPage');
                         $this->resetPage('accountHistoryProofPage');
                     } else {
-                        $this->redirect($this->enrollmentUrl());
+                        $this->redirectToEnrollment();
                     }
                 } catch (Throwable $exception) {
                     $this->failure('Receipt was not verified', $exception);
@@ -2838,7 +2948,7 @@ class ViewEnrollment extends ViewRecord
                     ->options(fn (): array => $this->coverageChoices())->visible(fn (): bool => count($this->reviewedCoverage) > 1),
                 SchemaView::make('filament.admin.enrollments.accounting-correction-context')
                     ->viewData(fn (Get $get): array => $this->coverageContext($get('coverage_id'))),
-                TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Correction Memo 2026-019 or approving office')->required()->maxLength(255)
+                TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Correction Memo 2026-019 or approving office')->required()->maxLength(255)
                     ->helperText('The approval for this reversal, not the original coverage reference.'),
                 Textarea::make('safe_reason')->label('Reason')->required()->maxLength(1000)
                     ->helperText('Use an explanation that is safe for the student to read. Leave out private eligibility details.'),
@@ -2884,7 +2994,7 @@ class ViewEnrollment extends ViewRecord
                     ->options(fn (): array => $this->paymentChoices())->visible(fn (): bool => count($this->reviewedPayments) > 1),
                 SchemaView::make('filament.admin.enrollments.accounting-correction-context')
                     ->viewData(fn (Get $get): array => $this->paymentContext($get('payment_id'))),
-                TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Refund Voucher 2026-022 or approving office')->required()->maxLength(255),
+                TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Refund Voucher 2026-022 or approving office')->required()->maxLength(255),
                 Textarea::make('safe_reason')->label('Reason')->required()->maxLength(1000)
                     ->helperText('Use a student-safe explanation of this correction.'),
                 TextInput::make('external_refund_reference')->label('Completed external refund reference')->required()->maxLength(255),
@@ -3226,7 +3336,7 @@ class ViewEnrollment extends ViewRecord
                     $this->refreshAccountingState('accountHistoryProofPage');
                     Notification::make()->title('Payment receipt rejected')->success()->send();
                     if (! $this->isAccountingWorkspace()) {
-                        $this->redirect($this->enrollmentUrl());
+                        $this->redirectToEnrollment();
                     }
                 } catch (Throwable $exception) {
                     $this->failure('Receipt was not rejected', $exception);
@@ -3396,7 +3506,7 @@ class ViewEnrollment extends ViewRecord
                             $kind === 'confirmation' ? RegistrationAdjustmentFinanceConfirmation::findOrFail($id) : null);
                     });
                     Notification::make()->title('Official registration adjusted')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Registration was not adjusted', $exception);
                 }
@@ -3866,7 +3976,7 @@ class ViewEnrollment extends ViewRecord
                     );
                     $this->record = $this->getRecord()->refresh();
                     Notification::make()->title('Proposed change prepared')->body('Send this selection for learner confirmation before applying the change.')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Adjustment proposal was not prepared', $exception);
                 }
@@ -4088,7 +4198,7 @@ class ViewEnrollment extends ViewRecord
                         app(RecordCourseDrop::class)->execute($case, $course, $this->actor(), $data['reason'], $late?->authority_reference ?? '', $late);
                     });
                     Notification::make()->title('Course Drop recorded')->body('Accounting review is now required; earlier registration and certificate records remain in history.')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Course Drop was not recorded', $exception);
                 }
@@ -4150,7 +4260,7 @@ class ViewEnrollment extends ViewRecord
                         null,
                     );
                     Notification::make()->title('Registration cancelled')->body('Reserved seats were released. Payments and history remain recorded.')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Registration Case was not cancelled', $exception);
                 }
@@ -4361,7 +4471,7 @@ class ViewEnrollment extends ViewRecord
                         $lateAuthority,
                     );
                     Notification::make()->title('Registration reopened')->body('Prepare current subjects and recheck enrollment requirements.')->success()->send();
-                    $this->redirect($this->enrollmentUrl());
+                    $this->redirectToEnrollment();
                 } catch (Throwable $exception) {
                     $this->failure('Registration Case was not reopened', $exception);
                 }
@@ -4392,7 +4502,7 @@ class ViewEnrollment extends ViewRecord
                 && $this->actor()->can('confirmPlacement', $this->getRecord()) && $this->reopenRequiresLateAuthority())
             ->schema([
                 Hidden::make('reviewed_lock_version')->required(),
-                TextInput::make('authority_reference')->label('Approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
+                TextInput::make('authority_reference')->label('External approval memo or reference')->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
             ])
             ->modalDescription('Record the actual approval received for this student, case and Term. This does not reopen enrollment.')
             ->action(function (array $data): void {

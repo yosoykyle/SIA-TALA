@@ -74,6 +74,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Model;
@@ -205,7 +206,8 @@ class TermPlanningWorkbench extends Page
 
         if (static::class === TermOverview::class) {
             if ($this->termId !== null) {
-                $this->redirect(TermCalendar::getUrl(['termId' => $this->termId]));
+                $url = TermCalendar::getUrl(['termId' => $this->termId]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 $this->skipRender();
             }
 
@@ -235,19 +237,21 @@ class TermPlanningWorkbench extends Page
         }
 
         if (static::class === self::class) {
-            $this->redirect(self::getUrl([
+            $url = self::getUrl([
                 'termId' => $this->termId,
                 'viewTab' => $this->viewTab,
                 'selectedRunId' => $this->selectedRunId,
                 'selectedVersionId' => $this->selectedVersionId,
-            ]));
+            ]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             $this->skipRender();
 
             return;
         }
 
         if ($this->termId === null && static::class !== TermOverview::class) {
-            $this->redirect(TermOverview::getUrl());
+            $url = TermOverview::getUrl();
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
             return;
         }
@@ -543,7 +547,8 @@ class TermPlanningWorkbench extends Page
                     ->success()
                     ->send();
 
-                $this->redirect(TermCalendar::getUrl(['termId' => $term->id]));
+                $url = TermCalendar::getUrl(['termId' => $term->id]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 
@@ -1392,7 +1397,8 @@ class TermPlanningWorkbench extends Page
                     ->success()
                     ->send();
 
-                $this->redirect(TermOverview::getUrl());
+                $url = TermOverview::getUrl();
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 
@@ -2599,7 +2605,8 @@ class TermPlanningWorkbench extends Page
                         $this->yearFilter = null;
                         $this->resetTable();
                     } else {
-                        $this->redirect(TermTimetable::getUrl(['termId' => $term->id, 'selectedRunId' => $run->id]));
+                        $url = TermTimetable::getUrl(['termId' => $term->id, 'selectedRunId' => $run->id]);
+                        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                     }
 
                     $this->viewTab = 'generate';
@@ -2679,11 +2686,12 @@ class TermPlanningWorkbench extends Page
             return;
         }
 
-        $this->redirect(TermTimetable::getUrl([
+        $url = TermTimetable::getUrl([
             'termId' => $this->termId,
             'timetableState' => 'draft',
             'selectedRunId' => $runId,
-        ]));
+        ]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     public function discardBlockingDraftAndGenerate(int $runId): void
@@ -2750,11 +2758,12 @@ class TermPlanningWorkbench extends Page
                 $this->yearFilter = null;
                 $this->resetTable();
             } else {
-                $this->redirect(TermTimetable::getUrl([
+                $url = TermTimetable::getUrl([
                     'termId' => $term->id,
                     'timetableState' => 'draft',
                     'selectedRunId' => $newRun->id,
-                ]));
+                ]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             }
 
             $lockedCount = SchedulingCommitment::query()->where('term_id', $term->id)->count();
@@ -3339,7 +3348,8 @@ class TermPlanningWorkbench extends Page
         $this->resetCandidateFilters();
 
         if (static::class !== self::class) {
-            $this->redirect(static::getUrl(['termId' => $resolvedId]));
+            $url = static::getUrl(['termId' => $resolvedId]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

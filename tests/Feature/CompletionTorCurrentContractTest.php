@@ -210,8 +210,7 @@ class CompletionTorCurrentContractTest extends TestCase
 
         Livewire::actingAs($registrar)->test(CompletionAndTor::class)
             ->mountAction('setTorSignatory')
-            ->assertMountedActionModalSee('Updated automatically by')
-            ->assertMountedActionModalSee($registrar->name)
+            ->assertMountedActionModalDontSee('Updated automatically by')
             ->assertMountedActionModalSee('Official signatory printed on issued Transcripts of Records');
 
         $page = Livewire::actingAs($registrar)->test(CompletionAndTor::class)

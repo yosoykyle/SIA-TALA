@@ -66,6 +66,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -543,7 +544,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
             ->get(route('finance.payments.acknowledgement', $payment))
             ->assertOk()->assertSee('Actual verified amount')->assertSee('Account effect')
             ->assertSee(route('filament.student.pages.finance'))
-            ->assertSee('Independent Source Check')->assertDontSee('SYN-BANK-CHECK-OUTPUT');
+            ->assertSee('Independent source check')->assertDontSee('SYN-BANK-CHECK-OUTPUT');
         $this->assertSame(0, substr_count($acknowledgement->getContent(), $payment->provider_reference));
 
         $this->assertSame(1, OutputAccessLog::query()->where('output_type', 'SOA')->where('source_record_id', $fixture['assessment']->id)->count());
@@ -1368,7 +1369,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
         $chargeKey = array_key_first($component->get('mountedActions.0.data.charges'));
 
         $component->setActionData([
-            'authority_reference' => 'SYN-APPROVED-6000', 'authority_date' => '2026-08-20',
+            'authority_reference' => 'SYN-APPROVED-6000',
             'charges' => [$chargeKey => ['label' => 'Approved fixed charges', 'amount' => '6000.00']],
             'enrollment_payment' => ['amount' => '1500.00', 'due_at' => now()->addDays(7)->format('Y-m-d 17:00')],
             'later_payments' => [['amount' => '4500.00', 'due_at' => now()->addDays(35)->format('Y-m-d 17:00')]],
@@ -1376,7 +1377,7 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
 
         $assessment = Assessment::query()->where('enrollment_id', $case->id)->sole();
         $this->assertSame('SYN-APPROVED-6000', $assessment->authority_reference);
-        $this->assertSame('2026-08-20', $assessment->authority_date->toDateString());
+        $this->assertSame(DisplayDate::today()->toDateString(), $assessment->authority_date->toDateString());
         $this->assertSame('6000.00', $assessment->total);
         $this->assertSame('Approved fixed charges', $assessment->lines()->sole()->description_snapshot);
         $this->assertSame(['1500.00', '4500.00'], $assessment->obligations->pluck('amount')->all());

@@ -7,6 +7,7 @@ use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Models\GradeRoster;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Facades\FilamentView;
 use Livewire\Attributes\Url;
 
 class ListGradeRosters extends ListRecords
@@ -23,10 +24,11 @@ class ListGradeRosters extends ListRecords
         parent::mount();
 
         if ($this->isRegistrarActor()) {
-            $this->redirect(GradesAndCompletion::getUrl([
+            $url = GradesAndCompletion::getUrl([
                 'viewTab' => 'grade-review',
                 ...GradesAndCompletion::classQueueParameters(request()->query()),
-            ]));
+            ]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

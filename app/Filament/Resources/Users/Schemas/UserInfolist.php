@@ -41,7 +41,7 @@ class UserInfolist
      *     email_verified_at_display: string,
      *     next_action: string,
      *     kpi_tray: list<array{label: string, value: string, note: string, tone: string}>,
-     *     roles: list<array{name: string, label: string, color: string, icon: ?string}>,
+     *     roles: list<array{name: string, label: string, color: string, icon: ?string, suspended: bool}>,
      *     workspaces: string,
      *     sign_in_allowed: bool,
      *     is_staff_capable: bool,
@@ -73,6 +73,7 @@ class UserInfolist
     {
         $record->loadMissing([
             'roles',
+            'activeRoleSuspensions',
             'staffAccessProfile',
             'studentProfile.program',
             'currentAdmissionApplication',
@@ -91,20 +92,24 @@ class UserInfolist
                 'label' => UsersTable::roleLabel($role),
                 'color' => UsersTable::roleColor($role),
                 'icon' => UsersTable::roleIcon($role),
+                'suspended' => $record->isRoleSuspended($role),
             ])
             ->all();
 
         $workspaces = [];
 
-        if ($isStaffCapable) {
+        $hasActiveStaffRole = collect(User::staffRoleNames())
+            ->contains(fn (string $role): bool => $record->hasAssignedRole($role) && ! $record->isRoleSuspended($role));
+
+        if ($hasActiveStaffRole) {
             $workspaces[] = 'Staff Workspace';
         }
 
-        if ($record->hasAssignedRole('student')) {
+        if ($record->hasAssignedRole('student') && ! $record->isRoleSuspended('student')) {
             $workspaces[] = 'Student Hub';
         }
 
-        if ($record->hasAssignedRole('applicant')) {
+        if ($record->hasAssignedRole('applicant') && ! $record->isRoleSuspended('applicant')) {
             $workspaces[] = 'Applicant Portal';
         }
 
@@ -218,7 +223,7 @@ class UserInfolist
     }
 
     /**
-     * @param  list<array{name: string, label: string, color: string, icon: ?string}>  $roles
+     * @param  list<array{name: string, label: string, color: string, icon: ?string, suspended: bool}>  $roles
      * @param  ?array{reference: string, state: string, count_label: string}  $applicantRecord
      * @param  list<array{event: string, occurred_at: string, actor: string, source: string, status: string}>  $recentEvents
      * @return list<array{label: string, value: string, note: string, tone: string}>
@@ -485,6 +490,8 @@ class UserInfolist
             'mfa_recovery_codes_regenerated',
             'password_changed',
             'password_recovery_completed',
+            'role_restored',
+            'role_suspended',
             'sign_in_email_changed',
             'staff_access_changed',
             'staff_access_disabled',
@@ -597,6 +604,8 @@ class UserInfolist
         return match ($event) {
             'password_changed' => 'Sign-in credentials updated',
             'password_recovery_completed' => 'Account recovery completed',
+            'role_suspended' => 'Role suspended',
+            'role_restored' => 'Role restored',
             'staff_invited' => 'Staff invitation created',
             'staff_invitation_activated' => 'Staff invitation accepted',
             'staff_invitation_cancelled' => 'Pending invitation cancelled',

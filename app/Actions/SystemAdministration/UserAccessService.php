@@ -6,6 +6,7 @@ use App\Actions\Authentication\UserSessionService;
 use App\Models\OperationalEvent;
 use App\Models\PendingEmailChange;
 use App\Models\User;
+use App\Models\UserRoleSuspension;
 use App\Notifications\AccountAccessChangedNotification;
 use App\Notifications\EmailChangeAlertNotification;
 use App\Notifications\PendingEmailChangeNotification;
@@ -36,7 +37,9 @@ class UserAccessService
             $locked = User::query()->lockForUpdate()->findOrFail($target->id);
             $this->validateReason($reason);
 
-            if ($locked->hasRole(User::StaffRoleSystemSuperAdmin) && $this->activeAdministratorCount() <= 1) {
+            if ($locked->hasAssignedRole(User::StaffRoleSystemSuperAdmin)
+                && ! $locked->isRoleSuspended(User::StaffRoleSystemSuperAdmin)
+                && $this->activeAdministratorCount() <= 1) {
                 throw ValidationException::withMessages([
                     'status' => 'The final active System Administrator cannot be disabled.',
                 ]);
@@ -146,6 +149,7 @@ class UserAccessService
             }
 
             if ($locked->hasAssignedRole(User::StaffRoleSystemSuperAdmin)
+                && ! $locked->isRoleSuspended(User::StaffRoleSystemSuperAdmin)
                 && ! in_array(User::StaffRoleSystemSuperAdmin, $roles, true)
                 && $this->activeAdministratorCount() <= 1) {
                 throw ValidationException::withMessages([
@@ -158,6 +162,13 @@ class UserAccessService
             }
 
             $locked->syncRoles([...$learnerRoles, ...$roles]);
+            $locked->activeRoleSuspensions()
+                ->whereNotIn('role_name', [...$learnerRoles, ...$roles])
+                ->update([
+                    'restored_by' => $actor->id,
+                    'restored_at' => now(),
+                ]);
+            $locked->clearSuspendedRolesMemo();
 
             if ($roles === [] && $locked->status === User::StatusVerificationRequired && $locked->email_verified_at !== null) {
                 $locked->forceFill(['status' => User::StatusActive])->save();
@@ -176,6 +187,202 @@ class UserAccessService
                 $roles === []
                     ? 'Your TALA Staff workspace access was removed. Your authorized learner workspaces remain active.'
                     : 'Your authorized TALA Staff contexts changed. Review your Profile after signing in.',
+            );
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Grant one or more Staff roles directly to an active, email-verified existing user
+     * (Student or existing Staff), keeping existing roles intact and ensuring a canonical Staff ID.
+     *
+     * @param  list<string>  $roles
+     */
+    public function grantStaffRolesToExistingUser(
+        User $target,
+        array $roles,
+        User $actor,
+        ?string $reason = null,
+        ?string $authority = null,
+        ?string $evidenceReference = null,
+    ): User {
+        $this->authorizeAdministrator($actor);
+        $roles = array_values(array_unique(array_filter(
+            $roles,
+            static fn (mixed $role): bool => is_string($role) && trim($role) !== '',
+        )));
+
+        if ($roles === [] || array_diff($roles, User::staffRoleNames()) !== []) {
+            throw ValidationException::withMessages([
+                'roles' => 'Select one or more approved Staff roles.',
+            ]);
+        }
+
+        if (filled($reason)) {
+            $this->validateReason((string) $reason);
+        }
+
+        return DB::transaction(function () use ($target, $roles, $actor, $reason, $authority, $evidenceReference): User {
+            $this->lockAdministrators();
+            $locked = User::query()->lockForUpdate()->findOrFail($target->id);
+
+            if ($actor->is($locked)) {
+                throw new AuthorizationException('Administrators cannot change their own Staff access.');
+            }
+
+            if ($locked->status === User::StatusDisabled) {
+                throw ValidationException::withMessages([
+                    'target' => 'This account is currently disabled. Reactivate the account before assigning Staff roles.',
+                ]);
+            }
+
+            if ($locked->status !== User::StatusActive || $locked->email_verified_at === null) {
+                throw ValidationException::withMessages([
+                    'target' => 'Only active, email-verified accounts can be assigned Staff roles directly.',
+                ]);
+            }
+
+            if (app(StaffInvitationService::class)->hasActiveInProgressApplication($locked)) {
+                throw ValidationException::withMessages([
+                    'target' => 'This account has an active admission application. Complete enrollment or withdraw the application before granting Staff access.',
+                ]);
+            }
+
+            $before = $locked->roles()->whereIn('name', User::staffRoleNames())->pluck('name')->all();
+            $locked->assignRole($roles);
+            $after = $locked->roles()->whereIn('name', User::staffRoleNames())->pluck('name')->all();
+
+            $staffIdentifier = $this->ensureCanonicalStaffAccessProfile($locked);
+
+            $effectiveReason = filled($reason)
+                ? trim((string) $reason)
+                : 'Direct Staff role assignment to existing verified account.';
+            $normalizedAuthority = filled($authority) ? trim((string) $authority) : '';
+            $normalizedEvidence = filled($evidenceReference) ? trim((string) $evidenceReference) : null;
+
+            $this->audit($actor, $locked, 'staff_access_changed', $effectiveReason, $normalizedAuthority, [
+                'before_contexts' => $before,
+                'after_contexts' => $after,
+                'granted_roles' => $roles,
+                'staff_identifier' => $staffIdentifier,
+                'evidence_reference' => $normalizedEvidence,
+            ]);
+
+            $this->notifyAccessChangeAfterCommit(
+                $locked,
+                'Staff workspace access was granted to your TALA account. Sign in to complete authenticator setup if prompted.',
+            );
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Suspend a single assigned role without altering other roles or the underlying account status.
+     */
+    public function suspendRole(User $target, string $role, string $reason, User $actor): User
+    {
+        $this->authorizeAdministrator($actor);
+        $this->validateReason($reason);
+        $role = trim($role);
+
+        return DB::transaction(function () use ($target, $role, $reason, $actor): User {
+            $this->lockAdministrators();
+            $locked = User::query()->lockForUpdate()->findOrFail($target->id);
+
+            if (! $locked->hasAssignedRole($role)) {
+                throw ValidationException::withMessages([
+                    'role' => 'This account does not currently hold the selected role.',
+                ]);
+            }
+
+            if ($locked->isRoleSuspended($role)) {
+                throw ValidationException::withMessages([
+                    'role' => 'That role is already suspended for this account.',
+                ]);
+            }
+
+            if ($actor->is($locked) && $role === User::StaffRoleSystemSuperAdmin) {
+                throw new AuthorizationException('You cannot suspend your own System Administrator role.');
+            }
+
+            if ($role === User::StaffRoleSystemSuperAdmin && $this->activeAdministratorCount() <= 1) {
+                throw ValidationException::withMessages([
+                    'role' => 'The final active System Administrator role cannot be suspended.',
+                ]);
+            }
+
+            $locked->roleSuspensions()->create([
+                'role_name' => $role,
+                'reason' => trim($reason),
+                'suspended_by' => $actor->id,
+                'suspended_at' => now(),
+            ]);
+            $locked->clearSuspendedRolesMemo();
+
+            if (! $locked->canAuthenticate()) {
+                $this->sessions->revokeAll($locked);
+            }
+
+            $roleLabel = $this->roleDisplayLabel($role);
+
+            $this->audit($actor, $locked, 'role_suspended', $reason, '', [
+                'role_name' => $role,
+            ]);
+            $this->notifyAccessChangeAfterCommit(
+                $locked,
+                sprintf('Access to the %s workspace on your TALA account was suspended.', $roleLabel),
+            );
+
+            return $locked->refresh();
+        });
+    }
+
+    /**
+     * Restore a previously suspended role on an account.
+     */
+    public function restoreRole(User $target, string $role, User $actor, ?string $reason = null): User
+    {
+        $this->authorizeAdministrator($actor);
+        $role = trim($role);
+
+        if (filled($reason)) {
+            $this->validateReason((string) $reason);
+        }
+
+        return DB::transaction(function () use ($target, $role, $actor, $reason): User {
+            $locked = User::query()->lockForUpdate()->findOrFail($target->id);
+
+            $suspension = $locked->activeRoleSuspensions()
+                ->where('role_name', $role)
+                ->lockForUpdate()
+                ->latest('id')
+                ->first();
+
+            if (! $suspension instanceof UserRoleSuspension) {
+                throw ValidationException::withMessages([
+                    'role' => 'This role is not currently suspended for this account.',
+                ]);
+            }
+
+            $suspension->forceFill([
+                'restored_by' => $actor->id,
+                'restored_at' => now(),
+            ])->save();
+            $locked->clearSuspendedRolesMemo();
+
+            $effectiveReason = filled($reason)
+                ? trim((string) $reason)
+                : 'Role suspension lifted by administrator.';
+            $roleLabel = $this->roleDisplayLabel($role);
+
+            $this->audit($actor, $locked, 'role_restored', $effectiveReason, '', [
+                'role_name' => $role,
+            ]);
+            $this->notifyAccessChangeAfterCommit(
+                $locked,
+                sprintf('Access to the %s workspace on your TALA account was restored.', $roleLabel),
             );
 
             return $locked->refresh();
@@ -351,7 +558,42 @@ class UserAccessService
         return User::query()
             ->where('status', User::StatusActive)
             ->whereHas('roles', fn ($query) => $query->where('name', User::StaffRoleSystemSuperAdmin))
+            ->whereDoesntHave('activeRoleSuspensions', fn ($query) => $query->where('role_name', User::StaffRoleSystemSuperAdmin))
             ->count();
+    }
+
+    private function ensureCanonicalStaffAccessProfile(User $user): string
+    {
+        $existing = $user->staffAccessProfile()->first();
+        $staffIdentifier = filled($existing?->staff_identifier)
+            ? trim((string) $existing->staff_identifier)
+            : app(AllocateStaffIdentifier::class)->execute();
+
+        $nameParts = preg_split('/\s+/', trim((string) $user->name)) ?: [];
+        $fallbackFirst = $nameParts[0] ?? 'Staff';
+        $fallbackLast = count($nameParts) > 1 ? implode(' ', array_slice($nameParts, 1)) : $fallbackFirst;
+
+        $user->staffAccessProfile()->updateOrCreate(
+            ['user_id' => $user->id],
+            [
+                'staff_identifier' => $staffIdentifier,
+                'first_name' => $existing?->first_name ?: ($user->first_name ?: $fallbackFirst),
+                'middle_name' => $existing?->middle_name ?? $user->middle_name,
+                'last_name' => $existing?->last_name ?: ($user->last_name ?: $fallbackLast),
+                'suffix' => $existing?->suffix,
+            ],
+        );
+
+        return $staffIdentifier;
+    }
+
+    private function roleDisplayLabel(string $role): string
+    {
+        return User::staffRoleOptions()[$role] ?? match ($role) {
+            'student' => 'Student',
+            'applicant' => 'Applicant',
+            default => str($role)->replace(['-', '_'], ' ')->headline()->toString(),
+        };
     }
 
     /** @param array<string, mixed> $extra */

@@ -15,6 +15,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Contracts\HasTable;
@@ -256,11 +257,12 @@ class CurriculumVersionsTable
                                 ->success()
                                 ->send();
 
-                            $livewire->redirect(CurriculumVersionResource::getUrl('review', array_filter([
+                            $url = CurriculumVersionResource::getUrl('review', array_filter([
                                 'record' => $draft,
                                 'programId' => $draft->program_id,
                                 'oversightTermId' => self::oversightTermId($table),
-                            ], fn (mixed $value): bool => $value !== null)));
+                            ], fn (mixed $value): bool => $value !== null));
+                            $livewire->redirect($url, navigate: FilamentView::hasSpaMode($url));
                         }),
                     Action::make('discardDraft')
                         ->label('Discard draft')

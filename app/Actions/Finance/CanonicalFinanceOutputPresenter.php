@@ -7,11 +7,15 @@ use App\Models\Assessment;
 use App\Models\Payment;
 use App\Models\PaymentAllocation;
 use App\Models\User;
+use App\Support\DecimalMoney;
 use Carbon\CarbonImmutable;
 
 class CanonicalFinanceOutputPresenter
 {
-    public function __construct(private readonly TermAccountProjection $projection) {}
+    public function __construct(
+        private readonly TermAccountProjection $projection,
+        private readonly DecimalMoney $money,
+    ) {}
 
     /** @return array<string, mixed> */
     public function statement(Assessment $assessment, User $actor): array
@@ -84,6 +88,9 @@ class CanonicalFinanceOutputPresenter
         $payment->loadMissing([
             'termAccount.credentialUser',
             'termAccount.term',
+            'termAccount.enrollment.studentProfile.program',
+            'termAccount.enrollment.admissionApplication.program',
+            'verifier',
             'allocations.assessmentObligation',
             'allocations.assessmentLine',
             'allocations.paymentScheduleRow',
@@ -99,19 +106,35 @@ class CanonicalFinanceOutputPresenter
                 ->where('supersedes_version_id', $payment->paymentEvidenceVersion->id)
                 ->exists();
         $reversed = $payment->reversals->where('state', Payment::StateReversal)->sortBy(fn (Payment $reversal) => $reversal->external_refund_at ?? $reversal->paid_at)->values();
-        $paymentCents = (int) round(((float) $payment->amount) * 100);
-        $reversedCents = $reversed->sum(fn (Payment $reversal): int => (int) round(((float) $reversal->amount) * 100));
+        $paymentCents = $this->money->toCents((string) $payment->amount);
+        $reversedCents = $reversed->sum(fn (Payment $reversal): int => $this->money->toCents((string) $reversal->amount));
         $postingStatus = match (true) {
             $reversed->isNotEmpty() && $reversedCents >= $paymentCents => 'Reversed',
             $reversed->isNotEmpty() => 'Partly refunded',
             $hasSuccessorEvidence => 'Superseded evidence',
             default => 'Posted',
         };
+        $enrollment = $payment->termAccount->enrollment;
+        $studentProfile = $enrollment?->studentProfile;
+        $admissionApplication = $enrollment?->admissionApplication;
+        $personNumber = $studentProfile?->student_number ?? $admissionApplication?->application_reference;
+        $program = $studentProfile?->program?->name
+            ?? $studentProfile?->program?->code
+            ?? $admissionApplication?->program?->name
+            ?? $admissionApplication?->program?->code;
 
         return [
             'payment' => $payment,
             'generated_at' => CarbonImmutable::now(config('app.timezone')),
             'owner' => $payment->termAccount->credentialUser->getFilamentName(),
+            'person_number' => $personNumber,
+            'program' => $program,
+            'registration_reference' => $enrollment?->case_reference,
+            'or_number' => filled($payment->or_number) ? (string) $payment->or_number : null,
+            'verified_by_name' => $payment->verifier?->getFilamentName() ?? 'Accounting Office',
+            'verification_basis_label' => AccountingDisplay::verificationBasisLabel($payment->verification_basis),
+            'show_verification_basis' => filled($payment->verification_basis)
+                && ! ($payment->channel === 'cash' && $payment->verification_basis === 'OnsiteCashier'),
             'term' => $payment->termAccount->term->label,
             'posting_status' => $postingStatus,
             'reversal' => $reversed->last(),
@@ -122,8 +145,8 @@ class CanonicalFinanceOutputPresenter
                 'reference' => $reversal->provider_reference,
                 'authority' => $reversal->reversal_authority_reference,
             ])->all(),
-            'reversed_total' => $reversed->isNotEmpty() ? number_format($reversedCents / 100, 2, '.', '') : null,
-            'net_amount' => $reversed->isNotEmpty() ? number_format(max(0, $paymentCents - $reversedCents) / 100, 2, '.', '') : null,
+            'reversed_total' => $reversed->isNotEmpty() ? $this->money->fromCents($reversedCents) : null,
+            'net_amount' => $reversed->isNotEmpty() ? $this->money->fromCents(max(0, $paymentCents - $reversedCents)) : null,
             'allocations' => $payment->allocations
                 ->sortBy([['sequence', 'asc'], ['id', 'asc']])
                 ->values()

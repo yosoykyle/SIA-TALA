@@ -475,7 +475,15 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
 
         Livewire::test(ListUsers::class, ['queue' => 'multi-role'])
             ->assertCanSeeTableRecords([$multiRoleUser])
-            ->assertCanNotSeeTableRecords([$staffEnrolled, $learner]);
+            ->assertCanNotSeeTableRecords([$staffEnrolled, $learner])
+            ->assertSeeHtml('wire:click.prevent="setQueue(&#039;staff&#039;)"')
+            ->call('setQueue', 'staff')
+            ->assertSet('queue', 'staff')
+            ->assertCanSeeTableRecords([$administrator, $staffEnrolled, $staffPendingInvite, $multiRoleUser])
+            ->assertCanNotSeeTableRecords([$learner, $unverifiedLearner])
+            ->call('setQueue', 'all')
+            ->assertSet('queue', 'all')
+            ->assertCanSeeTableRecords([$administrator, $staffEnrolled, $staffPendingInvite, $learner, $unverifiedLearner, $multiRoleUser]);
     }
 
     public function test_account_detail_displays_profile_sections_linked_profiles_recent_audit_and_activity_log_link(): void
@@ -663,7 +671,7 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
 
         Livewire::test(ViewUser::class, ['record' => $student->getRouteKey()])
             ->assertActionVisible('changeSignInEmail')
-            ->assertActionHidden('editRoleAndDetails')
+            ->assertActionVisible('editRoleAndDetails')
             ->callAction('changeSignInEmail', data: [
                 'new_email' => 'aaron.new@example.test',
                 'current_password' => 'administrator password',
@@ -706,9 +714,9 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
             ->assertMountedActionModalDontSee('Note / Reason')
             ->assertMountedActionModalDontSee('Approval memo or reference')
             ->assertMountedActionModalDontSee('Evidence reference')
+            ->assertMountedActionModalDontSee('Staff ID')
             ->setActionData([
                 'email' => 'new.registrar@example.test',
-                'staff_identifier' => 'STF-2026-404',
                 'first_name' => 'Nora',
                 'last_name' => 'Velasco',
                 'roles' => [User::StaffRoleRegistrar],
@@ -719,6 +727,7 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
 
         $invited = User::query()->where('email', 'new.registrar@example.test')->firstOrFail();
         $this->assertSame(User::StatusInvitationPending, $invited->status);
+        $this->assertMatchesRegularExpression('/^STF-\d{4}-\d{4}$/', (string) $invited->staffAccessProfile?->staff_identifier);
         $this->assertNull($invited->staffInvitations()->latest('id')->firstOrFail()->reason);
     }
 

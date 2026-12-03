@@ -7,6 +7,7 @@
     $currentPlan = $versions->firstWhere('state', \App\Models\FeePlan::StatePublished);
     $calculator = app(\App\Actions\Finance\FeePlanCalculator::class);
     $hasPerUnit = $plan->hasPerUnitCharges();
+    $hasScopedCharges = $calculator->hasScopedCharges($plan->charges);
     $fixedCents = $calculator->fixedChargesTotalCents($plan->charges);
     $perUnitCents = $calculator->perUnitRateTotalCents($plan->charges);
     $totalCharges = $plan->charges->sum('amount');
@@ -23,7 +24,7 @@
     $summaryEnrollmentText = \App\Actions\Finance\AccountingDisplay::money($enrollmentPayment);
     if ($enrollmentObligation instanceof \App\Models\FeePlanObligation) {
         $summaryEnrollmentText = match ($enrollmentObligation->allocation_mode) {
-            \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($enrollmentObligation->percentage ?? 0), 2, '.', ''), '0'), '.').'% of assessed total',
+            \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($enrollmentObligation->percentage ?? 0), 2, '.', ''), '0'), '.').'% of remaining balance',
             \App\Models\FeePlanObligation::AllocationBalance => $paymentCount === 1 ? '100% of assessed total' : 'Remaining balance',
             default => \App\Actions\Finance\AccountingDisplay::money($enrollmentPayment),
         };
@@ -77,8 +78,8 @@
         </dl>
     </section>
 
-    <div class="accounting-fee-plan-workspace">
-        <div class="accounting-fee-plan-main">
+    <div class="accounting-fee-plan-workspace accounting-fee-plan-workspace--full">
+        <div class="accounting-fee-plan-top-grid">
             <section class="accounting-fee-plan-panel tala-task-surface" aria-labelledby="fee-plan-charges">
                 <div class="accounting-fee-plan-panel__header">
                     <h2 id="fee-plan-charges">Charges</h2>
@@ -95,16 +96,17 @@
                         @forelse ($plan->charges as $charge)
                             @php
                                 $isPerUnit = $charge->isPerUnit();
+                                $scopeSummary = $charge->scopeSummary();
+                                $chargeTypeText = $isPerUnit
+                                    ? 'Per unit'
+                                    : ($hasPerUnit ? 'Fixed' : (filled($charge->category) ? \App\Actions\Finance\AccountingDisplay::feePlanChargeCategoryLabel($charge->category) : null));
+                                $chargeMeta = collect([$chargeTypeText, $scopeSummary])->filter()->implode(' · ');
                             @endphp
                             <tr>
                                 <th scope="row">
                                     {{ $charge->label }}
-                                    @if ($isPerUnit)
-                                        <span class="tala-data-table-secondary">Per unit</span>
-                                    @elseif ($hasPerUnit)
-                                        <span class="tala-data-table-secondary">Fixed</span>
-                                    @elseif (filled($charge->category))
-                                        <span class="tala-data-table-secondary">{{ \App\Actions\Finance\AccountingDisplay::feePlanChargeCategoryLabel($charge->category) }}</span>
+                                    @if ($chargeMeta !== '')
+                                        <span class="tala-data-table-secondary">{{ $chargeMeta }}</span>
                                     @endif
                                 </th>
                                 <td class="tala-data-table-number">
@@ -139,53 +141,6 @@
                 </x-data-table>
             </section>
 
-            @if ($hasPerUnit && $yearBreakdowns !== [])
-                <section class="accounting-fee-plan-panel tala-task-surface" aria-labelledby="fee-plan-year-levels">
-                    <div class="accounting-fee-plan-panel__header">
-                        <h2 id="fee-plan-year-levels">Curriculum unit breakdown by year level</h2>
-                        <span class="accounting-fee-plan-meta">Estimated per year level</span>
-                    </div>
-                    <x-data-table label="Curriculum unit breakdown by year level" class="accounting-fee-plan-table-wrap">
-                        <thead>
-                            <tr>
-                                <th scope="col">Year level</th>
-                                <th scope="col" class="tala-data-table-number">Curriculum units</th>
-                                <th scope="col" class="tala-data-table-number">Per-unit charges</th>
-                                <th scope="col" class="tala-data-table-number">Fixed charges</th>
-                                <th scope="col" class="tala-data-table-number">Estimated total</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            @foreach ($yearBreakdowns as $row)
-                                @php
-                                    $noUnits = ($row['missing_curriculum'] ?? false) || (float) ($row['units'] ?? 0) <= 0;
-                                    $scopeMeta = collect([$row['batch_label'] ?? null, $row['curriculum_name'] ?? null])->filter()->unique()->implode(' · ');
-                                @endphp
-                                <tr>
-                                    <th scope="row">
-                                        {{ $row['year_label'] }}
-                                        @if ($scopeMeta !== '')
-                                            <span class="tala-data-table-secondary">{{ $scopeMeta }}</span>
-                                        @endif
-                                    </th>
-                                    <td class="tala-data-table-number">
-                                        @if ($noUnits)
-                                            <span class="accounting-fee-plan-meta">0 units encoded</span>
-                                        @else
-                                            {{ $row['units_label'] }}
-                                        @endif
-                                    </td>
-                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['per_unit_cents']) }}</td>
-                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['fixed_cents']) }}</td>
-                                    <td class="tala-data-table-number"><strong>{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}</strong></td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </x-data-table>
-                    <p class="accounting-fee-plan-meta">Individual assessments compute tuition from each student’s actual enrolled units (irregular or overload loads adjust automatically).</p>
-                </section>
-            @endif
-
             <section class="accounting-fee-plan-panel tala-task-surface" aria-labelledby="fee-plan-payments">
                 <div class="accounting-fee-plan-panel__header">
                     <h2 id="fee-plan-payments">Payment schedule</h2>
@@ -195,7 +150,7 @@
                         @php
                             $dueAt = $payment->due_at?->timezone(config('app.display_timezone', 'Asia/Manila'));
                             $paymentAmountLabel = match ($payment->allocation_mode) {
-                                \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($payment->percentage ?? 0), 2, '.', ''), '0'), '.').'% of assessed total',
+                                \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($payment->percentage ?? 0), 2, '.', ''), '0'), '.').'% of remaining balance',
                                 \App\Models\FeePlanObligation::AllocationBalance => 'Remaining balance',
                                 default => \App\Actions\Finance\AccountingDisplay::money($payment->amount),
                             };
@@ -206,7 +161,7 @@
                                 <div class="accounting-fee-plan-payment-title">
                                     <h3>{{ $payment->label }}</h3>
                                     @if ($payment->required_for_enrollment)
-                                        <span class="accounting-fee-plan-required">Required for enrollment</span>
+                                        <span class="accounting-fee-plan-required accounting-fee-plan-required-pill">Required for enrollment</span>
                                     @endif
                                 </div>
                                 @if ($dueAt)
@@ -224,7 +179,104 @@
             </section>
         </div>
 
-        <aside class="accounting-fee-plan-rail" aria-label="Publication details and plan history">
+        @if (($hasPerUnit || $hasScopedCharges) && $yearBreakdowns !== [])
+            <section class="accounting-fee-plan-panel accounting-fee-plan-full-band tala-task-surface" aria-labelledby="fee-plan-year-levels">
+                <div class="accounting-fee-plan-panel__header">
+                    <h2 id="fee-plan-year-levels">Curriculum unit breakdown by year level</h2>
+                    <span class="accounting-fee-plan-meta">Estimated per year level</span>
+                </div>
+                <x-data-table label="Curriculum unit breakdown by year level" class="accounting-fee-plan-table-wrap">
+                    <thead>
+                        <tr>
+                            <th scope="col">Year level</th>
+                            <th scope="col" class="tala-data-table-number">Curriculum units</th>
+                            <th scope="col" class="tala-data-table-number">Per-unit charges</th>
+                            <th scope="col" class="tala-data-table-number">Fixed charges</th>
+                            <th scope="col" class="tala-data-table-number">Estimated total</th>
+                            <th scope="col">Payment schedule</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($yearBreakdowns as $row)
+                            @php
+                                $noUnits = ($row['missing_curriculum'] ?? false) || (float) ($row['units'] ?? 0) <= 0;
+                                $scopeMeta = collect([$row['batch_label'] ?? null, $row['curriculum_name'] ?? null])->filter()->unique()->implode(' · ');
+                                $hasNewEntrantDiff = (bool) ($row['has_new_entrant_difference'] ?? false);
+                                $newEntrant = is_array($row['new_entrant'] ?? null) ? $row['new_entrant'] : null;
+                                $formatSchedule = static fn (array $obligations): string => collect($obligations)
+                                    ->map(fn (array $obligation): string => ($obligation['label'] ?? 'Payment').': '.\App\Actions\Finance\AccountingDisplay::money($obligation['amount'] ?? '0.00'))
+                                    ->implode(' · ');
+                                $continuingSchedule = $formatSchedule($row['obligations'] ?? []);
+                                $newEntrantSchedule = $newEntrant !== null ? $formatSchedule($newEntrant['obligations'] ?? []) : '';
+                            @endphp
+                            @if ($hasNewEntrantDiff && $newEntrant !== null)
+                                <tr>
+                                    <th scope="row">
+                                        {{ $row['year_label'] }} · New entrant
+                                        @if ($scopeMeta !== '')
+                                            <span class="tala-data-table-secondary">{{ $scopeMeta }}</span>
+                                        @endif
+                                    </th>
+                                    <td class="tala-data-table-number">
+                                        @if ($noUnits)
+                                            <span class="accounting-fee-plan-meta">0 units encoded</span>
+                                        @else
+                                            {{ $row['units_label'] }}
+                                        @endif
+                                    </td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $newEntrant['per_unit_cents']) }}</td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $newEntrant['fixed_cents']) }}</td>
+                                    <td class="tala-data-table-number"><strong>{{ \App\Actions\Finance\AccountingDisplay::cents((int) $newEntrant['total_cents']) }}</strong></td>
+                                    <td>{{ $newEntrantSchedule !== '' ? $newEntrantSchedule : '—' }}</td>
+                                </tr>
+                                <tr>
+                                    <th scope="row">
+                                        {{ $row['year_label'] }} · Continuing
+                                        @if ($scopeMeta !== '')
+                                            <span class="tala-data-table-secondary">{{ $scopeMeta }}</span>
+                                        @endif
+                                    </th>
+                                    <td class="tala-data-table-number">
+                                        @if ($noUnits)
+                                            <span class="accounting-fee-plan-meta">0 units encoded</span>
+                                        @else
+                                            {{ $row['units_label'] }}
+                                        @endif
+                                    </td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['per_unit_cents']) }}</td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['fixed_cents']) }}</td>
+                                    <td class="tala-data-table-number"><strong>{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}</strong></td>
+                                    <td>{{ $continuingSchedule !== '' ? $continuingSchedule : '—' }}</td>
+                                </tr>
+                            @else
+                                <tr>
+                                    <th scope="row">
+                                        {{ $row['year_label'] }}
+                                        @if ($scopeMeta !== '')
+                                            <span class="tala-data-table-secondary">{{ $scopeMeta }}</span>
+                                        @endif
+                                    </th>
+                                    <td class="tala-data-table-number">
+                                        @if ($noUnits)
+                                            <span class="accounting-fee-plan-meta">0 units encoded</span>
+                                        @else
+                                            {{ $row['units_label'] }}
+                                        @endif
+                                    </td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['per_unit_cents']) }}</td>
+                                    <td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['fixed_cents']) }}</td>
+                                    <td class="tala-data-table-number"><strong>{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}</strong></td>
+                                    <td>{{ $continuingSchedule !== '' ? $continuingSchedule : '—' }}</td>
+                                </tr>
+                            @endif
+                        @endforeach
+                    </tbody>
+                </x-data-table>
+                <p class="accounting-fee-plan-meta">Individual assessments compute tuition from each student’s actual enrolled units (irregular or overload loads adjust automatically) and apply only charges matching the student’s year level and entrant cohort.</p>
+            </section>
+        @endif
+
+        <div class="accounting-fee-plan-meta-grid" aria-label="Publication details and plan history">
             @if (! $draft)
                 <section class="accounting-fee-plan-panel accounting-fee-plan-approval tala-task-surface" aria-labelledby="fee-plan-approval">
                     <h2 id="fee-plan-approval">Publication details</h2>
@@ -259,7 +311,10 @@
                 </section>
             @endif
 
-            <section class="accounting-fee-plan-panel tala-task-surface" aria-labelledby="fee-plan-versions-heading">
+            <section @class([
+                'accounting-fee-plan-panel tala-task-surface',
+                'accounting-fee-plan-full-band' => $draft,
+            ]) aria-labelledby="fee-plan-versions-heading">
                 <div class="accounting-fee-plan-panel__header">
                     <h2 id="fee-plan-versions-heading">Plan history</h2>
                     <span class="accounting-fee-plan-meta">{{ $versions->count() }} {{ str('entry')->plural($versions->count()) }}</span>
@@ -309,6 +364,6 @@
                     @endforeach
                 </ul>
             </section>
-        </aside>
+        </div>
     </div>
 </div>

@@ -56,6 +56,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Contracts\View\View;
@@ -273,7 +274,8 @@ class ReviewCurriculumVersion extends Page
             ->success()
             ->send();
 
-        $this->redirect($this->programCurriculaReturnUrl($curriculum->program_id));
+        $url = $this->programCurriculaReturnUrl($curriculum->program_id);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     public function confirmDiscardEntireDraft(): void
@@ -300,7 +302,8 @@ class ReviewCurriculumVersion extends Page
             ->success()
             ->send();
 
-        $this->redirect($this->programCurriculaReturnUrl($programId));
+        $url = $this->programCurriculaReturnUrl($programId);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     public function updatedSearch(): void
@@ -2174,7 +2177,8 @@ class ReviewCurriculumVersion extends Page
                     ->success()
                     ->send();
 
-                $this->redirect($this->programCurriculaReturnUrl($programId));
+                $url = $this->programCurriculaReturnUrl($programId);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 
@@ -2256,11 +2260,12 @@ class ReviewCurriculumVersion extends Page
                     return;
                 }
 
-                $this->redirect(CurriculumVersionResource::getUrl('review', array_filter([
+                $url = CurriculumVersionResource::getUrl('review', array_filter([
                     'record' => $draft,
                     'programId' => $draft->program_id,
                     'oversightTermId' => $this->oversightTermId,
-                ], fn (mixed $value): bool => $value !== null)));
+                ], fn (mixed $value): bool => $value !== null));
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
             });
     }
 

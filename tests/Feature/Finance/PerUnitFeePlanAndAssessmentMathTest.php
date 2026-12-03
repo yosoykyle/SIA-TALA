@@ -8,9 +8,18 @@ use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Actions\Finance\CreateFeePlanDraft;
+use App\Actions\Finance\CreateSuccessorFeePlan;
 use App\Actions\Finance\FeePlanCalculator;
 use App\Actions\Finance\PublishFeePlan;
+use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
+use App\Filament\Resources\FeePlans\Pages\ListFeePlans;
+use App\Filament\Resources\FeePlans\Pages\ViewFeePlan;
 use App\Models\AcademicYear;
+use App\Models\AdmissionApplication;
+use App\Models\AdmissionCycle;
+use App\Models\AdmissionDecision;
+use App\Models\AdmissionRequirementSet;
+use App\Models\ApplicationSubmissionVersion;
 use App\Models\Assessment;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
@@ -21,6 +30,7 @@ use App\Models\FeePlanObligation;
 use App\Models\Program;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
+use App\Models\RegistrarEnrollmentClearance;
 use App\Models\Section;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -29,9 +39,11 @@ use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -361,6 +373,315 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         );
     }
 
+    #[Test]
+    public function scoped_charges_apply_by_year_level_and_new_entrant_status_and_render_cohort_breakdowns(): void
+    {
+        $accounting = $this->staff(User::StaffRoleAccounting);
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+
+        $fixture = $this->multiYearCurriculumFixture(
+            yearOneUnits: [3, 3, 3, 3, 3, 3, 3, 2], // 23 units
+            yearTwoUnits: [3, 3, 3, 3, 3, 3, 2, 2], // 22 units
+        );
+
+        $plan = app(CreateFeePlanDraft::class)->execute(
+            $fixture['program'],
+            $fixture['term'],
+            [
+                [
+                    'code' => 'TUITION',
+                    'label' => 'Tuition Fee',
+                    'category' => 'Tuition',
+                    'calculation_type' => FeePlanCharge::CalculationPerUnit,
+                    'applies_to_year_levels' => null,
+                    'new_entrants_only' => false,
+                    'amount' => '100.00',
+                ],
+                [
+                    'code' => 'LAB',
+                    'label' => 'First Year Lab Fee',
+                    'category' => 'Laboratory',
+                    'calculation_type' => FeePlanCharge::CalculationFixed,
+                    'applies_to_year_levels' => [1],
+                    'new_entrants_only' => false,
+                    'amount' => '500.00',
+                ],
+                [
+                    'code' => 'ENTRANCE',
+                    'label' => 'Entrance Fee',
+                    'category' => 'Miscellaneous',
+                    'calculation_type' => FeePlanCharge::CalculationFixed,
+                    'applies_to_year_levels' => null,
+                    'new_entrants_only' => true,
+                    'amount' => '1500.00',
+                ],
+            ],
+            $accounting,
+            [
+                [
+                    'code' => 'ENROLLMENT',
+                    'label' => 'Enrollment payment',
+                    'purpose' => 'Enrollment',
+                    'allocation_mode' => FeePlanObligation::AllocationFixed,
+                    'amount' => '1000.00',
+                    'due_at' => now()->addDays(7)->toDateTimeString(),
+                    'required_for_enrollment' => true,
+                ],
+                [
+                    'code' => 'MIDTERM',
+                    'label' => 'Midterm',
+                    'purpose' => 'TermPayment',
+                    'allocation_mode' => FeePlanObligation::AllocationPercentage,
+                    'percentage' => '50.00',
+                    'due_at' => now()->addDays(25)->toDateTimeString(),
+                    'required_for_enrollment' => false,
+                ],
+                [
+                    'code' => 'FINALS',
+                    'label' => 'Finals',
+                    'purpose' => 'TermPayment',
+                    'allocation_mode' => FeePlanObligation::AllocationBalance,
+                    'due_at' => now()->addDays(45)->toDateTimeString(),
+                    'required_for_enrollment' => false,
+                ],
+            ],
+        );
+
+        $published = app(PublishFeePlan::class)->execute(
+            $plan,
+            $accounting,
+            'SCOPED-PLAN-2026',
+            CarbonImmutable::now(),
+        );
+
+        $breakdowns = app(FeePlanCalculator::class)->yearLevelBreakdowns(
+            $fixture['program']->id,
+            $fixture['term']->id,
+            $published->charges,
+            $published->obligations,
+        );
+
+        $this->assertCount(2, $breakdowns);
+        // Year 1: Continuing = 2300 + 500 = 2800 (1000 / 900 / 900); New entrant = 2300 + 500 + 1500 = 4300 (1000 / 1650 / 1650).
+        $this->assertSame(280000, $breakdowns[0]['total_cents']);
+        $this->assertSame(['1000.00', '900.00', '900.00'], array_column($breakdowns[0]['obligations'], 'amount'));
+        $this->assertTrue($breakdowns[0]['has_new_entrant_difference']);
+        $this->assertSame(430000, $breakdowns[0]['new_entrant']['total_cents']);
+        $this->assertSame(['1000.00', '1650.00', '1650.00'], array_column($breakdowns[0]['new_entrant']['obligations'], 'amount'));
+
+        // Year 2: Continuing = 2200 (1000 / 600 / 600); New entrant = 2200 + 1500 = 3700 (1000 / 1350 / 1350).
+        $this->assertSame(220000, $breakdowns[1]['total_cents']);
+        $this->assertSame(['1000.00', '600.00', '600.00'], array_column($breakdowns[1]['obligations'], 'amount'));
+        $this->assertTrue($breakdowns[1]['has_new_entrant_difference']);
+        $this->assertSame(370000, $breakdowns[1]['new_entrant']['total_cents']);
+        $this->assertSame(['1000.00', '1350.00', '1350.00'], array_column($breakdowns[1]['new_entrant']['obligations'], 'amount'));
+
+        // New entrant (1st-year applicant enrollment) receives Tuition + Lab + Entrance.
+        $newEntrantEnrollment = $this->placedApplicantEnrollment(
+            $fixture['program'],
+            $fixture['term'],
+            $fixture['year_one_section_ids'],
+            $registrar,
+        );
+        // Continuing 1st-year student (no admission application, prior OfficiallyEnrolled term) receives Tuition + Lab only.
+        $continuingYearOne = $this->placedEnrollment(
+            $fixture['program'],
+            $fixture['curriculum'],
+            $fixture['term'],
+            $fixture['year_one_section_ids'],
+            $registrar,
+        );
+        // Continuing student with mixed 1st + 2nd year subjects resolves to Year 2 via YearLevelStanding::highest().
+        $yearTwoEntry = Section::query()
+            ->with('termOffering.curriculumEntry')
+            ->findOrFail($fixture['year_two_section_ids'][0])
+            ->termOffering
+            ->curriculumEntry;
+        $mixedPosition = implode('|', [
+            $yearTwoEntry->year_level,
+            $yearTwoEntry->term_label,
+            $yearTwoEntry->term_type,
+        ]);
+        $mixedYearTwo = $this->placedEnrollment(
+            $fixture['program'],
+            $fixture['curriculum'],
+            $fixture['term'],
+            [$fixture['year_one_section_ids'][0], $fixture['year_two_section_ids'][0]], // 3 + 3 = 6 units
+            $registrar,
+            Enrollment::SelectionIndividuallyAdvised,
+            $mixedPosition,
+        );
+
+        // Verify unassessed card preview renders student-specific totals before assessment creation
+        // (using unassessed IndividuallyAdvised cases so standard auto-assessment does not run on placement).
+        $unassessedNewEntrant = $this->placedApplicantEnrollment(
+            $fixture['program'],
+            $fixture['term'],
+            $fixture['year_one_section_ids'],
+            $registrar,
+            Enrollment::SelectionIndividuallyAdvised,
+        );
+        $unassessedContinuing = $this->placedEnrollment(
+            $fixture['program'],
+            $fixture['curriculum'],
+            $fixture['term'],
+            $fixture['year_one_section_ids'],
+            $registrar,
+            Enrollment::SelectionIndividuallyAdvised,
+        );
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $newEntrantCardHtml = Livewire::actingAs($accounting)
+            ->test(ViewEnrollment::class, ['record' => $unassessedNewEntrant->id])
+            ->html();
+        $this->assertStringContainsString('PHP 4,300.00 for 23 units', $newEntrantCardHtml);
+
+        $continuingCardHtml = Livewire::actingAs($accounting)
+            ->test(ViewEnrollment::class, ['record' => $unassessedContinuing->id])
+            ->html();
+        $this->assertStringContainsString('PHP 2,800.00 for 23 units', $continuingCardHtml);
+
+        $newEntrantAssessment = app(CreateAssessmentFromPublishedFeePlan::class)->execute($newEntrantEnrollment, $accounting);
+        $this->assertSame('4300.00', $newEntrantAssessment->total);
+        $this->assertSame(['TUITION', 'LAB', 'ENTRANCE'], $newEntrantAssessment->lines->sortBy('id')->pluck('source_line_key')->values()->all());
+        $this->assertSame(['1000.00', '1650.00', '1650.00'], $newEntrantAssessment->obligations->sortBy('sequence')->pluck('amount')->values()->all());
+
+        $continuingAssessment = app(CreateAssessmentFromPublishedFeePlan::class)->execute($continuingYearOne, $accounting);
+        $this->assertSame('2800.00', $continuingAssessment->total);
+        $this->assertSame(['TUITION', 'LAB'], $continuingAssessment->lines->sortBy('id')->pluck('source_line_key')->values()->all());
+        $this->assertSame(['1000.00', '900.00', '900.00'], $continuingAssessment->obligations->sortBy('sequence')->pluck('amount')->values()->all());
+
+        $mixedAssessment = app(CreateAssessmentFromPublishedFeePlan::class)->execute($mixedYearTwo, $accounting);
+        $this->assertSame('600.00', $mixedAssessment->total);
+        $this->assertSame(['TUITION'], $mixedAssessment->lines->sortBy('id')->pluck('source_line_key')->values()->all());
+
+        // Verify Fee Plan detail, breakdown, and confirmation views render "% of remaining balance",
+        // never "% of assessed total", and surface both cohort totals and per-year obligations.
+        $detailHtml = Livewire::actingAs($accounting)
+            ->test(ViewFeePlan::class, ['record' => $published->id])
+            ->html();
+        $this->assertStringContainsString('% of remaining balance', $detailHtml);
+        $this->assertStringNotContainsString('% of assessed total', $detailHtml);
+        $this->assertStringContainsString('1st Year', $detailHtml);
+        $this->assertStringContainsString('New entrants only', $detailHtml);
+        $this->assertStringContainsString('First Year · New entrant', $detailHtml);
+        $this->assertStringContainsString('First Year · Continuing', $detailHtml);
+        $this->assertStringContainsString('PHP 1,650.00', $detailHtml);
+        $this->assertStringContainsString('PHP 900.00', $detailHtml);
+
+        $breakdownHtml = view('filament.admin.fee-plans.year-level-breakdown', [
+            'hasScope' => true,
+            'hasPerUnit' => true,
+            'hasScopedCharges' => true,
+            'breakdowns' => $breakdowns,
+        ])->render();
+        $this->assertStringContainsString('New entrant:', $breakdownHtml);
+        $this->assertStringContainsString('Continuing:', $breakdownHtml);
+        $this->assertStringContainsString('Midterm: PHP 1,650.00', $breakdownHtml);
+        $this->assertStringContainsString('Midterm: PHP 900.00', $breakdownHtml);
+
+        $confirmationHtml = view('filament.admin.enrollments.fee-plan-confirmation', [
+            'case' => $newEntrantEnrollment->fresh(['currentProposalVersion.items', 'admissionApplication', 'studentProfile']),
+            'plan' => $published,
+        ])->render();
+        $this->assertStringContainsString('50% of remaining balance', $confirmationHtml);
+        $this->assertStringNotContainsString('% of assessed total', $confirmationHtml);
+        $this->assertStringContainsString('PHP 4,300.00', $confirmationHtml);
+
+        // Verify CreateSuccessorFeePlan carries charge scopes and FeePlan::contentFingerprint covers them.
+        Livewire::actingAs($accounting)
+            ->test(ViewFeePlan::class, ['record' => $published->id])
+            ->mountAction('createSuccessor')
+            ->assertMountedActionModalSee('1st Year')
+            ->assertMountedActionModalSee('New entrants only')
+            ->assertMountedActionModalSee('PHP 1,650.00')
+            ->assertMountedActionModalDontSee('% of assessed total');
+
+        $successor = app(CreateSuccessorFeePlan::class)->execute($published, $accounting, $published->contentFingerprint());
+        $successorLab = $successor->charges->firstWhere('code', 'LAB');
+        $successorEntrance = $successor->charges->firstWhere('code', 'ENTRANCE');
+        $this->assertSame([1], $successorLab?->applies_to_year_levels);
+        $this->assertFalse((bool) $successorLab?->new_entrants_only);
+        $this->assertTrue((bool) $successorEntrance?->new_entrants_only);
+
+        $fingerprintBefore = $successor->contentFingerprint();
+        $successorEntrance?->update(['new_entrants_only' => false]);
+        $this->assertNotSame($fingerprintBefore, $successor->fresh()->contentFingerprint());
+
+        Livewire::actingAs($accounting)
+            ->test(ViewFeePlan::class, ['record' => $successor->id])
+            ->mountAction('publish')
+            ->assertMountedActionModalSee('50% of remaining balance')
+            ->assertMountedActionModalDontSee('% of assessed total')
+            ->assertMountedActionModalSee('Midterm: PHP 1,650.00');
+    }
+
+    #[Test]
+    public function fee_plan_form_defaults_to_three_step_schedule_never_flips_enrollment_row_and_clears_stale_custom_tuition(): void
+    {
+        $accounting = $this->staff(User::StaffRoleAccounting);
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $fixture = $this->multiYearCurriculumFixture(
+            yearOneUnits: [3],
+            yearTwoUnits: [3],
+        );
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $draftModal = Livewire::actingAs($accounting)
+            ->test(ListFeePlans::class)
+            ->mountAction('createDraft');
+
+        $defaultObligations = array_values($draftModal->get('mountedActions.0.data.obligations') ?? []);
+        $this->assertCount(3, $defaultObligations);
+        $this->assertSame('Enrollment payment', $defaultObligations[0]['label']);
+        $this->assertSame(FeePlanObligation::AllocationFixed, $defaultObligations[0]['allocation_mode']);
+        $this->assertSame('Midterm', $defaultObligations[1]['label']);
+        $this->assertSame(FeePlanObligation::AllocationPercentage, $defaultObligations[1]['allocation_mode']);
+        $this->assertSame('50', (string) $defaultObligations[1]['percentage']);
+        $this->assertSame('Finals', $defaultObligations[2]['label']);
+        $this->assertSame(FeePlanObligation::AllocationBalance, $defaultObligations[2]['allocation_mode']);
+
+        // Setting per-unit tuition rate must NOT silently flip row 0 to AllocationBalance.
+        $draftModal->setActionData([
+            'program_id' => $fixture['program']->id,
+            'term_id' => $fixture['term']->id,
+            'tuition_rate_per_unit' => '1200',
+        ]);
+        $obligationsAfterRate = array_values($draftModal->get('mountedActions.0.data.obligations') ?? []);
+        $this->assertSame(FeePlanObligation::AllocationFixed, $obligationsAfterRate[0]['allocation_mode']);
+
+        // Verify custom assessment tuition calculator clears stale computed row when units are cleared.
+        $enrollment = $this->placedEnrollment(
+            $fixture['program'],
+            $fixture['curriculum'],
+            $fixture['term'],
+            $fixture['year_one_section_ids'],
+            $registrar,
+            Enrollment::SelectionIndividuallyAdvised,
+        );
+
+        $assessmentModal = Livewire::actingAs($accounting)
+            ->test(ViewEnrollment::class, ['record' => $enrollment->id])
+            ->mountAction('recordIndividualAssessment')
+            ->setActionData([
+                'tuition_rate_per_unit' => '1500',
+                'tuition_units' => '4',
+            ]);
+
+        $computedCharges = array_values($assessmentModal->get('mountedActions.0.data.charges') ?? []);
+        $this->assertSame('6000.00', $computedCharges[0]['amount']);
+        $this->assertSame('Tuition Fee (4 units @ PHP 1,500.00/unit)', $computedCharges[0]['label']);
+
+        $assessmentModal->setActionData([
+            'tuition_units' => '',
+        ]);
+
+        $clearedCharges = array_values($assessmentModal->get('mountedActions.0.data.charges') ?? []);
+        $this->assertSame('', (string) ($clearedCharges[0]['label'] ?? ''));
+        $this->assertNull($clearedCharges[0]['amount'] ?? null);
+    }
+
     /**
      * @param  list<int>  $yearOneUnits
      * @param  list<int>  $yearTwoUnits
@@ -500,6 +821,8 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         Term $term,
         array $sectionIds,
         User $registrar,
+        string $selectionBasis = Enrollment::SelectionStandardCurriculum,
+        ?string $curriculumPosition = null,
     ): Enrollment {
         $studentProfile = StudentProfile::factory()
             ->for($program)
@@ -514,7 +837,72 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
             ->create([
                 'credential_user_id' => $studentProfile->user_id,
                 'canonical_outcome' => Enrollment::OutcomeInProgress,
-                'selection_basis' => Enrollment::SelectionStandardCurriculum,
+                'selection_basis' => $selectionBasis,
+                'started_by' => $registrar->id,
+            ]);
+
+        $proposal = app(PrepareRegistrationProposal::class)->execute(
+            $enrollment,
+            $registrar,
+            $sectionIds,
+            (int) $enrollment->lock_version,
+            curriculumPosition: $curriculumPosition,
+        );
+        app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
+
+        return $enrollment->fresh();
+    }
+
+    /**
+     * @param  list<int>  $sectionIds
+     */
+    private function placedApplicantEnrollment(
+        Program $program,
+        Term $term,
+        array $sectionIds,
+        User $registrar,
+        string $selectionBasis = Enrollment::SelectionStandardCurriculum,
+    ): Enrollment {
+        $applicant = User::factory()->create(['status' => User::StatusActive]);
+        $applicant->assignRole('student');
+
+        $cycle = AdmissionCycle::factory()->for($term)->create();
+        $application = AdmissionApplication::factory()->create([
+            'user_id' => $applicant->id,
+            'admission_cycle_id' => $cycle->id,
+            'term_id' => $term->id,
+            'program_id' => $program->id,
+            'application_state' => AdmissionApplication::StateAdmitted,
+            'application_path' => AdmissionApplication::PathFirstYear,
+        ]);
+        $requirements = AdmissionRequirementSet::factory()->published()->for($cycle)->create([
+            'application_path' => $application->application_path,
+        ]);
+        $submission = ApplicationSubmissionVersion::factory()
+            ->for($application, 'application')
+            ->for($requirements, 'requirementSet')
+            ->create(['submitted_by' => $applicant->id]);
+        $application->update(['current_submission_version_id' => $submission->id]);
+        $decision = AdmissionDecision::factory()
+            ->admitted()
+            ->for($application, 'application')
+            ->create(['application_submission_version_id' => $submission->id]);
+        RegistrarEnrollmentClearance::factory()
+            ->forAdmittedApplication($application)
+            ->create([
+                'result' => RegistrarEnrollmentClearance::ResultCleared,
+                'external_checks_confirmed' => true,
+                'recorded_by' => $decision->decided_by,
+            ]);
+
+        $enrollment = Enrollment::factory()
+            ->for($term)
+            ->create([
+                'credential_user_id' => $applicant->id,
+                'admission_application_id' => $application->id,
+                'student_profile_id' => null,
+                'canonical_outcome' => Enrollment::OutcomeInProgress,
+                'selection_basis' => $selectionBasis,
                 'started_by' => $registrar->id,
             ]);
 

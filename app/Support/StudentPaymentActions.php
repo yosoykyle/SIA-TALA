@@ -16,6 +16,8 @@ use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\GridDirection;
 use Filament\Support\Enums\Width;
+use Illuminate\Support\Facades\Blade;
+use Illuminate\Support\HtmlString;
 
 final class StudentPaymentActions
 {
@@ -40,7 +42,7 @@ final class StudentPaymentActions
                     ]),
                 Radio::make('channel')
                     ->label('Payment method')
-                    ->options(fn (): array => app(SchoolPaymentChannels::class)->digitalMethodOptions())
+                    ->options(fn (): array => self::digitalMethodOptionLabels())
                     ->descriptions(fn (): array => self::digitalMethodDescriptions())
                     ->default(function (): ?string {
                         $options = app(SchoolPaymentChannels::class)->digitalMethodOptions();
@@ -113,6 +115,32 @@ final class StudentPaymentActions
             'channel' => $channels->resolveEvidenceChannel($selectedGroup, $selectedAccountId),
             'snapshot' => $channels->resolveAccountSnapshot($selectedGroup, $selectedAccountId),
         ];
+    }
+
+    /** @return array<string, HtmlString> */
+    private static function digitalMethodOptionLabels(): array
+    {
+        $channels = app(SchoolPaymentChannels::class);
+        $accounts = collect($channels->activeDigitalAccounts());
+        $labels = [];
+
+        foreach ($channels->digitalMethodOptions() as $key => $label) {
+            $groupAccounts = $accounts->where('group', $key)->values();
+            $provider = $groupAccounts->count() === 1
+                ? (string) ($groupAccounts->first()['provider_or_bank'] ?? $label)
+                : null;
+
+            $labels[$key] = new HtmlString(Blade::render(
+                '<span class="tala-payment-method-option"><x-payment-channel-mark :provider="$provider" :channel-type="$channelType" size="sm" /><span>{{ $label }}</span></span>',
+                [
+                    'provider' => $provider,
+                    'channelType' => $key,
+                    'label' => $label,
+                ],
+            ));
+        }
+
+        return $labels;
     }
 
     /** @return array<string, string> */

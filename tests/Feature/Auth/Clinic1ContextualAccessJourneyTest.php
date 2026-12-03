@@ -134,7 +134,7 @@ class Clinic1ContextualAccessJourneyTest extends TestCase
 
         $this->assertAuthenticatedAs($user);
         $this->assertSame(User::StaffRoleRegistrar, session(WorkspaceContextResolver::SessionKey));
-        $this->assertSame('You are signed in. The selected entry is unavailable for this account. Use one of your authorized workspaces.', session('tala.context_entry_notice'));
+        $this->assertFalse(session()->has(WorkspaceContextResolver::EntryNoticeSessionKey));
     }
 
     public function test_wrong_entry_explanation_is_shown_once_in_the_authorized_workspace(): void
@@ -143,7 +143,8 @@ class Clinic1ContextualAccessJourneyTest extends TestCase
         $user->assignRole('applicant');
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
-        Livewire::test(ContextualLogin::class)
+        Livewire::withQueryParams(['context' => 'student'])
+            ->test(ContextualLogin::class)
             ->set('data.email', $user->email)
             ->set('data.password', 'a secure password 2026')
             ->call('authenticate')
@@ -184,7 +185,8 @@ class Clinic1ContextualAccessJourneyTest extends TestCase
         $user->saveAppAuthenticationRecoveryCodes(['chooser-code']);
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
-        $login = Livewire::test(ContextualLogin::class)
+        $login = Livewire::withQueryParams(['context' => 'student'])
+            ->test(ContextualLogin::class)
             ->set('data.email', $user->email)
             ->set('data.password', 'a secure password 2026')
             ->call('authenticate')

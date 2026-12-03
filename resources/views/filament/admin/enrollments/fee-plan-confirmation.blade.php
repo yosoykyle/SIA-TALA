@@ -8,9 +8,16 @@
             $calculator = app(\App\Actions\Finance\FeePlanCalculator::class);
             $money = app(\App\Support\DecimalMoney::class);
             $proposalUnits = $units ?? (float) ($case->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
-            $chargesList = $materializedCharges ?? $calculator->materializeChargesForUnits($plan->charges, $proposalUnits);
-            $resolvedTotalCents = $totalCents ?? collect($chargesList)->sum(fn (array $row): int => $money->toCents($row['amount']));
-            $obligationsList = $materializedObligations ?? $calculator->materializeObligationsForTotal($plan->obligations->sortBy('sequence'), $resolvedTotalCents);
+            $hasScopedCharges = $calculator->hasScopedCharges($plan->charges);
+            $chargesList = (! $hasScopedCharges && isset($materializedCharges))
+                ? $materializedCharges
+                : $calculator->materializeChargesForEnrollment($plan->charges, $case, $proposalUnits);
+            $resolvedTotalCents = (! $hasScopedCharges && isset($totalCents))
+                ? $totalCents
+                : collect($chargesList)->sum(fn (array $row): int => $money->toCents($row['amount']));
+            $obligationsList = (! $hasScopedCharges && isset($materializedObligations))
+                ? $materializedObligations
+                : $calculator->materializeObligationsForTotal($plan->obligations->sortBy('sequence'), $resolvedTotalCents);
             $planHasPerUnit = $plan->hasPerUnitCharges();
             $unitsFormatted = $calculator->formatUnitCount($proposalUnits);
         @endphp
@@ -44,7 +51,7 @@
                         @php
                             $mode = $obligation['allocation_mode'] ?? \App\Models\FeePlanObligation::AllocationFixed;
                             $allocationNote = match ($mode) {
-                                \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($obligation['percentage'] ?? 0), 2, '.', ''), '0'), '.').'% of assessed total',
+                                \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($obligation['percentage'] ?? 0), 2, '.', ''), '0'), '.').'% of remaining balance',
                                 \App\Models\FeePlanObligation::AllocationBalance => 'Remaining balance',
                                 default => null,
                             };

@@ -296,7 +296,7 @@
                                     <span class="tala-catalog-req-label">{{ $group['label'] }}</span>
                                     <div class="flex flex-wrap gap-2">
                                         @foreach ($group['items'] as $item)
-                                            <a href="{{ $item['url'] }}" class="tala-catalog-req-pill">
+                                            <a {{ \Filament\Support\generate_href_html($item['url']) }} class="tala-catalog-req-pill">
                                                 <strong>{{ $item['code'] }}</strong>
                                                 @if (filled($item['title']))
                                                     <span class="tala-catalog-req-sep" aria-hidden="true">·</span>
@@ -497,7 +497,7 @@
                             @endphp
                             <tr wire:key="course-usage-curriculum-{{ $curriculum->id }}">
                                 <td class="whitespace-nowrap">
-                                    <a href="{{ $programUrl }}" class="inline-flex items-center hover:opacity-85">
+                                    <a {{ \Filament\Support\generate_href_html($programUrl) }} class="inline-flex items-center hover:opacity-85">
                                         <x-filament::badge color="info">{{ $curriculum->program->code }}</x-filament::badge>
                                     </a>
                                 </td>

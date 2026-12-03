@@ -541,7 +541,7 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
                     ->button()
                     ->size('sm')
                     ->color('gray')
-                    ->url(fn (AcademicYear $record): string => self::getUrl(['academicYearId' => $record->id])),
+                    ->action(fn (AcademicYear $record) => $this->viewAcademicYearTerms($record->id)),
                 Action::make('editAcademicYear')
                     ->label('Edit')
                     ->icon(Heroicon::OutlinedPencilSquare)

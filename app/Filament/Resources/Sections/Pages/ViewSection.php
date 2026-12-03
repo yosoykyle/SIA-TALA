@@ -15,7 +15,6 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\ViewRecord;
-use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Exceptions\Halt;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -90,8 +89,6 @@ class ViewSection extends ViewRecord
                     ->helperText('The memo, teaching load or Registrar reference for this assignment.')
                     ->required()
                     ->maxLength(255),
-                SchemaView::make('filament.components.auto-attribution-strip')
-                    ->viewData(['actionLabel' => 'Assigned automatically by']),
             ])
             ->action(function (array $data): void {
                 $actor = auth()->user();

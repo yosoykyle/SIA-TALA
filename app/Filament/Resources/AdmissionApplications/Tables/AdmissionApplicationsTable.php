@@ -22,6 +22,7 @@ use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Size;
+use Filament\Support\Facades\FilamentView;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
@@ -313,7 +314,8 @@ class AdmissionApplicationsTable
                         }
 
                         Notification::make()->success()->title('Review started')->send();
-                        $livewire->redirect(ViewAdmissionApplication::getUrl(['record' => $record, 'queue' => $livewire->activeTab]));
+                        $url = ViewAdmissionApplication::getUrl(['record' => $record, 'queue' => $livewire->activeTab]);
+                        $livewire->redirect($url, navigate: FilamentView::hasSpaMode($url));
                     }),
                 ViewAction::make()
                     ->label('Open')

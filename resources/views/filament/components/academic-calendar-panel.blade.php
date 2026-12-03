@@ -81,7 +81,7 @@
         @endforeach
     @endif
 
-    <a class="tala-calendar-panel__link" href="{{ $link['url'] }}" @if ($link['public']) target="_blank" rel="noopener" @endif>
+    <a class="tala-calendar-panel__link" {{ \Filament\Support\generate_href_html($link['url'], shouldOpenInNewTab: (bool) $link['public']) }} @if ($link['public']) rel="noopener noreferrer" @endif>
         <span>{{ $link['label'] }}@if ($link['public'])<span class="fi-sr-only"> (opens in a new tab)</span>@endif</span>
         <x-filament::icon :icon="$link['public'] ? 'heroicon-m-arrow-top-right-on-square' : 'heroicon-m-chevron-right'" aria-hidden="true" />
     </a>

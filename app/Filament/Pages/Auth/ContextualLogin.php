@@ -99,6 +99,7 @@ class ContextualLogin extends Login
         }
 
         return $component->label('Remember device')->default(false)
+            ->helperText('For student and applicant accounts only; ignored for staff.')
             ->visible(fn (): bool => Filament::getCurrentOrDefaultPanel()->getId() !== 'admin');
     }
 
@@ -148,12 +149,7 @@ class ContextualLogin extends Login
     public function mount(): void
     {
         $queryContext = request()->query('context');
-        $panelContext = match (Filament::getCurrentOrDefaultPanel()->getId()) {
-            'applicant' => 'applicant',
-            'student' => 'student',
-            default => null,
-        };
-        $this->requestedContext = is_string($queryContext) ? $queryContext : $panelContext;
+        $this->requestedContext = is_string($queryContext) && $queryContext !== '' ? $queryContext : null;
 
         if ($this->requestedContext !== null) {
             session()->put('tala.requested_context', $this->requestedContext);
@@ -311,6 +307,15 @@ class ContextualLogin extends Login
         }
 
         return $response;
+    }
+
+    protected function isUserAllowedToAccessPanel(Authenticatable $user): bool
+    {
+        if ($user instanceof User) {
+            return $user->canAuthenticate();
+        }
+
+        return parent::isUserAllowedToAccessPanel($user);
     }
 
     /**

@@ -18,6 +18,7 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\Gate;
@@ -569,7 +570,8 @@ class ImportCurriculumSpreadsheet extends Page
             skippedCsvPath: $skippedCsvPath,
         );
 
-        $this->redirect($this->returnUrl());
+        $url = $this->returnUrl();
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     /**

@@ -28,10 +28,24 @@
             @switch($kind)
                 @case('payment')
                     @php
+                        $money = app(\App\Support\DecimalMoney::class);
+                        $recordedAtLabel = \App\Actions\Finance\AccountingDisplay::dateTime($entry['at'], fallback: 'Date not recorded');
+                        $verifiedAtLabel = $record->verified_at
+                            ? \App\Actions\Finance\AccountingDisplay::dateTime($record->verified_at, fallback: 'Date not recorded')
+                            : null;
+                        $showVerifiedAt = $verifiedAtLabel !== null && $verifiedAtLabel !== $recordedAtLabel;
+                        $paymentCents = $money->toCents((string) $record->amount);
+                        $allocationTotalCents = $record->allocations->sum(fn ($allocation): int => $money->toCents((string) $allocation->amount));
+                        $showAllocationBreakdown = $record->allocations->count() > 1
+                            || ($record->allocations->isNotEmpty() && $allocationTotalCents !== $paymentCents);
+                        $appliedToLabel = ! $showAllocationBreakdown && $record->allocations->count() === 1
+                            ? $record->allocations->first()?->assessmentObligation?->label
+                            : null;
                         $paymentFacts = collect([
+                            'Applied to' => $appliedToLabel,
                             'Payment reference' => $record->provider_reference,
                             'Verified by' => $record->verifier?->getFilamentName(),
-                            'Verified at' => $record->verified_at ? \App\Actions\Finance\AccountingDisplay::dateTime($record->verified_at, fallback: 'Date not recorded') : null,
+                            'Verified at' => $showVerifiedAt ? $verifiedAtLabel : null,
                             'Verification basis' => filled($record->verification_basis) ? \App\Actions\Finance\AccountingDisplay::verificationBasisLabel($record->verification_basis) : null,
                             'External check' => $record->external_check_reference,
                             'Official receipt' => $record->or_number,
@@ -40,17 +54,19 @@
                             'External refund' => $record->external_refund_reference,
                         ])->filter(fn ($value): bool => filled($value));
                     @endphp
-                    @if ($paymentFacts->isNotEmpty() || $record->allocations->isNotEmpty())
-                        <dl class="accounting-inline-facts">
+                    @if ($paymentFacts->isNotEmpty() || $showAllocationBreakdown)
+                        <dl class="accounting-details-grid">
                             @foreach ($paymentFacts as $label => $value)<div><dt>{{ $label }}</dt><dd>{{ $value }}</dd></div>@endforeach
                         </dl>
-                        @foreach ($record->allocations as $allocation)<p class="accounting-payment-row__meta">{{ $allocation->assessmentObligation?->label }} · {{ \App\Actions\Finance\AccountingDisplay::money($allocation->amount) }}</p>@endforeach
+                        @if ($showAllocationBreakdown)
+                            @foreach ($record->allocations as $allocation)<p class="accounting-payment-row__meta">{{ $allocation->assessmentObligation?->label }} · {{ \App\Actions\Finance\AccountingDisplay::money($allocation->amount) }}</p>@endforeach
+                        @endif
                     @endif
                     @break
                 @case('assessment')
                     <p>{{ collect([\App\Actions\Finance\AccountingDisplay::assessmentBasisLabel($record->assessment_basis), $record->authority_reference, $record->authority_date ? \App\Actions\Finance\AccountingDisplay::date($record->authority_date) : null])->filter()->implode(' · ') }}</p>
                     @if ($record->lines->isNotEmpty())
-                        <dl class="accounting-inline-facts">@foreach ($record->lines as $line)<div><dt>{{ $line->description_snapshot }}</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::money($line->amount) }}</dd></div>@endforeach</dl>
+                        <dl class="accounting-details-grid">@foreach ($record->lines as $line)<div><dt>{{ $line->description_snapshot }}</dt><dd>{{ \App\Actions\Finance\AccountingDisplay::money($line->amount) }}</dd></div>@endforeach</dl>
                     @endif
                     @if (data_get($record->source_snapshot, 'no_payment_required_authority_reference'))<p>No enrollment payment: {{ data_get($record->source_snapshot, 'no_payment_required_authority_reference') }}</p>@endif
                     @break

@@ -42,6 +42,7 @@ class FeePlansTable
                 TextColumn::make('program.name')->label('Program / term')->weight('semibold')->wrap()
                     ->extraHeaderAttributes(['class' => 'fee-plans-col-program'])
                     ->extraCellAttributes(['class' => 'fee-plans-col-program'])
+                    ->tooltip(fn (FeePlan $record): ?string => $record->program?->name)
                     ->description(fn (FeePlan $record): ?string => collect([$record->term?->academicYear?->label, $record->term?->label])->filter()->implode(' · ') ?: null),
                 TextColumn::make('state')->label('Status')->badge()->wrap()
                     ->extraHeaderAttributes(['class' => 'fee-plans-col-status'])
@@ -114,7 +115,7 @@ class FeePlansTable
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray')->labeledFrom(null))
             ->recordUrl(null)->recordAction(null)->recordActions([
-                Action::make('openFeePlan')->button()->label(fn (FeePlan $record): string => $record->state === FeePlan::StateDraft ? 'Continue draft' : 'Open fee plan')
+                Action::make('openFeePlan')->button()->size('sm')->label(fn (FeePlan $record): string => $record->state === FeePlan::StateDraft ? 'Continue draft' : 'Open fee plan')
                     ->icon(Heroicon::Eye)
                     ->url(fn (FeePlan $record): string => FeePlanResource::getUrl('view', ['record' => $record]))->color('gray'),
             ])

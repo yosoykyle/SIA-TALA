@@ -1,19 +1,22 @@
-@props(['brand', 'person' => null, 'roleLabel' => 'Registrar'])
+@props([
+    'brand',
+    'person' => null,
+    'roleLabel' => 'Registrar',
+    'availableContexts' => [],
+    'currentContext' => \App\Models\User::StaffRoleRegistrar,
+])
 
 <header class="tala-registrar-topbar">
     <div class="tala-registrar-topbar__identity">{{ $brand }}</div>
 
-    @if (filled($person))
-        <p class="tala-registrar-topbar__person" data-tala-brand-person>
-            <span class="fi-sr-only">Signed in as </span>
-            <span class="tala-registrar-topbar__person-name">{{ $person }}</span>
-            @if (filled($roleLabel))
-                <span class="tala-topbar-role-badge" data-tala-topbar-role>
-                    <span class="fi-sr-only">Role </span>{{ $roleLabel }}
-                </span>
-            @endif
-        </p>
-    @endif
+    @include('filament.components.topbar-identity-pill', [
+        'person' => $person,
+        'personClass' => 'tala-registrar-topbar__person',
+        'personNameClass' => 'tala-registrar-topbar__person-name',
+        'roleLabel' => $roleLabel,
+        'availableContexts' => $availableContexts,
+        'currentContext' => $currentContext,
+    ])
 
     <div class="tala-registrar-topbar__end">
         @include('filament.components.applicant-clock')

@@ -960,15 +960,7 @@
     }
 }
 
-/* Keep Replace subject modal overflow visible so its searchable Select dropdown never clips */
-.fi-modal-window:has(.tala-replace-subject-select),
-.fi-modal-window:has(.tala-replace-subject-select) > .fi-modal-content {
-    overflow: visible;
-}
-
-.fi-modal-window:has(.tala-replace-subject-select) .fi-select-input .fi-dropdown-panel {
-    z-index: 30;
-}
+/* Replace subject modal uses the global modal scroll + Floating UI dropdown behavior from tala-filament.css. */
 
 /* Assigned Batches Panel (shared x-data-table hierarchy matching curricula-tab & review-step) */
 .tala-batches-panel {

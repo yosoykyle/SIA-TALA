@@ -96,24 +96,26 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $chargeKey = array_key_first($component->get('mountedActions.0.data.charges'));
         $obligationKey = array_key_first($component->get('mountedActions.0.data.obligations'));
 
-        $component->setActionData([
-            'program_id' => $program->id,
-            'term_id' => $term->id,
-            'charges' => [$chargeKey => [
-                'code' => 'LAB',
-                'label' => 'Laboratory Fee',
-                'category' => 'InstitutionalFee',
-                'amount' => '350.00',
-            ]],
-            'obligations' => [$obligationKey => [
+        $component
+            ->set('mountedActions.0.data.obligations', [$obligationKey => [
                 'code' => 'ENROLLMENT',
                 'label' => 'Enrollment obligation',
                 'purpose' => 'Enrollment',
+                'allocation_mode' => 'fixed',
                 'amount' => '350.00',
-                'due_at' => now()->addDay(),
+                'due_at' => now()->addDay()->format('Y-m-d H:i:s'),
                 'required_for_enrollment' => true,
-            ]],
-        ])->callMountedAction()
+            ]])
+            ->setActionData([
+                'program_id' => $program->id,
+                'term_id' => $term->id,
+                'charges' => [$chargeKey => [
+                    'code' => 'LAB',
+                    'label' => 'Laboratory Fee',
+                    'category' => 'InstitutionalFee',
+                    'amount' => '350.00',
+                ]],
+            ])->callMountedAction()
             ->assertHasNoActionErrors();
 
         $this->assertDatabaseHas('fee_plans', [

@@ -40,16 +40,20 @@ class WorkspaceContextResolver
 
         $contexts = [];
 
-        if ($user->hasAssignedRole('applicant') && $this->applicantContextIsCurrent($user)) {
+        if ($user->hasAssignedRole('applicant')
+            && ! $user->isRoleSuspended('applicant')
+            && $this->applicantContextIsCurrent($user)) {
             $contexts['applicant'] = $this->definition('Applicant', '/applicant', 'applicant');
         }
 
-        if ($user->hasAssignedRole('student') && $user->hasAccessibleStudentProfile()) {
+        if ($user->hasAssignedRole('student')
+            && ! $user->isRoleSuspended('student')
+            && $user->hasAccessibleStudentProfile()) {
             $contexts['student'] = $this->definition('Student', '/student', 'student');
         }
 
         foreach (User::staffRoleOptions() as $role => $label) {
-            if ($user->hasAssignedRole($role)) {
+            if ($user->hasAssignedRole($role) && ! $user->isRoleSuspended($role)) {
                 $destination = match ($role) {
                     User::StaffRoleRegistrar => Admissions::getUrl(panel: 'admin', isAbsolute: false),
                     User::StaffRoleAccounting => EnrollmentResource::getUrl(panel: 'admin', isAbsolute: false),

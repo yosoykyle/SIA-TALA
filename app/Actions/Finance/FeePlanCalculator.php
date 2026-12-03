@@ -2,9 +2,11 @@
 
 namespace App\Actions\Finance;
 
+use App\Actions\Academics\YearLevelStanding;
 use App\Models\AcademicYear;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\Enrollment;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\Program;
@@ -71,19 +73,179 @@ class FeePlanCalculator
     }
 
     /**
-     * Materialize fixed and per-unit charges for a concrete unit count.
+     * Determine whether any charge line restricts applicability by year level or new-entrant status.
+     *
+     * @param  iterable<int|string, array<string, mixed>|FeePlanCharge>  $charges
+     */
+    public function hasScopedCharges(iterable $charges): bool
+    {
+        foreach ($charges as $charge) {
+            if ((bool) $this->chargeField($charge, 'new_entrants_only')) {
+                return true;
+            }
+
+            if (FeePlanCharge::normalizeYearLevels($this->chargeField($charge, 'applies_to_year_levels')) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether a charge line applies to the given curriculum year level and entrant cohort.
+     *
+     * @param  array<string, mixed>|FeePlanCharge  $charge
+     */
+    public function chargeAppliesToCohort(array|FeePlanCharge $charge, ?int $yearLevel, bool $isNewEntrant): bool
+    {
+        if ($charge instanceof FeePlanCharge) {
+            return $charge->appliesToCohort($yearLevel, $isNewEntrant);
+        }
+
+        if ((bool) ($charge['new_entrants_only'] ?? false) && ! $isNewEntrant) {
+            return false;
+        }
+
+        $allowedLevels = FeePlanCharge::normalizeYearLevels($charge['applies_to_year_levels'] ?? null);
+        if ($allowedLevels === null) {
+            return true;
+        }
+
+        return $yearLevel !== null && in_array($yearLevel, $allowedLevels, true);
+    }
+
+    /**
+     * Filter charge lines to those applicable for a specific year level and entrant cohort.
+     *
+     * @param  iterable<int|string, array<string, mixed>|FeePlanCharge>  $charges
+     * @return list<array<string, mixed>|FeePlanCharge>
+     */
+    public function filterChargesForCohort(iterable $charges, ?int $yearLevel, bool $isNewEntrant): array
+    {
+        $filtered = [];
+
+        foreach ($charges as $charge) {
+            if ($this->chargeAppliesToCohort($charge, $yearLevel, $isNewEntrant)) {
+                $filtered[] = $charge;
+            }
+        }
+
+        return $filtered;
+    }
+
+    /**
+     * Resolve a student's curriculum year level for an enrollment using YearLevelStanding::highest().
+     *
+     * Collects curriculum year levels from the current reserved proposal items (or active course
+     * enrollments when no proposal items exist) and returns the highest parsed curriculum year level.
+     */
+    public function resolveEnrollmentYearLevel(Enrollment $enrollment): ?int
+    {
+        $enrollment->loadMissing([
+            'currentProposalVersion.items.termOffering.curriculumEntry',
+            'currentProposalVersion.items.section.termOffering.curriculumEntry',
+            'courseEnrollments.termOffering.curriculumEntry',
+        ]);
+
+        $levels = [];
+        $proposalItems = $enrollment->currentProposalVersion?->items ?? collect();
+
+        foreach ($proposalItems as $item) {
+            $level = $item->termOffering?->curriculumEntry?->year_level
+                ?? $item->section?->termOffering?->curriculumEntry?->year_level;
+            if ($level !== null) {
+                $levels[] = $level;
+            }
+        }
+
+        if ($levels === []) {
+            foreach ($enrollment->courseEnrollments as $courseEnrollment) {
+                $level = $courseEnrollment->termOffering?->curriculumEntry?->year_level;
+                if ($level !== null) {
+                    $levels[] = $level;
+                }
+            }
+        }
+
+        return YearLevelStanding::highest($levels);
+    }
+
+    /**
+     * Determine whether an enrollment represents a new entrant (first-term intake) rather than a continuing student.
+     *
+     * Rule:
+     * 1. A learner who already has any other OfficiallyEnrolled case (or recorded official enrollment
+     *    timestamp) in a different term is always a continuing student (`false`), even if an application
+     *    link exists.
+     * 2. Otherwise, an enrollment linked to an AdmissionApplication (`admission_application_id !== null`)
+     *    is treated as a new entrant (`true`), covering both pre-student applicants and first-term cases
+     *    finalized via Clinic 4.
+     * 3. When no AdmissionApplication is linked, a StudentProfile whose `entry_term_id` equals the
+     *    enrollment's `term_id` is a new entrant (`true`); continuing students without an entry-term
+     *    match or with `entry_term_id === null` resolve to `false`.
+     */
+    public function isNewEntrantForEnrollment(Enrollment $enrollment): bool
+    {
+        $enrollment->loadMissing('studentProfile');
+
+        $hasPriorEnrolledTerm = Enrollment::query()
+            ->where('id', '!=', $enrollment->id)
+            ->where('term_id', '!=', $enrollment->term_id)
+            ->where(function ($query) use ($enrollment): void {
+                if ($enrollment->credential_user_id !== null) {
+                    $query->where('credential_user_id', $enrollment->credential_user_id);
+                }
+
+                if ($enrollment->student_profile_id !== null) {
+                    if ($enrollment->credential_user_id !== null) {
+                        $query->orWhere('student_profile_id', $enrollment->student_profile_id);
+                    } else {
+                        $query->where('student_profile_id', $enrollment->student_profile_id);
+                    }
+                }
+            })
+            ->where(function ($query): void {
+                $query->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
+                    ->orWhereNotNull('officially_enrolled_at');
+            })
+            ->exists();
+
+        if ($hasPriorEnrolledTerm) {
+            return false;
+        }
+
+        if ($enrollment->admission_application_id !== null) {
+            return true;
+        }
+
+        $entryTermId = $enrollment->studentProfile?->entry_term_id;
+
+        return $entryTermId !== null && (int) $entryTermId === (int) $enrollment->term_id;
+    }
+
+    /**
+     * Materialize fixed and per-unit charges for a concrete unit count, optionally scoped by cohort.
      *
      * @param  iterable<int|string, array<string, mixed>|FeePlanCharge>  $charges
      * @return list<array{id?:int|null,code:string,label:string,category?:?string,calculation_type:string,quantity:string,rate:string,amount:string,line_type:string}>
      */
-    public function materializeChargesForUnits(iterable $charges, float|int|string $units): array
-    {
+    public function materializeChargesForUnits(
+        iterable $charges,
+        float|int|string $units,
+        ?int $yearLevel = null,
+        ?bool $isNewEntrant = null,
+    ): array {
+        $scopedCharges = ($yearLevel !== null || $isNewEntrant !== null)
+            ? $this->filterChargesForCohort($charges, $yearLevel, $isNewEntrant ?? false)
+            : $charges;
+
         $unitsFloat = max(0.0, (float) $units);
         $formattedUnits = $this->formatUnitCount($unitsFloat);
         $unitNoun = $formattedUnits === '1' ? 'unit' : 'units';
         $result = [];
 
-        foreach ($charges as $charge) {
+        foreach ($scopedCharges as $charge) {
             $rawId = $this->chargeField($charge, 'id');
             $hasId = $charge instanceof FeePlanCharge || (is_array($charge) && array_key_exists('id', $charge));
             $code = trim((string) ($this->chargeField($charge, 'code') ?? ''));
@@ -134,6 +296,25 @@ class FeePlanCalculator
         }
 
         return $result;
+    }
+
+    /**
+     * Materialize applicable charges for a concrete Enrollment by resolving its year level and entrant status.
+     *
+     * @param  iterable<int|string, array<string, mixed>|FeePlanCharge>  $charges
+     * @return list<array{id?:int|null,code:string,label:string,category?:?string,calculation_type:string,quantity:string,rate:string,amount:string,line_type:string}>
+     */
+    public function materializeChargesForEnrollment(
+        iterable $charges,
+        Enrollment $enrollment,
+        float|int|string|null $units = null,
+    ): array {
+        $enrollment->loadMissing('currentProposalVersion.items');
+        $resolvedUnits = $units ?? (float) ($enrollment->currentProposalVersion?->items->sum('units_snapshot') ?? 0);
+        $yearLevel = $this->resolveEnrollmentYearLevel($enrollment);
+        $isNewEntrant = $this->isNewEntrantForEnrollment($enrollment);
+
+        return $this->materializeChargesForUnits($charges, $resolvedUnits, $yearLevel, $isNewEntrant);
     }
 
     /**
@@ -295,6 +476,14 @@ class FeePlanCalculator
      *     total_cents:int,
      *     charges:list<array<string,mixed>>,
      *     obligations:list<array<string,mixed>>,
+     *     has_new_entrant_difference:bool,
+     *     new_entrant:?array{
+     *         per_unit_cents:int,
+     *         fixed_cents:int,
+     *         total_cents:int,
+     *         charges:list<array<string,mixed>>,
+     *         obligations:list<array<string,mixed>>
+     *     },
      *     missing_curriculum:bool
      * }>
      */
@@ -319,6 +508,10 @@ class FeePlanCalculator
         foreach ($obligations as $obligation) {
             $obligationList[] = $obligation;
         }
+
+        $hasNewEntrantOnly = collect($chargeList)->contains(
+            fn (array|FeePlanCharge $charge): bool => (bool) $this->chargeField($charge, 'new_entrants_only'),
+        );
 
         $durationYears = max(1, min(8, (int) ($program->duration_years ?: 3)));
         $termStartYear = $term->academicYear instanceof AcademicYear
@@ -366,8 +559,10 @@ class FeePlanCalculator
 
             $unitsFormatted = $this->formatUnitCount($units);
             $unitsLabel = $unitsFormatted.' '.($unitsFormatted === '1' ? 'unit' : 'units');
-            $materializedCharges = $this->materializeChargesForUnits($chargeList, $units);
-            $fixedCents = $this->fixedChargesTotalCents($chargeList);
+
+            $continuingCharges = $this->filterChargesForCohort($chargeList, $yearLevel, isNewEntrant: false);
+            $materializedCharges = $this->materializeChargesForUnits($continuingCharges, $units);
+            $fixedCents = $this->fixedChargesTotalCents($continuingCharges);
             $totalCents = array_reduce(
                 $materializedCharges,
                 fn (int $carry, array $row): int => $carry + $this->money->toCents($row['amount']),
@@ -377,6 +572,35 @@ class FeePlanCalculator
             $materializedObligations = $obligationList !== []
                 ? $this->materializeObligationsForTotal($obligationList, $totalCents)
                 : [];
+
+            $newEntrantSnapshot = null;
+            $hasNewEntrantDifference = false;
+            if ($hasNewEntrantOnly) {
+                $newEntrantCohortCharges = $this->filterChargesForCohort($chargeList, $yearLevel, isNewEntrant: true);
+                $newEntrantMaterialized = $this->materializeChargesForUnits($newEntrantCohortCharges, $units);
+                $newEntrantFixedCents = $this->fixedChargesTotalCents($newEntrantCohortCharges);
+                $newEntrantTotalCents = array_reduce(
+                    $newEntrantMaterialized,
+                    fn (int $carry, array $row): int => $carry + $this->money->toCents($row['amount']),
+                    0,
+                );
+                $newEntrantPerUnitCents = max(0, $newEntrantTotalCents - $newEntrantFixedCents);
+                $newEntrantObligations = $obligationList !== []
+                    ? $this->materializeObligationsForTotal($obligationList, $newEntrantTotalCents)
+                    : [];
+
+                $hasNewEntrantDifference = $newEntrantTotalCents !== $totalCents
+                    || $newEntrantFixedCents !== $fixedCents
+                    || $newEntrantPerUnitCents !== $perUnitCents;
+
+                $newEntrantSnapshot = [
+                    'per_unit_cents' => $newEntrantPerUnitCents,
+                    'fixed_cents' => $newEntrantFixedCents,
+                    'total_cents' => $newEntrantTotalCents,
+                    'charges' => $newEntrantMaterialized,
+                    'obligations' => $newEntrantObligations,
+                ];
+            }
 
             $breakdowns[] = [
                 'year_level' => $yearLevel,
@@ -390,6 +614,8 @@ class FeePlanCalculator
                 'total_cents' => $totalCents,
                 'charges' => $materializedCharges,
                 'obligations' => $materializedObligations,
+                'has_new_entrant_difference' => $hasNewEntrantDifference,
+                'new_entrant' => $newEntrantSnapshot,
                 'missing_curriculum' => $missingCurriculum,
             ];
         }

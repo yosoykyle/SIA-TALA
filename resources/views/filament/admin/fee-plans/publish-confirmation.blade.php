@@ -24,8 +24,14 @@
                     <div>
                         <dt>
                             {{ $charge['label'] }}
-                            @if ($isPerUnit)
-                                <span class="accounting-fee-plan-meta">Per unit</span>
+                            @php
+                                $chargeMeta = collect([
+                                    $isPerUnit ? 'Per unit' : null,
+                                    $charge['scope_summary'] ?? null,
+                                ])->filter()->implode(' · ');
+                            @endphp
+                            @if ($chargeMeta !== '')
+                                <span class="accounting-fee-plan-meta">{{ $chargeMeta }}</span>
                             @endif
                         </dt>
                         <dd>{{ \App\Actions\Finance\AccountingDisplay::money($charge['amount']) }}@if ($isPerUnit) / unit @endif</dd>
@@ -58,7 +64,7 @@
                     @php
                         $mode = $payment['allocation_mode'] ?? \App\Models\FeePlanObligation::AllocationFixed;
                         $paymentAmountLabel = match ($mode) {
-                            \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($payment['percentage'] ?? 0), 2, '.', ''), '0'), '.').'% of assessed total',
+                            \App\Models\FeePlanObligation::AllocationPercentage => rtrim(rtrim(number_format((float) ($payment['percentage'] ?? 0), 2, '.', ''), '0'), '.').'% of remaining balance',
                             \App\Models\FeePlanObligation::AllocationBalance => 'Remaining balance',
                             default => \App\Actions\Finance\AccountingDisplay::money($payment['amount']),
                         };
@@ -80,16 +86,28 @@
         </div>
     </div>
 
-    @if ($hasPerUnit && $breakdowns !== [])
+    @php
+        $hasCohortDifferences = collect($breakdowns)->contains(fn (array $row): bool => (bool) ($row['has_new_entrant_difference'] ?? false))
+            || collect($breakdowns)->pluck('total_cents')->unique()->count() > 1
+            || collect($breakdowns)->pluck('fixed_cents')->unique()->count() > 1;
+    @endphp
+    @if (($hasPerUnit || $hasCohortDifferences) && $breakdowns !== [])
         <div class="accounting-fee-plan-confirmation__group">
             <div class="accounting-fee-plan-confirmation__group-head">
                 <h4>Estimated assessment by year level</h4>
-                <span class="accounting-fee-plan-meta">Based on curriculum units</span>
+                <span class="accounting-fee-plan-meta">{{ $hasPerUnit ? 'Based on curriculum units and payment schedule' : 'Based on scoped charges and payment schedule' }}</span>
             </div>
             <dl>
                 @foreach ($breakdowns as $row)
                     @php
                         $noUnits = ($row['missing_curriculum'] ?? false) || (float) ($row['units'] ?? 0) <= 0;
+                        $hasNewEntrantDiff = (bool) ($row['has_new_entrant_difference'] ?? false);
+                        $newEntrant = is_array($row['new_entrant'] ?? null) ? $row['new_entrant'] : null;
+                        $formatSchedule = static fn (array $obligations): string => collect($obligations)
+                            ->map(fn (array $obligation): string => ($obligation['label'] ?? 'Payment').': '.\App\Actions\Finance\AccountingDisplay::money($obligation['amount'] ?? '0.00'))
+                            ->implode(' · ');
+                        $continuingSchedule = $formatSchedule($row['obligations'] ?? []);
+                        $newEntrantSchedule = $newEntrant !== null ? $formatSchedule($newEntrant['obligations'] ?? []) : '';
                     @endphp
                     <div>
                         <dt>
@@ -101,8 +119,20 @@
                                     {{ $row['units_label'] }} ({{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['per_unit_cents']) }} per-unit + {{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['fixed_cents']) }} fixed)
                                 @endif
                             </span>
+                            @if ($hasNewEntrantDiff && $newEntrant !== null)
+                                <span class="accounting-fee-plan-meta">New entrant: {{ \App\Actions\Finance\AccountingDisplay::cents((int) $newEntrant['total_cents']) }}@if ($newEntrantSchedule !== '') ({{ $newEntrantSchedule }})@endif</span>
+                                <span class="accounting-fee-plan-meta">Continuing: {{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}@if ($continuingSchedule !== '') ({{ $continuingSchedule }})@endif</span>
+                            @elseif ($continuingSchedule !== '')
+                                <span class="accounting-fee-plan-meta">{{ $continuingSchedule }}</span>
+                            @endif
                         </dt>
-                        <dd>{{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}</dd>
+                        <dd>
+                            @if ($hasNewEntrantDiff && $newEntrant !== null)
+                                {{ \App\Actions\Finance\AccountingDisplay::cents((int) $newEntrant['total_cents']) }} (new) / {{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }} (cont.)
+                            @else
+                                {{ \App\Actions\Finance\AccountingDisplay::cents((int) $row['total_cents']) }}
+                            @endif
+                        </dd>
                     </div>
                 @endforeach
             </dl>

@@ -550,6 +550,10 @@
 .tala-workflow-handoff--compact strong { font-size:1rem; }
 .tala-workflow-handoff--compact li p { font-size:.875rem; line-height:1.4; }
 .tala-record-identity h2 { margin-block:.5rem .25rem; font-size:var(--tala-type-card); font-weight:var(--tala-weight-heading); line-height:1.25; overflow-wrap:anywhere; }
+.tala-record-hero .tala-record-identity-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.375rem .75rem; margin-block-end:.25rem; }
+.tala-record-hero :is(h1, h2) { margin:0 0 .25rem; font-size:var(--tala-type-card); font-weight:700; line-height:1.25; letter-spacing:-.02em; color:var(--tala-text); overflow-wrap:anywhere; }
+.tala-record-hero .tala-record-identity-heading :is(h1, h2) { margin:0; }
+.tala-record-hero .tala-record-identity-person { gap:var(--tala-card-gap) 1rem; }
 .tala-record-result { display:flex; align-items:center; justify-content:space-between; gap:1.5rem; margin-block:1.5rem; padding-block:1.75rem; border-block-start:1px solid var(--tala-edge); }
 .tala-record-result p { font-size:.875rem; font-weight:var(--tala-weight-emphasis); }
 .tala-record-result > div > strong { display:block; margin-block-start:.375rem; font-size:var(--tala-type-figure); font-weight:var(--tala-weight-heading); line-height:1.1; font-variant-numeric:tabular-nums; }
@@ -1419,14 +1423,21 @@
 .fi-body .tala-data-table-scroll > table { margin-block-start:0; }
 .fi-body .tala-data-table-scroll > .registrar-subject-table :is(th, td):first-child { padding-inline-start:1rem; }
 .fi-body .tala-data-table-scroll > .registrar-subject-table :is(th, td):last-child { padding-inline-end:1rem; }
-.tala-data-table .fi-ta-table .fi-ta-cell { padding:.75rem 1rem; }
+.tala-data-table .fi-ta-table .fi-ta-cell { padding:.6875rem .75rem; }
+.tala-data-table .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-cell):first-child { padding-inline-start:1rem; }
+.tala-data-table .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-cell):last-child { padding-inline-end:1rem; }
 .tala-data-table .fi-ta-text { padding:0; }
+.tala-data-table .fi-ta-text.fi-ta-text-has-descriptions { display:flex; flex-direction:column; align-items:flex-start; gap:.35rem; }
+.tala-data-table .fi-ta-text.fi-ta-text-has-descriptions.fi-align-end { align-items:flex-end; }
+.tala-data-table .fi-ta-text.fi-ta-text-has-descriptions.fi-align-center { align-items:center; }
+.tala-data-table .fi-ta-text .fi-badge { min-block-size:1.5rem; padding-block:.1875rem; padding-inline:.5625rem; line-height:1.25; }
+.tala-data-table .fi-ta-text.fi-wrapped :is(.fi-ta-text-item,.fi-ta-text-description) { white-space:normal; overflow-wrap:break-word; text-overflow:clip; }
 .tala-data-table .fi-ta-header-heading { color:var(--tala-text); font-size:var(--tala-type-section); font-weight:var(--tala-weight-heading); }
 .tala-data-table .fi-ta-header-cell { text-transform:none; letter-spacing:normal; }
 .tala-data-table .fi-ta-header-cell-label { color:var(--tala-muted); }
 table.tala-data-table th { text-transform:none; letter-spacing:normal; }
 table.tala-data-table tbody th { font-size:inherit; color:var(--tala-text); background:transparent; font-weight:var(--tala-weight-emphasis); }
-:is(table.tala-data-table,.tala-data-table .fi-ta-table,.tala-data-table-scroll > table) tbody tr:last-child>* { border-block-end:0; }
+:is(table.tala-data-table,.tala-data-table .fi-ta-table,.tala-data-table-scroll > table) > :is(tbody,tfoot):last-child > tr:last-child > * { border-block-end:0; }
 :is(table.tala-data-table,.tala-data-table-scroll > table,.tala-data-table .fi-ta-content-ctn:last-child > .fi-ta-table) > :is(tbody,tfoot):last-child > tr:last-child > :is(th,td):first-child { border-end-start-radius:calc(var(--tala-card-radius, 0.75rem) - 1px); }
 :is(table.tala-data-table,.tala-data-table-scroll > table,.tala-data-table .fi-ta-content-ctn:last-child > .fi-ta-table) > :is(tbody,tfoot):last-child > tr:last-child > :is(th,td):last-child { border-end-end-radius:calc(var(--tala-card-radius, 0.75rem) - 1px); }
 table.tala-data-table .tala-data-table-number { text-align:end; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -1546,7 +1557,8 @@ table.tala-data-table .tala-supporting-details__content { min-inline-size:12rem;
         color: var(--tala-text);
     }
 }
-.tala-data-table :is(.fi-ta-text-description,.fi-ta-text-item-description) { font-size:.8125rem; line-height:1.45; color:var(--tala-muted); margin-block-start:.1875rem; }
+.tala-data-table :is(.fi-ta-text-description,.fi-ta-text-item-description) { font-size:.8125rem; line-height:1.4; color:var(--tala-muted); margin-block-start:0; }
+.tala-data-table .fi-ta-text:not(.fi-ta-text-has-descriptions) > :is(.fi-ta-text-description,.fi-ta-text-item-description) { margin-block-start:.1875rem; }
 @media(max-width:39.999rem) {
     :is(table.tala-data-table,.tala-data-table .fi-ta-table) { font-size:.8125rem; }
     :is(table.tala-data-table,.tala-data-table .fi-ta-table:not(.fi-ta-table-stacked-on-mobile)) :is(th,td) { padding:.625rem .75rem; }
@@ -1589,8 +1601,9 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     padding-block:var(--tala-modal-pad);
 }
 /* One optional illustration; native Filament owns text, icons and actions. */
-.servitech-empty-state { container: servitech-empty / inline-size; inline-size: 100%; min-inline-size: 0; }
-.servitech-empty-state__layout { display: grid; align-items: center; gap: var(--tala-card-gap, 1rem); }
+.servitech-empty-state { container: servitech-empty / inline-size; display: block; inline-size: 100%; max-inline-size: none; min-inline-size: 0; }
+.servitech-empty-state__layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; gap: var(--tala-card-gap, 1rem); inline-size: 100%; min-inline-size: 0; }
+.servitech-empty-state .fi-empty-state { inline-size: 100%; max-inline-size: none; }
 .servitech-empty-state .fi-empty-state-footer { display: flex; flex-wrap: wrap; gap: .75rem; }
 .servitech-empty-state .fi-empty-state-description { color: var(--tala-muted); margin: 0; }
 .fi-empty-state-heading { color:var(--tala-brand-foreground); font-weight:var(--tala-weight-heading); }
@@ -1751,10 +1764,12 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     .fi-header:has(.fi-header-actions-ctn) { align-items:flex-start; gap:1rem 1.5rem; }
     .fi-header:has(.fi-header-actions-ctn) > div:first-child:not(.fi-header-actions-ctn) { flex:1 1 18rem; inline-size:auto; min-inline-size:0; max-inline-size:100%; }
     .fi-header .fi-header-actions-ctn { flex:0 1 auto; max-inline-size:100%; }
-    .fi-header .fi-header-actions-ctn > .fi-ac { flex-wrap:wrap; justify-content:flex-start; }
+    .fi-header .fi-header-actions-ctn > .fi-ac,
+    .fi-header-actions { flex-wrap:wrap; justify-content:flex-start; gap:.5rem .625rem; }
 }
 @media (min-width: 74rem) {
-    .fi-header .fi-header-actions-ctn > .fi-ac { justify-content:flex-end; }
+    .fi-header .fi-header-actions-ctn > .fi-ac,
+    .fi-header-actions { justify-content:flex-end; }
 }
 @container tala-scope-bar (max-width:38rem) {
     .tala-record-scope-bar__header { align-items:stretch; }
@@ -2050,11 +2065,20 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 .tala-home-alert p { margin:.25rem 0 0; font-size:.875rem; color:var(--tala-muted); }
 .tala-home-card-footer { margin-block-start:1rem; padding-block-start:.875rem; border-block-start:1px solid var(--tala-edge); display:flex; justify-content:flex-start; }
 
-/* Fee plans table: eliminate dead mid-table gap and align prices directly beneath headers. */
+/* Fee plans & Student accounts tables: fit cleanly at 1280px+ with crisp wrapping and zero horizontal action clipping. */
+.accounting-records-table .fi-ta-header-cell-sort-btn { white-space:normal; text-align:start; line-height:1.3; }
+.accounting-records-table .fi-ta-actions-cell { white-space:nowrap; }
+.accounting-records-table.student-accounts-table .accounting-col-student { max-inline-size:22rem; }
+.accounting-records-table.student-accounts-table .tala-student-label { padding-block:.125rem; }
+.accounting-records-table.student-accounts-table .tala-student-label > div { min-inline-size:0; }
+.accounting-records-table.student-accounts-table .tala-student-label :is(strong, span) { white-space:normal; overflow-wrap:break-word; }
+.accounting-records-table.student-accounts-table :is(.accounting-col-money, .accounting-col-status) :is(.fi-ta-text-item, .fi-ta-text-description) { white-space:normal; overflow-wrap:break-word; text-overflow:clip; }
 @media (min-width: 60rem) {
-    .accounting-records-table.fee-plans-table .fee-plans-col-program { inline-size:32%; }
+    .accounting-records-table.fee-plans-table .fee-plans-col-program { inline-size:32%; max-inline-size:24rem; }
+    .accounting-records-table.fee-plans-table .fee-plans-col-program :is(.fi-ta-text-item, .fi-ta-text-description) { white-space:normal; overflow-wrap:break-word; text-overflow:clip; }
     .accounting-records-table.fee-plans-table .fee-plans-col-status { inline-size:20%; max-inline-size:14rem; }
     .accounting-records-table.fee-plans-table :is(th, td).fee-plans-col-money { inline-size:16%; text-align:start; white-space:nowrap; }
+    .accounting-records-table.fee-plans-table td.fee-plans-col-money .fi-ta-text-description { white-space:normal; overflow-wrap:break-word; text-overflow:clip; line-height:1.4; }
     .accounting-records-table.fee-plans-table th.fee-plans-col-money > *,
     .accounting-records-table.fee-plans-table td.fee-plans-col-money .fi-ta-text { justify-content:flex-start; text-align:start; }
     .accounting-records-table.fee-plans-table .fi-ta-actions-cell { inline-size:16%; text-align:end; white-space:nowrap; }
@@ -2152,27 +2176,92 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
         padding: var(--tala-card-pad-compact);
     }
 
-    /* Prevent modal sections and repeaters from clipping open dropdown or date/time panels behind sticky bars. */
-    .fi-body .fi-modal-window :is(.fi-section, .fi-section-content-ctn, .fi-fo-repeater, .fi-fo-repeater-item, .fi-fo-repeater-item-content) {
-        overflow: visible;
-    }
-
-    /* System-wide modal dropdown escape: prevent short modal bodies from clipping open Select/DatePicker panels. */
-    .fi-body .fi-modal-window:has(.fi-select-input .fi-dropdown-panel:not([style*="display: none"]), .fi-select-input [role="listbox"]:not([hidden]), .fi-fo-date-time-picker-panel:not([style*="display: none"])),
-    .fi-body .fi-modal-window:has(.fi-select-input .fi-dropdown-panel:not([style*="display: none"]), .fi-select-input [role="listbox"]:not([hidden]), .fi-fo-date-time-picker-panel:not([style*="display: none"])) > .fi-modal-content {
-        overflow: visible !important;
-    }
-
-    .fi-body .fi-modal-window :is(.fi-select-input .fi-dropdown-panel, .fi-select-input [role="listbox"], .fi-fo-date-time-picker-panel) {
-        z-index: 50;
-    }
-
     .fi-body select.fi-select-input {
         -webkit-appearance: none;
         appearance: none;
     }
     .fi-body select.fi-select-input::picker-icon {
         display: none;
+    }
+}
+
+/* Prevent modal sections and repeaters from clipping open dropdown or date/time panels behind sticky bars. */
+.fi-body .fi-modal-window :is(.fi-section, .fi-section-content-ctn, .fi-fo-repeater, .fi-fo-repeater-item, .fi-fo-repeater-item-content) {
+    overflow: visible;
+}
+
+/* Keep tall modals reliably scrollable via .fi-modal-content (overflow-y: auto; overscroll-behavior: contain)
+   and give short single-field modals vertical clearance only while a Select or DateTimePicker panel is open. */
+.fi-body .fi-modal:not(.fi-modal-slide-over, .fi-width-screen) > .fi-modal-window-ctn > .fi-modal-window:not(.tala-mfa-modal):not(:has(.fi-sc-wizard)) > .fi-modal-content:has(.fi-select-input .fi-dropdown-panel:not([style*="display: none"]), .fi-fo-date-time-picker-panel:not([x-cloak]):not([style*="display: none"])) {
+    min-block-size: min(22rem, calc(100dvh - 10rem));
+}
+
+.fi-body .fi-modal-window :is(.fi-select-input .fi-dropdown-panel, .fi-select-input [role="listbox"], .fi-fo-date-time-picker-panel) {
+    z-index: 50;
+}
+
+/* Refined vector icon badges for payment channels (neutral Zinc / Servitech Green / Warm Gold tokens; light + dark safe). */
+.fi-body .tala-payment-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    inline-size: 2.375rem;
+    block-size: 2.375rem;
+    padding: 0.4375rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-control-radius, 0.5rem);
+    background-color: var(--tala-surface-raised);
+    color: var(--tala-text);
+    box-shadow: var(--tala-material-detail);
+}
+
+.fi-body .tala-payment-mark--ewallet,
+.fi-body .tala-payment-mark--cash {
+    border-color: var(--tala-selected-edge);
+    background-color: color-mix(in srgb, var(--tala-brand-tint) 68%, var(--tala-surface-raised));
+    color: var(--tala-brand-foreground);
+}
+
+.fi-body .tala-payment-mark--bank {
+    border-color: color-mix(in srgb, var(--tala-focus, #a16207) 28%, var(--tala-edge-strong));
+    background-color: color-mix(in srgb, var(--tala-focus, #a16207) 8%, var(--tala-surface-raised));
+    color: var(--tala-text);
+}
+
+.dark .fi-body .tala-payment-mark--bank,
+:is(:root.dark, :root[data-tala-appearance='dark']) .fi-body .tala-payment-mark--bank {
+    border-color: color-mix(in srgb, var(--tala-focus, #eab308) 32%, var(--tala-edge-strong));
+    background-color: color-mix(in srgb, var(--tala-focus, #eab308) 12%, var(--tala-surface-raised));
+    color: var(--tala-text);
+}
+
+.fi-body .tala-payment-mark--sm {
+    inline-size: 1.875rem;
+    block-size: 1.875rem;
+    padding: 0.3125rem;
+    border-radius: var(--tala-compact-radius, 0.375rem);
+}
+
+.fi-body .tala-payment-mark > svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+}
+
+.fi-body .tala-payment-method-option {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5625rem;
+    min-inline-size: 0;
+}
+
+@media (forced-colors: active) {
+    .fi-body .tala-payment-mark {
+        border-color: CanvasText;
+        background-color: Canvas;
+        color: CanvasText;
+        box-shadow: none;
     }
 }
 
@@ -2690,6 +2779,107 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     background: var(--tala-brand-tint);
     color: var(--tala-on-brand-tint);
     box-shadow: inset 0 0 0 1px var(--tala-selected-edge), var(--tala-material-raised);
+}
+
+/* Livewire v4 native [data-loading] origin feedback and target pending state */
+.tala-kpi-tile--interactive[data-loading] {
+    position: relative;
+    overflow: hidden;
+    cursor: progress;
+    pointer-events: none;
+    border-color: color-mix(in srgb, var(--tala-brand-foreground, var(--tala-brand)) 60%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-brand-tint) 68%, var(--tala-surface));
+    color: var(--tala-on-brand-tint);
+    box-shadow: inset 0 0 0 1px var(--tala-selected-edge), var(--tala-material-detail);
+}
+
+.tala-kpi-tile--interactive[data-loading]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 2px;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--tala-brand-foreground, var(--tala-brand)) 88%, transparent) 50%,
+        transparent 100%
+    );
+}
+
+.tala-student-type-tab[data-loading],
+.tala-student-type-tab[data-loading]:disabled {
+    position: relative;
+    overflow: hidden;
+    cursor: progress;
+    pointer-events: none;
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--tala-brand-foreground, var(--tala-brand)) 65%, var(--tala-edge-strong));
+    background: color-mix(in srgb, var(--tala-brand-tint) 72%, var(--tala-surface));
+    color: var(--tala-on-brand-tint);
+    box-shadow: inset 0 0 0 1px var(--tala-selected-edge), var(--tala-material-detail);
+}
+
+.tala-student-type-tab.is-selected[data-loading],
+.tala-student-type-tab.is-selected[data-loading]:disabled {
+    border-color: var(--tala-brand-strong);
+    background: linear-gradient(var(--tala-brand), var(--tala-brand-strong));
+    color: var(--tala-on-brand);
+}
+
+.tala-student-type-tab[data-loading]::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 2px;
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--tala-brand-foreground, var(--tala-brand)) 90%, transparent) 50%,
+        transparent 100%
+    );
+}
+
+.tala-student-type-tab.is-selected[data-loading]::after {
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        rgb(255 255 255 / 78%) 50%,
+        transparent 100%
+    );
+}
+
+.tala-live-pending {
+    opacity: 0.62;
+    transition: opacity 160ms ease;
+    pointer-events: none;
+}
+
+@keyframes tala-live-shimmer {
+    0% { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .tala-kpi-tile--interactive[data-loading]::after,
+    .tala-student-type-tab[data-loading]::after {
+        animation: tala-live-shimmer 1.15s ease-in-out infinite;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .tala-live-pending {
+        transition: none;
+    }
+}
+
+@media (forced-colors: active) {
+    .tala-kpi-tile--interactive[data-loading],
+    .tala-student-type-tab[data-loading] {
+        outline: 2px dashed Highlight;
+        outline-offset: -2px;
+    }
 }
 
 .tala-kpi-tile__top {

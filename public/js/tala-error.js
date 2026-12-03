@@ -87,6 +87,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const labelText = reduced
                 ? 'Background motion paused (reduced motion)'
                 : (userPaused ? 'Resume background motion' : 'Pause background motion');
+            toggleButton.setAttribute('aria-label', labelText);
+            toggleButton.setAttribute('title', labelText);
             if (toggleLabel) {
                 toggleLabel.textContent = labelText;
             } else {

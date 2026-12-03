@@ -63,7 +63,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: var(--tala-section-gap, 1rem);
     min-inline-size: 0;
-    align-items: stretch;
+    align-items: start;
 }
 
 .student-overview-card {
@@ -192,7 +192,7 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: var(--tala-section-gap, 1rem);
-    align-items: stretch;
+    align-items: start;
     min-inline-size: 0;
 }
 
@@ -208,7 +208,7 @@
 
 .student-overview-facts-strip {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
     gap: 0.625rem 1rem;
     margin: 0.25rem 0 0;
     padding: 0.75rem 0.875rem;

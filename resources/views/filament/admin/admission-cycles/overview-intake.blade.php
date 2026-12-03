@@ -10,7 +10,7 @@
             @if ($academicYear)
                 <dd>
                     @if ($academicYearUrl)
-                        <a href="{{ $academicYearUrl }}" class="fi-link">{{ $academicYear }}</a>
+                        <a {{ \Filament\Support\generate_href_html($academicYearUrl) }} class="fi-link">{{ $academicYear }}</a>
                     @else
                         {{ $academicYear }}
                     @endif

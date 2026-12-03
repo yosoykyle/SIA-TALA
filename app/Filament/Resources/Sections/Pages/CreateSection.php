@@ -11,6 +11,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Enums\Alignment;
+use Filament\Support\Facades\FilamentView;
 use Illuminate\Validation\ValidationException;
 
 class CreateSection extends CreateRecord
@@ -25,7 +26,8 @@ class CreateSection extends CreateRecord
     {
         parent::mount();
         if ($this->termId !== null) {
-            $this->redirect(TermClasses::getUrl(['termId' => $this->termId, 'action' => 'addClass']));
+            $url = TermClasses::getUrl(['termId' => $this->termId, 'action' => 'addClass']);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

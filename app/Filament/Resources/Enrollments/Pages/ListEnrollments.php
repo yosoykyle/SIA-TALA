@@ -39,6 +39,7 @@ use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -53,6 +54,7 @@ use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
@@ -128,7 +130,7 @@ class ListEnrollments extends ListRecords
             $viewParam = request()->query('view');
             $view = is_string($viewParam) && $viewParam !== '' && $viewParam !== 'work' ? $viewParam : null;
 
-            $this->redirect(EnrollmentResource::getUrl('view', array_filter([
+            $url = EnrollmentResource::getUrl('view', array_filter([
                 'record' => $accountId,
                 'from_tab' => $tab,
                 'from_term' => $termId,
@@ -136,7 +138,8 @@ class ListEnrollments extends ListRecords
                 'from_search' => $search !== '' ? $search : null,
                 'proof' => $proofId,
                 'view' => $view,
-            ], fn (mixed $value): bool => $value !== null && $value !== '')));
+            ], fn (mixed $value): bool => $value !== null && $value !== ''));
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
             return;
         }
@@ -506,6 +509,9 @@ class ListEnrollments extends ListRecords
 
     /** @var array<int, int> */
     private array $memoPendingLifecycleCounts = [];
+
+    /** @var array<int, string> */
+    private array $memoTermLabels = [];
 
     /** @var array<string, mixed>|null */
     private ?array $memoContinuationSummary = null;
@@ -1073,7 +1079,7 @@ class ListEnrollments extends ListRecords
     }
 
     /**
-     * @return list<Action>
+     * @return list<Action|ActionGroup>
      */
     protected function getHeaderActions(): array
     {
@@ -1083,46 +1089,60 @@ class ListEnrollments extends ListRecords
         }
         if ($this->isAccounting()) {
             return [
-                Action::make('accountingAllTerms')
-                    ->label('All terms')
-                    ->color('gray')
-                    ->authorize(fn (): bool => $this->isAccounting())
-                    ->visible(fn (): bool => $this->activeTab === 'accounts'
-                        && filled(data_get($this->tableFilters, 'term.value')))
-                    ->action(fn () => $this->showAllAccountingTerms()),
-                Action::make('accountingChangeTerm')
-                    ->label('Change term')
-                    ->icon(Heroicon::OutlinedCalendarDays)
-                    ->color('gray')
-                    ->authorize(fn (): bool => $this->isAccounting())
-                    ->visible(fn (): bool => $this->activeTab === 'accounts'
-                        && $this->totalTermsCount() > 1)
-                    ->modalHeading('Switch term')
-                    ->modalDescription('Choose a term to filter student accounts, or show all terms.')
-                    ->modalWidth(Width::Medium)
-                    ->modalSubmitActionLabel('Apply term')
-                    ->fillForm(fn (): array => [
-                        'term_id' => filled(data_get($this->tableFilters, 'term.value'))
-                            ? (int) data_get($this->tableFilters, 'term.value')
-                            : null,
-                    ])
-                    ->schema([
-                        Select::make('term_id')
-                            ->label('Term')
-                            ->placeholder('All terms')
-                            ->searchable()
-                            ->options(fn (): array => StudentAccountsTable::termFilterOptions()),
-                    ])
-                    ->action(function (array $data): void {
-                        $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
-                        if ($termId === null) {
-                            $this->showAllAccountingTerms();
+                ActionGroup::make([
+                    Action::make('accountingChangeTerm')
+                        ->label('Change term')
+                        ->icon(Heroicon::OutlinedCalendarDays)
+                        ->authorize(fn (): bool => $this->isAccounting())
+                        ->visible(fn (): bool => $this->activeTab === 'accounts'
+                            && $this->totalTermsCount() > 1)
+                        ->modalHeading('Switch term')
+                        ->modalDescription('Choose a term to filter student accounts, or show all terms.')
+                        ->modalWidth(Width::Medium)
+                        ->modalSubmitActionLabel('Apply term')
+                        ->fillForm(fn (): array => [
+                            'term_id' => filled(data_get($this->tableFilters, 'term.value'))
+                                ? (int) data_get($this->tableFilters, 'term.value')
+                                : null,
+                        ])
+                        ->schema([
+                            Select::make('term_id')
+                                ->label('Term')
+                                ->placeholder('All terms')
+                                ->searchable()
+                                ->options(fn (): array => StudentAccountsTable::termFilterOptions()),
+                        ])
+                        ->action(function (array $data): void {
+                            $termId = filled($data['term_id'] ?? null) ? (int) $data['term_id'] : null;
+                            if ($termId === null) {
+                                $this->showAllAccountingTerms();
 
-                            return;
+                                return;
+                            }
+
+                            $this->selectAccountingTerm($termId);
+                        }),
+                    Action::make('accountingAllTerms')
+                        ->label('All terms')
+                        ->icon(Heroicon::OutlinedQueueList)
+                        ->authorize(fn (): bool => $this->isAccounting())
+                        ->visible(fn (): bool => $this->activeTab === 'accounts'
+                            && filled(data_get($this->tableFilters, 'term.value')))
+                        ->action(fn () => $this->showAllAccountingTerms()),
+                ])
+                    ->label(function (): string {
+                        $termId = (int) data_get($this->tableFilters, 'term.value') ?: null;
+                        if ($termId === null) {
+                            return 'All terms';
                         }
 
-                        $this->selectAccountingTerm($termId);
-                    }),
+                        return $this->memoTermLabels[$termId] ??= (string) (Term::query()->whereKey($termId)->value('label') ?? 'Selected term');
+                    })
+                    ->icon(Heroicon::OutlinedCalendarDays)
+                    ->color('gray')
+                    ->button()
+                    ->visible(fn (): bool => $this->activeTab === 'accounts'
+                        && ($this->totalTermsCount() > 1 || filled(data_get($this->tableFilters, 'term.value')))),
             ];
         }
 
@@ -1303,7 +1323,7 @@ class ListEnrollments extends ListRecords
                             ->success()
                             ->send();
 
-                        $this->redirect(EnrollmentResource::getUrl('view', ['record' => $result['enrollment']]));
+                        $this->redirectToEnrollment($result['enrollment']);
 
                         return;
                     }
@@ -1407,7 +1427,7 @@ class ListEnrollments extends ListRecords
                         ->success()
                         ->send();
 
-                    $this->redirect(EnrollmentResource::getUrl('view', ['record' => $enrollment]));
+                    $this->redirectToEnrollment($enrollment);
                 } catch (Throwable $exception) {
                     SafeUserNotification::sendError(
                         'Enrollment not started',
@@ -1535,7 +1555,7 @@ class ListEnrollments extends ListRecords
                         ->info()
                         ->send();
 
-                    $this->redirect(EnrollmentResource::getUrl('view', ['record' => $existingCase]));
+                    $this->redirectToEnrollment($existingCase);
 
                     return;
                 }
@@ -1555,7 +1575,7 @@ class ListEnrollments extends ListRecords
                         ->success()
                         ->send();
 
-                    $this->redirect(EnrollmentResource::getUrl('view', ['record' => $enrollment]));
+                    $this->redirectToEnrollment($enrollment);
                 } catch (CalendarGateViolation $exception) {
                     Notification::make()
                         ->title('Registration not started')
@@ -1660,5 +1680,11 @@ class ListEnrollments extends ListRecords
             ->filter(fn (AdmissionApplication $application): bool => $query->forApplication($application)['ready']
                 && $deadlines->for($application)['status'] === null)
             ->values();
+    }
+
+    private function redirectToEnrollment(Enrollment $enrollment): void
+    {
+        $url = EnrollmentResource::getUrl('view', ['record' => $enrollment]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 }

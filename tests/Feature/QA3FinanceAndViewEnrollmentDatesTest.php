@@ -268,11 +268,11 @@ final class QA3FinanceAndViewEnrollmentDatesTest extends TestCase
 
         [$enrollment, $proposal] = $this->unassessedAdvisedEnrollment($registrar);
 
-        // UI checks: external labels + auto-attribution strip rendered, chronological same-day violation (17:00 before 12:00) and future authority_date rejected.
+        // UI checks: auto-attribution strip rendered without manual approval date picker, chronological same-day violation (17:00 before 12:00) rejected.
         $component = Livewire::actingAs($accounting)
             ->test(ViewEnrollment::class, ['record' => $enrollment->id])
             ->mountAction('recordIndividualAssessment')
-            ->assertMountedActionModalSee('External approval date')
+            ->assertMountedActionModalDontSee('External approval date')
             ->assertMountedActionModalSee('Recorded automatically by')
             ->assertMountedActionModalSee($accounting->name);
 
@@ -282,13 +282,12 @@ final class QA3FinanceAndViewEnrollmentDatesTest extends TestCase
 
         $component->setActionData([
             'authority_reference' => 'MEMO-ORDER-FAIL',
-            'authority_date' => $futureDate,
             'charges' => [$chargeKey => ['label' => 'Advised tuition', 'amount' => '3000.00']],
             'enrollment_payment' => ['amount' => '1500.00', 'due_at' => $sameFutureDay.' 17:00'],
             'later_payments' => [
                 ['amount' => '1500.00', 'due_at' => $sameFutureDay.' 12:00'], // 5h earlier on same day!
             ],
-        ])->callMountedAction()->assertHasActionErrors(['authority_date', 'later_payments.0.due_at']);
+        ])->callMountedAction()->assertHasActionErrors(['later_payments.0.due_at']);
 
         // Server-side RecordAuthorizedIndividualAssessment rejects future authority_date & out-of-order installments.
         try {

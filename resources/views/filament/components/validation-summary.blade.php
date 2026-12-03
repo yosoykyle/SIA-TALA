@@ -256,6 +256,18 @@
 
                 const orphanItems = resolvedItems.filter((item) => item.isOrphan);
                 const linkedItems = resolvedItems.filter((item) => ! item.isOrphan);
+                const isModalScope = Boolean(scope.closest('.fi-modal'));
+                const isCompactAuthForm = ! isModalScope && Boolean(scope.closest('.tala-auth-main') || root?.closest('.tala-auth-main'));
+                const allErrorsMapToVisibleFields = orphanItems.length === 0
+                    && linkedItems.length > 0
+                    && linkedItems.every((item) => isElementVisible(item.wrapper));
+
+                if (isCompactAuthForm && allErrorsMapToVisibleFields) {
+                    expandAndFocusWrapper(linkedItems[0].wrapper);
+
+                    return;
+                }
+
                 const orderedItems = [...orphanItems, ...linkedItems];
                 const totalCount = orderedItems.length;
 

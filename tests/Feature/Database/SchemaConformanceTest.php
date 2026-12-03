@@ -49,6 +49,7 @@ final class SchemaConformanceTest extends TestCase
         'system_settings', 'term_accounts', 'term_calendar_packages', 'term_calendar_windows', 'term_cohorts',
         'term_dated_exceptions', 'term_offerings', 'term_teaching_grid_rows', 'terms', 'transcript_issuance_events', 'transcript_requests', 'transcript_snapshots',
         'timetable_revisions',
+        'user_role_suspensions',
     ];
 
     protected function setUp(): void
@@ -69,9 +70,9 @@ final class SchemaConformanceTest extends TestCase
         $expected = [...self::APPLICATION_TABLES, ...self::PLATFORM_TABLES];
         sort($expected);
 
-        $this->assertCount(132, self::APPLICATION_TABLES);
+        $this->assertCount(133, self::APPLICATION_TABLES);
         $this->assertCount(17, self::PLATFORM_TABLES);
-        $this->assertCount(149, $actual);
+        $this->assertCount(150, $actual);
         $this->assertSame($expected, $actual);
     }
 

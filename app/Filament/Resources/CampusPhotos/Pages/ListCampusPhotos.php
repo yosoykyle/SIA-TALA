@@ -20,6 +20,21 @@ class ListCampusPhotos extends ListRecords
     #[Url(as: 'show', history: true)]
     public string $visibility = 'all';
 
+    public function setVisibility(string $visibility): void
+    {
+        $this->visibility = $visibility;
+        $this->updatedVisibility();
+    }
+
+    public function updatedVisibility(): void
+    {
+        $this->visibility = in_array($this->visibility, ['shown', 'hidden'], true)
+            ? $this->visibility
+            : 'all';
+        $this->resetPage();
+        $this->flushCachedTableRecords();
+    }
+
     /** Whether the list is limited to shown or hidden photos; null lists every photo. */
     public function visibilityFilter(): ?bool
     {
@@ -62,6 +77,7 @@ class ListCampusPhotos extends ListRecords
                     'meta' => 'Shown and hidden',
                     'icon' => 'heroicon-o-rectangle-stack',
                     'href' => CampusPhotoResource::getUrl('index'),
+                    'action' => "setVisibility('all')",
                     'active' => $filter === null,
                     'tone' => 'default',
                 ],
@@ -71,6 +87,7 @@ class ListCampusPhotos extends ListRecords
                     'meta' => $shown > 0 ? 'On the landing page and sign-in' : 'Default school photos are showing',
                     'icon' => 'heroicon-o-eye',
                     'href' => CampusPhotoResource::getUrl('index', ['show' => 'shown']),
+                    'action' => "setVisibility('shown')",
                     'active' => $filter === true,
                     'tone' => $shown > 0 ? 'success' : 'warning',
                 ],
@@ -80,6 +97,7 @@ class ListCampusPhotos extends ListRecords
                     'meta' => 'Saved but not public',
                     'icon' => 'heroicon-o-eye-slash',
                     'href' => CampusPhotoResource::getUrl('index', ['show' => 'hidden']),
+                    'action' => "setVisibility('hidden')",
                     'active' => $filter === false,
                     'tone' => 'default',
                 ],

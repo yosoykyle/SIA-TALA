@@ -16,5 +16,29 @@
                 @endforeach
             </dl>
         @endif
+        @if (! empty($subjects ?? []))
+            <div class="tala-data-table-scroll">
+                <table class="tala-data-table accounting-correction-subjects" aria-label="Selected subjects">
+                    <thead>
+                        <tr>
+                            <th scope="col">Code</th>
+                            <th scope="col">Subject</th>
+                            <th scope="col">Section</th>
+                            <th scope="col" class="tala-data-table-number">Units</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($subjects as $subject)
+                            <tr>
+                                <th scope="row">{{ $subject['code'] }}</th>
+                                <td>{{ $subject['title'] }}</td>
+                                <td>{{ $subject['section'] !== '' ? $subject['section'] : 'Not assigned' }}</td>
+                                <td class="tala-data-table-number">{{ \App\Filament\Resources\FeePlans\Schemas\FeePlanForm::formatUnitCount((float) $subject['units']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+        @endif
     @endif
 </div>

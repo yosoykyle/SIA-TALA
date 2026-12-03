@@ -344,11 +344,29 @@ class AccountingDisplay
     public static function learnerInitials(?Enrollment $case): ?string
     {
         $student = $case?->studentProfile;
+        if ($student !== null) {
+            $initials = mb_substr((string) $student->first_name, 0, 1).mb_substr((string) $student->last_name, 0, 1);
 
-        if ($student === null) {
+            return $initials !== '' ? mb_strtoupper($initials) : null;
+        }
+
+        $application = $case?->admissionApplication;
+        if ($application !== null) {
+            $initials = mb_substr((string) $application->first_name, 0, 1).mb_substr((string) $application->last_name, 0, 1);
+
+            return $initials !== '' ? mb_strtoupper($initials) : null;
+        }
+
+        $name = self::learnerName($case, '');
+        if ($name === '') {
             return null;
         }
 
-        return mb_substr($student->first_name, 0, 1).mb_substr($student->last_name, 0, 1);
+        $parts = preg_split('/\s+/', trim($name)) ?: [];
+        $first = $parts[0] ?? '';
+        $last = count($parts) > 1 ? ($parts[count($parts) - 1] ?? '') : '';
+        $initials = mb_substr($first, 0, 1).($last !== '' ? mb_substr($last, 0, 1) : mb_substr($first, 1, 1));
+
+        return $initials !== '' ? mb_strtoupper($initials) : null;
     }
 }

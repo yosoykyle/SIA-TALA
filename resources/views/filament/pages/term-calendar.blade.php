@@ -286,7 +286,7 @@
                                 <li class="tala-calendar-admissions__item">
                                     <div class="min-w-0">
                                         @if (! $readOnly)
-                                            <a href="{{ $cycle['url'] }}" class="tala-calendar-admissions__title fi-link">{{ $cycle['label'] }}</a>
+                                            <a {{ \Filament\Support\generate_href_html($cycle['url']) }} class="tala-calendar-admissions__title fi-link">{{ $cycle['label'] }}</a>
                                         @else
                                             <span class="tala-calendar-admissions__title">{{ $cycle['label'] }}</span>
                                         @endif

@@ -14,6 +14,7 @@ use Filament\Forms\Components\Select;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Support\Facades\FilamentView;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
 
@@ -119,7 +120,8 @@ class ListAdmissionApplications extends ListRecords
                         }
 
                         if ($application->application_state !== AdmissionApplication::StateDraft) {
-                            $this->redirect(AdmissionApplicationResource::getUrl('view', ['record' => $application]));
+                            $url = AdmissionApplicationResource::getUrl('view', ['record' => $application]);
+                            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
                             return;
                         }
@@ -128,7 +130,8 @@ class ListAdmissionApplications extends ListRecords
                             throw ValidationException::withMessages(['applicant_id' => 'This draft is no longer available for assistance. Search again for an eligible account.']);
                         }
 
-                        $this->redirect(AssistedAdmissionApplication::getUrl(['applicant' => $application->user_id, 'application' => $application->id]));
+                        $url = AssistedAdmissionApplication::getUrl(['applicant' => $application->user_id, 'application' => $application->id]);
+                        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
                         return;
                     }
@@ -137,7 +140,8 @@ class ListAdmissionApplications extends ListRecords
                         throw ValidationException::withMessages(['applicant_id' => 'This Applicant is no longer available for assisted draft preparation. Search again for an eligible account.']);
                     }
 
-                    $this->redirect(AssistedAdmissionApplication::getUrl(['applicant' => (int) $data['applicant_id']]));
+                    $url = AssistedAdmissionApplication::getUrl(['applicant' => (int) $data['applicant_id']]);
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 }),
         ];
     }

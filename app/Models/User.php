@@ -33,6 +33,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         HasRoles::hasRole as protected hasAssignedRoleFromTrait;
     }
 
+    /** @var ?list<string> */
+    private ?array $suspendedRolesMemo = null;
+
     public const StatusActive = 'active';
 
     public const StatusInactive = 'inactive';
@@ -80,9 +83,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         }
 
         return match ($panel->getId()) {
-            'admin' => in_array($selected, self::staffRoleNames(), true),
-            'student' => $selected === 'student',
-            'applicant' => $selected === 'applicant',
+            'admin' => $selected !== null && array_key_exists($selected, $available) && in_array($selected, self::staffRoleNames(), true),
+            'student' => $selected === 'student' && array_key_exists('student', $available),
+            'applicant' => $selected === 'applicant' && array_key_exists('applicant', $available),
             default => false,
         };
     }
@@ -97,7 +100,9 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
 
     public function canAuthenticate(): bool
     {
-        if (! $this->hasAnyAssignedRole(['applicant', 'student', ...self::staffRoleNames()])) {
+        $eligibleRoles = ['applicant', 'student', ...self::staffRoleNames()];
+
+        if (array_intersect($this->activeAssignedRoleNames(), $eligibleRoles) === []) {
             return false;
         }
 
@@ -203,6 +208,67 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasMany(PendingEmailChange::class);
     }
 
+    /** @return HasMany<UserRoleSuspension, $this> */
+    public function roleSuspensions(): HasMany
+    {
+        return $this->hasMany(UserRoleSuspension::class);
+    }
+
+    /** @return HasMany<UserRoleSuspension, $this> */
+    public function activeRoleSuspensions(): HasMany
+    {
+        return $this->hasMany(UserRoleSuspension::class)->whereNull('restored_at');
+    }
+
+    public function clearSuspendedRolesMemo(): void
+    {
+        $this->suspendedRolesMemo = null;
+        $this->unsetRelation('activeRoleSuspensions');
+        $this->unsetRelation('roleSuspensions');
+    }
+
+    public function refresh(): static
+    {
+        $this->suspendedRolesMemo = null;
+
+        return parent::refresh();
+    }
+
+    /** @return list<string> */
+    public function suspendedRoleNames(): array
+    {
+        if ($this->suspendedRolesMemo !== null) {
+            return $this->suspendedRolesMemo;
+        }
+
+        $source = $this->relationLoaded('activeRoleSuspensions')
+            ? $this->activeRoleSuspensions->pluck('role_name')
+            : $this->activeRoleSuspensions()->pluck('role_name');
+
+        return $this->suspendedRolesMemo = $source
+            ->filter(static fn (mixed $role): bool => is_string($role) && $role !== '')
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    public function isRoleSuspended(string $role): bool
+    {
+        return in_array($role, $this->suspendedRoleNames(), true);
+    }
+
+    /** @return list<string> */
+    public function activeAssignedRoleNames(): array
+    {
+        $suspended = $this->suspendedRoleNames();
+
+        return $this->roles
+            ->pluck('name')
+            ->filter(static fn (mixed $role): bool => is_string($role) && $role !== '' && ! in_array($role, $suspended, true))
+            ->values()
+            ->all();
+    }
+
     /**
      * The attributes that are mass assignable.
      *
@@ -286,6 +352,10 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             return false;
         }
 
+        if (! $this->hasActiveRoleInput($roles)) {
+            return false;
+        }
+
         if (auth()->id() !== $this->getKey()) {
             return true;
         }
@@ -296,7 +366,40 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
             return true;
         }
 
+        if ($this->isRoleSuspended($selected)) {
+            return false;
+        }
+
         return $this->roleInputContains($roles, $selected);
+    }
+
+    private function hasActiveRoleInput(mixed $roles): bool
+    {
+        if ($roles instanceof \BackedEnum) {
+            return ! $this->isRoleSuspended((string) $roles->value);
+        }
+
+        if ($roles instanceof Role) {
+            return ! $this->isRoleSuspended($roles->name);
+        }
+
+        if ($roles instanceof Collection || is_array($roles)) {
+            return collect($roles)->contains(fn (mixed $role): bool => $this->hasAssignedRole($role) && $this->hasActiveRoleInput($role));
+        }
+
+        if (is_string($roles)) {
+            return collect(explode('|', $roles))->contains(
+                fn (string $role): bool => $this->hasAssignedRole($role) && ! $this->isRoleSuspended($role),
+            );
+        }
+
+        if (is_int($roles)) {
+            $role = $this->roles->firstWhere('id', $roles);
+
+            return $role instanceof Role && ! $this->isRoleSuspended($role->name);
+        }
+
+        return false;
     }
 
     private function roleInputContains(mixed $roles, string $selected): bool

@@ -338,8 +338,7 @@ class TransfereeCreditingTest extends TestCase
             ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
             ->mountAction('recordAcademicEvaluation')
             ->assertMountedActionModalSee('External approval date')
-            ->assertMountedActionModalSee('Recorded automatically by')
-            ->assertMountedActionModalSee($registrar->name);
+            ->assertMountedActionModalDontSee('Recorded automatically by');
 
         $rows = [
             'e'.$credited->id => ['status' => 'credited', 'tor_grade' => '1.75', 'source_course_code' => 'CS 101', 'source_course_title' => 'Intro CS', 'source_units' => '3'],

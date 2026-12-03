@@ -23,6 +23,7 @@ use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
@@ -78,7 +79,8 @@ class GradesAndCompletion extends Page implements HasTable
     public function mount(): void
     {
         if ($this->viewTab === 'history') {
-            $this->redirect(self::getUrl(['viewTab' => 'grade-review', ...self::classQueueParameters(request()->query())]));
+            $url = self::getUrl(['viewTab' => 'grade-review', ...self::classQueueParameters(request()->query())]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
             return;
         }
@@ -86,7 +88,8 @@ class GradesAndCompletion extends Page implements HasTable
         $this->viewTab = in_array($this->viewTab, self::Tabs, true) ? $this->viewTab : 'overview';
 
         if (in_array($this->viewTab, ['lifecycle', 'completion-tor'], true)) {
-            $this->redirect($this->activeWorkArea()['url']);
+            $url = $this->activeWorkArea()['url'];
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

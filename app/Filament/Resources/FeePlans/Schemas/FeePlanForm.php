@@ -15,6 +15,7 @@ use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -76,7 +77,62 @@ class FeePlanForm
                                 ? 'Synced from the per-unit tuition rate above. Clear that rate to edit this row directly.'
                                 : null,
                         ),
+                        Select::make('applies_to_year_levels')
+                            ->label('Applies to year levels')
+                            ->multiple()
+                            ->placeholder('All year levels')
+                            ->options(fn (Get $get): array => self::yearLevelOptions($resolveProgramId($get)))
+                            ->native(false)
+                            ->dehydrateStateUsing(fn (mixed $state): ?array => FeePlanCharge::normalizeYearLevels($state))
+                            ->columnSpan(['default' => 1, '@sm' => 2])
+                            ->live(),
+                        Checkbox::make('new_entrants_only')
+                            ->label('New entrants / 1st-term intake only')
+                            ->default(false)
+                            ->inline(false)
+                            ->live(),
                     ])
+                        ->afterStateHydrated(function (Repeater $component, ?array $state): void {
+                            if (! is_array($state) || $state === []) {
+                                return;
+                            }
+
+                            $livewire = $component->getLivewire();
+                            $record = method_exists($livewire, 'getRecord') ? $livewire->getRecord() : null;
+                            if (! $record instanceof FeePlan) {
+                                return;
+                            }
+
+                            $record->loadMissing('charges');
+                            $chargesByCode = $record->charges->keyBy('code');
+                            $updated = [];
+                            $changed = false;
+
+                            foreach ($state as $key => $row) {
+                                if (! is_array($row)) {
+                                    $updated[$key] = $row;
+
+                                    continue;
+                                }
+
+                                $hasScopeKeys = array_key_exists('applies_to_year_levels', $row)
+                                    && array_key_exists('new_entrants_only', $row);
+                                if (! $hasScopeKeys && filled($row['code'] ?? null)) {
+                                    $storedCharge = $chargesByCode->get($row['code']);
+                                    if ($storedCharge instanceof FeePlanCharge) {
+                                        $row['applies_to_year_levels'] = $storedCharge->applies_to_year_levels ?? [];
+                                        $row['new_entrants_only'] = (bool) $storedCharge->new_entrants_only;
+                                        $changed = true;
+                                    }
+                                }
+
+                                $updated[$key] = $row;
+                            }
+
+                            if ($changed) {
+                                $component->state($updated);
+                            }
+                        })
                         ->itemLabel(fn (array $state): string => filled($state['label'] ?? null) ? (string) $state['label'] : 'Charge')
                         ->minItems(1)
                         ->defaultItems(1)
@@ -113,7 +169,41 @@ class FeePlanForm
                                 FeePlanObligation::AllocationPercentage => 'Percentage (%)',
                                 FeePlanObligation::AllocationBalance => 'Remaining balance',
                             ])
-                            ->default(FeePlanObligation::AllocationFixed)
+                            ->default(function (Get $get): string {
+                                $obligations = $get('../../obligations');
+                                if (is_array($obligations) && $obligations !== []) {
+                                    $hasVariable = collect($obligations)->contains(
+                                        fn (mixed $row): bool => is_array($row) && in_array(
+                                            $row['allocation_mode'] ?? null,
+                                            [FeePlanObligation::AllocationPercentage, FeePlanObligation::AllocationBalance],
+                                            true,
+                                        ),
+                                    );
+
+                                    if ($hasVariable) {
+                                        $hasBalance = collect($obligations)->contains(
+                                            fn (mixed $row): bool => is_array($row) && ($row['allocation_mode'] ?? null) === FeePlanObligation::AllocationBalance,
+                                        );
+
+                                        return $hasBalance
+                                            ? FeePlanObligation::AllocationPercentage
+                                            : FeePlanObligation::AllocationBalance;
+                                    }
+                                }
+
+                                $charges = $get('../../charges');
+                                $hasVariableCharges = is_array($charges) && collect($charges)->contains(
+                                    fn (mixed $row): bool => is_array($row) && (
+                                        ($row['calculation_type'] ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit
+                                        || (bool) ($row['new_entrants_only'] ?? false)
+                                        || FeePlanCharge::normalizeYearLevels($row['applies_to_year_levels'] ?? null) !== null
+                                    ),
+                                );
+
+                                return $hasVariableCharges
+                                    ? FeePlanObligation::AllocationBalance
+                                    : FeePlanObligation::AllocationFixed;
+                            })
                             ->selectablePlaceholder(false)
                             ->dehydrateStateUsing(fn (?string $state): string => filled($state) ? $state : FeePlanObligation::AllocationFixed)
                             ->native(false)
@@ -162,7 +252,27 @@ class FeePlanForm
                             ]),
                     ])
                         ->itemLabel(fn (array $state): string => filled($state['label'] ?? null) ? (string) $state['label'] : 'Payment')
-                        ->default([['label' => 'Enrollment payment', 'purpose' => 'Enrollment', 'allocation_mode' => FeePlanObligation::AllocationFixed, 'required_for_enrollment' => true]])
+                        ->default([
+                            [
+                                'label' => 'Enrollment payment',
+                                'purpose' => 'Enrollment',
+                                'allocation_mode' => FeePlanObligation::AllocationFixed,
+                                'required_for_enrollment' => true,
+                            ],
+                            [
+                                'label' => 'Midterm',
+                                'purpose' => 'TermPayment',
+                                'allocation_mode' => FeePlanObligation::AllocationPercentage,
+                                'percentage' => '50',
+                                'required_for_enrollment' => false,
+                            ],
+                            [
+                                'label' => 'Finals',
+                                'purpose' => 'TermPayment',
+                                'allocation_mode' => FeePlanObligation::AllocationBalance,
+                                'required_for_enrollment' => false,
+                            ],
+                        ])
                         ->minItems(1)
                         ->gridContainer()
                         ->columns(['default' => 1, '@sm' => 2, '@xl' => 4])
@@ -247,6 +357,7 @@ class FeePlanForm
     {
         return TextInput::make('percentage')
             ->label('Percentage (%)')
+            ->helperText('Percentage of remaining balance after fixed downpayments.')
             ->numeric()
             ->minValue(0.01)
             ->maxValue(100)
@@ -278,6 +389,8 @@ class FeePlanForm
                 ...$row,
                 'code' => filled($row['code'] ?? null) ? $row['code'] : 'CHG-'.Str::uuid(),
                 'calculation_type' => $calculationType,
+                'applies_to_year_levels' => FeePlanCharge::normalizeYearLevels($row['applies_to_year_levels'] ?? null),
+                'new_entrants_only' => (bool) ($row['new_entrants_only'] ?? false),
                 'amount' => self::normalizeMoneyInput($row['amount'] ?? ''),
             ];
         })->all();
@@ -320,6 +433,10 @@ class FeePlanForm
     {
         $money = app(DecimalMoney::class);
         $hasPerUnit = collect($charges)->contains(fn (array $row): bool => ($row['calculation_type'] ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit);
+        $hasScopedCharges = collect($charges)->contains(
+            fn (array $row): bool => (bool) ($row['new_entrants_only'] ?? false)
+                || FeePlanCharge::normalizeYearLevels($row['applies_to_year_levels'] ?? null) !== null,
+        );
         $usesVariableSchedule = collect($obligations)->contains(fn (array $row): bool => in_array($row['allocation_mode'] ?? FeePlanObligation::AllocationFixed, [
             FeePlanObligation::AllocationPercentage,
             FeePlanObligation::AllocationBalance,
@@ -333,10 +450,11 @@ class FeePlanForm
             return collect($rows)->sum(fn (array $row): int => $money->toCents(self::normalizeMoneyInput($row['amount'] ?? '')));
         };
 
-        if (! $hasPerUnit && ! $usesVariableSchedule) {
+        if (! $hasPerUnit && ! $hasScopedCharges && ! $usesVariableSchedule) {
             return [
                 'isVariable' => false,
                 'hasPerUnit' => false,
+                'hasScopedCharges' => false,
                 'usesVariableSchedule' => false,
                 'chargeTotal' => $sumRows($charges),
                 'paymentTotal' => $sumRows($obligations),
@@ -396,8 +514,10 @@ class FeePlanForm
         $scheduleMessage = '';
         if ($obligationsList === []) {
             $scheduleMessage = 'Add at least one payment date.';
-        } elseif ($hasPerUnit && ! $usesVariableSchedule) {
-            $scheduleMessage = 'Totals vary by enrolled units. Use Percentage (%) or Remaining balance for at least one payment.';
+        } elseif (($hasPerUnit || $hasScopedCharges) && ! $usesVariableSchedule) {
+            $scheduleMessage = $hasPerUnit
+                ? 'Totals vary by enrolled units. Use Percentage (%) or Remaining balance for at least one payment.'
+                : 'Totals vary by year level or entrant status. Use Percentage (%) or Remaining balance for at least one payment.';
         } elseif ($invalidFixed || $invalidPercentage) {
             $scheduleMessage = 'Enter valid amounts and percentages (0.01% to 100%) for each payment.';
         } elseif ($balanceCount > 0 && $percentageBasisPoints >= 10000) {
@@ -408,9 +528,11 @@ class FeePlanForm
             $scheduleMessage = 'Include a Percentage (100%) or Remaining balance installment after fixed downpayments to absorb varying balances.';
         } else {
             $scheduleReady = true;
-            $scheduleMessage = $hasPerUnit
-                ? 'Payment schedule ready. Amounts are computed from each student’s actual enrolled units.'
-                : 'Payment schedule ready.';
+            $scheduleMessage = match (true) {
+                $hasPerUnit => 'Payment schedule ready. Amounts are computed from each student’s actual enrolled units.',
+                $hasScopedCharges => 'Payment schedule ready. Scoped charges adjust automatically per student cohort.',
+                default => 'Payment schedule ready.',
+            };
         }
 
         $breakdowns = ($programId !== null && $termId !== null && $fixedChargesCents !== null && $perUnitRateCents !== null)
@@ -420,8 +542,9 @@ class FeePlanForm
         return [
             'isVariable' => true,
             'hasPerUnit' => $hasPerUnit,
+            'hasScopedCharges' => $hasScopedCharges,
             'usesVariableSchedule' => $usesVariableSchedule,
-            'chargeTotal' => $hasPerUnit ? null : $fixedChargesCents,
+            'chargeTotal' => ($hasPerUnit || $hasScopedCharges) ? null : $fixedChargesCents,
             'paymentTotal' => null,
             'fixedChargesCents' => $fixedChargesCents,
             'perUnitRateCents' => $perUnitRateCents,
@@ -448,7 +571,7 @@ class FeePlanForm
                     ->prefix('PHP')
                     ->extraInputAttributes(['inputmode' => 'decimal'])
                     ->dehydrated(false)
-                    ->live(onBlur: true)
+                    ->live(debounce: 300)
                     ->afterStateUpdated(fn (Get $get, Set $set) => self::syncPerUnitTuitionCharge($get, $set)),
                 Text::make(fn (Get $get): string => self::perUnitTuitionHelperSummary($get('tuition_rate_per_unit')))
                     ->color('neutral')
@@ -472,11 +595,16 @@ class FeePlanForm
         $hasPerUnit = collect($charges)->contains(
             fn (array $row): bool => ($row['calculation_type'] ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit
         );
+        $hasScopedCharges = collect($charges)->contains(
+            fn (array $row): bool => (bool) ($row['new_entrants_only'] ?? false)
+                || FeePlanCharge::normalizeYearLevels($row['applies_to_year_levels'] ?? null) !== null,
+        );
 
         if ($programId === null || $termId === null) {
             return [
                 'hasScope' => false,
                 'hasPerUnit' => $hasPerUnit,
+                'hasScopedCharges' => $hasScopedCharges,
                 'breakdowns' => [],
             ];
         }
@@ -489,6 +617,7 @@ class FeePlanForm
             return [
                 'hasScope' => true,
                 'hasPerUnit' => $hasPerUnit,
+                'hasScopedCharges' => $hasScopedCharges,
                 'breakdowns' => [],
             ];
         }
@@ -496,8 +625,33 @@ class FeePlanForm
         return [
             'hasScope' => true,
             'hasPerUnit' => $hasPerUnit,
+            'hasScopedCharges' => $hasScopedCharges,
             'breakdowns' => app(FeePlanCalculator::class)->yearLevelBreakdowns($programId, $termId, $charges, $obligations),
         ];
+    }
+
+    /** @return array<int, string> */
+    public static function yearLevelOptions(?int $programId): array
+    {
+        $durationYears = 4;
+        if ($programId !== null) {
+            $program = Program::query()->select(['id', 'duration_years'])->find($programId);
+            if ($program instanceof Program && (int) $program->duration_years >= 1) {
+                $durationYears = max(1, min(8, (int) $program->duration_years));
+            }
+        }
+
+        $options = [];
+        for ($year = 1; $year <= $durationYears; $year++) {
+            $options[$year] = match ($year) {
+                1 => '1st Year',
+                2 => '2nd Year',
+                3 => '3rd Year',
+                default => "{$year}th Year",
+            };
+        }
+
+        return $options;
     }
 
     public static function tuitionCalculatorSection(
@@ -520,7 +674,7 @@ class FeePlanForm
                         ->prefix('PHP')
                         ->extraInputAttributes(['inputmode' => 'decimal'])
                         ->dehydrated(false)
-                        ->live(onBlur: true)
+                        ->live(debounce: 300)
                         ->afterStateUpdated(fn (Get $get, Set $set) => self::syncTuitionCharge($get, $set, $includeCode)),
                     TextInput::make('tuition_units')
                         ->label('Units')
@@ -534,7 +688,7 @@ class FeePlanForm
                         ])
                         ->extraInputAttributes(['inputmode' => 'decimal'])
                         ->dehydrated(false)
-                        ->live(onBlur: true)
+                        ->live(debounce: 300)
                         ->afterStateUpdated(fn (Get $get, Set $set) => self::syncTuitionCharge($get, $set, $includeCode)),
                 ]),
                 Text::make(fn (Get $get): string => self::tuitionCalculatorSummary($get('tuition_rate_per_unit'), $get('tuition_units')))
@@ -656,24 +810,6 @@ class FeePlanForm
         ];
 
         $set('charges', $charges);
-
-        $obligations = $get('obligations') ?? [];
-        if (count($obligations) === 1) {
-            $onlyObligationKey = array_key_first($obligations);
-            $onlyObligation = $obligations[$onlyObligationKey] ?? [];
-            $mode = $onlyObligation['allocation_mode'] ?? FeePlanObligation::AllocationFixed;
-            if ($mode === FeePlanObligation::AllocationFixed
-                && blank($onlyObligation['amount'] ?? null)
-                && blank($onlyObligation['percentage'] ?? null)) {
-                $obligations[$onlyObligationKey] = [
-                    ...$onlyObligation,
-                    'allocation_mode' => FeePlanObligation::AllocationBalance,
-                    'amount' => null,
-                    'percentage' => null,
-                ];
-                $set('obligations', $obligations);
-            }
-        }
     }
 
     private static function cleanTuitionBaseLabel(mixed $label): string
@@ -699,7 +835,51 @@ class FeePlanForm
 
         if ($applied !== null) {
             $set('charges', $applied);
+
+            return;
         }
+
+        $charges = $get('charges') ?? [];
+        if (! is_array($charges) || $charges === []) {
+            return;
+        }
+
+        $computedKey = null;
+        foreach ($charges as $key => $row) {
+            if (is_array($row) && self::isComputedTuitionLabel($row['label'] ?? null)) {
+                $computedKey = $key;
+                break;
+            }
+        }
+
+        if ($computedKey === null) {
+            return;
+        }
+
+        if (count($charges) === 1) {
+            $existingRow = is_array($charges[$computedKey] ?? null) ? $charges[$computedKey] : [];
+            $charges[$computedKey] = [
+                ...$existingRow,
+                ...($includeCode ? ['code' => ($existingRow['code'] ?? null) === 'TUITION' ? '' : ($existingRow['code'] ?? '')] : []),
+                'label' => '',
+                'amount' => null,
+            ];
+            $set('charges', $charges);
+
+            return;
+        }
+
+        unset($charges[$computedKey]);
+        $set('charges', $charges);
+    }
+
+    private static function isComputedTuitionLabel(mixed $label): bool
+    {
+        if (! is_string($label)) {
+            return false;
+        }
+
+        return preg_match('/^Tuition Fee \(.+ @ PHP .+\/unit\)$/i', trim($label)) === 1;
     }
 
     private static function isHelperDrivenPerUnitTuitionRow(Get $get): bool

@@ -18,8 +18,6 @@
             <section
                 class="tala-task-work {{ $classesView === 'cohorts' ? 'tala-term-cohorts' : '' }}"
                 aria-label="Sections and classes"
-                wire:loading.attr="aria-busy"
-                wire:target="chooseClassesView"
             >
                 <div class="tala-work-tabs tala-work-tabs--full">
                     <x-tala-navigation label="Sections and classes view" compact stretch class="tala-work-tabs__nav">
@@ -61,14 +59,14 @@
                         <x-tala-access-alert variant="info" icon="heroicon-o-information-circle" title="Official timetable is published (0 active enrollments)">
                             <p>
                                 Pre-publish student section and class edits are locked while the official timetable is live.
-                                Because no students are enrolled yet, you can still generate and publish a new whole-term draft in 4. Timetable, or use <a class="fi-link" href="{{ \App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official']) }}">Timetable &rarr; Revise official schedule</a> for individual class changes.
+                                Because no students are enrolled yet, you can still generate and publish a new whole-term draft in 4. Timetable, or use <a class="fi-link" {{ \Filament\Support\generate_href_html(\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])) }}>Timetable &rarr; Revise official schedule</a> for individual class changes.
                             </p>
                         </x-tala-access-alert>
                     @else
                         <x-tala-access-alert variant="info" icon="heroicon-o-lock-closed" title="Official timetable is published">
                             <p>
                                 Pre-publish student section and class edits are locked while the official timetable is live.
-                                Use <a class="fi-link" href="{{ \App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official']) }}">Timetable &rarr; Revise official schedule</a> for controlled schedule changes.
+                                Use <a class="fi-link" {{ \Filament\Support\generate_href_html(\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])) }}>Timetable &rarr; Revise official schedule</a> for controlled schedule changes.
                             </p>
                         </x-tala-access-alert>
                     @endif
@@ -157,7 +155,7 @@
                                         <p class="tala-inline-prereq__text">
                                             <strong>{{ $gap['label'] }}</strong> has 0 subjects for {{ $termTypeLabel }}@if ($gap['configured']) (configured: {{ $gap['configured'] }})@else (no subjects configured yet)@endif
                                             @if (count($curriculumReadinessGaps) > 1)
-                                                · <a href="{{ $gap['url'] }}" class="fi-link font-medium">{{ ($gap['is_locked'] ?? false) ? 'Open curriculum (copy to edit)' : 'Open curriculum' }}</a>
+                                                · <a {{ \Filament\Support\generate_href_html($gap['url']) }} class="fi-link font-medium">{{ ($gap['is_locked'] ?? false) ? 'Open curriculum (copy to edit)' : 'Open curriculum' }}</a>
                                             @endif
                                         </p>
                                     @endforeach
@@ -370,7 +368,13 @@
                     </div>
                 @endif
 
-                {{ $this->table }}
+                <div
+                    wire:loading.class.delay.default="tala-live-pending"
+                    wire:loading.attr="aria-busy"
+                    wire:target="chooseClassesView,setSectionTriage,setClassTriage"
+                >
+                    {{ $this->table }}
+                </div>
 
                 @php
                     $showSectionsHandoff = $classesView === 'cohorts' && $cohorts->isNotEmpty() && ! $readOnly && ! $isLiveOrClosed;

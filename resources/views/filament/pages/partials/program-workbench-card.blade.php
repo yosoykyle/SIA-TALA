@@ -16,7 +16,7 @@
     <div class="tala-program-card__body">
         <header class="tala-program-card__head">
             <h2 class="tala-program-card__title">
-                <a href="{{ $card['details_url'] }}">
+                <a {{ \Filament\Support\generate_href_html($card['details_url']) }}>
                     {{ $card['name'] }}
                 </a>
             </h2>
@@ -74,7 +74,7 @@
     </div>
 
     <footer class="tala-program-card__footer">
-        <a href="{{ $card['curricula_url'] }}" class="tala-program-card__curricula-link">
+        <a {{ \Filament\Support\generate_href_html($card['curricula_url']) }} class="tala-program-card__curricula-link">
             <span class="tabular-nums">
                 {{ $card['total_curricula_count'] }} {{ $card['total_curricula_count'] === 1 ? 'curriculum' : 'curricula' }}
             </span>

@@ -83,7 +83,7 @@
                             @else
                                 Contact the Registrar for approved dates.
                             @endif
-                            <a href="{{ $academicCalendarUrl }}" class="underline underline-offset-2 font-medium text-gray-700 dark:text-gray-200 hover:text-gray-950 dark:hover:text-white ms-1">Academic calendar</a>
+                            <a {{ \Filament\Support\generate_href_html($academicCalendarUrl) }} class="underline underline-offset-2 font-medium text-gray-700 dark:text-gray-200 hover:text-gray-950 dark:hover:text-white ms-1">Academic calendar</a>
                         </span>
                     </div>
                 </dl>

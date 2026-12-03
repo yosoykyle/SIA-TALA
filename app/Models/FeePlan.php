@@ -99,7 +99,7 @@ class FeePlan extends Model
         return hash('sha256', json_encode([
             'plan' => $stored->only(['id', 'program_id', 'term_id', 'version', 'state', 'currency', 'supersedes_fee_plan_id',
                 'authority_reference', 'authority_date', 'no_payment_required_authority_reference', 'content_hash', 'published_by', 'published_at']),
-            'charges' => $stored->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'amount'])->all(),
+            'charges' => $stored->charges->map->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'applies_to_year_levels', 'new_entrants_only', 'amount'])->all(),
             'obligations' => $stored->obligations->map->only(['sequence', 'code', 'label', 'purpose', 'amount', 'allocation_mode', 'percentage', 'due_at', 'required_for_enrollment'])->all(),
         ], JSON_THROW_ON_ERROR));
     }

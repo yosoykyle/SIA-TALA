@@ -4,10 +4,12 @@
         || $this->correctPendingEmailAction->isVisible()
         || $this->resendVerificationAction->isVisible()
         || $this->reactivateAction->isVisible()
+        || $this->restoreRoleAction->isVisible()
         || $this->editRoleAndDetailsAction->isVisible()
         || $this->changeSignInEmailAction->isVisible()
         || $this->sendRecoveryLinkAction->isVisible();
-    $hasDangerBarActions = $this->resetMfaAction->isVisible()
+    $hasDangerBarActions = $this->suspendRoleAction->isVisible()
+        || $this->resetMfaAction->isVisible()
         || $this->cancelInvitationAction->isVisible()
         || $this->disableAction->isVisible();
 @endphp
@@ -55,6 +57,9 @@
                     @if ($this->reactivateAction->isVisible())
                         {{ $this->reactivateAction }}
                     @endif
+                    @if ($this->restoreRoleAction->isVisible())
+                        {{ $this->restoreRoleAction }}
+                    @endif
                     @if ($this->editRoleAndDetailsAction->isVisible())
                         {{ $this->editRoleAndDetailsAction }}
                     @endif
@@ -68,6 +73,9 @@
 
                 @if ($hasDangerBarActions)
                     <div class="flex flex-wrap items-center gap-2">
+                        @if ($this->suspendRoleAction->isVisible())
+                            {{ $this->suspendRoleAction }}
+                        @endif
                         @if ($this->resetMfaAction->isVisible())
                             {{ $this->resetMfaAction }}
                         @endif
@@ -126,9 +134,16 @@
                         @if ($profile['roles'] !== [])
                             <div class="flex flex-wrap gap-1.5">
                                 @foreach ($profile['roles'] as $role)
-                                    <x-filament::badge :color="$role['color']" :icon="$role['icon'] ?? null">
-                                        {{ $role['label'] }}
-                                    </x-filament::badge>
+                                    <span class="inline-flex items-center gap-1">
+                                        <x-filament::badge :color="$role['suspended'] ? 'gray' : $role['color']" :icon="$role['icon'] ?? null">
+                                            {{ $role['label'] }}
+                                        </x-filament::badge>
+                                        @if ($role['suspended'])
+                                            <x-filament::badge color="danger">
+                                                Suspended
+                                            </x-filament::badge>
+                                        @endif
+                                    </span>
                                 @endforeach
                             </div>
                         @else
@@ -157,7 +172,13 @@
                     <div class="py-3 grid grid-cols-1 gap-1 sm:grid-cols-[11.5rem_minmax(0,1fr)] sm:gap-4">
                         <dt class="font-medium text-gray-600 dark:text-gray-400">Staff ID</dt>
                         <dd class="min-w-0 font-medium text-gray-950 tabular-nums dark:text-white">
-                            {{ $profile['staff_identifier'] }}
+                            @if ($profile['staff_identifier'] !== 'Not assigned')
+                                <code class="rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs font-semibold text-gray-900 tabular-nums dark:border-white/10 dark:bg-white/[0.05] dark:text-white">
+                                    {{ $profile['staff_identifier'] }}
+                                </code>
+                            @else
+                                <span class="text-gray-500 dark:text-gray-400">{{ $profile['staff_identifier'] }}</span>
+                            @endif
                         </dd>
                     </div>
 
@@ -360,7 +381,7 @@
                 </div>
             </div>
             <a
-                href="{{ $profile['full_activity_url'] }}"
+                {{ \Filament\Support\generate_href_html($profile['full_activity_url']) }}
                 class="inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300"
             >
                 <span>View full activity log</span>

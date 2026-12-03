@@ -14,11 +14,13 @@
                         <thead><tr><th scope="col">Charge</th><th scope="col" class="tala-data-table-number">Amount</th></tr></thead>
                         <tbody>
                             @foreach ($recordedAssessment->lines as $line)<tr><th scope="row">{{ $line->description_snapshot }}</th><td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::money($line->amount) }}</td></tr>@endforeach
-                            <tr><th scope="row">Total</th><td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::money($recordedAssessment->total) }}</td></tr>
                         </tbody>
+                        <tfoot>
+                            <tr class="accounting-fee-plan-table-total"><th scope="row">Total</th><td class="tala-data-table-number">{{ \App\Actions\Finance\AccountingDisplay::money($recordedAssessment->total) }}</td></tr>
+                        </tfoot>
                     </x-data-table>
                 @else
-                    <p class="accounting-payment-row__meta">No assessment has been recorded for this account.</p>
+                    <x-servitech-empty-state heading="No assessment recorded" heading-tag="h4" description="No assessment has been recorded for this account." icon="heroicon-o-document-currency-dollar" icon-color="gray" tone="neutral" />
                 @endif
             </section>
             <section aria-labelledby="account-payment-dates">
@@ -51,7 +53,7 @@
                         </tbody>
                     </x-data-table>
                 @else
-                    <p class="accounting-payment-row__meta">Current payment dates are unavailable while the account needs review.</p>
+                    <x-servitech-empty-state heading="Payment schedule unavailable" heading-tag="h4" description="Current payment dates are unavailable while the account needs review." icon="heroicon-o-calendar-days" icon-color="gray" tone="neutral" />
                 @endif
             </section>
         </div>

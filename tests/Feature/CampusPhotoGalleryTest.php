@@ -239,7 +239,21 @@ class CampusPhotoGalleryTest extends TestCase
         $shown = $this->photo('Shown room', 1);
         $hidden = $this->photo('Hidden room', 2, false);
 
-        Livewire::test(ListCampusPhotos::class)->assertCanSeeTableRecords([$shown, $hidden])->assertSee('2 of 10 used');
+        Livewire::test(ListCampusPhotos::class)
+            ->assertCanSeeTableRecords([$shown, $hidden])
+            ->assertSee('2 of 10 used')
+            ->assertSeeHtml('wire:click.prevent="setVisibility(&#039;shown&#039;)"')
+            ->call('setVisibility', 'shown')
+            ->assertSet('visibility', 'shown')
+            ->assertCanSeeTableRecords([$shown])
+            ->assertCanNotSeeTableRecords([$hidden])
+            ->call('setVisibility', 'hidden')
+            ->assertSet('visibility', 'hidden')
+            ->assertCanSeeTableRecords([$hidden])
+            ->assertCanNotSeeTableRecords([$shown])
+            ->call('setVisibility', 'all')
+            ->assertSet('visibility', 'all')
+            ->assertCanSeeTableRecords([$shown, $hidden]);
         Livewire::withQueryParams(['show' => 'shown'])->test(ListCampusPhotos::class)->assertCanSeeTableRecords([$shown])->assertCanNotSeeTableRecords([$hidden]);
         Livewire::withQueryParams(['show' => 'hidden'])->test(ListCampusPhotos::class)
             ->assertCanSeeTableRecords([$hidden])->assertCanNotSeeTableRecords([$shown])

@@ -27,7 +27,7 @@
                             <dt>Source attempt</dt>
                             <dd>
                                 <div class="tala-solver-kv-inline">
-                                    <a class="fi-link" href="{{ $report['recovery']['source_url'] }}">From attempt #{{ $report['recovery']['source_run_id'] }}</a>
+                                    <a class="fi-link" {{ \Filament\Support\generate_href_html($report['recovery']['source_url']) }}>From attempt #{{ $report['recovery']['source_run_id'] }}</a>
                                     <span class="tala-solver-kv-secondary">· Requested by {{ $report['recovery']['actor'] }}@if ($report['recovery']['requested_at']) · {{ $report['recovery']['requested_at'] }}@endif</span>
                                 </div>
                                 @if ($report['recovery']['explanation'] !== '')
@@ -207,7 +207,7 @@
                             <dt>Service recovery</dt>
                             <dd>
                                 <div class="tala-solver-kv-inline">
-                                    <a class="fi-link" href="{{ $report['recovery']['source_url'] }}">From attempt #{{ $report['recovery']['source_run_id'] }}</a>
+                                    <a class="fi-link" {{ \Filament\Support\generate_href_html($report['recovery']['source_url']) }}>From attempt #{{ $report['recovery']['source_run_id'] }}</a>
                                     <span class="tala-solver-kv-secondary">· Requested by {{ $report['recovery']['actor'] }}@if ($report['recovery']['requested_at']) · {{ $report['recovery']['requested_at'] }}@endif</span>
                                 </div>
                                 @if ($report['recovery']['explanation'] !== '')
@@ -249,7 +249,7 @@
                                     <td>{{ $finding['message'] ?? '—' }}</td>
                                     <td>
                                         @if (! empty($finding['source_url']))
-                                            <a class="fi-link" href="{{ $finding['source_url'] }}">{{ $finding['source_label'] }}</a>
+                                            <a class="fi-link" {{ \Filament\Support\generate_href_html($finding['source_url']) }}>{{ $finding['source_label'] }}</a>
                                         @else
                                             <span class="tala-solver-table__notes">{{ $finding['source_label'] }}</span>
                                         @endif

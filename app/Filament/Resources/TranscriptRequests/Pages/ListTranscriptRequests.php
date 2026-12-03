@@ -7,6 +7,7 @@ use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\TranscriptRequests\TranscriptRequestResource;
 use App\Models\User;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Facades\FilamentView;
 
 class ListTranscriptRequests extends ListRecords
 {
@@ -16,7 +17,8 @@ class ListTranscriptRequests extends ListRecords
     {
         parent::mount();
         if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
-            $this->redirect(CompletionAndTor::getUrl());
+            $url = CompletionAndTor::getUrl();
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 

@@ -13,7 +13,7 @@ class UpdateFeePlanDraft
     public function __construct(private readonly CreateFeePlanDraft $draftCreator) {}
 
     /**
-     * @param  list<array{code:string,label:string,category?:string,calculation_type?:string,amount:string}>  $charges
+     * @param  list<array{code:string,label:string,category?:string,calculation_type?:string,applies_to_year_levels?:?list<int>,new_entrants_only?:bool,amount:string}>  $charges
      * @param  list<array{code:string,label:string,purpose:string,amount?:string,allocation_mode?:string,percentage?:string|null,due_at:string,required_for_enrollment?:bool}>  $obligations
      */
     public function execute(FeePlan $feePlan, array $charges, array $obligations, User $actor, ?string $expectedContentFingerprint = null): FeePlan

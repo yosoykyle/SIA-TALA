@@ -373,9 +373,13 @@
                         'closed' => 'Enrollment is not open',
                         default => $entryContext['can_start'] ? 'Start your enrollment' : 'Enrollment is unavailable',
                     }" :description="$entryContext['reason'] ?? 'Review the subjects and fees prepared for this Term. The Registrar checks your classes before you confirm.'" :scope="$academicGuidance['scope_label'] ?? null" :office="in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true) ? 'Registrar Office' : null" :attention="in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true)">
-                    @if ($entryContext['can_start']){{ $this->startRegistrationAction }}@endif
-                    @if ($isStudent)
-                        <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $entryContext['term']?->id]), panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
+                    @if ($entryContext['can_start'] || $isStudent)
+                        <x-slot:footer>
+                            @if ($entryContext['can_start']){{ $this->startRegistrationAction }}@endif
+                            @if ($isStudent)
+                                <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $entryContext['term']?->id]), panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
+                            @endif
+                        </x-slot:footer>
                     @endif
                 </x-servitech-task-state>
             @else

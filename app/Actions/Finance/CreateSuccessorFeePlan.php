@@ -48,7 +48,7 @@ class CreateSuccessorFeePlan
                 'created_by' => $actor->id,
             ]);
             foreach ($locked->charges as $charge) {
-                FeePlanCharge::query()->create(['fee_plan_id' => $successor->id, ...$charge->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'amount'])]);
+                FeePlanCharge::query()->create(['fee_plan_id' => $successor->id, ...$charge->only(['sequence', 'code', 'label', 'category', 'calculation_type', 'applies_to_year_levels', 'new_entrants_only', 'amount'])]);
             }
             foreach ($locked->obligations as $obligation) {
                 FeePlanObligation::query()->create(['fee_plan_id' => $successor->id, ...$obligation->only(['sequence', 'code', 'label', 'purpose', 'amount', 'allocation_mode', 'percentage', 'due_at', 'required_for_enrollment'])]);

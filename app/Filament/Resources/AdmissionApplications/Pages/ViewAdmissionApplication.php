@@ -66,6 +66,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -1528,7 +1529,8 @@ class ViewAdmissionApplication extends ViewRecord
                 ->body('Review the proposed subjects with the Applicant, then Accounting assesses the fee and records the payment.')
                 ->success()
                 ->send();
-            $this->redirect(EnrollmentResource::getUrl('view', ['record' => $enrollment]));
+            $url = EnrollmentResource::getUrl('view', ['record' => $enrollment]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         } catch (CalendarGateViolation) {
             Notification::make()->title('Enrollment not started')->body($prefix.'The enrollment window for this term is not open.')->warning()->send();
         } catch (ValidationException $exception) {
@@ -1708,7 +1710,8 @@ class ViewAdmissionApplication extends ViewRecord
             if ($this->queue !== null) {
                 $parameters['queue'] = $this->queue;
             }
-            $this->redirect(AdmissionApplicationResource::getUrl('view', $parameters));
+            $url = AdmissionApplicationResource::getUrl('view', $parameters);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         } catch (ValidationException $exception) {
             Notification::make()
                 ->title('Registrar action blocked')
