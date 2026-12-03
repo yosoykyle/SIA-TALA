@@ -15,6 +15,8 @@ use App\Models\AdmissionDecision;
 use App\Models\AdmissionRequirementSet;
 use App\Models\ApplicationSubmissionVersion;
 use App\Models\Enrollment;
+use App\Models\FeePlan;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrarEnrollmentClearance;
 use App\Models\RegistrationCaseEvent;
 use App\Models\Term;
@@ -1077,6 +1079,20 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
             'result' => RegistrarEnrollmentClearance::ResultCleared,
             'external_checks_confirmed' => true,
             'recorded_by' => $decision->decided_by,
+        ]);
+
+        PublishedTimetableVersion::factory()->for($term)->create([
+            'published_by' => $decision->decided_by,
+        ]);
+
+        FeePlan::factory()->create([
+            'program_id' => $application->program_id,
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => FeePlan::StatePublished,
+            'authority_reference' => 'SYN-CAL-RECOVERY-FEE-PLAN-'.$term->id,
+            'published_by' => $decision->decided_by,
+            'published_at' => now(),
         ]);
 
         return [$application->refresh(), $term];

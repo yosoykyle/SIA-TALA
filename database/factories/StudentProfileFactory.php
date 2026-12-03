@@ -16,7 +16,7 @@ class StudentProfileFactory extends Factory
         return [
             'user_id' => User::factory(),
             'applicant_intake_id' => null,
-            'student_number' => 'SIA-'.now()->year.'-'.fake()->unique()->numerify('####'),
+            'student_number' => 'SIA-'.now()->year.'-'.fake()->unique()->numberBetween(2000, 9999),
             'entry_term_id' => null,
             'first_name' => fake()->firstName(),
             'middle_name' => fake()->optional()->firstName(),
