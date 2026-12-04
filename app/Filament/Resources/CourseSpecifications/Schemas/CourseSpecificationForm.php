@@ -209,8 +209,7 @@ class CourseSpecificationForm
                 ->columns(['default' => 1, 'sm' => 2])
                 ->gridDirection(GridDirection::Row)
                 ->extraAttributes([
-                    'class' => 'tala-choice-options',
-                    'style' => 'grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr));',
+                    'class' => 'tala-choice-options tala-choice-options--xwide',
                 ])
                 ->live()
                 ->columnSpanFull(),
@@ -222,6 +221,7 @@ class CourseSpecificationForm
                 ->label('Selected programs')
                 ->options(fn (): array => self::activeProgramAssignmentOptions())
                 ->disableOptionWhen(fn (string $value): bool => ! self::programHasEditableDraft((int) $value))
+                ->helperText('Programs without an open draft curriculum are disabled. Duplicate an active curriculum first to edit them.')
                 ->columns($columns === 2 ? 2 : 1)
                 ->bulkToggleable()
                 ->visible(fn (Get $get): bool => $get('apply_to') === 'selected')
@@ -249,6 +249,7 @@ class CourseSpecificationForm
                         ->label('Program')
                         ->options(fn (): array => self::activeProgramAssignmentOptions())
                         ->disableOptionWhen(fn (string $value): bool => ! self::programHasEditableDraft((int) $value))
+                        ->helperText('Programs without an open draft curriculum are disabled.')
                         ->searchable()
                         ->distinct()
                         ->required(),
@@ -322,36 +323,53 @@ class CourseSpecificationForm
             ->options(self::subjectTypeOptions())
             ->default(CourseSpecification::AcademicClassificationOrdinary)
             ->live()
-            ->helperText('Controls GWA inclusion and marks TESDA competency courses. Link external TESDA NC assessments on the curriculum Review step.')
+            ->helperText('Controls GWA inclusion and marks TESDA competency subjects. Link external TESDA NC assessments on the curriculum Review step.')
             ->required();
     }
 
     /**
      * @return array<int, Component>
      */
-    private static function definitionFields(bool $includeSubjectType = false): array
-    {
+    public static function definitionFields(
+        bool $includeSubjectType = false,
+        bool $subjectTypeFullWidth = false,
+        bool $allowDynamicNonCreditZero = false,
+    ): array {
+        $creditUnits = TextInput::make('credit_units')
+            ->label('Units')
+            ->numeric()
+            ->maxValue(30)
+            ->step(0.25)
+            ->required();
+
+        if ($allowDynamicNonCreditZero) {
+            $creditUnits->minValue(fn (Get $get): float => $get('academic_classification') === CourseSpecification::AcademicClassificationNonCredit ? 0.0 : 0.25);
+        } else {
+            $creditUnits
+                ->minValue(0)
+                ->rules([
+                    fn (Get $get): string => $get('academic_classification') === CourseSpecification::AcademicClassificationNonCredit
+                        ? 'gte:0'
+                        : 'gt:0',
+                ]);
+        }
+
         $fields = [
             TextInput::make('title')
                 ->label('Subject name')
                 ->required()
                 ->maxLength(255),
-            TextInput::make('credit_units')
-                ->label('Units')
-                ->numeric()
-                ->minValue(0)
-                ->maxValue(30)
-                ->step(0.25)
-                ->rules([
-                    fn (Get $get): string => $get('academic_classification') === CourseSpecification::AcademicClassificationNonCredit
-                        ? 'gte:0'
-                        : 'gt:0',
-                ])
-                ->required(),
+            $creditUnits,
         ];
 
         if ($includeSubjectType) {
-            $fields[] = self::subjectTypeField();
+            $subjectType = self::subjectTypeField();
+
+            if ($subjectTypeFullWidth) {
+                $subjectType->columnSpanFull();
+            }
+
+            $fields[] = $subjectType;
         }
 
         $fields[] = Textarea::make('description')
@@ -366,8 +384,17 @@ class CourseSpecificationForm
         return $fields;
     }
 
-    private static function teachingFields(int $columns = 2, bool $defaultFaceToFace = false): array
-    {
+    /**
+     * @param  array<string, string>|null  $meetingPatternOptions
+     * @return array<int, Component>
+     */
+    public static function teachingFields(
+        int $columns = 2,
+        bool $defaultFaceToFace = false,
+        ?array $meetingPatternOptions = null,
+        string $externalScheduleLabel = 'Arranged / flexible schedule',
+        string $externalScheduleDescription = 'No fixed weekly room/time slot (e.g. OJT, Thesis)',
+    ): array {
         $modalities = CheckboxList::make('allowed_modalities')
             ->label('Allowed delivery modes')
             ->options(CourseSpecification::modalityOptions())
@@ -381,31 +408,32 @@ class CourseSpecificationForm
         }
 
         return [
-            self::scheduleTypeField(),
+            self::scheduleTypeField($externalScheduleLabel, $externalScheduleDescription),
             $modalities,
             self::sameFacultyToggle(),
-            self::classMeetings(columns: $columns),
+            self::classMeetings(columns: $columns, meetingPatternOptions: $meetingPatternOptions),
         ];
     }
 
-    private static function scheduleTypeField(): Radio
-    {
+    private static function scheduleTypeField(
+        string $externalScheduleLabel = 'Arranged / flexible schedule',
+        string $externalScheduleDescription = 'No fixed weekly room/time slot (e.g. OJT, Thesis)',
+    ): Radio {
         return Radio::make('scheduling_treatment')
             ->label('Schedule type')
             ->options([
                 CourseSpecification::SchedulingRecurring => 'Weekly scheduled class',
-                CourseSpecification::SchedulingExternallyArranged => 'Arranged / flexible schedule',
+                CourseSpecification::SchedulingExternallyArranged => $externalScheduleLabel,
             ])
             ->descriptions([
                 CourseSpecification::SchedulingRecurring => 'Assigned fixed weekly days & times on the timetable',
-                CourseSpecification::SchedulingExternallyArranged => 'No fixed weekly room/time slot (e.g. OJT, Thesis)',
+                CourseSpecification::SchedulingExternallyArranged => $externalScheduleDescription,
             ])
             ->default(CourseSpecification::SchedulingRecurring)
             ->columns(['default' => 1, 'sm' => 2])
             ->gridDirection(GridDirection::Row)
             ->extraAttributes([
-                'class' => 'tala-choice-options tala-choice-options--cards',
-                'style' => 'grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));',
+                'class' => 'tala-choice-options tala-choice-options--cards tala-choice-options--wide',
             ])
             ->live()
             ->required()
@@ -425,8 +453,14 @@ class CourseSpecificationForm
             ->columnSpanFull();
     }
 
-    private static function classMeetings(bool $relationship = false, int $columns = 2): Repeater
-    {
+    /**
+     * @param  array<string, string>|null  $meetingPatternOptions
+     */
+    private static function classMeetings(
+        bool $relationship = false,
+        int $columns = 2,
+        ?array $meetingPatternOptions = null,
+    ): Repeater {
         $field = Repeater::make('components')
             ->label('Class meetings')
             ->columnSpanFull()
@@ -457,7 +491,7 @@ class CourseSpecificationForm
                     ->nullable(),
                 Select::make('meeting_pattern')
                     ->label('Weekly sessions')
-                    ->options(self::weeklySessionOptions())
+                    ->options($meetingPatternOptions ?? self::weeklySessionOptions())
                     ->default('2x90')
                     ->live()
                     ->afterStateUpdated(function (?string $state, Set $set): void {

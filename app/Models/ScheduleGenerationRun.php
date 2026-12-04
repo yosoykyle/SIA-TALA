@@ -155,7 +155,7 @@ class ScheduleGenerationRun extends Model
             ])
             ->where(function (Builder $candidate): void {
                 $candidate->whereNull('candidate_state')
-                    ->orWhereNotIn('candidate_state', ['Superseded', 'Rejected']);
+                    ->orWhereNotIn('candidate_state', ['Accepted', 'Superseded', 'Rejected']);
             });
 
         if ($preserveRunId !== null) {

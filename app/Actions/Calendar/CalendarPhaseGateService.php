@@ -272,6 +272,8 @@ class CalendarPhaseGateService
         CarbonImmutable $evaluatedAt,
         string $reason,
     ): void {
+        $recordedAtUtc = $evaluatedAt->setTimezone('UTC')->toDateTimeString();
+
         DB::table('activity_log')->insert([
             'log_name' => 'calendar_gate',
             'description' => 'Enrollment edit blocked by calendar phase gate.',
@@ -284,8 +286,8 @@ class CalendarPhaseGateService
                 'reason' => $reason,
                 'evaluated_at' => $evaluatedAt->toIso8601String(),
             ], JSON_UNESCAPED_SLASHES),
-            'created_at' => $evaluatedAt->toDateTimeString(),
-            'updated_at' => $evaluatedAt->toDateTimeString(),
+            'created_at' => $recordedAtUtc,
+            'updated_at' => $recordedAtUtc,
         ]);
     }
 }

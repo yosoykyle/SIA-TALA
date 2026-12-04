@@ -139,7 +139,7 @@ class ProgramsTable
                         $actor = auth()->user();
                         abort_unless($actor instanceof User && $actor->can('update', $record), 403);
 
-                        $blockReason = self::deactivationBlockReason($record);
+                        $blockReason = self::deactivateWithLock($record, $actor);
 
                         if ($blockReason !== null) {
                             Notification::make()
@@ -150,18 +150,6 @@ class ProgramsTable
 
                             return;
                         }
-
-                        $record->update(['is_active' => false]);
-
-                        activity()
-                            ->performedOn($record)
-                            ->causedBy($actor)
-                            ->event('program_deactivated')
-                            ->withProperties([
-                                'program_code' => $record->code,
-                                'program_name' => $record->name,
-                            ])
-                            ->log('Program deactivated');
 
                         Notification::make()
                             ->title('Program deactivated')
@@ -293,6 +281,45 @@ class ProgramsTable
                     ->visible(fn (): bool => auth()->user()?->can('create', Program::class) ?? false),
             ])
             ->defaultSort('code');
+    }
+
+    /**
+     * Atomically lock the Program row, re-verify open-cycle deactivation guards, and deactivate.
+     */
+    public static function deactivateWithLock(Program $program, User $actor, ?string $source = null): ?string
+    {
+        return DB::transaction(function () use ($program, $actor, $source): ?string {
+            $locked = Program::query()->whereKey($program->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->is_active) {
+                return null;
+            }
+
+            $blockReason = self::deactivationBlockReason($locked);
+            if ($blockReason !== null) {
+                return $blockReason;
+            }
+
+            $locked->update(['is_active' => false]);
+
+            $properties = [
+                'program_code' => $locked->code,
+                'program_name' => $locked->name,
+            ];
+
+            if ($source !== null) {
+                $properties['source'] = $source;
+            }
+
+            activity()
+                ->performedOn($locked)
+                ->causedBy($actor)
+                ->event('program_deactivated')
+                ->withProperties($properties)
+                ->log('Program deactivated');
+
+            return null;
+        }, attempts: 3);
     }
 
     /**

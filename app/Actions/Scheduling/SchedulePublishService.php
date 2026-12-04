@@ -3,18 +3,20 @@
 namespace App\Actions\Scheduling;
 
 use App\Models\CandidateScheduleRow;
-use App\Models\ClassOfferingTeachingAssignment;
-use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingCommitment;
 use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -79,6 +81,18 @@ class SchedulePublishService
             }
 
             Gate::forUser($publisher)->authorize('publish', $lockedRun);
+
+            // Lock Registrar pin commitments atomically inside the publish transaction so concurrent
+            // schedule generation cannot observe missing pins or mutate their IDs/timestamps.
+            SchedulingCommitment::query()
+                ->where('term_id', $lockedRun->term_id)
+                ->where(function ($query): void {
+                    $query->where('authority_reference', 'REGISTRAR-PIN')
+                        ->orWhere('authority_reference', 'like', 'REGISTRAR-PIN:%');
+                })
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
 
             $candidateRows = CandidateScheduleRow::query()
                 ->where('schedule_run_id', $lockedRun->id)
@@ -190,7 +204,6 @@ class SchedulePublishService
             }
 
             $this->activatePublishedSources($candidateRows);
-            $this->designateMissingTeachingAssignments($candidateRows, $timetableVersion, $publisher, $timestamp);
 
             $lockedRun->forceFill([
                 'status' => ScheduleGenerationRun::StatusPublished,
@@ -230,69 +243,48 @@ class SchedulePublishService
 
         $publishedRun = $outcome['run'];
         $this->releaseNotifications->recordPublishedRun($publishedRun);
+        $this->notifyAccountingTimetablePublished($publishedRun);
 
         return $publishedRun;
     }
 
-    /**
-     * Designates the primary published Faculty member as the Section's teaching authority
-     * when the Section has no active designated assignment yet.
-     *
-     * @param  Collection<int, CandidateScheduleRow>  $candidateRows
-     */
-    private function designateMissingTeachingAssignments(
-        Collection $candidateRows,
-        PublishedTimetableVersion $timetableVersion,
-        User $publisher,
-        CarbonImmutable $timestamp,
-    ): void {
-        $facultyBySection = [];
+    private function notifyAccountingTimetablePublished(ScheduleGenerationRun $run): void
+    {
+        $run->loadMissing('term');
+        $term = $run->term;
 
-        foreach ($candidateRows->sortBy(['scheduling_demand_id', 'meeting_sequence']) as $row) {
-            $sectionId = (int) ($row->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
-            $facultyId = (int) $row->faculty_user_id;
-
-            if ($sectionId === 0 || $facultyId === 0) {
-                continue;
-            }
-
-            $facultyBySection[$sectionId][$facultyId] = ($facultyBySection[$sectionId][$facultyId] ?? 0) + 1;
-        }
-
-        if ($facultyBySection === []) {
+        if (! $term instanceof Term) {
             return;
         }
 
-        $designatedSectionIds = ClassOfferingTeachingAssignment::query()
-            ->whereIn('section_id', array_keys($facultyBySection))
-            ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
-            ->where('state', ClassOfferingTeachingAssignment::StateActive)
-            ->pluck('section_id')
-            ->map(fn (mixed $sectionId): int => (int) $sectionId)
-            ->all();
-        $authorityReference = filled($timetableVersion->authority_reference)
-            ? (string) $timetableVersion->authority_reference
-            : 'TIMETABLE-V'.$timetableVersion->version;
+        $accountingStaff = User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn ($query) => $query->where('name', User::StaffRoleAccounting))
+            ->get();
 
-        foreach (Section::query()->whereIn('id', array_keys($facultyBySection))->orderBy('id')->get() as $section) {
-            if (in_array((int) $section->id, $designatedSectionIds, true)) {
-                continue;
-            }
+        if ($accountingStaff->isEmpty()) {
+            return;
+        }
 
-            $facultyCounts = $facultyBySection[(int) $section->id];
-            arsort($facultyCounts);
+        $termLabel = (string) ($term->label ?: $term->typeLabel());
+        $url = Route::has('filament.admin.resources.fee-plans.index')
+            ? route('filament.admin.resources.fee-plans.index', ['termId' => (int) $term->id])
+            : null;
 
-            ClassOfferingTeachingAssignment::query()->create([
-                'term_offering_id' => $section->term_offering_id,
-                'section_id' => $section->id,
-                'faculty_user_id' => array_key_first($facultyCounts),
-                'role' => ClassOfferingTeachingAssignment::RoleDesignated,
-                'state' => ClassOfferingTeachingAssignment::StateActive,
-                'authority_reference' => $authorityReference,
-                'assigned_by' => $publisher->id,
-                'effective_at' => $timestamp,
+        $notification = Notification::make()
+            ->title('Official timetable published')
+            ->body("The official timetable for {$termLabel} (v{$run->publication_version}) is published. Review and publish Fee Plans for the term.")
+            ->info();
+
+        if ($url !== null) {
+            $notification->actions([
+                Action::make('reviewFeePlans')
+                    ->label('Review Fee Plans')
+                    ->url($url),
             ]);
         }
+
+        $notification->sendToDatabase($accountingStaff);
     }
 
     /**

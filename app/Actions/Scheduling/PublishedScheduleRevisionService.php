@@ -293,8 +293,8 @@ final class PublishedScheduleRevisionService
             $facultyChanged = array_key_exists('faculty_user_id', $change) && (int) $change['faculty_user_id'] !== (int) $canonical->faculty_user_id;
             $modalityChanged = array_key_exists('modality', $change) && (string) $change['modality'] !== (string) $canonical->modality;
             $timeChanged = (array_key_exists('day_of_week', $change) && (int) $change['day_of_week'] !== (int) $canonical->day_of_week)
-                || (array_key_exists('starts_at', $change) && (string) $change['starts_at'] !== (string) $canonical->starts_at)
-                || (array_key_exists('ends_at', $change) && (string) $change['ends_at'] !== (string) $canonical->ends_at);
+                || (array_key_exists('starts_at', $change) && TimetableRevisionImpactGuard::normalizeTime($change['starts_at']) !== TimetableRevisionImpactGuard::normalizeTime($canonical->starts_at))
+                || (array_key_exists('ends_at', $change) && TimetableRevisionImpactGuard::normalizeTime($change['ends_at']) !== TimetableRevisionImpactGuard::normalizeTime($canonical->ends_at));
             $roomChanged = array_key_exists('room_id', $change)
                 && ($change['room_id'] === null ? null : (int) $change['room_id']) !== ($canonical->room_id === null ? null : (int) $canonical->room_id);
 
@@ -365,7 +365,7 @@ final class PublishedScheduleRevisionService
                     term: $term,
                     run: $lockedRun,
                     currentVersion: $currentVersion,
-                    canonicalChanges: $lockedChanges,
+                    canonicalChanges: $this->withoutReassignmentMetadata($lockedChanges),
                     actor: $actor,
                     reason: (string) $lockedRevision->reason,
                 );
@@ -412,11 +412,28 @@ final class PublishedScheduleRevisionService
                     'modality' => (string) $newMeeting->modality,
                     'state' => (string) $newMeeting->state,
                 ];
+
+                $facultyChanged = (int) $oldSnapshot['faculty_user_id'] !== (int) $newSnapshot['faculty_user_id'];
+                $modalityChanged = (string) $oldSnapshot['modality'] !== (string) $newSnapshot['modality'];
+                $timeChanged = (int) $oldSnapshot['day_of_week'] !== (int) $newSnapshot['day_of_week']
+                    || TimetableRevisionImpactGuard::normalizeTime($oldSnapshot['starts_at']) !== TimetableRevisionImpactGuard::normalizeTime($newSnapshot['starts_at'])
+                    || TimetableRevisionImpactGuard::normalizeTime($oldSnapshot['ends_at']) !== TimetableRevisionImpactGuard::normalizeTime($newSnapshot['ends_at']);
+                $roomChanged = ($oldSnapshot['room_id'] === null ? null : (int) $oldSnapshot['room_id'])
+                    !== ($newSnapshot['room_id'] === null ? null : (int) $newSnapshot['room_id']);
+
+                $eventChangeType = match (true) {
+                    $facultyChanged => ScheduleRevisionEvent::ChangeFacultyReassignment,
+                    $modalityChanged => ScheduleRevisionEvent::ChangeDeliveryModality,
+                    $timeChanged => ScheduleRevisionEvent::ChangeTime,
+                    $roomChanged => ScheduleRevisionEvent::ChangeRoom,
+                    default => ScheduleRevisionEvent::ChangeTime,
+                };
+
                 $event = new ScheduleRevisionEvent;
                 $event->forceFill([
                     'term_id' => $lockedRun->term_id,
                     'section_meeting_id' => $newMeeting->id,
-                    'change_type' => ScheduleRevisionEvent::ChangeTime,
+                    'change_type' => $eventChangeType,
                     'reason' => (string) $lockedRevision->reason,
                     'effective_date' => $timestamp->toDateString(),
                     'changed_by' => $actor->id,
@@ -428,7 +445,7 @@ final class PublishedScheduleRevisionService
                 ])->save();
                 $events[] = $event;
 
-                if ((int) $oldSnapshot['faculty_user_id'] !== (int) $newSnapshot['faculty_user_id']) {
+                if ($facultyChanged) {
                     $facultyMeetingChanges[] = [
                         'section_meeting_id' => (int) $newMeeting->id,
                         'old' => $oldSnapshot,
@@ -449,8 +466,13 @@ final class PublishedScheduleRevisionService
                     && $draftAddCoFaculty;
             }
 
+            $eventTypes = $collection->pluck('change_type')->unique()->values();
+            $impactChangeType = $eventTypes->count() === 1
+                ? (string) $eventTypes->first()
+                : (string) ($lockedRevision->change_type ?: ScheduleRevisionEvent::ChangeTime);
+
             $impact = new ScheduleRevisionImpact(
-                changeType: (string) ($lockedRevision->change_type ?: ScheduleRevisionEvent::ChangeTime),
+                changeType: $impactChangeType,
                 meetingChanges: collect($events)
                     ->map(fn (ScheduleRevisionEvent $event): array => [
                         'section_meeting_id' => (int) $event->section_meeting_id,
@@ -751,59 +773,64 @@ final class PublishedScheduleRevisionService
         User $actor,
         CarbonImmutable $timestamp,
     ): PublishedTimetableVersion {
-        $existing = PublishedTimetableVersion::query()
-            ->where('schedule_run_id', $run->id)
-            ->where('state', PublishedTimetableVersion::StatePublished)
-            ->with('meetings')
-            ->lockForUpdate()
-            ->first();
+        return DB::transaction(function () use ($run, $actor, $timestamp): PublishedTimetableVersion {
+            Term::query()->whereKey($run->term_id)->lockForUpdate()->firstOrFail();
+            $lockedRun = ScheduleGenerationRun::query()->whereKey($run->id)->lockForUpdate()->firstOrFail();
 
-        if ($existing instanceof PublishedTimetableVersion) {
-            return $existing;
-        }
+            $existing = PublishedTimetableVersion::query()
+                ->where('schedule_run_id', $lockedRun->id)
+                ->where('state', PublishedTimetableVersion::StatePublished)
+                ->with('meetings')
+                ->lockForUpdate()
+                ->first();
 
-        $meetings = SectionMeeting::query()
-            ->where('schedule_run_id', $run->id)
-            ->with('schedulingDemand.sectionDeliveryGroup')
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
-        $payload = $meetings->map(fn (SectionMeeting $meeting): array => [
-            'section_id' => (int) $meeting->schedulingDemand->sectionDeliveryGroup->section_id,
-            'scheduling_demand_id' => (int) $meeting->scheduling_demand_id,
-            'faculty_user_id' => (int) $meeting->faculty_user_id,
-            'room_id' => $meeting->room_id !== null ? (int) $meeting->room_id : null,
-            'meeting_sequence' => (int) $meeting->meeting_sequence,
-            'day_of_week' => (int) $meeting->day_of_week,
-            'starts_at' => (string) $meeting->starts_at,
-            'ends_at' => (string) $meeting->ends_at,
-            'modality' => (string) $meeting->modality,
-            'location_label' => $meeting->modality === 'ONLINE' ? 'Online' : (string) ($meeting->room_id ?? 'Assigned room'),
-        ])->values();
-        $versionNumber = max(1, (int) ($run->publication_version ?? 1));
-        $version = PublishedTimetableVersion::query()->create([
-            'term_id' => $run->term_id,
-            'schedule_run_id' => $run->id,
-            'version' => $versionNumber,
-            'state' => PublishedTimetableVersion::StatePublished,
-            'authority_reference' => $run->publication_note ?: "Legacy published schedule run {$run->id}",
-            'publication_reason' => 'Attributable baseline of the pre-Slice-3 published state.',
-            'source_versions' => ['legacy_schedule_run_id' => (int) $run->id],
-            'impact_summary' => ['legacy_baseline' => true],
-            'content_hash' => hash('sha256', json_encode(['term_id' => (int) $run->term_id, 'version' => $versionNumber, 'meetings' => $payload->all()], JSON_THROW_ON_ERROR)),
-            'published_by' => $run->published_by ?? $actor->id,
-            'published_at' => $run->published_at ?? $timestamp,
-        ]);
+            if ($existing instanceof PublishedTimetableVersion) {
+                return $existing;
+            }
 
-        foreach ($meetings as $index => $meeting) {
-            $version->meetings()->create([
-                ...$payload[$index],
-                'supersedes_meeting_id' => null,
+            $meetings = SectionMeeting::query()
+                ->where('schedule_run_id', $lockedRun->id)
+                ->with('schedulingDemand.sectionDeliveryGroup')
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+            $payload = $meetings->map(fn (SectionMeeting $meeting): array => [
+                'section_id' => (int) $meeting->schedulingDemand->sectionDeliveryGroup->section_id,
+                'scheduling_demand_id' => (int) $meeting->scheduling_demand_id,
+                'faculty_user_id' => (int) $meeting->faculty_user_id,
+                'room_id' => $meeting->room_id !== null ? (int) $meeting->room_id : null,
+                'meeting_sequence' => (int) $meeting->meeting_sequence,
+                'day_of_week' => (int) $meeting->day_of_week,
+                'starts_at' => (string) $meeting->starts_at,
+                'ends_at' => (string) $meeting->ends_at,
+                'modality' => (string) $meeting->modality,
+                'location_label' => $meeting->modality === 'ONLINE' ? 'Online' : (string) ($meeting->room_id ?? 'Assigned room'),
+            ])->values();
+            $versionNumber = max(1, (int) ($lockedRun->publication_version ?? 1));
+            $version = PublishedTimetableVersion::query()->create([
+                'term_id' => $lockedRun->term_id,
+                'schedule_run_id' => $lockedRun->id,
+                'version' => $versionNumber,
+                'state' => PublishedTimetableVersion::StatePublished,
+                'authority_reference' => $lockedRun->publication_note ?: "Legacy published schedule run {$lockedRun->id}",
+                'publication_reason' => 'Attributable baseline of the pre-Slice-3 published state.',
+                'source_versions' => ['legacy_schedule_run_id' => (int) $lockedRun->id],
+                'impact_summary' => ['legacy_baseline' => true],
+                'content_hash' => hash('sha256', json_encode(['term_id' => (int) $lockedRun->term_id, 'version' => $versionNumber, 'meetings' => $payload->all()], JSON_THROW_ON_ERROR)),
+                'published_by' => $lockedRun->published_by ?? $actor->id,
+                'published_at' => $lockedRun->published_at ?? $timestamp,
             ]);
-            $meeting->forceFill(['published_timetable_version_id' => $version->id])->save();
-        }
 
-        return $version->fresh('meetings');
+            foreach ($meetings as $index => $meeting) {
+                $version->meetings()->create([
+                    ...$payload[$index],
+                    'supersedes_meeting_id' => null,
+                ]);
+                $meeting->forceFill(['published_timetable_version_id' => $version->id])->save();
+            }
+
+            return $version->fresh('meetings');
+        }, attempts: 5);
     }
 
     /**
@@ -933,11 +960,9 @@ final class PublishedScheduleRevisionService
                     return false;
                 }
 
-                $normalizeTime = static fn (mixed $time): string => strlen((string) $time) === 5 ? ((string) $time).':00' : (string) $time;
-
                 return (array_key_exists('day_of_week', $change) && (int) $change['day_of_week'] !== (int) $meeting->day_of_week)
-                    || (array_key_exists('starts_at', $change) && $normalizeTime($change['starts_at']) !== $normalizeTime($meeting->starts_at))
-                    || (array_key_exists('ends_at', $change) && $normalizeTime($change['ends_at']) !== $normalizeTime($meeting->ends_at));
+                    || (array_key_exists('starts_at', $change) && TimetableRevisionImpactGuard::normalizeTime($change['starts_at']) !== TimetableRevisionImpactGuard::normalizeTime($meeting->starts_at))
+                    || (array_key_exists('ends_at', $change) && TimetableRevisionImpactGuard::normalizeTime($change['ends_at']) !== TimetableRevisionImpactGuard::normalizeTime($meeting->ends_at));
             });
 
             $affectedCaseIds = $hasTimeChange && $changedSectionIds->isNotEmpty()
@@ -1257,6 +1282,10 @@ final class PublishedScheduleRevisionService
         ?string $reassignmentScope = null,
         bool $addCoFaculty = false,
     ): void {
+        $successorMeetingIds = $events->isNotEmpty()
+            ? $events->pluck('section_meeting_id')->map(fn (mixed $id): int => (int) $id)->values()->all()
+            : collect($impact->meetingChanges())->pluck('section_meeting_id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+
         $properties = [
             'term_id' => (int) $run->term_id,
             'schedule_run_id' => (int) $run->id,
@@ -1265,7 +1294,7 @@ final class PublishedScheduleRevisionService
             'reason' => $reason,
             'effective_date' => $timestamp->toDateString(),
             'schedule_revision_event_ids' => $events->modelKeys(),
-            'section_meeting_ids' => collect($impact->meetingChanges())->pluck('section_meeting_id')->all(),
+            'section_meeting_ids' => $successorMeetingIds,
             'impact' => $impact->toArray(),
         ];
 

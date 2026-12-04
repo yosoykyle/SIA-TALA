@@ -4,7 +4,6 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
 use App\Filament\Concerns\HasAcademicOversightReturn;
-use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Models\Course;
@@ -36,6 +35,10 @@ class ListCourses extends ListRecords
 
     public function getSubheading(): string
     {
+        if ($this->isAcademicHeadReader()) {
+            return 'Read-only oversight view · Subjects available to use in program curricula.';
+        }
+
         return 'Subjects available to use in program curricula.';
     }
 
@@ -53,19 +56,11 @@ class ListCourses extends ListRecords
      */
     protected function getHeaderActions(): array
     {
-        $oversightParameters = array_filter([
-            'termId' => $this->oversightTermId,
-        ], fn (mixed $value): bool => $value !== null);
-
         $canImport = auth()->user()?->can('create', Course::class) ?? false;
 
         return [
-            Action::make('returnToOversight')
-                ->label('Return to Academic Oversight')
-                ->icon(Heroicon::OutlinedArrowLeft)
-                ->color('gray')
-                ->url(AcademicApprovals::getUrl($oversightParameters))
-                ->visible(fn (): bool => auth()->user()?->hasRole(User::StaffRoleAcademicHead) ?? false),
+            $this->returnToOversightAction('Academic Oversight')
+                ->visible(fn (): bool => $this->isAcademicHeadReader()),
             ActionGroup::make([
                 $this->importSubjectsAction(),
                 $this->exportXlsxAction(),

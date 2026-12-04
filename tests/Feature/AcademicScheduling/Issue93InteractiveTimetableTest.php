@@ -60,12 +60,12 @@ class Issue93InteractiveTimetableTest extends TestCase
             ->test(TermTimetable::class, ['termId' => $fixture['term']->id]);
 
         $component
-            ->assertSee('Draft · Editable')
+            ->assertSee('Draft #'.$fixture['run']->id.' · Ready to publish')
             ->assertSee('Publish official')
-            ->assertSee('All (Whole Term)')
-            ->assertSee('By section')
-            ->assertSee('By teacher')
-            ->assertSee('By room')
+            ->assertSee('All classes')
+            ->assertSee('Section')
+            ->assertSee('Teacher')
+            ->assertSee('Room')
             ->assertSee('IT 101')
             ->assertSee('BSIT-1A')
             ->assertSee('LEC')
@@ -91,7 +91,7 @@ class Issue93InteractiveTimetableTest extends TestCase
 
         $this->assertTrue($interactiveContext['editable']);
         $this->assertFalse($interactiveContext['isOfficial']);
-        $this->assertSame('Draft · Editable', $interactiveContext['statusPillLabel']);
+        $this->assertSame('Draft #'.$fixture['run']->id.' · Ready to publish', $interactiveContext['statusPillLabel']);
         $this->assertArrayHasKey(1, $interactiveContext['teachingGrid']);
         $this->assertArrayHasKey($fixture['facultyOne']->id, $interactiveContext['teacherAvailability']);
         $this->assertArrayHasKey('IT 101', $interactiveContext['qualifiedTeachersByCourse']);
@@ -292,7 +292,7 @@ class Issue93InteractiveTimetableTest extends TestCase
         // Reloading the official timetable shows the Live status pill, disables draggable tiles, and blocks draft mutations.
         $officialComponent = Livewire::actingAs($fixture['registrar'])
             ->test(TermTimetable::class, ['termId' => $fixture['term']->id])
-            ->assertSee('Official · Live')
+            ->assertSee('Official Rev 1 · Active')
             ->assertSee('Revise schedule')
             ->assertDontSee('Draft · Editable')
             ->assertDontSee('draggable="true"', false);
@@ -371,7 +371,7 @@ class Issue93InteractiveTimetableTest extends TestCase
             ->test(TermTimetable::class, ['termId' => $fixture['term']->id])
             ->assertOk()
             ->assertSet('timetableState', 'official')
-            ->assertSee('Official · Live')
+            ->assertSee('Official Rev 1 · Active')
             ->assertSee('No active student enrollments yet.')
             ->assertSee('New draft');
 
@@ -383,7 +383,7 @@ class Issue93InteractiveTimetableTest extends TestCase
             ->test(TermTimetable::class, ['termId' => $fixture['term']->id])
             ->assertOk()
             ->assertSet('timetableState', 'official')
-            ->assertSee('Official · Live')
+            ->assertSee('Official Rev 1 · Active')
             ->assertSee('Whole-term draft generation is locked because active student enrollments exist for this term.')
             ->assertDontSee('No active student enrollments yet.');
     }

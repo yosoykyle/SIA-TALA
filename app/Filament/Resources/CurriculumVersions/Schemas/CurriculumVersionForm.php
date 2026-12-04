@@ -122,9 +122,10 @@ class CurriculumVersionForm
                             self::resolveProgramId($programId, $get('program_id')),
                         )),
                     TextInput::make('name')
-                        ->label('Curriculum label (optional when a starting batch is chosen)')
-                        ->placeholder('e.g. Batch 2027-28 or BSIT Revised Curriculum')
-                        ->helperText('Leave blank to auto-label from the selected starting batch.')
+                        ->label('Curriculum label (optional with batch)')
+                        ->placeholder(fn (Get $get): string => filled($get('starting_academic_year_id'))
+                            ? 'Leave blank to auto-label from the starting batch'
+                            : 'e.g. Batch 2027-28 or BSIT Revised Curriculum')
                         ->required(fn (Get $get): bool => blank($get('starting_academic_year_id')))
                         ->maxLength(255),
                     Select::make('effective_entry_term_id')
@@ -192,7 +193,7 @@ class CurriculumVersionForm
                 ->visible($isInactive)
                 ->accepted(fn (): bool => $isInactive),
             TextInput::make('name')
-                ->label('Curriculum label (optional when a starting batch is chosen)')
+                ->label('Curriculum label (optional with batch)')
                 ->placeholder(fn (Get $get): string => filled($get('starting_academic_year_id'))
                     ? 'Leave blank to auto-label from the starting batch'
                     : 'e.g. BSIT Revised Curriculum')

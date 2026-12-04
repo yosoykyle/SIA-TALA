@@ -2,11 +2,9 @@
 
 namespace App\Filament\Resources\Terms\Pages;
 
+use App\Actions\Scheduling\OfficialTimetableImpactGuard;
 use App\Filament\Resources\Terms\TermResource;
-use App\Models\FacultyTermLoadOverride;
-use App\Models\PublishedTimetableVersion;
-use App\Models\SchedulingDemand;
-use App\Models\SectionMeeting;
+use App\Models\ScheduleGenerationRun;
 use App\Models\Term;
 use App\Support\ReturnsToTermPlanning;
 use Filament\Actions\Action;
@@ -79,6 +77,30 @@ class EditTerm extends EditRecord
             ->url($this->getRedirectUrl());
     }
 
+    protected function beforeSave(): void
+    {
+        $term = $this->getRecord();
+        if (! $term instanceof Term) {
+            return;
+        }
+
+        if ($term->state === Term::StateClosed) {
+            throw ValidationException::withMessages([
+                'data.label' => 'This Term is closed and read-only.',
+            ]);
+        }
+
+        $newDefaultMaxUnits = (float) ($this->data['default_max_units'] ?? $term->default_max_units ?? 24);
+        $reductionError = app(OfficialTimetableImpactGuard::class)
+            ->termDefaultMaxUnitsReductionError($term, $newDefaultMaxUnits);
+
+        if ($reductionError !== null) {
+            throw ValidationException::withMessages([
+                'data.default_max_units' => $reductionError,
+            ]);
+        }
+    }
+
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         return DB::transaction(function () use ($record, $data): Term {
@@ -108,74 +130,21 @@ class EditTerm extends EditRecord
 
             $oldDefaultMaxUnits = (float) ($term->default_max_units ?? 24);
             $newDefaultMaxUnits = (float) ($data['default_max_units'] ?? $term->default_max_units ?? 24);
-            $hasPublished = PublishedTimetableVersion::query()
-                ->where('term_id', $term->id)
-                ->where('state', PublishedTimetableVersion::StatePublished)
-                ->exists();
 
-            if ($hasPublished && $newDefaultMaxUnits + 0.0001 < $oldDefaultMaxUnits) {
-                $facultyIdsWithActiveOverride = FacultyTermLoadOverride::query()
-                    ->where('term_id', $term->id)
-                    ->where('is_active', true)
-                    ->pluck('faculty_user_id')
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->all();
+            $reductionError = app(OfficialTimetableImpactGuard::class)
+                ->termDefaultMaxUnitsReductionError($term, $newDefaultMaxUnits);
 
-                $activeMeetings = SectionMeeting::query()
-                    ->activeOfficial()
-                    ->whereNotNull('faculty_user_id')
-                    ->whereHas('scheduleRun', fn ($query) => $query->where('term_id', $term->id))
-                    ->with([
-                        'schedulingDemand.courseComponent.courseSpecification',
-                        'schedulingDemand.sectionDeliveryGroup',
-                        'schedulingDemand.termOffering.curriculumEntry.courseSpecification',
-                    ])
-                    ->get();
-
-                $maxAssignedUnitsWithoutOverride = 0.0;
-
-                foreach ($activeMeetings->groupBy('faculty_user_id') as $facultyId => $meetings) {
-                    if (in_array((int) $facultyId, $facultyIdsWithActiveOverride, true)) {
-                        continue;
-                    }
-
-                    $countedKeys = [];
-                    $facultyUnits = 0.0;
-
-                    foreach ($meetings as $meeting) {
-                        $demand = $meeting->schedulingDemand;
-                        if (! $demand instanceof SchedulingDemand) {
-                            continue;
-                        }
-
-                        $sectionId = $demand->sectionDeliveryGroup?->section_id;
-                        $unitKey = $sectionId !== null ? 'section:'.$sectionId : 'demand:'.$demand->id;
-                        if (isset($countedKeys[$unitKey])) {
-                            continue;
-                        }
-                        $countedKeys[$unitKey] = true;
-
-                        $creditUnits = $demand->courseComponent?->courseSpecification?->credit_units
-                            ?? $demand->termOffering?->curriculumEntry?->courseSpecification?->credit_units
-                            ?? 0;
-                        $facultyUnits += (float) $creditUnits;
-                    }
-
-                    if ($facultyUnits > $maxAssignedUnitsWithoutOverride) {
-                        $maxAssignedUnitsWithoutOverride = $facultyUnits;
-                    }
-                }
-
-                if ($maxAssignedUnitsWithoutOverride > $newDefaultMaxUnits + 0.0001) {
-                    $minRequired = rtrim(rtrim(number_format($maxAssignedUnitsWithoutOverride, 2, '.', ''), '0'), '.');
-
-                    throw ValidationException::withMessages([
-                        'default_max_units' => "Cannot lower default maximum teaching units below {$minRequired} units because at least one faculty member without an individual load override is already assigned {$minRequired} units on the published timetable.",
-                    ]);
-                }
+            if ($reductionError !== null) {
+                throw ValidationException::withMessages([
+                    'default_max_units' => $reductionError,
+                ]);
             }
 
             $term->update($data);
+
+            if ($newDefaultMaxUnits + 0.0001 < $oldDefaultMaxUnits) {
+                ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
+            }
 
             return $term;
         }, attempts: 3);

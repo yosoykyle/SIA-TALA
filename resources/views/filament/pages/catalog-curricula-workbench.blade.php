@@ -10,11 +10,12 @@
 
         <section aria-label="Programs & Curricula directory" class="tala-workbench-directory">
             @if (filled($referenceTermLabel ?? null))
-                <p class="tala-ref-term-note" role="status" aria-live="polite">
-                    <span class="tala-ref-term-note__label">Showing enrollment &amp; active year levels for</span>
-                    <span class="tala-ref-term-note__value">{{ $referenceTermLabel }}</span>
-                    <span class="tala-ref-term-note__hint">(change in Filters)</span>
-                </p>
+                <x-record-scope-bar
+                    label="Reference term scope"
+                    icon="heroicon-o-calendar-days"
+                    :scope-title="'Showing enrollment & active year levels for '.$referenceTermLabel"
+                    scope-meta="Change in Filters"
+                />
             @endif
 
             {{ $this->table }}

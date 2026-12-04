@@ -383,9 +383,9 @@ class TimetableRevisionImpactGuard
         });
     }
 
-    private function normalizeTime(mixed $time): string
+    public static function normalizeTime(mixed $time): string
     {
-        $value = (string) $time;
+        $value = trim((string) $time);
 
         return strlen($value) === 5 ? $value.':00' : $value;
     }

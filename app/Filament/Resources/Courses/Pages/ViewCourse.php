@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Actions\AcademicSetup\CourseSpecificationLifecycleService;
+use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
+use App\Actions\AcademicSetup\CurriculumWorkbenchService;
 use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
@@ -18,6 +20,7 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Section;
 use App\Models\User;
+use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
@@ -283,16 +286,34 @@ class ViewCourse extends ViewRecord
                     )
                     ->helperText('Example: IT 101, GE 101'),
             ])
-            ->action(function (array $data): void {
+            ->action(function (array $data, Action $action): void {
                 $course = $this->getRecord();
                 $actor = auth()->user();
                 abort_unless($course instanceof Course, 404);
                 abort_unless($actor instanceof User, 403);
                 Gate::forUser($actor)->authorize('update', $course);
 
-                $normalizedCode = strtoupper(trim((string) ($data['code'] ?? '')));
+                $displayCode = CurriculumSpreadsheetParser::normalizeDisplayCode((string) ($data['code'] ?? ''));
+                $canonicalCode = CurriculumWorkbenchService::normalizeCourseCode($displayCode);
+                $duplicate = $canonicalCode !== ''
+                    ? Course::query()
+                        ->whereKeyNot($course->id)
+                        ->get(['id', 'code'])
+                        ->first(fn (Course $existing): bool => CurriculumWorkbenchService::normalizeCourseCode((string) $existing->code) === $canonicalCode)
+                    : null;
+
+                if ($duplicate instanceof Course) {
+                    $statePath = $this->getMountedActionSchema(mountedAction: $action)?->getStatePath() ?? 'mountedActions.0.data';
+                    $exception = ValidationException::withMessages([
+                        $statePath.'.code' => "Another subject ({$duplicate->code}) already uses this code.",
+                    ]);
+                    SafeUserNotification::sendValidationError(exception: $exception);
+
+                    throw $exception;
+                }
+
                 $validated = Validator::make([
-                    'code' => $normalizedCode,
+                    'code' => $displayCode,
                 ], [
                     'code' => [
                         'required',
@@ -470,7 +491,51 @@ class ViewCourse extends ViewRecord
             ])
             ->modalHeading('Edit subject')->modalSubmitActionLabel('Save changes')
             ->modalWidth(Width::FiveExtraLarge)->stickyModalHeader()->stickyModalFooter()->databaseTransaction()
-            ->after(fn (CourseSpecification $record) => $this->refreshRevision($record->id));
+            ->after(function (CourseSpecification $record, Action $action): void {
+                $fresh = $record->fresh(['components', 'requirements']);
+
+                if ($fresh instanceof CourseSpecification) {
+                    $statePath = $this->getMountedActionSchema(mountedAction: $action)?->getStatePath() ?? 'mountedActions.0.data';
+                    $hasSelfPrerequisite = $fresh->requirements->contains(
+                        fn (CourseRequirement $requirement): bool => $requirement->rule_type === CourseRequirement::TypePrerequisite
+                            && (int) $requirement->related_course_id === (int) $fresh->course_id,
+                    );
+
+                    if ($hasSelfPrerequisite) {
+                        $exception = ValidationException::withMessages([
+                            $statePath.'.requirements' => 'A subject cannot list itself as a prerequisite.',
+                        ]);
+                        SafeUserNotification::sendValidationError(exception: $exception);
+
+                        throw $exception;
+                    }
+
+                    $readinessErrors = app(CourseSpecificationLifecycleService::class)->readinessErrors($fresh);
+
+                    if ($readinessErrors !== []) {
+                        $messages = [];
+                        foreach ($readinessErrors as $error) {
+                            $field = match (true) {
+                                str_contains($error, 'Credit units') => 'credit_units',
+                                str_contains($error, 'Subject name') => 'title',
+                                str_contains($error, 'Academic classification') => 'academic_classification',
+                                str_contains($error, 'Allowed delivery modes') => 'allowed_modalities',
+                                str_contains($error, 'Class schedule') => 'scheduling_treatment',
+                                str_contains($error, 'class meeting') || str_contains($error, 'weekly') => 'components',
+                                default => 'title',
+                            };
+                            $messages[$statePath.'.'.$field][] = $error;
+                        }
+
+                        $exception = ValidationException::withMessages($messages);
+                        SafeUserNotification::sendValidationError(exception: $exception);
+
+                        throw $exception;
+                    }
+                }
+
+                $this->refreshRevision($record->id);
+            });
     }
 
     public function reviseSubjectAction(): Action

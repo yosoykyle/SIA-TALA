@@ -257,8 +257,8 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
                 'viewTab' => 'generate',
             ])
             ->assertViewHas('activeRun', fn ($activeRun): bool => $activeRun->id === $run->id)
-            ->assertSee('Draft · Editable')->assertViewHas('solverOutcome', fn (array $outcome): bool => $outcome['status'] === 'FEASIBLE')
-            ->assertSee('Hard validity not established')->assertDontSee('0 recorded clashes')->assertSee('Whole Term')->assertSee('View meeting list')
+            ->assertSee('Draft #'.$run->id.' · Ready to publish')->assertViewHas('solverOutcome', fn (array $outcome): bool => $outcome['status'] === 'FEASIBLE')
+            ->assertSee('Hard validity not established')->assertDontSee('0 recorded clashes')->assertSee('All classes')->assertSee('View meeting list')
             ->assertSee('TEST-RM-101')
             ->assertActionVisible('acceptCandidate')
             ->assertActionVisible('rejectCandidate')
@@ -423,7 +423,7 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
             ->assertHasNoActionErrors()
             ->assertNotified('Official timetable published')
             ->assertSet('viewTab', 'published')
-            ->assertSee('Official · Live')
+            ->assertSee('Official Rev 1 · Active')
             ->assertSee('Official timetable (Live)')
             ->assertSee('Print whole term');
 
@@ -495,7 +495,7 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
                 'selectedVersionId' => 999999,
             ])
             ->assertSet('selectedVersionId', null)
-            ->assertSee('Official · Live')
+            ->assertSee('Official Rev 1 · Active')
             ->assertSee('Official timetable (Live)')
             ->assertSee('REG-TEST-FALLBACK-01')
             ->call('selectPublishedVersion', 888888)
@@ -632,26 +632,20 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
             ->assertViewHas('candidatePresentation', fn (array $presentation): bool => $presentation['meetings'][0]['duration'] === '2h');
     }
 
-    public function test_switching_terms_clears_review_filters_and_keeps_the_new_context(): void
+    public function test_switching_terms_clears_selected_run_and_version_and_keeps_the_new_context(): void
     {
         $first = Term::factory()->create();
         $second = Term::factory()->create();
 
         Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
             ->test(TermTimetable::class, ['termId' => $first->id, 'viewTab' => 'generate'])
-            ->set('candidateFilterFaculty', '123')
-            ->set('candidateFilterRoom', '456')
-            ->set('candidateFilterSection', 'old-section')
-            ->set('candidateFilterModality', 'old-modality')
+            ->set('selectedRunId', 123)
+            ->set('selectedVersionId', 456)
             ->call('selectTerm', $second->id)
             ->assertSet('termId', $second->id)
             ->assertSet('viewTab', 'generate')
             ->assertSet('selectedRunId', null)
-            ->assertSet('selectedVersionId', null)
-            ->assertSet('candidateFilterFaculty', null)
-            ->assertSet('candidateFilterRoom', null)
-            ->assertSet('candidateFilterSection', null)
-            ->assertSet('candidateFilterModality', null);
+            ->assertSet('selectedVersionId', null);
     }
 
     private function createTermOffering(Term $term): TermOffering

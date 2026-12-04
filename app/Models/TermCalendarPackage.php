@@ -99,7 +99,7 @@ class TermCalendarPackage extends Model
                 ->sortBy(fn (array $row): string => sprintf('%02d|%s|%s', $row['day_of_week'], $row['starts_at'], $row['ends_at']))
                 ->values()
                 ->all(),
-            $this->datedExceptions->map(fn ($exception): array => $exception->only(['starts_on', 'ends_on', 'exception_type', 'label', 'blocks_teaching', 'authority_reference']))->sortBy(fn ($exception): string => (string) json_encode($exception))->values()->all(),
+            $this->datedExceptions->map(fn ($exception): array => $exception->only(['starts_on', 'ends_on', 'exception_type', 'blocks_teaching']))->sortBy(fn ($exception): string => (string) json_encode($exception))->values()->all(),
         ]));
     }
 

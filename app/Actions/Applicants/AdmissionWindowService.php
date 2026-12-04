@@ -2,6 +2,7 @@
 
 namespace App\Actions\Applicants;
 
+use App\Models\AcademicYear;
 use App\Models\AdmissionCycle;
 use App\Models\Term;
 use Carbon\CarbonImmutable;
@@ -23,8 +24,7 @@ class AdmissionWindowService
     {
         $evaluatedAt = $at ?? CarbonImmutable::now();
 
-        return AdmissionCycle::query()
-            ->where('state', AdmissionCycle::StatePublished)
+        return $this->operationalCycleQuery()
             ->where('opens_at', '>', $evaluatedAt)
             ->with(['term', 'programs'])
             ->orderBy('opens_at')
@@ -80,15 +80,26 @@ class AdmissionWindowService
     /**
      * @return Builder<AdmissionCycle>
      */
+    private function operationalCycleQuery(): Builder
+    {
+        return AdmissionCycle::query()
+            ->where('state', AdmissionCycle::StatePublished)
+            ->whereHas('term', fn (Builder $query): Builder => $query
+                ->whereIn('state', [Term::StateDraft, Term::StateActive])
+                ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                    ->where('is_operational', true)
+                    ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived])));
+    }
+
+    /**
+     * @return Builder<AdmissionCycle>
+     */
     private function openWindowQuery(?CarbonImmutable $at = null): Builder
     {
         $evaluatedAt = $at ?? CarbonImmutable::now();
 
-        return AdmissionCycle::query()
-            ->where('state', AdmissionCycle::StatePublished)
+        return $this->operationalCycleQuery()
             ->where('opens_at', '<=', $evaluatedAt)
-            ->where('closes_at', '>', $evaluatedAt)
-            ->whereHas('term', fn (Builder $query): Builder => $query
-                ->where('state', Term::StateActive));
+            ->where('closes_at', '>', $evaluatedAt);
     }
 }

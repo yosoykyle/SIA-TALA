@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\AcademicYears\Schemas;
 
 use App\Models\AcademicYear;
+use App\Models\Term;
 use App\Support\DisplayDate;
 use Closure;
 use Filament\Forms\Components\DatePicker;
@@ -62,7 +63,7 @@ class AcademicYearForm
                                 $isOperational = (bool) ($get('is_operational') ?? $record?->is_operational ?? true);
                                 $state = (string) ($get('state') ?? $record?->state ?? AcademicYear::StateDraft);
                                 $isHistoricalOrArchived = ! $isOperational
-                                    || in_array($state, [AcademicYear::StateClosed, AcademicYear::StateArchived], true);
+                                    || ($record !== null && in_array($state, [AcademicYear::StateClosed, AcademicYear::StateArchived], true));
 
                                 if ($isHistoricalOrArchived) {
                                     return;
@@ -78,9 +79,34 @@ class AcademicYearForm
                             },
                         ]),
                     Select::make('state')
-                        ->options(AcademicYear::statusOptions())
+                        ->options(fn (?AcademicYear $record): array => $record === null
+                            ? collect(AcademicYear::stateOptions())
+                                ->except([AcademicYear::StateClosed, AcademicYear::StateArchived])
+                                ->all()
+                            : AcademicYear::stateOptions())
                         ->default(AcademicYear::StateDraft)
-                        ->required(),
+                        ->required()
+                        ->rules([
+                            fn (?AcademicYear $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
+                                $newState = (string) $value;
+
+                                if ($record === null) {
+                                    if (in_array($newState, [AcademicYear::StateClosed, AcademicYear::StateArchived], true)) {
+                                        $fail('New academic years must start as Draft or Active.');
+                                    }
+
+                                    return;
+                                }
+
+                                $isClosingOrDeactivating = in_array($newState, [AcademicYear::StateClosed, AcademicYear::StateArchived], true)
+                                    || ($newState !== AcademicYear::StateActive && $newState !== $record->state);
+
+                                if ($isClosingOrDeactivating
+                                    && $record->terms()->whereIn('state', [Term::StateActive, Term::StateDraft])->exists()) {
+                                    $fail('Cannot close or deactivate this academic year while active or draft terms still exist under it. Close or remove those terms first.');
+                                }
+                            },
+                        ]),
                     Toggle::make('is_operational')
                         ->label('Show in operational Term Planning')
                         ->helperText('Turn off for historical intake-only batches used strictly to map continuing curricula.')

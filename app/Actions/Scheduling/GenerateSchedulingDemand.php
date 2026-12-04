@@ -151,172 +151,168 @@ class GenerateSchedulingDemand
             ];
 
             $offerings = $this->offeringsForTerm($term);
-
-            if ($offerings->isEmpty()) {
-                return $summary;
-            }
-
-            $activePackage = TermCalendarPackage::query()
-                ->where('term_id', $term->id)
-                ->where('state', TermCalendarPackage::StateActive)
-                ->with(['windows', 'teachingGridRows', 'datedExceptions'])
-                ->first();
-            $activePackage?->setRelation('term', $term);
-
-            $schedulingWindowCount = $activePackage instanceof TermCalendarPackage
-                && app(TermCalendarPackageReadinessService::class)->for($activePackage)['ready']
-                ? 1
-                : 0;
-
-            $gridRows = $activePackage instanceof TermCalendarPackage
-                ? $activePackage->teachingGridRows->sortBy('day_of_week')->map(fn ($row): array => [
-                    'day_of_week' => (int) $row->day_of_week,
-                    'starts_at' => substr((string) $row->starts_at, 0, 8),
-                    'ends_at' => substr((string) $row->ends_at, 0, 8),
-                ])->values()
-                : collect();
-            $slotMinutes = app(TermTeachingGrid::class)->slotMinutes($term);
-            $blockingCalendarBlocks = $this->recurringBlockingCalendarBlocks($term, $activePackage);
-
-            $activeRooms = Room::query()->with('features')->where('is_active', true)->get();
-            $activeRoomsById = $activeRooms->keyBy(fn (Room $room): int => (int) $room->id);
-            $activeRoomsByType = $activeRooms->groupBy(fn (Room $room): string => (string) $room->room_type);
-
-            $sectionIds = $offerings
-                ->flatMap(fn (TermOffering $offering) => $offering->sections)
-                ->map(fn (Section $section): int => (int) $section->id)
-                ->unique()
-                ->values()
-                ->all();
-
-            $commitmentsBySection = $sectionIds === []
-                ? collect()
-                : SchedulingCommitment::query()
-                    ->where('term_id', $term->id)
-                    ->whereIn('section_id', $sectionIds)
-                    ->lockForUpdate()
-                    ->get()
-                    ->groupBy(fn (SchedulingCommitment $commitment): int => (int) $commitment->section_id);
-
-            $courseIds = $offerings
-                ->flatMap(function (TermOffering $offering): array {
-                    $ids = [];
-                    $offeringCourseId = $offering->courseSpecification()?->course_id;
-                    if ($offeringCourseId !== null) {
-                        $ids[] = (int) $offeringCourseId;
-                    }
-
-                    foreach ($this->sectionsForOffering($offering) as $section) {
-                        $sectionCourseId = $section->courseRevision?->course_id;
-                        if ($sectionCourseId !== null) {
-                            $ids[] = (int) $sectionCourseId;
-                        }
-                    }
-
-                    return $ids;
-                })
-                ->filter()
-                ->unique()
-                ->values()
-                ->all();
-
-            $facultyLoadOptionsByCourse = $this->precomputedFacultyLoadOptionsByCourse($term, $courseIds);
-
             $existingDemands = SchedulingDemand::query()
-                ->whereIn('term_offering_id', $offerings->modelKeys())
+                ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))
                 ->get()
                 ->keyBy(fn (SchedulingDemand $demand): string => "{$demand->term_offering_id}:{$demand->course_component_id}:{$demand->section_delivery_group_id}");
 
             $now = now();
-            $nowString = $now->toDateTimeString();
-            $rowsToInsert = [];
-            $validComponentIdsByOffering = [];
             $validComponentIdsByGroup = [];
 
-            foreach ($offerings as $offering) {
-                $offeringComponents = $this->courseComponents($offering);
-                $validComponentIdsByOffering[(int) $offering->id] = $offeringComponents->modelKeys();
-                $sections = $this->sectionsForOffering($offering);
+            if ($offerings->isNotEmpty()) {
+                $activePackage = TermCalendarPackage::query()
+                    ->where('term_id', $term->id)
+                    ->where('state', TermCalendarPackage::StateActive)
+                    ->with(['windows', 'teachingGridRows', 'datedExceptions'])
+                    ->first();
+                $activePackage?->setRelation('term', $term);
 
-                foreach ($sections as $section) {
-                    if (in_array($section->state, [Section::StateClosed, Section::StateCancelled], true)) {
-                        continue;
-                    }
+                $schedulingWindowCount = $activePackage instanceof TermCalendarPackage
+                    && app(TermCalendarPackageReadinessService::class)->for($activePackage)['ready']
+                    ? 1
+                    : 0;
 
-                    $components = $section->courseRevision instanceof CourseSpecification
-                        ? $this->componentsForSpecification($section->courseRevision)
-                        : $offeringComponents;
+                $gridRows = $activePackage instanceof TermCalendarPackage
+                    ? $activePackage->teachingGridRows->sortBy('day_of_week')->map(fn ($row): array => [
+                        'day_of_week' => (int) $row->day_of_week,
+                        'starts_at' => substr((string) $row->starts_at, 0, 8),
+                        'ends_at' => substr((string) $row->ends_at, 0, 8),
+                    ])->values()
+                    : collect();
+                $slotMinutes = app(TermTeachingGrid::class)->slotMinutes($term);
+                $blockingCalendarBlocks = $this->recurringBlockingCalendarBlocks($term, $activePackage);
 
-                    foreach ($this->deliveryGroupsForSection($section) as $group) {
-                        if (in_array($group->state, [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled], true)) {
+                $activeRooms = Room::query()->with('features')->where('is_active', true)->get();
+                $activeRoomsById = $activeRooms->keyBy(fn (Room $room): int => (int) $room->id);
+                $activeRoomsByType = $activeRooms->groupBy(fn (Room $room): string => (string) $room->room_type);
+
+                $sectionIds = $offerings
+                    ->flatMap(fn (TermOffering $offering) => $offering->sections)
+                    ->map(fn (Section $section): int => (int) $section->id)
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                $commitmentsBySection = $sectionIds === []
+                    ? collect()
+                    : SchedulingCommitment::query()
+                        ->where('term_id', $term->id)
+                        ->whereIn('section_id', $sectionIds)
+                        ->lockForUpdate()
+                        ->get()
+                        ->groupBy(fn (SchedulingCommitment $commitment): int => (int) $commitment->section_id);
+
+                $courseIds = $offerings
+                    ->flatMap(function (TermOffering $offering): array {
+                        $ids = [];
+                        $offeringCourseId = $offering->courseSpecification()?->course_id;
+                        if ($offeringCourseId !== null) {
+                            $ids[] = (int) $offeringCourseId;
+                        }
+
+                        foreach ($this->sectionsForOffering($offering) as $section) {
+                            $sectionCourseId = $section->courseRevision?->course_id;
+                            if ($sectionCourseId !== null) {
+                                $ids[] = (int) $sectionCourseId;
+                            }
+                        }
+
+                        return $ids;
+                    })
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                $facultyLoadOptionsByCourse = $this->precomputedFacultyLoadOptionsByCourse($term, $courseIds);
+
+                $nowString = $now->toDateTimeString();
+                $rowsToInsert = [];
+
+                foreach ($offerings as $offering) {
+                    $offeringComponents = $this->courseComponents($offering);
+                    $sections = $this->sectionsForOffering($offering);
+
+                    foreach ($sections as $section) {
+                        if (in_array($section->state, [Section::StateClosed, Section::StateCancelled], true)) {
                             continue;
                         }
 
-                        $validComponentIdsByGroup[(int) $group->id] = $components->modelKeys();
-                        $group->setRelation('section', $section);
+                        $components = $section->courseRevision instanceof CourseSpecification
+                            ? $this->componentsForSpecification($section->courseRevision)
+                            : $offeringComponents;
 
-                        foreach ($components as $component) {
-                            $lookupKey = "{$offering->id}:{$component->id}:{$group->id}";
-                            $demand = $existingDemands->get($lookupKey);
-
-                            $attributes = $this->attributesForDemand(
-                                actor: $actor,
-                                term: $term,
-                                offering: $offering,
-                                section: $section,
-                                group: $group,
-                                component: $component,
-                                existingDemand: $demand,
-                                commitmentsBySection: $commitmentsBySection,
-                                facultyLoadOptionsByCourse: $facultyLoadOptionsByCourse,
-                                activeRooms: $activeRooms,
-                                activeRoomsByType: $activeRoomsByType,
-                                activeRoomsById: $activeRoomsById,
-                                schedulingWindowCount: $schedulingWindowCount,
-                                blockingCalendarBlocks: $blockingCalendarBlocks,
-                                gridRows: $gridRows,
-                                slotMinutes: $slotMinutes,
-                            );
-
-                            $summary['total']++;
-                            $summary['findings'] += count($attributes['readiness_findings']);
-
-                            if ($attributes['validation_state'] === SchedulingDemand::ValidationReadyForReview) {
-                                $summary['ready']++;
-                            } else {
-                                $summary['action_required']++;
-                            }
-
-                            if (! $demand instanceof SchedulingDemand) {
-                                $rowsToInsert[] = [
-                                    ...$attributes,
-                                    'source_snapshot' => json_encode($attributes['source_snapshot'], JSON_THROW_ON_ERROR),
-                                    'readiness_findings' => json_encode($attributes['readiness_findings'], JSON_THROW_ON_ERROR),
-                                    'readiness_checked_at' => $nowString,
-                                    'created_at' => $nowString,
-                                    'updated_at' => $nowString,
-                                ];
-                                $summary['created']++;
-
+                        foreach ($this->deliveryGroupsForSection($section) as $group) {
+                            if (in_array($group->state, [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled], true)) {
                                 continue;
                             }
 
-                            if ($this->demandChanged($demand, $attributes)) {
-                                $demand->fill($attributes);
-                                $demand->readiness_checked_at = $now;
-                                $demand->save();
-                                $summary['updated']++;
-                            } else {
-                                $summary['skipped']++;
+                            $validComponentIdsByGroup[(int) $group->id] = $components->modelKeys();
+                            $group->setRelation('section', $section);
+
+                            foreach ($components as $component) {
+                                $lookupKey = "{$offering->id}:{$component->id}:{$group->id}";
+                                $demand = $existingDemands->get($lookupKey);
+
+                                $attributes = $this->attributesForDemand(
+                                    actor: $actor,
+                                    term: $term,
+                                    offering: $offering,
+                                    section: $section,
+                                    group: $group,
+                                    component: $component,
+                                    existingDemand: $demand,
+                                    commitmentsBySection: $commitmentsBySection,
+                                    facultyLoadOptionsByCourse: $facultyLoadOptionsByCourse,
+                                    activeRooms: $activeRooms,
+                                    activeRoomsByType: $activeRoomsByType,
+                                    activeRoomsById: $activeRoomsById,
+                                    schedulingWindowCount: $schedulingWindowCount,
+                                    blockingCalendarBlocks: $blockingCalendarBlocks,
+                                    gridRows: $gridRows,
+                                    slotMinutes: $slotMinutes,
+                                );
+
+                                $summary['total']++;
+                                $summary['findings'] += count($attributes['readiness_findings']);
+
+                                if ($attributes['validation_state'] === SchedulingDemand::ValidationReadyForReview) {
+                                    $summary['ready']++;
+                                } else {
+                                    $summary['action_required']++;
+                                }
+
+                                if (! $demand instanceof SchedulingDemand) {
+                                    $rowsToInsert[] = [
+                                        ...$attributes,
+                                        'source_snapshot' => json_encode($attributes['source_snapshot'], JSON_THROW_ON_ERROR),
+                                        'readiness_findings' => json_encode($attributes['readiness_findings'], JSON_THROW_ON_ERROR),
+                                        'readiness_checked_at' => $nowString,
+                                        'created_at' => $nowString,
+                                        'updated_at' => $nowString,
+                                    ];
+                                    $summary['created']++;
+
+                                    continue;
+                                }
+
+                                if ($this->demandChanged($demand, $attributes)) {
+                                    $demand->fill($attributes);
+                                    $demand->readiness_checked_at = $now;
+                                    $demand->save();
+                                    $summary['updated']++;
+                                } else {
+                                    $summary['skipped']++;
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            if ($rowsToInsert !== []) {
-                foreach (array_chunk($rowsToInsert, 1000) as $chunk) {
-                    SchedulingDemand::query()->insert($chunk);
+                if ($rowsToInsert !== []) {
+                    foreach (array_chunk($rowsToInsert, 1000) as $chunk) {
+                        SchedulingDemand::query()->insert($chunk);
+                    }
                 }
             }
 
@@ -340,6 +336,35 @@ class GenerateSchedulingDemand
                     ->whereDoesntHave('sectionMeetings')
                     ->whereDoesntHave('candidateRows')
                     ->delete();
+
+                $retainedObsoleteDemands = SchedulingDemand::query()
+                    ->whereIn('id', $obsoleteComponentDemandIds)
+                    ->where(function ($query): void {
+                        $query->whereHas('sectionMeetings')
+                            ->orWhereHas('candidateRows');
+                    })
+                    ->get();
+
+                foreach ($retainedObsoleteDemands as $obsoleteDemand) {
+                    $obsoleteFindings = [
+                        $this->finding(
+                            'obsolete_scheduling_demand',
+                            'blocking',
+                            'scheduling_demand',
+                            (int) $obsoleteDemand->id,
+                            'This scheduling demand belongs to a cancelled class, closed delivery group, or superseded course revision.',
+                        ),
+                    ];
+
+                    if ($obsoleteDemand->validation_state !== SchedulingDemand::ValidationActionRequired
+                        || $obsoleteDemand->readiness_findings !== $obsoleteFindings) {
+                        $obsoleteDemand->forceFill([
+                            'validation_state' => SchedulingDemand::ValidationActionRequired,
+                            'readiness_findings' => $obsoleteFindings,
+                            'readiness_checked_at' => $now,
+                        ])->save();
+                    }
+                }
             }
 
             return $summary;

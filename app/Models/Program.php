@@ -342,6 +342,8 @@ class Program extends Model
      */
     public function openCycleApplicantsCount(): int
     {
+        $now = now();
+
         return AdmissionApplication::query()
             ->where('program_id', $this->id)
             ->whereNotIn('application_state', [
@@ -350,7 +352,10 @@ class Program extends Model
             ])
             ->whereHas('admissionCycle', fn (Builder $query): Builder => $query
                 ->where('state', AdmissionCycle::StatePublished)
-                ->where('closes_at', '>', now()))
+                ->where('opens_at', '<=', $now)
+                ->where('closes_at', '>', $now)
+                ->whereHas('term', fn (Builder $term): Builder => $term
+                    ->whereIn('state', [Term::StateDraft, Term::StateActive])))
             ->count();
     }
 
@@ -359,19 +364,34 @@ class Program extends Model
      */
     public function isOnlyActiveProgramInOpenCycle(): bool
     {
+        if (! $this->is_active) {
+            return false;
+        }
+
+        $now = now();
+
         $openCycles = $this->admissionCycles()
             ->where('admission_cycles.state', AdmissionCycle::StatePublished)
-            ->where('admission_cycles.closes_at', '>', now())
-            ->withCount([
-                'programs as other_active_programs_count' => fn (Builder $query): Builder => $query
+            ->where('admission_cycles.opens_at', '<=', $now)
+            ->where('admission_cycles.closes_at', '>', $now)
+            ->whereHas('term', fn (Builder $term): Builder => $term
+                ->whereIn('state', [Term::StateDraft, Term::StateActive]))
+            ->with([
+                'term.academicYear',
+                'programs' => fn (BelongsToMany $query): BelongsToMany => $query
                     ->where('programs.is_active', true)
-                    ->where('programs.id', '!=', $this->id),
+                    ->where('programs.id', '!=', $this->id)
+                    ->with(['curriculumVersions.academicYears']),
             ])
             ->get();
 
-        return $openCycles->contains(
-            fn (AdmissionCycle $cycle): bool => (int) $cycle->getAttribute('other_active_programs_count') === 0,
-        );
+        return $openCycles->contains(function (AdmissionCycle $cycle): bool {
+            $hasAvailableSibling = $cycle->programs->contains(
+                fn (Program $sibling): bool => $sibling->admissionsAvailability($cycle)['available'],
+            );
+
+            return ! $hasAvailableSibling;
+        });
     }
 
     /**
@@ -410,7 +430,7 @@ class Program extends Model
             ->where('state', AdmissionCycle::StatePublished)
             ->where('opens_at', '<=', now())
             ->where('closes_at', '>', now())
-            ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+            ->whereHas('term', fn (Builder $term): Builder => $term->whereIn('state', [Term::StateDraft, Term::StateActive]))
             ->with('term.academicYear')
             ->orderByDesc('opens_at')
             ->orderByDesc('id')

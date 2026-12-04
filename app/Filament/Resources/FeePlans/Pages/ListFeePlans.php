@@ -12,6 +12,7 @@ use App\Models\FeePlan;
 use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
+use App\Queries\Academics\ActiveTermResolver;
 use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -201,10 +202,7 @@ class ListFeePlans extends ListRecords
     {
         if (! $this->activeTermResolved) {
             $this->activeTermResolved = true;
-            $this->activeTermCache = Term::query()
-                ->where('state', Term::StateActive)
-                ->latest('starts_on')
-                ->first();
+            $this->activeTermCache = ActiveTermResolver::resolveOperational();
         }
 
         return $this->activeTermCache;

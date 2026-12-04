@@ -95,18 +95,7 @@ class EditRoom extends EditRecord
                 $demandGenerator->forTerm($actor, $targetTerm);
             }
 
-            ScheduleGenerationRun::query()
-                ->where('term_id', $targetTerm->id)
-                ->whereIn('status', [
-                    ScheduleGenerationRun::StatusQueued,
-                    ScheduleGenerationRun::StatusDispatching,
-                    ScheduleGenerationRun::StatusUnderReview,
-                ])
-                ->where(function ($query): void {
-                    $query->whereNull('candidate_state')
-                        ->orWhereNotIn('candidate_state', ['Superseded', 'Rejected']);
-                })
-                ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+            ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $targetTerm->id);
         }
     }
 

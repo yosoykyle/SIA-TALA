@@ -8,32 +8,39 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Queries\Academics\ActiveTermResolver;
 
 final class FacultyActiveTermResolver
 {
     public function resolve(?User $faculty = null): ?Term
     {
-        $activeCalendarTerm = Term::query()
-            ->with('academicYear')
-            ->where('state', '!=', Term::StateClosed)
-            ->whereHas('calendarPackages', function ($query): void {
-                $query->where('state', TermCalendarPackage::StateActive);
-            })
-            ->orderByRaw('CASE WHEN state = ? THEN 0 ELSE 1 END', [Term::StateActive])
-            ->orderByDesc('starts_on')
-            ->orderByDesc('id')
-            ->first();
+        $activeTerms = ActiveTermResolver::orderedActive();
+        $activeCalendarTerm = $activeTerms->first(
+            fn (Term $term): bool => (bool) $term->getAttribute('has_active_calendar'),
+        );
 
         if ($activeCalendarTerm instanceof Term) {
             return $activeCalendarTerm;
         }
 
-        $activeStateTerm = Term::query()
+        $draftCalendarTerms = Term::query()
             ->with('academicYear')
-            ->where('state', Term::StateActive)
-            ->latest('starts_on')
-            ->latest('id')
-            ->first();
+            ->withExists([
+                'calendarPackages as has_active_calendar' => fn ($query) => $query->where('state', TermCalendarPackage::StateActive),
+            ])
+            ->where('state', Term::StateDraft)
+            ->whereHas('calendarPackages', function ($query): void {
+                $query->where('state', TermCalendarPackage::StateActive);
+            })
+            ->get();
+
+        $draftCalendarTerm = ActiveTermResolver::sortOperational($draftCalendarTerms)->first();
+
+        if ($draftCalendarTerm instanceof Term) {
+            return $draftCalendarTerm;
+        }
+
+        $activeStateTerm = $activeTerms->first();
 
         if ($activeStateTerm instanceof Term) {
             return $activeStateTerm;
@@ -67,14 +74,13 @@ final class FacultyActiveTermResolver
                 ->values();
 
             if ($facultyTermIds->isNotEmpty()) {
-                $facultyTerm = Term::query()
+                $facultyTerms = Term::query()
                     ->with('academicYear')
                     ->whereIn('id', $facultyTermIds)
                     ->where('state', '!=', Term::StateClosed)
-                    ->orderByRaw('CASE WHEN state = ? THEN 0 ELSE 1 END', [Term::StateActive])
-                    ->orderByDesc('starts_on')
-                    ->orderByDesc('id')
-                    ->first();
+                    ->get();
+
+                $facultyTerm = ActiveTermResolver::sortOperational($facultyTerms)->first();
 
                 if ($facultyTerm instanceof Term) {
                     return $facultyTerm;

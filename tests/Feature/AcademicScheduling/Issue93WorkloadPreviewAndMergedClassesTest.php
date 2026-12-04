@@ -4,6 +4,7 @@ namespace Tests\Feature\AcademicScheduling;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Scheduling\ConfirmClassOffering;
+use App\Actions\Scheduling\FacultyTermWorkloadProjection;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
 use App\Actions\Scheduling\PrepareClassOffering;
 use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
@@ -96,6 +97,22 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             'course_id' => $sharedCourse->id,
             'is_active' => true,
         ]);
+
+        // A backup teacher with "No response" must NOT dilute sole-teacher load into Shared-pool until they declare availability.
+        $withoutBackupResponse = app(FacultyTermWorkloadProjection::class)->previewForFaculty(
+            term: $term,
+            facultyUserId: $primaryFaculty->id,
+            selectedCourseIds: [$exclusiveCourse->id, $sharedCourse->id],
+        );
+        $this->assertSame(3, $withoutBackupResponse['exclusive']['classes']);
+        $this->assertSame(0, $withoutBackupResponse['shared']['classes']);
+
+        app(RecordFacultyAvailabilityDeclaration::class)->execute(
+            term: $term,
+            faculty: $backupFaculty,
+            actor: $backupFaculty,
+            availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
+        );
 
         // Give primaryFaculty a 4-unit override cap (24 default - 20 = 4) and 4 hrs/week submitted open hours.
         FacultyTermLoadOverride::factory()->create([

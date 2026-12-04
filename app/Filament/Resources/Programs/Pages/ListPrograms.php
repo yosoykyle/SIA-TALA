@@ -3,13 +3,9 @@
 namespace App\Filament\Resources\Programs\Pages;
 
 use App\Filament\Concerns\HasAcademicOversightReturn;
-use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
 use App\Filament\Resources\Programs\ProgramResource;
-use App\Models\User;
-use Filament\Actions\Action;
 use Filament\Resources\Pages\ListRecords;
-use Filament\Support\Icons\Heroicon;
 
 class ListPrograms extends ListRecords
 {
@@ -24,6 +20,10 @@ class ListPrograms extends ListRecords
 
     public function getSubheading(): string
     {
+        if ($this->isAcademicHeadReader()) {
+            return 'Read-only oversight view · Select a program to view its study plans.';
+        }
+
         return 'Select a program to prepare its study plans.';
     }
 
@@ -38,17 +38,9 @@ class ListPrograms extends ListRecords
 
     protected function getHeaderActions(): array
     {
-        $oversightParameters = array_filter([
-            'termId' => $this->oversightTermId,
-        ], fn (mixed $value): bool => $value !== null);
-
         return [
-            Action::make('returnToOversight')
-                ->label('Return to Academic Oversight')
-                ->icon(Heroicon::OutlinedArrowLeft)
-                ->color('gray')
-                ->url(AcademicApprovals::getUrl($oversightParameters))
-                ->visible(fn (): bool => auth()->user()?->hasRole(User::StaffRoleAcademicHead) ?? false),
+            $this->returnToOversightAction('Academic Oversight')
+                ->visible(fn (): bool => $this->isAcademicHeadReader()),
         ];
     }
 }

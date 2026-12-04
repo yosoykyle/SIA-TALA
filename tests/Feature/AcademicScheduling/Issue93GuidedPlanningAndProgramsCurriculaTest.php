@@ -328,13 +328,13 @@ final class Issue93GuidedPlanningAndProgramsCurriculaTest extends TestCase
     {
         $this->staff(User::StaffRoleRegistrar);
 
-        // Sidebar exposes Programs & Curricula with Programs -> Curricula -> Subject catalog.
+        // Sidebar exposes Programs & Curricula with Programs -> Subject catalog -> Curricula.
         $items = collect(Filament::getPanel('admin')->getNavigation())
             ->flatMap(fn ($group) => $group->getItems());
         $programsCurriculaItem = $items->first(fn (NavigationItem $item): bool => $item->getLabel() === 'Programs & Curricula');
         $this->assertNotNull($programsCurriculaItem);
         $this->assertSame(
-            ['Programs', 'Curricula', 'Subject catalog'],
+            ['Programs', 'Subject catalog', 'Curricula'],
             collect($programsCurriculaItem->getChildItems())->map->getLabel()->values()->all(),
         );
         $this->assertSame('Programs & Curricula', CatalogCurriculaWorkbench::getNavigationLabel());

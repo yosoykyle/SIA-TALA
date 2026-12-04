@@ -4,6 +4,7 @@ namespace App\Actions\AcademicSetup;
 
 use App\Models\AcademicYear;
 use App\Models\AdmissionApplication;
+use App\Models\CourseRequirement;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
@@ -363,11 +364,12 @@ class CurriculumVersionLifecycleService
         Gate::forUser($actor)->authorize('activate', $curriculumVersion);
 
         return DB::transaction(function () use ($actor, $curriculumVersion, $effectiveEntryTermId): CurriculumVersion {
-            Program::query()->lockForUpdate()->findOrFail($curriculumVersion->program_id);
+            $lockedProgram = Program::query()->lockForUpdate()->findOrFail($curriculumVersion->program_id);
             $locked = CurriculumVersion::query()
-                ->with(['entries.courseSpecification.components', 'externalCompetencyRequirements'])
+                ->with(['entries.courseSpecification.course', 'entries.courseSpecification.components', 'entries.courseSpecification.requirements.relatedCourse', 'externalCompetencyRequirements'])
                 ->lockForUpdate()
                 ->findOrFail($curriculumVersion->id);
+            $locked->setRelation('program', $lockedProgram);
 
             if ($locked->state !== CurriculumVersion::StateDraft) {
                 throw ValidationException::withMessages([
@@ -454,7 +456,12 @@ class CurriculumVersionLifecycleService
      */
     public function retire(User $actor, CurriculumVersion $curriculum): CurriculumVersion
     {
-        Gate::forUser($actor)->authorize('copy', $curriculum);
+        $curriculum->loadMissing('program');
+        Gate::forUser($actor)->authorize('create', CurriculumVersion::class);
+
+        if ($curriculum->program instanceof Program) {
+            Gate::forUser($actor)->authorize('update', $curriculum->program);
+        }
 
         return DB::transaction(function () use ($actor, $curriculum): CurriculumVersion {
             $locked = CurriculumVersion::query()
@@ -496,7 +503,7 @@ class CurriculumVersionLifecycleService
         AcademicYear $academicYear,
         bool $activateProgramIfInactive = false,
     ): CurriculumVersionBatch {
-        Gate::forUser($actor)->authorize('copy', $curriculum);
+        $this->authorizeBatchMutation($actor, $curriculum);
 
         return DB::transaction(function () use ($actor, $curriculum, $academicYear, $activateProgramIfInactive): CurriculumVersionBatch {
             $lockedProgram = Program::query()->lockForUpdate()->findOrFail($curriculum->program_id);
@@ -544,7 +551,7 @@ class CurriculumVersionLifecycleService
      */
     public function removeBatch(User $actor, CurriculumVersion $curriculum, AcademicYear $academicYear): void
     {
-        Gate::forUser($actor)->authorize('copy', $curriculum);
+        $this->authorizeBatchMutation($actor, $curriculum);
 
         DB::transaction(function () use ($actor, $curriculum, $academicYear): void {
             $locked = CurriculumVersion::query()
@@ -750,48 +757,84 @@ class CurriculumVersionLifecycleService
             $locked->entries()->delete();
             $locked->delete();
 
-            if ($candidateDraftSpecIds !== []) {
-                $orphanForks = CourseSpecification::query()
-                    ->whereIn('id', $candidateDraftSpecIds)
-                    ->where('state', CourseSpecification::StateDraft)
-                    ->where('revision_code', 'like', 'DRAFT-%')
-                    ->lockForUpdate()
-                    ->get();
-
-                foreach ($orphanForks as $spec) {
-                    $hasOtherSpec = CourseSpecification::query()
-                        ->where('course_id', $spec->course_id)
-                        ->whereKeyNot($spec->id)
-                        ->exists();
-
-                    if (! $hasOtherSpec) {
-                        continue;
-                    }
-
-                    if ($spec->curriculumEntries()->exists()
-                        || Section::query()->where('course_specification_id', $spec->id)->exists()
-                        || SchedulingDemand::query()->whereHas('courseComponent', fn ($q) => $q->where('course_specification_id', $spec->id))->exists()) {
-                        continue;
-                    }
-
-                    $spec->components()->delete();
-                    $spec->requirements()->delete();
-                    $spec->delete();
-                }
-            }
+            self::pruneOrphanedDraftForks($candidateDraftSpecIds);
         });
+    }
+
+    /**
+     * Prune unreferenced DRAFT-* CourseSpecification forks when another specification exists for the course.
+     *
+     * @param  list<int|string>  $specificationIds
+     */
+    public static function pruneOrphanedDraftForks(array $specificationIds): void
+    {
+        $ids = collect($specificationIds)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
+
+        if ($ids === []) {
+            return;
+        }
+
+        $orphanForks = CourseSpecification::query()
+            ->whereIn('id', $ids)
+            ->where('state', CourseSpecification::StateDraft)
+            ->where('revision_code', 'like', 'DRAFT-%')
+            ->lockForUpdate()
+            ->get();
+
+        foreach ($orphanForks as $spec) {
+            $hasOtherSpec = CourseSpecification::query()
+                ->where('course_id', $spec->course_id)
+                ->whereKeyNot($spec->id)
+                ->exists();
+
+            if (! $hasOtherSpec) {
+                continue;
+            }
+
+            if ($spec->curriculumEntries()->exists()
+                || Section::query()->where('course_specification_id', $spec->id)->exists()
+                || SchedulingDemand::query()->whereHas('courseComponent', fn ($q) => $q->where('course_specification_id', $spec->id))->exists()) {
+                continue;
+            }
+
+            $spec->components()->delete();
+            $spec->requirements()->delete();
+            $spec->delete();
+        }
     }
 
     public function readinessErrors(CurriculumVersion $curriculumVersion): array
     {
+        $curriculumVersion->loadMissing('program');
         $entries = $curriculumVersion->entries()
-            ->with(['courseSpecification.course', 'courseSpecification.components'])
+            ->with(['courseSpecification.course', 'courseSpecification.components', 'courseSpecification.requirements.relatedCourse'])
             ->get();
         $errors = [];
 
-        if ($entries->isEmpty()) {
-            return ['Add at least one subject to this curriculum before activating it.'];
+        if (! $curriculumVersion->program instanceof Program || ! $curriculumVersion->program->is_active) {
+            $programCode = trim((string) ($curriculumVersion->program?->code ?? ''));
+            $errors[] = $programCode !== ''
+                ? "{$programCode} is inactive. Activate the program before activating this curriculum."
+                : 'Activate the parent program before activating this curriculum.';
         }
+
+        if ($entries->isEmpty()) {
+            $errors[] = 'Add at least one subject to this curriculum before activating it.';
+
+            return array_values(array_unique($errors));
+        }
+
+        /** @var array<int, list<string>> $entriesByCourseId */
+        $entriesByCourseId = [];
+        /** @var array<int, string> $courseCodesById */
+        $courseCodesById = [];
+        /** @var array<int, list<int>> $prereqsByCourse */
+        $prereqsByCourse = [];
 
         foreach ($entries as $entry) {
             $specification = $entry->courseSpecification;
@@ -803,6 +846,14 @@ class CurriculumVersionLifecycleService
             }
 
             $subjectLabel = $this->subjectDisplayLabel($specification);
+            $courseId = (int) $specification->course_id;
+
+            if ($courseId > 0) {
+                $entriesByCourseId[$courseId][] = $subjectLabel;
+                $courseCode = trim((string) ($specification->course?->code ?? ''));
+                $courseCodesById[$courseId] = $courseCode !== '' ? $courseCode : $subjectLabel;
+                $prereqsByCourse[$courseId] ??= [];
+            }
 
             if (! in_array($specification->state, [CourseSpecification::StateActive, CourseSpecification::StateDraft], true)) {
                 $errors[] = "{$subjectLabel} is no longer active. Replace it with an active or draft revision.";
@@ -817,6 +868,35 @@ class CurriculumVersionLifecycleService
                     $errors[] = "{$subjectLabel}: {$error}";
                 }
             }
+
+            foreach ($specification->requirements as $requirement) {
+                if ($requirement->rule_type !== CourseRequirement::TypePrerequisite
+                    || ($requirement->state !== null && $requirement->state !== CourseRequirement::StateActive)) {
+                    continue;
+                }
+
+                $relatedCourseId = (int) $requirement->related_course_id;
+
+                if ($courseId > 0 && $relatedCourseId === $courseId) {
+                    $errors[] = "{$subjectLabel} cannot list itself as a prerequisite.";
+
+                    continue;
+                }
+
+                if ($courseId > 0 && $relatedCourseId > 0) {
+                    $prereqsByCourse[$courseId][] = $relatedCourseId;
+                }
+            }
+        }
+
+        foreach ($entriesByCourseId as $labels) {
+            if (count($labels) > 1) {
+                $errors[] = "{$labels[0]} is placed more than once in this curriculum. Remove duplicate placements before activating.";
+            }
+        }
+
+        foreach ($this->detectPrerequisiteCycles($prereqsByCourse, $courseCodesById) as $cycleError) {
+            $errors[] = $cycleError;
         }
 
         foreach ($curriculumVersion->externalCompetencyRequirements()->get() as $requirement) {
@@ -830,6 +910,79 @@ class CurriculumVersionLifecycleService
         }
 
         return array_values(array_unique($errors));
+    }
+
+    private function authorizeBatchMutation(User $actor, CurriculumVersion $curriculum): void
+    {
+        $curriculum->loadMissing('program');
+
+        if ($curriculum->isEditableDraft()) {
+            Gate::forUser($actor)->authorize('update', $curriculum);
+        } else {
+            Gate::forUser($actor)->authorize('create', CurriculumVersion::class);
+        }
+
+        if ($curriculum->program instanceof Program) {
+            Gate::forUser($actor)->authorize('update', $curriculum->program);
+        }
+    }
+
+    /**
+     * Detect directed prerequisite cycles across courses placed in the curriculum using 3-color DFS.
+     *
+     * @param  array<int, list<int>>  $prereqsByCourse
+     * @param  array<int, string>  $courseCodesById
+     * @return list<string>
+     */
+    private function detectPrerequisiteCycles(array $prereqsByCourse, array $courseCodesById): array
+    {
+        /** @var array<int, int> $visitState 0=unvisited, 1=visiting, 2=visited */
+        $visitState = [];
+        /** @var list<int> $stack */
+        $stack = [];
+        $cycleErrors = [];
+
+        $dfs = function (int $courseId) use (&$dfs, &$visitState, &$stack, &$cycleErrors, $prereqsByCourse, $courseCodesById): void {
+            $visitState[$courseId] = 1;
+            $stack[] = $courseId;
+
+            $dependencies = array_values(array_unique($prereqsByCourse[$courseId] ?? []));
+
+            foreach ($dependencies as $prereqId) {
+                if (! array_key_exists($prereqId, $prereqsByCourse)) {
+                    continue;
+                }
+
+                $depState = $visitState[$prereqId] ?? 0;
+
+                if ($depState === 1) {
+                    $cycleStartIndex = array_search($prereqId, $stack, true);
+                    $cycleIds = $cycleStartIndex !== false ? [...array_slice($stack, $cycleStartIndex), $prereqId] : [$courseId, $prereqId];
+                    $cycleLabels = array_map(
+                        fn (int $id): string => $courseCodesById[$id] ?? ('Course #'.$id),
+                        $cycleIds,
+                    );
+                    $cycleErrors[] = 'Prerequisite cycle detected ('.implode(' → ', $cycleLabels).'). Remove the circular prerequisite before activating.';
+
+                    continue;
+                }
+
+                if ($depState === 0) {
+                    $dfs($prereqId);
+                }
+            }
+
+            array_pop($stack);
+            $visitState[$courseId] = 2;
+        };
+
+        foreach (array_keys($prereqsByCourse) as $courseId) {
+            if (($visitState[$courseId] ?? 0) === 0) {
+                $dfs($courseId);
+            }
+        }
+
+        return array_values(array_unique($cycleErrors));
     }
 
     /**

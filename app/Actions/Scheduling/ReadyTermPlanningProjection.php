@@ -403,6 +403,13 @@ final class ReadyTermPlanningProjection
         }
 
         $activeRooms = Room::query()->with('features')->where('is_active', true)->get(['id', 'code', 'name', 'room_type', 'capacity']);
+        $calendarOpenIntervalsByDay = $activePackage instanceof TermCalendarPackage
+            ? $this->calendarOpenIntervalsByDay($activePackage, $recurringCalendarBlocks)
+            : [];
+        $calendarWeeklyOpenMinutes = $this->totalMinutesInDayIntervals($calendarOpenIntervalsByDay);
+        $roomOpenMinutesById = $activePackage instanceof TermCalendarPackage && $activeRooms->isNotEmpty() && $calendarWeeklyOpenMinutes > 0
+            ? $this->roomOpenMinutesMap($activeRooms, $calendarOpenIntervalsByDay, $recurringCalendarBlocks)
+            : [];
         $invalidCountLabels = [];
 
         if ($activeRooms->isEmpty()) {
@@ -449,8 +456,12 @@ final class ReadyTermPlanningProjection
                             ->unique()
                             ->values();
 
-                        $hasMatch = $activeRooms->contains(function (Room $room) use ($roomType, $expectedCount, $requiredFeatures): bool {
+                        $hasMatch = $activeRooms->contains(function (Room $room) use ($roomType, $expectedCount, $requiredFeatures, $roomOpenMinutesById, $calendarWeeklyOpenMinutes): bool {
                             if ($room->room_type !== (string) $roomType || (int) $room->capacity < $expectedCount) {
+                                return false;
+                            }
+
+                            if ($calendarWeeklyOpenMinutes > 0 && ($roomOpenMinutesById[(int) $room->id] ?? 0) <= 0) {
                                 return false;
                             }
 
@@ -529,6 +540,8 @@ final class ReadyTermPlanningProjection
                     allFacultyRows: $allFacultyRows,
                     zeroUnitOverrideFacultyIds: $zeroUnitOverrideFacultyIds,
                     activeRooms: $activeRooms,
+                    roomOpenMinutesById: $roomOpenMinutesById,
+                    calendarWeeklyOpenMinutes: $calendarWeeklyOpenMinutes,
                     commitmentsBySection: $commitmentsBySection,
                     recurringCalendarBlocks: $recurringCalendarBlocks,
                     blockers: $blockers,
@@ -1053,6 +1066,7 @@ final class ReadyTermPlanningProjection
      * @param  array<int, array<string, mixed>>  $allFacultyRows
      * @param  array<int, int>  $zeroUnitOverrideFacultyIds
      * @param  Collection<int, Room>  $activeRooms
+     * @param  array<int, int>  $roomOpenMinutesById
      * @param  Collection<int, Collection<int, SchedulingCommitment>>  $commitmentsBySection
      * @param  Collection<int, CalendarEvent>  $recurringCalendarBlocks
      * @param  list<array{code: string, source: string, owner: string, reason: string, next_action: string, recovery: string}>  $blockers
@@ -1065,13 +1079,12 @@ final class ReadyTermPlanningProjection
         array $allFacultyRows,
         array $zeroUnitOverrideFacultyIds,
         Collection $activeRooms,
+        array $roomOpenMinutesById,
+        int $calendarWeeklyOpenMinutes,
         Collection $commitmentsBySection,
         Collection $recurringCalendarBlocks,
         array &$blockers,
     ): void {
-        $calendarOpenIntervalsByDay = $this->calendarOpenIntervalsByDay($activePackage, $recurringCalendarBlocks);
-        $calendarWeeklyOpenMinutes = $this->totalMinutesInDayIntervals($calendarOpenIntervalsByDay);
-
         $this->appendFacultyUnitAndHoursBlockers(
             term: $term,
             activePackage: $activePackage,
@@ -1087,9 +1100,8 @@ final class ReadyTermPlanningProjection
         $this->appendRoomHoursBlockers(
             confirmedClasses: $confirmedClasses,
             activeRooms: $activeRooms,
-            calendarOpenIntervalsByDay: $calendarOpenIntervalsByDay,
+            roomOpenMinutes: $roomOpenMinutesById,
             calendarWeeklyOpenMinutes: $calendarWeeklyOpenMinutes,
-            recurringCalendarBlocks: $recurringCalendarBlocks,
             blockers: $blockers,
         );
 
@@ -1129,14 +1141,16 @@ final class ReadyTermPlanningProjection
         Collection $recurringCalendarBlocks,
         array &$blockers,
     ): void {
-        $resolveCap = function (int $facultyId) use ($allFacultyRows, $term): ?float {
+        $resolveCap = function (int $facultyId) use ($allFacultyRows, $term): float {
             if (array_key_exists($facultyId, $allFacultyRows) && array_key_exists('load_limit', $allFacultyRows[$facultyId])) {
                 $limit = $allFacultyRows[$facultyId]['load_limit'];
 
-                return $limit !== null ? (float) $limit : null;
+                if (is_numeric($limit)) {
+                    return (float) $limit;
+                }
             }
 
-            return $term->default_max_units !== null ? (float) $term->default_max_units : null;
+            return is_numeric($term->default_max_units) ? (float) $term->default_max_units : 24.0;
         };
 
         $facultyName = function (int $facultyId) use ($allFacultyRows): string {
@@ -1332,7 +1346,7 @@ final class ReadyTermPlanningProjection
         // (a.i) Exclusive single-teacher unit overload
         foreach ($exclusiveUnitsByTeacher as $facultyId => $usage) {
             $cap = $resolveCap((int) $facultyId);
-            if ($cap === null || $usage['units'] <= $cap + 0.0001) {
+            if ($usage['units'] <= $cap + 0.0001) {
                 continue;
             }
 
@@ -1358,18 +1372,12 @@ final class ReadyTermPlanningProjection
                 continue;
             }
 
-            $allCapped = true;
             $combinedCap = 0.0;
             foreach ($teacherIds as $tid) {
-                $cap = $resolveCap((int) $tid);
-                if ($cap === null) {
-                    $allCapped = false;
-                    break;
-                }
-                $combinedCap += $cap;
+                $combinedCap += $resolveCap((int) $tid);
             }
 
-            if (! $allCapped || $pool['units'] <= $combinedCap + 0.0001) {
+            if ($pool['units'] <= $combinedCap + 0.0001) {
                 continue;
             }
 
@@ -1389,18 +1397,12 @@ final class ReadyTermPlanningProjection
 
         // (a.iii) Whole-term unit overload
         if ($everyGroupHasAvailableTeacher && $allPoolTeacherIds !== [] && $totalTermUnits > 0.0) {
-            $allCapped = true;
             $totalCombinedCap = 0.0;
             foreach ($allPoolTeacherIds as $tid) {
-                $cap = $resolveCap((int) $tid);
-                if ($cap === null) {
-                    $allCapped = false;
-                    break;
-                }
-                $totalCombinedCap += $cap;
+                $totalCombinedCap += $resolveCap((int) $tid);
             }
 
-            if ($allCapped && $totalTermUnits > $totalCombinedCap + 0.0001) {
+            if ($totalTermUnits > $totalCombinedCap + 0.0001) {
                 $reqStr = $this->formatUnits($totalTermUnits);
                 $capStr = $this->formatUnits($totalCombinedCap);
                 $teacherCount = count($allPoolTeacherIds);
@@ -1439,25 +1441,17 @@ final class ReadyTermPlanningProjection
     }
 
     /**
-     * @param  Collection<int, Section>  $confirmedClasses
      * @param  Collection<int, Room>  $activeRooms
      * @param  array<int, list<array{start:int,end:int}>>  $calendarOpenIntervalsByDay
      * @param  Collection<int, CalendarEvent>  $recurringCalendarBlocks
-     * @param  list<array{code: string, source: string, owner: string, reason: string, next_action: string, recovery: string}>  $blockers
+     * @return array<int, int>
      */
-    private function appendRoomHoursBlockers(
-        Collection $confirmedClasses,
+    private function roomOpenMinutesMap(
         Collection $activeRooms,
         array $calendarOpenIntervalsByDay,
-        int $calendarWeeklyOpenMinutes,
         Collection $recurringCalendarBlocks,
-        array &$blockers,
-    ): void {
-        if ($activeRooms->isEmpty() || $calendarWeeklyOpenMinutes <= 0) {
-            return;
-        }
-
-        $roomBlocksByRoom = [];
+    ): array {
+        $roomBlockCutsByRoomDay = [];
         foreach ($recurringCalendarBlocks as $block) {
             if ($block->scope_type !== CalendarEvent::ScopeRoom || $block->room_id === null) {
                 continue;
@@ -1466,19 +1460,54 @@ final class ReadyTermPlanningProjection
             $day = (int) $block->day_of_week;
             $bStart = $this->calendarEventMinutes($block->starts_at);
             $bEnd = $this->calendarEventMinutes($block->ends_at);
-            if ($bStart === null || $bEnd === null || $bStart >= $bEnd) {
+            if ($day < 1 || $day > 7 || $bStart === null || $bEnd === null || $bStart >= $bEnd) {
                 continue;
             }
 
-            foreach ($calendarOpenIntervalsByDay[$day] ?? [] as $interval) {
-                $overlap = max(0, min($bEnd, $interval['end']) - max($bStart, $interval['start']));
-                $roomBlocksByRoom[(int) $block->room_id] = ($roomBlocksByRoom[(int) $block->room_id] ?? 0) + $overlap;
-            }
+            $roomBlockCutsByRoomDay[(int) $block->room_id][$day][] = [
+                'start' => $bStart,
+                'end' => $bEnd,
+            ];
         }
 
         $roomOpenMinutes = [];
         foreach ($activeRooms as $room) {
-            $roomOpenMinutes[(int) $room->id] = max(0, $calendarWeeklyOpenMinutes - ($roomBlocksByRoom[(int) $room->id] ?? 0));
+            $roomId = (int) $room->id;
+            $cutsByDay = $roomBlockCutsByRoomDay[$roomId] ?? [];
+            $totalMinutes = 0;
+
+            foreach ($calendarOpenIntervalsByDay as $day => $openIntervals) {
+                $dayCuts = $cutsByDay[$day] ?? [];
+                $remaining = $dayCuts === []
+                    ? $openIntervals
+                    : FacultyAvailabilityDeclaration::subtractIntervals($openIntervals, $dayCuts);
+
+                foreach ($remaining as $segment) {
+                    $totalMinutes += max(0, $segment['end'] - $segment['start']);
+                }
+            }
+
+            $roomOpenMinutes[$roomId] = $totalMinutes;
+        }
+
+        return $roomOpenMinutes;
+    }
+
+    /**
+     * @param  Collection<int, Section>  $confirmedClasses
+     * @param  Collection<int, Room>  $activeRooms
+     * @param  array<int, int>  $roomOpenMinutes
+     * @param  list<array{code: string, source: string, owner: string, reason: string, next_action: string, recovery: string}>  $blockers
+     */
+    private function appendRoomHoursBlockers(
+        Collection $confirmedClasses,
+        Collection $activeRooms,
+        array $roomOpenMinutes,
+        int $calendarWeeklyOpenMinutes,
+        array &$blockers,
+    ): void {
+        if ($activeRooms->isEmpty() || $calendarWeeklyOpenMinutes <= 0) {
+            return;
         }
 
         $demandsByType = [];
@@ -1612,20 +1641,33 @@ final class ReadyTermPlanningProjection
                 continue;
             }
 
+            $activeGroups = $section->deliveryGroups
+                ->whereNotIn('state', [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled])
+                ->values();
+
             $sectionWeeklyMinutes = 0;
-            foreach ($section->deliveryGroups->whereNotIn('state', [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled]) as $group) {
-                $demandsByComponent = $group->schedulingDemands->keyBy('course_component_id');
+            if ($activeGroups->isNotEmpty()) {
                 foreach ($specification->components as $component) {
-                    /** @var SchedulingDemand|null $demand */
-                    $demand = $demandsByComponent->get($component->id);
-                    $durationMinutes = $demand instanceof SchedulingDemand
-                        ? max(30, (int) $demand->required_duration_minutes)
-                        : $this->componentDurationMinutes($component);
-                    $meetingPattern = CourseComponent::parseMeetingPattern($component->meeting_pattern);
-                    $meetingCount = $demand instanceof SchedulingDemand
-                        ? max(1, (int) $demand->meeting_count)
-                        : max(1, (int) ($meetingPattern['count'] ?? 1));
-                    $sectionWeeklyMinutes += $meetingCount * $durationMinutes;
+                    $maxComponentMinutes = 0;
+
+                    foreach ($activeGroups as $group) {
+                        /** @var SchedulingDemand|null $demand */
+                        $demand = $group->schedulingDemands->firstWhere('course_component_id', $component->id);
+                        $durationMinutes = $demand instanceof SchedulingDemand
+                            ? max(30, (int) $demand->required_duration_minutes)
+                            : $this->componentDurationMinutes($component);
+                        $meetingPattern = CourseComponent::parseMeetingPattern($component->meeting_pattern);
+                        $meetingCount = $demand instanceof SchedulingDemand
+                            ? max(1, (int) $demand->meeting_count)
+                            : max(1, (int) ($meetingPattern['count'] ?? 1));
+                        $groupComponentMinutes = $meetingCount * $durationMinutes;
+
+                        if ($groupComponentMinutes > $maxComponentMinutes) {
+                            $maxComponentMinutes = $groupComponentMinutes;
+                        }
+                    }
+
+                    $sectionWeeklyMinutes += $maxComponentMinutes;
                 }
             }
 
@@ -1685,9 +1727,20 @@ final class ReadyTermPlanningProjection
     ): void {
         $activePackage->loadMissing('teachingGridRows');
         $gridByDay = $activePackage->teachingGridRows->keyBy('day_of_week');
-        $confirmedById = $confirmedClasses->keyBy('id');
         $pinnedSlots = [];
         $seenReasons = [];
+
+        $pinnedRoomIds = $confirmedClasses
+            ->flatMap(fn (Section $section): Collection => $commitmentsBySection->get((int) $section->id, collect()))
+            ->pluck('room_id')
+            ->filter(fn (mixed $id): bool => $id !== null)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $pinnedRoomsById = $pinnedRoomIds === []
+            ? collect()
+            : Room::query()->with('features')->whereIn('id', $pinnedRoomIds)->get()->keyBy('id');
 
         $addPinConflict = function (string $key, string $reason) use (&$blockers, &$seenReasons): void {
             if (isset($seenReasons[$key])) {
@@ -1713,6 +1766,12 @@ final class ReadyTermPlanningProjection
             $specification = $section->courseRevision ?? $section->termOffering?->courseSpecification();
             $courseCode = (string) ($specification?->course?->code ?? $section->code);
             $cohortIds = $section->cohorts->pluck('id')->map(fn (mixed $id): int => (int) $id)->values()->all();
+            $activeGroups = $section->deliveryGroups
+                ->whereNotIn('state', [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled])
+                ->values();
+            $demandsById = $activeGroups
+                ->flatMap(fn (SectionDeliveryGroup $group): Collection => $group->schedulingDemands)
+                ->keyBy('id');
             $unscopedFacultyId = $sectionCommitments
                 ->filter(function (SchedulingCommitment $commitment): bool {
                     $scope = GenerateSchedulingDemand::parseCommitmentScope($commitment);
@@ -1725,6 +1784,89 @@ final class ReadyTermPlanningProjection
             $fallbackFacultyId = $unscopedFacultyId->count() === 1 ? (int) $unscopedFacultyId->first() : null;
 
             foreach ($sectionCommitments as $commitment) {
+                $scope = GenerateSchedulingDemand::parseCommitmentScope($commitment);
+                $facultyId = $commitment->faculty_user_id !== null ? (int) $commitment->faculty_user_id : $fallbackFacultyId;
+                $roomId = $commitment->room_id !== null ? (int) $commitment->room_id : null;
+                $label = "{$section->code} ({$courseCode})";
+                $component = $scope['component_id'] !== null
+                    ? $specification?->components->firstWhere('id', $scope['component_id'])
+                    : $specification?->components->first();
+
+                if ($roomId !== null) {
+                    /** @var Room|null $pinnedRoom */
+                    $pinnedRoom = $pinnedRoomsById->get($roomId);
+                    if (! $pinnedRoom instanceof Room || ! $pinnedRoom->is_active) {
+                        $addPinConflict(
+                            "pin-room-inactive:{$commitment->id}",
+                            "Pinned room for {$label} is inactive or no longer available.",
+                        );
+                    } else {
+                        /** @var SchedulingDemand|null $scopedDemand */
+                        $scopedDemand = $scope['demand_id'] !== null ? $demandsById->get($scope['demand_id']) : null;
+                        /** @var SectionDeliveryGroup|null $scopedGroup */
+                        $scopedGroup = $scopedDemand instanceof SchedulingDemand
+                            ? $activeGroups->firstWhere('id', (int) $scopedDemand->section_delivery_group_id)
+                            : ($activeGroups->count() === 1 ? $activeGroups->first() : null);
+
+                        $targetModality = $scopedDemand instanceof SchedulingDemand
+                            ? (string) $scopedDemand->modality
+                            : ($scopedGroup instanceof SectionDeliveryGroup
+                                ? (filled($scopedGroup->modality) ? (string) $scopedGroup->modality : (string) ($section->termOffering?->modality ?? $section->delivery_mode))
+                                : (string) ($section->termOffering?->modality ?? $section->delivery_mode));
+                        $requiresOnCampusRoom = $targetModality === TermOffering::ModalityFaceToFace
+                            || ($scopedDemand === null && $scopedGroup === null && $activeGroups->contains(
+                                fn (SectionDeliveryGroup $group): bool => (filled($group->modality) ? (string) $group->modality : (string) ($section->termOffering?->modality ?? $section->delivery_mode)) === TermOffering::ModalityFaceToFace,
+                            ));
+
+                        if ($requiresOnCampusRoom) {
+                            $requiredRoomType = $component instanceof CourseComponent
+                                ? GenerateSchedulingDemand::resolveRoomType($section->termOffering?->room_type_override, $component)
+                                : $section->termOffering?->room_type_override;
+
+                            if (filled($requiredRoomType) && $pinnedRoom->room_type !== (string) $requiredRoomType) {
+                                $addPinConflict(
+                                    "pin-room-type:{$commitment->id}",
+                                    "Pinned room {$pinnedRoom->code} for {$label} does not match the required room type.",
+                                );
+                            }
+
+                            $expectedCount = $scopedGroup instanceof SectionDeliveryGroup
+                                ? max(0, (int) $scopedGroup->expected_count)
+                                : max(0, (int) ($activeGroups->max('expected_count') ?? $section->capacity ?? 0));
+
+                            if ($expectedCount > 0 && (int) $pinnedRoom->capacity < $expectedCount) {
+                                $addPinConflict(
+                                    "pin-room-cap:{$commitment->id}",
+                                    "Pinned room {$pinnedRoom->code} ({$pinnedRoom->capacity} seats) is smaller than {$label}'s expected count ({$expectedCount}).",
+                                );
+                            }
+
+                            if ($component instanceof CourseComponent) {
+                                $requiredFeatures = collect($component->required_room_feature_keys ?? [])
+                                    ->map(fn (mixed $feature): string => mb_strtoupper(trim((string) $feature)))
+                                    ->filter()
+                                    ->unique()
+                                    ->values();
+
+                                if ($requiredFeatures->isNotEmpty()) {
+                                    $roomFeatures = $pinnedRoom->features
+                                        ->pluck('feature_key')
+                                        ->map(fn (mixed $key): string => mb_strtoupper(trim((string) $key)))
+                                        ->filter()
+                                        ->unique();
+
+                                    if ($requiredFeatures->diff($roomFeatures)->isNotEmpty()) {
+                                        $addPinConflict(
+                                            "pin-room-feat:{$commitment->id}",
+                                            "Pinned room {$pinnedRoom->code} is missing required room features for {$label}.",
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 $day = $commitment->day_of_week !== null ? (int) $commitment->day_of_week : null;
                 $start = FacultyAvailabilityDeclaration::clockToMinutes($commitment->starts_at !== null ? (string) $commitment->starts_at : null);
 
@@ -1732,19 +1874,12 @@ final class ReadyTermPlanningProjection
                     continue;
                 }
 
-                $scope = GenerateSchedulingDemand::parseCommitmentScope($commitment);
                 $end = FacultyAvailabilityDeclaration::clockToMinutes($commitment->ends_at !== null ? (string) $commitment->ends_at : null);
                 if ($end === null || $end <= $start) {
-                    $component = $scope['component_id'] !== null
-                        ? $specification?->components->firstWhere('id', $scope['component_id'])
-                        : $specification?->components->first();
                     $duration = $component instanceof CourseComponent ? $this->componentDurationMinutes($component) : 30;
                     $end = $start + $duration;
                 }
 
-                $facultyId = $commitment->faculty_user_id !== null ? (int) $commitment->faculty_user_id : $fallbackFacultyId;
-                $roomId = $commitment->room_id !== null ? (int) $commitment->room_id : null;
-                $label = "{$section->code} ({$courseCode})";
                 $startsClock = FacultyAvailabilityDeclaration::minutesToClock($start);
                 $endsClock = FacultyAvailabilityDeclaration::minutesToClock($end);
 

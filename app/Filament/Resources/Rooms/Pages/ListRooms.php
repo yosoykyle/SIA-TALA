@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Rooms\Pages;
 
+use App\Filament\Pages\SchoolResources;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\Rooms\RoomResource;
 use App\Models\User;
@@ -9,6 +10,7 @@ use App\Support\HasTermPlanningContext;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
+use Filament\Support\Icons\Heroicon;
 
 class ListRooms extends ListRecords
 {
@@ -26,12 +28,21 @@ class ListRooms extends ListRecords
 
     public function getSubheading(): string
     {
-        return 'Room records apply across Terms. Active rooms can be considered for scheduling; weekly unavailable times restrict when they can be used.';
+        return 'Room records apply across Terms. Canonical campus room management lives in School Resources.';
     }
 
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('openSchoolResources')
+                ->label('Open School Resources')
+                ->icon(Heroicon::OutlinedSquares2x2)
+                ->color('gray')
+                ->url(fn (): string => SchoolResources::getUrl(array_filter([
+                    'tab' => 'rooms',
+                    'termId' => $this->termId,
+                ], fn (mixed $value): bool => $value !== null)))
+                ->visible(fn (): bool => SchoolResources::canAccess()),
             CreateAction::make()->label('Add room')->icon('heroicon-o-plus')->authorize('create'),
             Action::make('weeklyUnavailableTimes')
                 ->label('Weekly unavailable times')

@@ -38,6 +38,7 @@ use App\Models\Term;
 use App\Models\TermAccount;
 use App\Models\TranscriptRequest;
 use App\Models\User;
+use App\Queries\Academics\ActiveTermResolver;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use App\Support\SafeUserNotification;
@@ -639,12 +640,7 @@ class ListEnrollments extends ListRecords
     /** @return Collection<int, Term> */
     private function accountingActiveTerms(): Collection
     {
-        return $this->memoActiveTerms ??= Term::query()
-            ->with('academicYear')
-            ->where('state', Term::StateActive)
-            ->latest('starts_on')
-            ->latest('id')
-            ->get();
+        return $this->memoActiveTerms ??= ActiveTermResolver::orderedActive();
     }
 
     public function accountingActiveTerm(): ?Term

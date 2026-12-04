@@ -11,6 +11,7 @@ use App\Models\OperationalEvent;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
 use App\Models\ScheduleRevisionEvent;
+use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -53,20 +54,50 @@ final class FacultyAvailabilityStatusProjection
         $offerings = TermOffering::query()
             ->where('term_id', $term->id)
             ->where('state', '!=', TermOffering::StateCancelled)
-            ->with(['curriculumEntry.courseSpecification.course'])
-            ->get();
+            ->with([
+                'curriculumEntry.courseSpecification.course',
+                'sections' => fn ($query) => $query->select(['id', 'term_offering_id', 'course_specification_id', 'state']),
+                'sections.courseRevision.course',
+            ])
+            ->get()
+            ->filter(function (TermOffering $offering): bool {
+                if ($offering->sections->isEmpty()) {
+                    return true;
+                }
 
-        $termCourseIds = $offerings
-            ->map(fn (TermOffering $offering): ?int => $offering->course()?->id)
+                return $offering->sections
+                    ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                    ->isNotEmpty();
+            })
+            ->values();
+
+        $effectiveSpecifications = $offerings
+            ->flatMap(function (TermOffering $offering): array {
+                $offeringSpec = $offering->curriculumEntry?->courseSpecification;
+
+                if ($offering->sections->isEmpty()) {
+                    return $offeringSpec instanceof CourseSpecification ? [$offeringSpec] : [];
+                }
+
+                return $offering->sections
+                    ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                    ->map(fn (Section $section): ?CourseSpecification => $section->courseRevision ?? $offeringSpec)
+                    ->filter(fn (?CourseSpecification $spec): bool => $spec instanceof CourseSpecification)
+                    ->all();
+            })
+            ->values();
+
+        $termCourseIds = $effectiveSpecifications
+            ->map(fn (CourseSpecification $specification): ?int => $specification->course?->id ?? $specification->course_id)
             ->filter()
             ->unique()
             ->values()
             ->all();
 
-        $courseTitles = $offerings
-            ->groupBy(fn (TermOffering $offering): ?int => $offering->course()?->id)
-            ->map(fn (Collection $courseOfferings): string => $courseOfferings
-                ->pluck('curriculumEntry.courseSpecification.title')
+        $courseTitles = $effectiveSpecifications
+            ->groupBy(fn (CourseSpecification $specification): ?int => $specification->course?->id ?? $specification->course_id)
+            ->map(fn (Collection $courseSpecs): string => $courseSpecs
+                ->pluck('title')
                 ->filter()
                 ->unique()
                 ->implode(' / '));
@@ -484,7 +515,7 @@ final class FacultyAvailabilityStatusProjection
             ->where('term_id', $term->id)
             ->with([
                 'sectionMeeting.schedulingDemand.courseComponent.courseSpecification.course',
-                'sectionMeeting.schedulingDemand.sectionDeliveryGroup.section',
+                'sectionMeeting.schedulingDemand.sectionDeliveryGroup.section.courseRevision.course',
                 'changedBy',
             ])
             ->orderByDesc('created_at')
@@ -585,9 +616,9 @@ final class FacultyAvailabilityStatusProjection
      */
     private function formatOfficialMeeting(SectionMeeting $meeting): array
     {
-        $specification = $meeting->schedulingDemand?->courseComponent?->courseSpecification;
-        $course = $specification?->course;
         $section = $meeting->schedulingDemand?->sectionDeliveryGroup?->section;
+        $specification = $section?->courseRevision ?? $meeting->schedulingDemand?->courseComponent?->courseSpecification;
+        $course = $specification?->course;
         $day = (int) $meeting->day_of_week;
 
         return [
@@ -611,9 +642,9 @@ final class FacultyAvailabilityStatusProjection
     private function formatRevisionEvent(ScheduleRevisionEvent $event): array
     {
         $meeting = $event->sectionMeeting;
-        $specification = $meeting?->schedulingDemand?->courseComponent?->courseSpecification;
-        $course = $specification?->course;
         $section = $meeting?->schedulingDemand?->sectionDeliveryGroup?->section;
+        $specification = $section?->courseRevision ?? $meeting?->schedulingDemand?->courseComponent?->courseSpecification;
+        $course = $specification?->course;
         $snapshot = is_array($event->new_snapshot_json) && $event->new_snapshot_json !== []
             ? $event->new_snapshot_json
             : (is_array($event->old_snapshot_json) ? $event->old_snapshot_json : []);

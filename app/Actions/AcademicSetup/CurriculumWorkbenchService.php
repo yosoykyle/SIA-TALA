@@ -10,8 +10,6 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\ExternalCompetencyRequirement;
 use App\Models\Program;
-use App\Models\SchedulingDemand;
-use App\Models\Section;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -413,6 +411,8 @@ class CurriculumWorkbenchService
                         ->exists();
 
                     if ($alreadyPlaced) {
+                        $skippedPrograms[] = ($program?->code ?? $draft->batchLabel()).' (already in curriculum)';
+
                         continue;
                     }
 
@@ -484,6 +484,8 @@ class CurriculumWorkbenchService
                     ->exists();
 
                 if ($alreadyPlaced) {
+                    $skippedPrograms[] = "{$program->code} (already in curriculum)";
+
                     continue;
                 }
 
@@ -666,22 +668,7 @@ class CurriculumWorkbenchService
             $lockedEntry->delete();
 
             if ($specId !== null) {
-                $orphanFork = CourseSpecification::query()
-                    ->whereKey($specId)
-                    ->where('state', CourseSpecification::StateDraft)
-                    ->where('revision_code', 'like', 'DRAFT-%')
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($orphanFork instanceof CourseSpecification
-                    && CourseSpecification::query()->where('course_id', $orphanFork->course_id)->whereKeyNot($orphanFork->id)->exists()
-                    && ! $orphanFork->curriculumEntries()->exists()
-                    && ! Section::query()->where('course_specification_id', $orphanFork->id)->exists()
-                    && ! SchedulingDemand::query()->whereHas('courseComponent', fn ($q) => $q->where('course_specification_id', $orphanFork->id))->exists()) {
-                    $orphanFork->components()->delete();
-                    $orphanFork->requirements()->delete();
-                    $orphanFork->delete();
-                }
+                CurriculumVersionLifecycleService::pruneOrphanedDraftForks([$specId]);
             }
 
             activity()
@@ -1027,7 +1014,7 @@ class CurriculumWorkbenchService
 
             Gate::forUser($actor)->authorize('update', $lockedCurriculum);
 
-            $normalizedCode = $this->normalizeCourseCode((string) ($payload['code'] ?? ''));
+            $normalizedCode = self::normalizeCourseCode((string) ($payload['code'] ?? ''));
             $maxYear = $this->yearLevelLimit($lockedCurriculum);
             $preset = filled($payload['room_schedule_preset'] ?? null)
                 ? (string) $payload['room_schedule_preset']
@@ -1130,7 +1117,11 @@ class CurriculumWorkbenchService
                 course: $course,
                 title: $title,
                 creditUnits: $creditUnits,
+                academicClassification: $classification,
+                description: $definition['description'] ?? null,
                 schedulingTreatment: $schedulingTreatment,
+                allowedModalities: $allowedModalities,
+                sameFacultyDefault: $definition['same_faculty_default'],
                 components: $validatedComponents,
                 prerequisiteIds: $prerequisiteIds,
                 corequisiteIds: $corequisiteIds,
@@ -1209,13 +1200,15 @@ class CurriculumWorkbenchService
      */
     public function lookupSubjectDefaultsByCode(string $code): ?array
     {
-        $normalizedCode = $this->normalizeCourseCode($code);
+        $normalizedCode = self::normalizeCourseCode($code);
 
         if ($normalizedCode === '') {
             return null;
         }
 
-        $course = Course::query()->where('code', $normalizedCode)->first();
+        $course = Course::query()->where('code', $normalizedCode)->first()
+            ?? Course::query()->get(['id', 'code', 'state'])
+                ->first(fn (Course $candidate): bool => self::normalizeCourseCode((string) $candidate->code) === $normalizedCode);
 
         if (! $course instanceof Course) {
             return null;
@@ -1723,7 +1716,7 @@ class CurriculumWorkbenchService
         }
     }
 
-    private function normalizeCourseCode(string $code): string
+    public static function normalizeCourseCode(string $code): string
     {
         return (string) preg_replace('/\s+/', '', strtoupper(trim($code)));
     }
@@ -1819,6 +1812,7 @@ class CurriculumWorkbenchService
     }
 
     /**
+     * @param  list<string>  $allowedModalities
      * @param  list<array<string, mixed>>  $components
      * @param  list<int>  $prerequisiteIds
      * @param  list<int>  $corequisiteIds
@@ -1828,7 +1822,11 @@ class CurriculumWorkbenchService
         Course $course,
         string $title,
         float $creditUnits,
+        string $academicClassification,
+        ?string $description,
         string $schedulingTreatment,
+        array $allowedModalities,
+        bool $sameFacultyDefault,
         array $components,
         array $prerequisiteIds,
         array $corequisiteIds,
@@ -1839,6 +1837,16 @@ class CurriculumWorkbenchService
             ->with(['components', 'requirements'])
             ->orderByDesc('id')
             ->get();
+
+        $normalizeModalities = static fn (mixed $modalities): array => collect(is_array($modalities) ? $modalities : [])
+            ->filter(fn (mixed $mode): bool => is_string($mode) && $mode !== '')
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+
+        $expectedDescription = trim((string) ($description ?? ''));
+        $expectedModalities = $normalizeModalities($allowedModalities);
 
         $expectedComponentSignature = collect($components)
             ->map(fn (array $c): string => implode('|', [
@@ -1859,7 +1867,23 @@ class CurriculumWorkbenchService
                 continue;
             }
 
+            if ((string) $candidate->academic_classification !== $academicClassification) {
+                continue;
+            }
+
+            if (trim((string) ($candidate->description ?? '')) !== $expectedDescription) {
+                continue;
+            }
+
             if ((string) $candidate->scheduling_treatment !== $schedulingTreatment) {
+                continue;
+            }
+
+            if ($normalizeModalities($candidate->allowed_modalities) !== $expectedModalities) {
+                continue;
+            }
+
+            if ((bool) $candidate->same_faculty_default !== $sameFacultyDefault) {
                 continue;
             }
 

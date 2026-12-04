@@ -6,7 +6,7 @@
 
     <dl class="tala-calendar-facts">
         <div class="tala-calendar-facts__item">
-            <dt>Academic Year</dt>
+            <dt>Target term</dt>
             @if ($academicYear)
                 <dd>
                     @if ($academicYearUrl)

@@ -186,6 +186,12 @@
                             </div>
                         @endif
 
+                        @if (filled($currentDeclaration?->correction_reason))
+                            <p class="tala-work-footnote">
+                                <strong>Note:</strong> {{ $currentDeclaration->correction_reason }}
+                            </p>
+                        @endif
+
                         @if ($canEditAvailability)
                             <form wire:submit="saveAvailability" class="tala-availability-form" novalidate>
                                 <fieldset class="tala-availability-fieldset">
@@ -369,13 +375,33 @@
                                     </div>
                                 @endif
 
+                                @if ($hasDeclaration ?? false)
+                                    <div class="tala-availability-correction space-y-1.5">
+                                        <label for="faculty-correction-reason" class="block text-sm font-medium">
+                                            Reason for update <span class="text-danger-600 dark:text-danger-400" aria-hidden="true">*</span>
+                                        </label>
+                                        <textarea
+                                            id="faculty-correction-reason"
+                                            wire:model="correctionReason"
+                                            rows="2"
+                                            maxlength="500"
+                                            required
+                                            placeholder="Briefly explain why your availability changed..."
+                                            class="fi-input block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-950 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                                        ></textarea>
+                                        @error('correctionReason')
+                                            <p class="tala-availability-error" role="alert">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                @endif
+
                                 <footer class="tala-availability-footer">
                                     <div class="tala-availability-footer__actions">
                                         <x-filament::button type="button" color="gray" wire:click="cancelEdits">
                                             Cancel
                                         </x-filament::button>
                                         <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveAvailability">
-                                            Save availability
+                                            {{ ($hasDeclaration ?? false) ? 'Save update' : 'Save availability' }}
                                         </x-filament::button>
                                     </div>
                                 </footer>
@@ -411,12 +437,6 @@
                             @elseif ($currentDeclaration && $effectiveMode === \App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach)
                                 <p class="tala-work-footnote">
                                     You are marked unavailable for any class this term.
-                                </p>
-                            @endif
-
-                            @if (filled($currentDeclaration?->correction_reason))
-                                <p class="tala-work-footnote">
-                                    <strong>Note:</strong> {{ $currentDeclaration->correction_reason }}
                                 </p>
                             @endif
 

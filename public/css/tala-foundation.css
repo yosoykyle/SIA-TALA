@@ -242,7 +242,7 @@
 .tala-workspace-launcher__scope { margin-block-end: 1rem; color: var(--tala-muted); font-size: var(--tala-type-caption); }
 /* Admissions Student type tabs (#99 Scope 6): pressable filter buttons above the main queue cards. */
 /* Admission cycle publication checks: clean two-column action list with calm hierarchy and mobile stacking. */
-.tala-setup-findings { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--tala-edge-strong); border-radius: 0.75rem; background: var(--tala-surface-raised); overflow: hidden; }
+.tala-setup-findings { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--tala-edge); border-radius: var(--tala-card-radius, 0.75rem); background: var(--tala-surface); box-shadow: inset 0 2px 0 var(--tala-status-warning-icon), var(--tala-material-raised); overflow: hidden; }
 .tala-setup-finding { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.25rem; padding: 0.875rem 1rem; }
 .tala-setup-finding + .tala-setup-finding { border-top: 1px solid var(--tala-edge); }
 .tala-setup-finding__body { flex: 1 1 22rem; display: flex; align-items: flex-start; gap: 0.625rem; min-width: 0; }
@@ -555,6 +555,8 @@ html.dark .tala-access-theme-icon--moon { display: none; }
 .tala-record-fact dd { margin:0; color:var(--tala-muted); }
 /* Native radio choices share the record-selection surface and semantic colors. */
 .tala-choice-options.fi-fo-radio { display:grid; align-items:stretch; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.625rem; margin-block-start:.375rem; }
+.tala-choice-options--wide.fi-fo-radio { grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr)); }
+.tala-choice-options--xwide.fi-fo-radio { grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); }
 .fi-fo-field:has(.tala-choice-options) > .fi-fo-field-label-col :is(.fi-fo-field-label-ctn, .fi-fo-field-label) { line-height:1.4; position:relative; z-index:1; }
 .tala-choice-options .fi-fo-radio-label { display:flex; align-self:stretch; align-items:flex-start; gap:.625rem; margin:0; padding:.875rem; border:1px solid var(--tala-edge-strong); border-radius:var(--tala-control-radius); background:var(--tala-surface); box-shadow:var(--tala-material-detail); cursor:pointer; }
 @media (hover: hover) { .tala-choice-options .fi-fo-radio-label:hover:not(:has(input:checked)):not(:has(input:disabled)) { background:var(--tala-surface-sunken); } }
@@ -610,14 +612,14 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     display: flex;
     align-items: flex-start;
     gap: 0.75rem;
-    border: 1px solid var(--tala-border);
-    border-radius: var(--tala-card-radius, 0.625rem);
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius, 0.75rem);
     background: var(--tala-surface);
     color: var(--tala-text);
     padding: 0.875rem 1rem;
     font-size: 0.875rem;
     line-height: 1.5;
-    box-shadow: var(--tala-material-detail);
+    box-shadow: var(--tala-material-raised);
 }
 .tala-access-alert__icon {
     flex: none;
@@ -643,11 +645,15 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     margin: 0;
 }
 .tala-access-alert--warning {
-    background: var(--tala-status-warning-bg);
-    border-color: var(--tala-status-warning-border);
+    background: var(--tala-surface);
+    border-color: var(--tala-edge);
+    box-shadow: inset 0 2px 0 var(--tala-status-warning-icon), var(--tala-material-raised);
+}
+.tala-access-alert--warning .tala-access-alert__icon {
+    color: var(--tala-status-warning-icon);
 }
 .tala-access-alert--warning .tala-access-alert__title {
-    color: var(--tala-status-warning-fg);
+    color: var(--tala-text);
 }
 .tala-access-alert--danger {
     background: var(--tala-status-danger-bg);
@@ -658,21 +664,44 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     color: var(--tala-status-danger-fg);
 }
 .tala-access-alert--info {
-    background: color-mix(in srgb, var(--tala-brand, #2f7d3b) 10%, var(--tala-surface));
-    border-color: color-mix(in srgb, var(--tala-brand, #2f7d3b) 35%, var(--tala-edge));
+    background: var(--tala-surface);
+    border-color: var(--tala-edge);
+    box-shadow: inset 0 2px 0 var(--tala-brand-foreground, #1f5f2c), var(--tala-material-raised);
 }
 .tala-access-alert--info .tala-access-alert__icon {
     color: var(--tala-brand-foreground, #1f5f2c);
 }
+.tala-access-alert--neutral {
+    background: var(--tala-surface);
+    border-color: var(--tala-edge);
+    box-shadow: var(--tala-material-raised);
+}
+.tala-access-alert--neutral .tala-access-alert__icon {
+    color: var(--tala-muted);
+}
+:is(.tala-auth-main, .tala-access-page) .tala-access-alert--warning {
+    background: var(--tala-status-warning-bg);
+    border-color: var(--tala-status-warning-border);
+    box-shadow: var(--tala-material-detail);
+}
+:is(.tala-auth-main, .tala-access-page) .tala-access-alert--warning .tala-access-alert__title {
+    color: var(--tala-status-warning-fg);
+}
+:is(.tala-auth-main, .tala-access-page) .tala-access-alert--info {
+    background: color-mix(in srgb, var(--tala-brand, #2f7d3b) 10%, var(--tala-surface));
+    border-color: color-mix(in srgb, var(--tala-brand, #2f7d3b) 35%, var(--tala-edge));
+    box-shadow: var(--tala-material-detail);
+}
 .tala-access-alert--success {
-    background: var(--tala-brand-tint);
-    border-color: var(--tala-selected-edge);
+    background: var(--tala-surface);
+    border-color: var(--tala-edge);
+    box-shadow: inset 0 2px 0 var(--tala-status-success-fg), var(--tala-material-raised);
 }
 .tala-access-alert--success .tala-access-alert__icon {
     color: var(--tala-status-success-fg);
 }
 .tala-access-alert--success .tala-access-alert__title {
-    color: var(--tala-on-brand-tint);
+    color: var(--tala-text);
 }
 .tala-access-primary { display: inline-flex; align-items: center; justify-content: center; inline-size: 100%; min-block-size: 2.75rem; background: var(--tala-brand); color: var(--tala-on-brand); border: 1px solid transparent; padding: 0.625rem 1rem; border-radius: 0.5rem; font-weight: 600; font-size: 0.9375rem; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {
@@ -1290,6 +1319,16 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     border-color: var(--tala-edge-strong);
     box-shadow: var(--tala-material-raised);
 }
+.tala-program-summary__intro {
+    display: grid;
+    gap: 0.375rem;
+}
+.tala-program-summary__intro-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.625rem;
+}
 .tala-program-summary__lead {
     margin: 0;
     max-inline-size: 68ch;
@@ -1297,6 +1336,9 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     font-weight: 400;
     line-height: 1.55;
     color: var(--tala-muted);
+}
+.tala-program-summary__lead--body {
+    color: var(--tala-text);
 }
 .tala-program-specs-wrap {
     container-type: inline-size;
@@ -1704,12 +1746,6 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     justify-content: space-between;
     gap: 0.5rem 1rem;
     padding: 0.75rem var(--tala-card-pad);
-    cursor: pointer;
-}
-@media (hover: hover) {
-    .tala-year-group__header:hover {
-        background-color: color-mix(in srgb, var(--tala-surface-sunken) 45%, var(--tala-surface-raised));
-    }
 }
 .tala-year-group__lead {
     display: flex;
@@ -1722,12 +1758,19 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     display: inline-flex;
     align-items: center;
     gap: 0.375rem;
-    padding: 0;
+    padding: 0.125rem 0.25rem;
+    margin-inline-start: -0.25rem;
     border: 0;
+    border-radius: 0.375rem;
     background: transparent;
     font: inherit;
     color: var(--tala-text);
     cursor: pointer;
+}
+@media (hover: hover) {
+    .tala-year-group__trigger:hover {
+        background-color: var(--tala-surface-sunken);
+    }
 }
 .tala-year-group__title {
     font-size: 1rem;

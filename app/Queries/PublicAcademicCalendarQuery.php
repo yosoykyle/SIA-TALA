@@ -5,6 +5,7 @@ namespace App\Queries;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
+use App\Queries\Academics\ActiveTermResolver;
 use App\Support\TermCalendarPresentation;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Carbon;
@@ -32,8 +33,8 @@ class PublicAcademicCalendarQuery
      */
     public function get(): array
     {
-        return Term::query()
-            ->where('state', '!=', Term::StateClosed)
+        $terms = Term::query()
+            ->where('state', Term::StateActive)
             ->whereHas('calendarPackages', fn ($query) => $query->where('state', TermCalendarPackage::StateActive))
             ->with([
                 'academicYear',
@@ -42,9 +43,9 @@ class PublicAcademicCalendarQuery
                     ->with(['windows', 'datedExceptions'])
                     ->orderByDesc('version'),
             ])
-            ->orderBy('starts_on')
-            ->orderBy('id')
-            ->get()
+            ->get();
+
+        return ActiveTermResolver::sortOperational($terms)
             ->map(fn (Term $term): array => $this->term($term, $term->calendarPackages->first()))
             ->values()
             ->all();

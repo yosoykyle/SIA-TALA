@@ -33,6 +33,7 @@ use App\Models\ScheduleRevisionEvent;
 use App\Models\SchedulingCommitment;
 use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -105,7 +106,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     public string $timetableState = 'draft';
 
     #[Url]
-    public string $timetableView = 'whole';
+    public string $timetableView = 'section';
 
     #[Url]
     public string $timetableFormat = 'week';
@@ -135,6 +136,10 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         abort_unless(in_array($this->timetableFormat, ['week', 'list'], true), 404);
         if ($this->timetableView === 'list') {
             $this->timetableView = 'whole';
+            if (! request()->query->has('timetableFormat')) {
+                $this->timetableFormat = 'list';
+            }
+        } elseif ($this->timetableView === 'whole' && ! request()->query->has('timetableFormat')) {
             $this->timetableFormat = 'list';
         }
         if ($this->selectedVersionId !== null) {
@@ -372,6 +377,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->label('Cancel generation')
             ->icon(Heroicon::OutlinedXMark)
             ->color('danger')
+            ->outlined()
             ->size('sm')
             ->requiresConfirmation()
             ->modalIconColor('danger')
@@ -395,46 +401,67 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->action(function (): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User && $actor->hasRole(User::StaffRoleRegistrar) && ! $this->isTermClosed(), 403);
-                $run = $this->activeScheduleRun();
+                $activeRun = $this->activeScheduleRun();
 
-                if (! $run instanceof ScheduleGenerationRun
-                    || ! in_array($run->status, [
+                if (! $activeRun instanceof ScheduleGenerationRun
+                    || ! in_array($activeRun->status, [
                         ScheduleGenerationRun::StatusQueued,
                         ScheduleGenerationRun::StatusDispatching,
                     ], true)) {
                     return;
                 }
 
-                $diagnostics = is_array($run->diagnostics) ? $run->diagnostics : [];
-                $dispatch = is_array($diagnostics['solver_dispatch'] ?? null) ? $diagnostics['solver_dispatch'] : [];
-                $diagnostics['solver_dispatch'] = [
-                    ...$dispatch,
-                    'status' => 'cancelled',
-                    'latest_outcome' => 'cancelled',
-                    'cancelled_at' => now()->toIso8601String(),
-                    'cancelled_by' => $actor->id,
-                    'failure' => [
-                        'code' => 'CANCELLED_BY_REGISTRAR',
-                        'message' => 'Timetable generation was cancelled by '.$actor->name.'.',
-                        'retryable' => true,
-                        'final' => true,
-                        'failed_at' => now()->toIso8601String(),
-                    ],
-                ];
+                $cancelledRun = DB::transaction(function () use ($activeRun, $actor): ?ScheduleGenerationRun {
+                    $run = ScheduleGenerationRun::query()
+                        ->whereKey($activeRun->id)
+                        ->lockForUpdate()
+                        ->first();
 
-                $run->forceFill([
-                    'status' => ScheduleGenerationRun::StatusFailed,
-                    'candidate_state' => null,
-                    'candidate_review_reason' => 'Cancelled while in progress by '.$actor->name.'.',
-                    'diagnostics' => $diagnostics,
-                ])->save();
+                    if (! $run instanceof ScheduleGenerationRun
+                        || ! in_array($run->status, [
+                            ScheduleGenerationRun::StatusQueued,
+                            ScheduleGenerationRun::StatusDispatching,
+                        ], true)) {
+                        return null;
+                    }
 
-                activity()
-                    ->performedOn($run)
-                    ->causedBy($actor)
-                    ->event('schedule_generation_cancelled')
-                    ->withProperties(['term_id' => $run->term_id])
-                    ->log('Cancelled in-progress timetable generation');
+                    $diagnostics = is_array($run->diagnostics) ? $run->diagnostics : [];
+                    $dispatch = is_array($diagnostics['solver_dispatch'] ?? null) ? $diagnostics['solver_dispatch'] : [];
+                    $diagnostics['solver_dispatch'] = [
+                        ...$dispatch,
+                        'status' => 'cancelled',
+                        'latest_outcome' => 'cancelled',
+                        'cancelled_at' => now()->toIso8601String(),
+                        'cancelled_by' => $actor->id,
+                        'failure' => [
+                            'code' => 'CANCELLED_BY_REGISTRAR',
+                            'message' => 'Timetable generation was cancelled by '.$actor->name.'.',
+                            'retryable' => true,
+                            'final' => true,
+                            'failed_at' => now()->toIso8601String(),
+                        ],
+                    ];
+
+                    $run->forceFill([
+                        'status' => ScheduleGenerationRun::StatusFailed,
+                        'candidate_state' => null,
+                        'candidate_review_reason' => 'Cancelled while in progress by '.$actor->name.'.',
+                        'diagnostics' => $diagnostics,
+                    ])->save();
+
+                    activity()
+                        ->performedOn($run)
+                        ->causedBy($actor)
+                        ->event('schedule_generation_cancelled')
+                        ->withProperties(['term_id' => $run->term_id])
+                        ->log('Cancelled in-progress timetable generation');
+
+                    return $run;
+                });
+
+                if (! $cancelledRun instanceof ScheduleGenerationRun) {
+                    return;
+                }
 
                 $this->selectedRunId = null;
 
@@ -443,27 +470,6 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     ->body('You can adjust sources or start a new timetable run anytime.')
                     ->success()
                     ->send();
-            });
-    }
-
-    public function expandTimetableAction(): Action
-    {
-        return Action::make('expandTimetable')
-            ->label('Expand timetable')
-            ->color('gray')
-            ->modalHeading('Whole-Term timetable')
-            ->modalWidth(Width::Screen)
-            ->stickyModalHeader()
-            ->stickyModalFooter()
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel('Close')
-            ->modalContent(function (): View {
-                $data = $this->getViewData();
-
-                return view('filament.pages.partials.term-expanded-timetable', [
-                    'presentation' => $data['timetablePresentation'],
-                    'groups' => $data['masterGroups'],
-                ]);
             });
     }
 
@@ -507,12 +513,28 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     {
         abort_unless(in_array($view, ['whole', 'section', 'faculty', 'room', 'list'], true), 404);
         if ($view === 'list') {
-            $this->showTimetableFormat('list');
+            $this->timetableView = 'whole';
+            $this->timetableFormat = 'list';
+            $this->programFilter = null;
+            $this->yearFilter = null;
+            $this->viewFilter = null;
+            $this->resetTable();
 
             return;
         }
+
+        $previousView = $this->timetableView;
         $this->timetableView = $view;
+        $this->programFilter = null;
+        $this->yearFilter = null;
         $this->viewFilter = null;
+
+        if ($view === 'whole') {
+            $this->timetableFormat = 'list';
+        } elseif ($previousView === 'whole') {
+            $this->timetableFormat = 'week';
+        }
+
         $this->resetTable();
     }
 
@@ -542,8 +564,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
 
     private function clearInvalidSectionViewFilter(): void
     {
-        if ($this->timetableView === 'section' && (blank($this->programFilter) || blank($this->yearFilter))) {
-            $this->viewFilter = null;
+        if ($this->timetableView !== 'section') {
+            return;
         }
     }
 
@@ -713,6 +735,13 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         return $this->meetingDetailsViewData[$scope] ??= $this->buildTimetableViewData();
     }
 
+    public function acknowledgeSolverSettled(?int $runId = null): void
+    {
+        if ($runId === null || $this->watchingPendingRunId === $runId) {
+            $this->watchingPendingRunId = null;
+        }
+    }
+
     /** @return array<string, mixed> */
     private function buildTimetableViewData(): array
     {
@@ -724,11 +753,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 ScheduleGenerationRun::StatusDispatching,
             ], true);
 
+        $justCompletedSolverRun = false;
+
         if ($isPendingNow) {
             $this->watchingPendingRunId = (int) $activeRunForWatch->id;
         } elseif ($this->watchingPendingRunId !== null) {
+            $watchedId = $this->watchingPendingRunId;
             $watchedStillPending = ScheduleGenerationRun::query()
-                ->whereKey($this->watchingPendingRunId)
+                ->whereKey($watchedId)
                 ->whereIn('status', [
                     ScheduleGenerationRun::StatusQueued,
                     ScheduleGenerationRun::StatusDispatching,
@@ -736,6 +768,9 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 ->exists();
 
             if (! $watchedStillPending) {
+                $justCompletedSolverRun = $activeRunForWatch instanceof ScheduleGenerationRun
+                    && (int) $activeRunForWatch->id === $watchedId
+                    && $activeRunForWatch->status === ScheduleGenerationRun::StatusUnderReview;
                 $this->watchingPendingRunId = null;
                 $this->dispatch('databaseNotificationsSent');
             }
@@ -1054,20 +1089,21 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->all();
         $groups = collect($groups)->sortBy(fn (array $group): string => $group['program'].' '.$group['label'])
             ->filter(fn (array $group): bool => (! $this->programFilter || $group['program'] === $this->programFilter) && (! $this->yearFilter || self::sectionMatchesYearFilter($group['years'] ?? [], $this->yearFilter)))->values()->all();
-        $canSelectSection = filled($this->programFilter) && filled($this->yearFilter);
-        if ($this->timetableView === 'section' && ! $canSelectSection) {
-            $this->viewFilter = null;
+        if ($this->timetableView === 'section') {
+            $matchingGroupIds = array_map(static fn (array $group): string => (string) $group['id'], $groups);
+            $matchingGroupLabels = array_map(static fn (array $group): string => (string) $group['label'], $groups);
+            if ($this->viewFilter === null || $this->viewFilter === '' || (! in_array((string) $this->viewFilter, $matchingGroupIds, true) && ! in_array((string) $this->viewFilter, $matchingGroupLabels, true))) {
+                $this->viewFilter = $groups !== [] ? (string) $groups[0]['id'] : null;
+            }
         }
         $options = match ($this->timetableView) {
-            'section' => $canSelectSection
-                ? collect($groups)->mapWithKeys(function (array $group): array {
-                    $baseLabel = (string) $group['label'];
-                    $batchLabel = trim((string) ($group['batchLabel'] ?? ''));
+            'section' => collect($groups)->mapWithKeys(function (array $group): array {
+                $baseLabel = (string) $group['label'];
+                $batchLabel = trim((string) ($group['batchLabel'] ?? ''));
 
-                    return [$group['id'] => $batchLabel !== '' ? "{$baseLabel} · {$batchLabel}" : $baseLabel];
-                })->all()
-                : [],
-            'faculty', 'room' => collect($allMeetings)->pluck($this->timetableView)->unique()->sort()->mapWithKeys(fn (string $value): array => [$value => $value])->all(),
+                return [$group['id'] => $batchLabel !== '' ? "{$baseLabel} · {$batchLabel}" : $baseLabel];
+            })->all(),
+            'faculty', 'room' => collect($allMeetings)->pluck($this->timetableView)->filter(fn (string $value): bool => $value !== '')->unique()->sort()->mapWithKeys(fn (string $value): array => [$value => $value])->all(),
             default => [],
         };
         $filtered = collect($allMeetings)
@@ -1227,7 +1263,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         return [...$data, ...$stepperData, 'showOfficial' => $official, 'timetablePresentation' => $presentation,
             'masterGroups' => $groups, 'programOptions' => $programs, 'yearOptions' => $years, 'viewOptions' => $options,
             'scopeMeetingCount' => count($allMeetings), 'generationReadiness' => $readiness,
-            'interactiveContext' => $interactiveContext, 'conflictDiagnosis' => $conflictDiagnosis];
+            'interactiveContext' => $interactiveContext, 'conflictDiagnosis' => $conflictDiagnosis,
+            'justCompletedSolverRun' => $justCompletedSolverRun && ! $official && $allMeetings !== []];
     }
 
     private function isHumanRejectedFeasibleRun(ScheduleGenerationRun $run): bool
@@ -2508,6 +2545,13 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $activeDraftFirst = $activeDraftOptions[0] ?? null;
         $isLatestStaleDraft = ! $official && (bool) ($data['isLatestStaleDraft'] ?? false);
 
+        $versionNumber = $selectedVersion instanceof PublishedTimetableVersion
+            ? (int) ($selectedVersion->version ?: 1)
+            : (int) ($data['activeRun']?->publication_version ?: 1);
+        $activeRunId = ($data['activeRun'] ?? null) instanceof ScheduleGenerationRun
+            ? (int) $data['activeRun']->id
+            : null;
+
         return [
             'editable' => $editable,
             'isStaleDraft' => $isLatestStaleDraft,
@@ -2520,10 +2564,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             'activeDraftId' => is_array($activeDraftFirst) && isset($activeDraftFirst['id']) ? (int) $activeDraftFirst['id'] : null,
             'activeDraftLabel' => is_array($activeDraftFirst) && isset($activeDraftFirst['label']) ? (string) $activeDraftFirst['label'] : null,
             'statusPillLabel' => $official
-                ? ($isTermClosed ? 'Official · Archived' : ($isSupersededVersion ? 'Historical · Read-only' : 'Official · Live'))
+                ? ($isTermClosed
+                    ? "Official Rev {$versionNumber} · Archived"
+                    : ($isSupersededVersion ? "Official Rev {$versionNumber} · Historical" : "Official Rev {$versionNumber} · Active"))
                 : ($editable
-                    ? 'Draft · Editable'
-                    : ($isLatestStaleDraft ? 'Sources changed · Regeneration needed' : null)),
+                    ? ($activeRunId !== null ? "Draft #{$activeRunId} · Ready to publish" : 'Draft · Ready to publish')
+                    : ($isLatestStaleDraft
+                        ? 'Sources changed · Regeneration needed'
+                        : ($activeRunId !== null ? 'Past attempt · Read-only' : null))),
             'statusPillTone' => $official
                 ? ($isTermClosed || $isSupersededVersion ? 'neutral' : 'official')
                 : ($editable ? 'draft' : ($isLatestStaleDraft ? 'warning' : 'neutral')),
@@ -3357,10 +3405,37 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     'cohorts.entryAcademicYear',
                     'cohorts.curriculumVersion.academicYears',
                     'cohorts.curriculumVersion.program:id,code,name',
+                    'deliveryGroups:id,section_id,name',
                     'termOffering.curriculumEntry.curriculumVersion.program:id,code,name',
                     'termOffering.curriculumEntry.curriculumVersion.academicYears',
                 ])
                 ->get()
+                ->keyBy('id')
+            : collect();
+
+        $deliveryGroupIds = collect($meetings)
+            ->flatMap(function (array $meeting) use ($termCohorts): array {
+                $ids = [];
+                if (isset($meeting['sectionDeliveryGroupId']) && is_numeric($meeting['sectionDeliveryGroupId']) && (int) $meeting['sectionDeliveryGroupId'] > 0) {
+                    $ids[] = (int) $meeting['sectionDeliveryGroupId'];
+                }
+                foreach (is_array($meeting['sections'] ?? null) ? $meeting['sections'] : [] as $sec) {
+                    $secId = isset($sec['id']) && is_numeric($sec['id']) ? (int) $sec['id'] : 0;
+                    if ($secId > 0 && ! $termCohorts->has($secId)) {
+                        $ids[] = $secId;
+                    }
+                }
+
+                return $ids;
+            })
+            ->unique()
+            ->values()
+            ->all();
+
+        $deliveryGroupsById = $deliveryGroupIds !== []
+            ? SectionDeliveryGroup::query()
+                ->whereIn('id', $deliveryGroupIds)
+                ->get(['id', 'section_id', 'name'])
                 ->keyBy('id')
             : collect();
 
@@ -3452,10 +3527,42 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     $cohort = $cohortId !== null ? $termCohorts->get($cohortId) : null;
 
                     $rawLabel = trim((string) ($sec['label'] ?? ''));
-                    if ($rawLabel !== ''
-                        && ! str_contains($rawLabel, 'student group not captured')
-                        && ! str_starts_with($rawLabel, 'Captured student group #')) {
+                    $isFallbackPlaceholder = $rawLabel === ''
+                        || str_contains($rawLabel, 'student group not captured')
+                        || str_starts_with($rawLabel, 'Captured student group #');
+
+                    if (! $isFallbackPlaceholder) {
                         $sec['label'] = self::formatSectionDisplayLabel($rawLabel);
+                    } elseif ($cohort instanceof TermCohort && filled($cohort->reference)) {
+                        $sec['label'] = self::formatSectionDisplayLabel((string) $cohort->reference);
+                    } else {
+                        $deliveryGroup = ($cohortId !== null ? $deliveryGroupsById->get($cohortId) : null)
+                            ?? (isset($meeting['sectionDeliveryGroupId']) && is_numeric($meeting['sectionDeliveryGroupId'])
+                                ? $deliveryGroupsById->get((int) $meeting['sectionDeliveryGroupId'])
+                                : null)
+                            ?? ($sectionModel instanceof Section && $sectionModel->deliveryGroups->count() === 1
+                                ? $sectionModel->deliveryGroups->first()
+                                : null);
+
+                        $groupName = $deliveryGroup instanceof SectionDeliveryGroup
+                            ? trim((string) $deliveryGroup->name)
+                            : '';
+                        $isGenericGroupName = $groupName === ''
+                            || in_array(strtolower($groupName), ['whole class', 'default', 'main', 'synthetic whole class'], true)
+                            || preg_match('/^Delivery Group \d+$/i', $groupName) === 1;
+
+                        $sectionRef = $sectionModel instanceof Section
+                            ? trim((string) ($sectionModel->class_reference ?: $sectionModel->code ?: ''))
+                            : trim((string) ($meeting['class'] ?? ''));
+                        $sectionRef = $sectionRef !== 'Class unavailable' ? $sectionRef : '';
+
+                        $resolvedFallback = ! $isGenericGroupName
+                            ? $groupName
+                            : ($sectionRef !== '' ? $sectionRef : $groupName);
+
+                        if ($resolvedFallback !== '') {
+                            $sec['label'] = self::formatSectionDisplayLabel($resolvedFallback);
+                        }
                     }
 
                     $programName = trim((string) ($sec['program'] ?? ''));
@@ -3591,7 +3698,6 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $viewFilter === null
             || $viewFilter === ''
             || $timetableView === 'whole'
-            || ($timetableView === 'section' && ($programFilter === null || $programFilter === '' || $yearFilter === null || $yearFilter === ''))
         ) {
             return true;
         }

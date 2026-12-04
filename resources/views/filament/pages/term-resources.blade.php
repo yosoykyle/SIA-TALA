@@ -30,6 +30,7 @@
                             :active="$resourceView === 'faculty'"
                             icon="heroicon-o-user"
                             wire:click.prevent="chooseResourceView('faculty')"
+                            :spa-mode="false"
                             wire:loading.attr="aria-disabled"
                             wire:target="chooseResourceView"
                         >
@@ -41,6 +42,7 @@
                             :active="$resourceView === 'rooms'"
                             icon="heroicon-o-building-office-2"
                             wire:click.prevent="chooseResourceView('rooms')"
+                            :spa-mode="false"
                             wire:loading.attr="aria-disabled"
                             wire:target="chooseResourceView"
                         >
@@ -108,8 +110,7 @@
                                     · Load limit: <strong>{{ $formattedDefaultMaxUnits }}</strong>
                                 </p>
                                 <p class="tala-resource-readiness-bar__meta">
-                                    <strong>This term:</strong> faculty availability, load limits, and room closures.
-                                    <strong>Shared across terms:</strong> <em>Assign subjects</em> and <em>Subjects</em> update the same catalog as
+                                    Term availability and load limits live here; subject assignments sync with
                                     <a {{ \Filament\Support\generate_href_html($schoolFacultyUrl) }} class="underline">School Resources</a>.
                                 </p>
                             </div>
@@ -407,8 +408,7 @@
                                     @endif
                                 </div>
                                 <p class="tala-resource-readiness-bar__meta">
-                                    <strong>This term:</strong> weekly maintenance closures.
-                                    <strong>Shared across terms:</strong> <em>Add room</em>, <em>Edit</em>, and <em>Activate</em> update the same room catalog as
+                                    Term maintenance closures live here; room edits sync with
                                     <a {{ \Filament\Support\generate_href_html($schoolRoomsUrl) }} class="underline">School Resources</a>.
                                 </p>
                             </div>

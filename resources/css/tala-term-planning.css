@@ -26,7 +26,7 @@
 .tala-task-heading p { margin-block-start:.25rem; font-size:.875rem; color:var(--tala-muted); line-height:1.5; text-wrap:pretty; }
 .tala-task-commands { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem 1rem; }
 .tala-work-footnote { font-size:.875rem; line-height:1.5; color:var(--tala-muted); max-inline-size:75ch; text-wrap:pretty; }
-.tala-task-finding { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1.25rem; padding:var(--tala-card-pad-compact) var(--tala-card-pad); background:var(--tala-surface-sunken); border-radius:.5rem; font-size:.875rem; line-height:1.5; }
+.tala-task-finding { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem 1.25rem; padding:var(--tala-card-pad-compact) var(--tala-card-pad); background:var(--tala-surface); border:1px solid var(--tala-edge); border-inline-start:3px solid var(--tala-status-warning-border); box-shadow:var(--tala-material-detail); border-radius:.5rem; font-size:.875rem; line-height:1.5; }
 .tala-task-finding > :first-child { flex:1 1 24rem; }
 .tala-calendar-specification { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(18rem,1fr); align-items:start; gap:2rem; }
 .tala-calendar-dates { padding-inline-start:1.5rem; border-inline-start:1px solid var(--tala-edge); }
@@ -189,7 +189,7 @@
 .tala-term-workspace :is(.tala-work-summary,.tala-work-footnote) { color:var(--tala-muted); font-size:.875rem; }
 .tala-term-workspace .tala-work-summary strong { color:var(--tala-text); font-weight:600; }
 .tala-term-workspace .tala-work-footnote { max-inline-size:70ch; }
-.tala-term-workspace .tala-task-finding { padding:var(--tala-card-pad-compact) var(--tala-card-pad); background:var(--tala-status-warning-bg); color:var(--tala-status-warning-fg); border:1px solid var(--tala-status-warning-border); border-radius:.5rem; }
+.tala-term-workspace .tala-task-finding { padding:var(--tala-card-pad-compact) var(--tala-card-pad); background:var(--tala-surface); color:var(--tala-text); border:1px solid var(--tala-edge); border-inline-start:3px solid var(--tala-status-warning-border); box-shadow:var(--tala-material-detail); border-radius:.5rem; }
 .tala-term-workspace .fi-ta { inline-size:100%; }
 .tala-term-workspace .fi-ta-content-ctn { overscroll-behavior-inline:contain; }
 .tala-term-workspace .fi-ta-table { table-layout:auto; }
@@ -236,10 +236,6 @@
 .tala-calendar-exceptions { font-size:.875rem; line-height:1.5; }
 .tala-calendar-exceptions h3 { font-weight:600; margin-block-end:.5rem; }
 /* Course colors supplement names; they never encode approval or validation. */
-.fi-body .tala-term-workspace button.tala-timetable-master-meeting { min-inline-size:0; padding:.625rem; border:1px solid var(--meeting-edge,var(--tala-selected-edge)); border-radius:.375rem; background:var(--meeting-bg,var(--tala-brand-tint)); background-image:none; box-shadow:none; color:var(--meeting-ink,var(--tala-on-brand-tint)); text-align:start; font-size:.8125rem; line-height:1.5; }
-.fi-body .tala-term-workspace button.tala-timetable-master-meeting span { color:inherit; font-size:inherit; }
-@media (hover: hover) { .fi-body .tala-term-workspace button.tala-timetable-master-meeting:hover { outline:1px solid var(--meeting-edge,var(--tala-selected-edge)); } }
-.fi-body .tala-term-workspace button.tala-timetable-master-meeting:focus-visible { outline:2px solid var(--tala-focus); outline-offset:2px; }
 .tala-guide-course-legend { display:flex; flex-wrap:wrap; gap:.5rem 1.25rem; font-size:.8125rem; }
 .tala-guide-course-legend > span { display:flex; align-items:center; gap:.4rem; }
 .tala-guide-course-legend i { display:block; inline-size:.75rem; block-size:.75rem; border:1px solid var(--meeting-edge); border-radius:.2rem; background:var(--meeting-bg); }
@@ -963,7 +959,7 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 }
 
 /* Viewing tools frame the calendar inside native Filament page padding. */
-.tala-timetable-studio { position:relative; isolation:isolate; --tala-studio-control-height:2.75rem; display:flex; flex-direction:column; block-size:auto; min-block-size:calc(100dvh - 10rem); min-inline-size:0; color:var(--tala-text); background:var(--tala-surface); border:1px solid var(--tala-edge); border-radius:0.75rem; overflow:clip; }
+.tala-timetable-studio { position:relative; isolation:isolate; --tala-studio-control-height:2.75rem; display:flex; flex-direction:column; block-size:auto; min-block-size:clamp(32rem, 66dvh, 46rem); min-inline-size:0; color:var(--tala-text); background:var(--tala-surface); border:1px solid var(--tala-edge); border-radius:0.75rem; overflow:clip; }
 .tala-studio-heading { display:grid; grid-template-columns:minmax(16rem,1fr) auto; align-items:center; gap:.75rem 2rem; flex:none; padding:1rem 1.25rem .75rem; min-inline-size:0; }
 .tala-studio-breadcrumbs { grid-column:1 / -1; min-inline-size:0; }
 .tala-studio-breadcrumbs .fi-breadcrumbs { font-size:.75rem; }
@@ -990,10 +986,21 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 .tala-studio-status .fi-icon { flex:none; inline-size:1.125rem; block-size:1.125rem; margin-block-start:.0625rem; }
 .tala-studio-message button { font-weight:600; color:var(--tala-text); text-decoration:underline; text-underline-offset:.2em; }
 .tala-studio-status .tala-guide-warning { flex-basis:100%; margin:0; }
-.tala-studio-board { display:flex; flex-direction:column; flex:1; min-block-size:0; min-inline-size:0; background:var(--tala-surface); }
+.tala-studio-board { display:flex; flex-direction:column; flex:1 1 auto; min-block-size:0; min-inline-size:0; background:var(--tala-surface); }
+.tala-studio-stage { flex:1 1 auto; display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(clamp(30rem, 58dvh, 42rem), auto); min-block-size:0; min-inline-size:0; }
+.tala-studio-stage__layer { grid-area:1 / 1; min-block-size:0; min-inline-size:0; }
+.tala-studio-stage__layer.is-grid { z-index:1; display:flex; flex-direction:column; }
+.tala-studio-stage__layer.is-status { z-index:2; display:flex; flex-direction:column; }
+.tala-studio-stage__layer.is-status.is-settling,
+.tala-studio-stage__layer.is-status.is-settling * { pointer-events:none; }
+.tala-studio-stage__layer.is-status.is-settled,
+.tala-studio-stage__layer.is-status[hidden] { display:none !important; pointer-events:none !important; }
+.tala-studio-stage__layer.is-empty { z-index:2; display:flex; flex-direction:column; }
+.tala-timetable-toolbar.is-quiet { background:var(--tala-surface-sunken); }
 .tala-studio-board > .tala-work-footnote { flex:none; margin:0; padding:.5rem 1.25rem; font-size:.75rem; line-height:1.4; }
 .tala-studio-board > .tala-work-footnote strong { color:var(--tala-text); font-weight:600; }
-.tala-studio-canvas { flex:1; min-block-size:0; min-inline-size:0; overflow:auto; overscroll-behavior:contain; scroll-padding:1rem; }
+.tala-studio-canvas { flex:1; display:flex; flex-direction:column; min-block-size:0; min-inline-size:0; overflow:visible; overscroll-behavior:contain; scroll-padding:1rem; }
+.tala-studio-canvas.is-generating { overflow:visible; padding:0; }
 .tala-studio-canvas.is-week { display:flex; flex-direction:column; overflow:visible; }
 .tala-studio-canvas.is-week > .tala-timetable { display:flex; flex-direction:column; flex:1; min-block-size:0; }
 .tala-studio-canvas.is-week .tala-timetable-weekly { display:grid; grid-template-columns:3.5rem repeat(var(--timetable-days), minmax(8.75rem,1fr)); flex:1; min-block-size:0; max-block-size:calc(100dvh - 11.5rem); overflow:auto; scroll-padding:3.5rem 1rem 1.5rem; border:0; border-radius:0; }
@@ -1204,6 +1211,61 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     display: none;
 }
 
+.tala-stage-bar--compact .tala-stage-bar__list {
+    padding: 0.25rem;
+    gap: 0.25rem;
+}
+
+.tala-stage-bar--compact .tala-stage-bar__step {
+    min-block-size: 2.375rem;
+    padding: 0.375rem 0.625rem;
+    gap: 0.5rem;
+}
+
+.tala-planning-heading--compact {
+    gap: 0.5rem;
+}
+
+.tala-oversight-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
+    padding: 0.5rem 0.875rem;
+    border: 1px solid var(--tala-edge);
+    border-inline-start: 3px solid var(--tala-edge-strong);
+    border-radius: 0.5rem;
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail);
+    color: var(--tala-text);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+}
+
+.tala-oversight-strip__icon {
+    inline-size: 1rem;
+    block-size: 1rem;
+    flex: none;
+    color: var(--tala-muted);
+}
+
+.tala-oversight-strip__text {
+    flex: 1 1 18rem;
+    min-inline-size: 0;
+    color: var(--tala-muted);
+}
+
+.tala-oversight-strip__text strong {
+    color: var(--tala-text);
+    font-weight: 600;
+}
+
+.tala-oversight-strip__link {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
 .tala-stage-bar__step.is-done {
     color: var(--tala-text);
 }
@@ -1301,8 +1363,10 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     gap: 0.5rem;
     padding: 0.75rem var(--tala-card-pad);
     border: 1px solid var(--tala-edge);
+    border-inline-start: 3px solid var(--tala-edge-strong);
     border-radius: var(--tala-card-radius);
-    background: var(--tala-surface-sunken);
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail);
     font-size: 0.8125rem;
     line-height: 1.45;
     color: var(--tala-text);
@@ -1912,14 +1976,16 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 }
 
 .tala-timetable-studio .tala-timetable-empty-stage {
-    margin: 0.75rem 1.25rem 1.25rem;
+    margin: 0;
     flex: 1 1 auto;
-    min-block-size: clamp(22rem, 54dvh, 31rem);
+    border: 0;
+    border-radius: 0;
+    min-block-size: 100%;
 }
 
 @media (max-width: 40rem) {
     .tala-timetable-studio .tala-timetable-empty-stage {
-        margin: 0.625rem 0.875rem 1rem;
+        margin: 0;
     }
 }
 
@@ -2083,6 +2149,10 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     color: var(--tala-muted);
 }
 
+.tala-error-stage__ref[hidden] {
+    display: none !important;
+}
+
 .tala-error-stage__ref-label {
     font-weight: 600;
     color: var(--tala-muted);
@@ -2222,6 +2292,20 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 /* Ambient stage container transitions cleanly without swapping backgrounds */
 
 /* Living Servitech Solver Stage (Dead-centered Full-width Aurora + Glowing Mon–Sat Matrix + Trinkets) */
+.tala-operation-status-shell {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-block-size: 0;
+    inline-size: 100%;
+}
+
+.tala-operation-status-shell.is-in-canvas {
+    min-block-size: 100%;
+}
+
+.tala-operation-status,
 .tala-operation-status[data-tala-solver-stage] {
     --solver-accent: #2f7d3b;
     --solver-accent-strong: var(--tala-brand-foreground, #1f5f2c);
@@ -2230,24 +2314,49 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     --solver-gold-strong: #a16207;
     position: relative;
     isolation: isolate;
-    overflow: hidden;
+    overflow: visible;
     container-type: inline-size;
     display: grid;
     place-items: center;
     margin: 0;
     inline-size: 100%;
-    padding: clamp(1.75rem, 3.4vw, 2.75rem) clamp(1.25rem, 3vw, 2.5rem);
+    padding: clamp(1.5rem, 3vw, 2.5rem) clamp(1.25rem, 3vw, 2.5rem);
     border: 1px solid var(--tala-edge);
     border-radius: 0.75rem;
     background: var(--tala-surface);
     box-shadow: var(--tala-material-detail);
     color: var(--tala-text);
+    transition: opacity 250ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.tala-operation-status.is-exiting {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.tala-operation-status.is-dismissed,
+.tala-operation-status[hidden] {
+    display: none !important;
+    pointer-events: none !important;
 }
 
 .tala-operation-status.is-in-canvas,
 .tala-studio-canvas .tala-operation-status {
-    min-block-size: clamp(27rem, 62dvh, 36rem);
-    border-radius: 0.75rem;
+    flex: 1 1 auto;
+    min-block-size: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+}
+
+.tala-operation-status__after-card {
+    inline-size: 100%;
+}
+
+.tala-operation-status[data-solver-phase='complete'] {
+    --solver-accent: var(--tala-status-success-border);
+    --solver-accent-strong: var(--tala-status-success-fg);
+    --solver-accent-soft: color-mix(in srgb, var(--tala-status-success-bg) 70%, transparent);
 }
 
 .dark .tala-operation-status[data-tala-solver-stage],
@@ -2587,6 +2696,11 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     background-size: 200% 100%;
 }
 
+.tala-operation-status__bar-fill.is-complete {
+    inline-size: 100cqi;
+    background: var(--tala-status-success-border, #2f7d3b);
+}
+
 .tala-operation-status__bar-fill.is-stalled {
     inline-size: 36cqi;
     background: linear-gradient(90deg, #b45309, #c9972c, #d97706);
@@ -2815,9 +2929,10 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.625rem 1rem;
+    gap: 0.75rem 1.25rem;
     inline-size: 100%;
-    padding-block-start: 0.125rem;
+    padding-block-start: 0.625rem;
+    border-block-start: 1px solid color-mix(in srgb, var(--tala-edge) 80%, transparent);
     text-align: start;
 }
 
@@ -2826,21 +2941,37 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     text-align: center;
 }
 
-.tala-operation-status__footer > .tala-work-footnote {
+.tala-operation-status__footer-copy {
+    display: grid;
+    justify-items: start;
+    gap: 0.375rem;
+    flex: 1 1 18rem;
+    min-inline-size: 0;
+}
+
+.tala-operation-status__footer:not(:has(.tala-operation-status__actions)) .tala-operation-status__footer-copy {
+    justify-items: center;
+}
+
+.tala-operation-status__footer-copy > .tala-work-footnote {
     margin: 0;
-    flex: 1 1 20rem;
     font-size: 0.785rem;
     line-height: 1.45;
     max-inline-size: 58ch;
+}
+
+.tala-operation-status__footer-copy > .tala-error-stage__ref {
+    margin: 0;
 }
 
 .tala-operation-status__actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-end;
     gap: 0.5rem;
     flex: none;
+    margin-inline-start: auto;
 }
 
 @container (max-width: 34rem) {
@@ -2848,8 +2979,13 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
         justify-content: center;
         text-align: center;
     }
+    .tala-operation-status__footer-copy {
+        justify-items: center;
+    }
     .tala-operation-status__actions {
         inline-size: 100%;
+        justify-content: center;
+        margin-inline-start: 0;
     }
 }
 
@@ -2968,73 +3104,8 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     }
 }
 
-@media (prefers-reduced-motion: reduce) {
-    .tala-ambient--stage,
-    .tala-ambient--stage *,
-    .tala-solver-ring-sheen-rotor,
-    .tala-solver-plane,
-    .tala-solver-numeral.tala-idle-tick,
-    .tala-solver-numeral span.tala-digit-pop,
-    .tala-operation-status__bar-fill {
-        animation: none !important;
-    }
-    .tala-solver-mood,
-    .tala-solver-numeral,
-    .tala-solver-ring-arc {
-        transition: none !important;
-    }
-    .tala-operation-status__bar-fill.is-queued,
-    .tala-operation-status__bar-fill.is-solving {
-        inline-size: 62cqi;
-    }
-}
-
-@media (forced-colors: active) {
-    .tala-operation-status,
-    .tala-timetable-empty-stage,
-    .tala-solver-surface-card,
-    .tala-timetable-empty-stage .tala-timetable-prerequisites {
-        background: Canvas;
-        color: CanvasText;
-        border-color: CanvasText;
-        box-shadow: none;
-        -webkit-backdrop-filter: none;
-        backdrop-filter: none;
-    }
-    .tala-ambient--stage,
-    .tala-solver-plane,
-    .tala-solver-ring-sheen {
-        display: none !important;
-    }
-    .tala-solver-ring-track {
-        stroke: GrayText;
-    }
-    .tala-solver-ring-arc {
-        stroke: Highlight;
-    }
-    .tala-solver-numeral,
-    .tala-solver-numeral span,
-    .tala-solver-unit,
-    .tala-solver-mood {
-        color: CanvasText;
-        -webkit-text-stroke: 0;
-        text-shadow: none;
-    }
-    .tala-solver-kicker,
-    .tala-operation-status__stages li {
-        color: CanvasText;
-        background: Canvas;
-        border-color: CanvasText;
-    }
-    .tala-operation-status__bar-fill {
-        background: Highlight;
-    }
-}
-
 @media print {
-    .tala-ambient--stage,
-    .tala-solver-plane,
-    .tala-solver-ring-sheen {
+    .tala-ambient--stage {
         display: none !important;
     }
 }
@@ -3350,8 +3421,10 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     margin-block-start: 0.875rem;
     padding: 0.625rem 0.875rem;
     border: 1px solid var(--tala-edge);
+    border-inline-start: 3px solid var(--tala-status-success-border);
     border-radius: 0.5rem;
-    background: var(--tala-surface-sunken);
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail);
     color: var(--tala-text);
     font-size: 0.8125rem;
     line-height: 1.45;
@@ -4253,7 +4326,7 @@ p.tala-stage-next__copy {
     flex: none;
 }
 
-/* Focused inline prerequisite / blocker callout (1px full border, zero thick left stripe) */
+/* Focused inline prerequisite / blocker callout (raised Neutral Zinc + subtle 3px semantic accent, Rule 79) */
 .tala-inline-prereq {
     display: flex;
     flex-wrap: wrap;
@@ -4261,10 +4334,11 @@ p.tala-stage-next__copy {
     justify-content: space-between;
     gap: 0.75rem 1rem;
     padding: 0.875rem 1rem;
-    border: 1px solid var(--tala-status-warning-border);
-    border-inline-start-width: 1px;
+    border: 1px solid var(--tala-edge);
+    border-inline-start: 3px solid var(--tala-status-warning-border);
     border-radius: var(--tala-card-radius, 0.75rem);
-    background: var(--tala-status-warning-bg);
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail);
     color: var(--tala-text);
     font-size: 0.875rem;
     line-height: 1.5;
@@ -4272,7 +4346,8 @@ p.tala-stage-next__copy {
 
 .tala-inline-prereq--neutral {
     border-color: var(--tala-edge);
-    background: var(--tala-surface-sunken);
+    border-inline-start: 3px solid var(--tala-edge-strong);
+    background: var(--tala-surface);
 }
 
 .tala-inline-prereq > div:not(.tala-inline-prereq__actions) {
@@ -4387,10 +4462,7 @@ p.tala-stage-next__copy {
     gap: 0.5rem 0.875rem;
     padding: 0.75rem 0.875rem;
     border-radius: var(--tala-control-radius, 0.5rem);
-}
-
-:is(.dark, [data-theme='dark']) .fi-modal-window .tala-inline-prereq:not(.tala-inline-prereq--neutral) {
-    background: color-mix(in srgb, var(--warning-500, #f59e0b) 14%, var(--tala-overlay));
+    background: var(--tala-surface);
 }
 
 /* Native <progress> readiness bar (Step 3 Faculty replies) */

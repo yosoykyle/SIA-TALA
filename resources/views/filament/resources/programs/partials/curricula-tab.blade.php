@@ -125,7 +125,7 @@
 
                         if ($canCreateCurriculum) {
                             $activeSecondaryActions[] = [
-                                'label' => 'Copy',
+                                'label' => 'Duplicate',
                                 'icon' => 'heroicon-m-document-duplicate',
                                 'action' => $program->is_active ? 'createCurriculum' : 'activateBeforeCreateCurriculum',
                                 'args' => "{ mode: 'copy', sourceCurriculumId: {$row['id']} }",
@@ -312,7 +312,7 @@
                                         icon="heroicon-m-document-duplicate"
                                         wire:click="mountAction('{{ $program->is_active ? 'createCurriculum' : 'activateBeforeCreateCurriculum' }}', { mode: 'copy', sourceCurriculumId: {{ $row['id'] }} })"
                                     >
-                                        Copy
+                                        Duplicate
                                     </x-filament::button>
                                 @endif
                             @endif

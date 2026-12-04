@@ -151,11 +151,16 @@ class ProgramForm
                 ->live()
                 ->rules([
                     fn (?Program $record): Closure => function (string $attribute, mixed $value, Closure $fail) use ($record): void {
-                        if (! $record instanceof Program || ! $record->is_active || (bool) $value) {
+                        if (! $record instanceof Program || (bool) $value) {
                             return;
                         }
 
-                        $blockReason = ProgramsTable::deactivationBlockReason($record);
+                        $fresh = $record->fresh();
+                        if (! $fresh instanceof Program || ! $fresh->is_active) {
+                            return;
+                        }
+
+                        $blockReason = ProgramsTable::deactivationBlockReason($fresh);
                         if ($blockReason !== null) {
                             $fail($blockReason);
                         }

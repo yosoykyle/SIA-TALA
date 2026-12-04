@@ -35,9 +35,9 @@ class AdmissionCyclesTable
                     Stack::make([
                         TextColumn::make('label')->label('Admission cycle')->searchable(['label', 'code'])->wrap()->weight('semibold')
                             ->description(fn (AdmissionCycle $record): string => $record->code),
-                        TextColumn::make('term.label')->label('Academic Year')->prefix('Academic Year: ')
+                        TextColumn::make('term.label')->label('Target term')->prefix('Target term: ')
                             ->formatStateUsing(fn (?string $state, AdmissionCycle $record): ?string => $record->term instanceof Term ? AdmissionCycleForm::academicYearOptionLabel($record->term) : $state)
-                            ->wrap()->placeholder('Academic Year not selected'),
+                            ->wrap()->placeholder('Target term not selected'),
                     ])->space(1),
                     TextColumn::make('availability')->label('Public applications')
                         ->prefix('Applications: ')
@@ -98,7 +98,7 @@ class AdmissionCyclesTable
                     AdmissionCycle::StateCancelled => 'Cancelled',
                 ]),
                 SelectFilter::make('term_id')
-                    ->label('Academic Year')
+                    ->label('Target term')
                     ->relationship('term', 'label', fn (Builder $query): Builder => $query->with('academicYear'))
                     ->getOptionLabelFromRecordUsing(fn (Term $record): string => AdmissionCycleForm::academicYearOptionLabel($record))
                     ->searchable()

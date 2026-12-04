@@ -4,9 +4,13 @@ namespace App\Actions\Admissions;
 
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionCycleEvent;
+use App\Models\Term;
 use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -26,7 +30,7 @@ class PublishAdmissionCycle
             ['authority_reference' => ['required', 'string', 'max:255']],
         )->validate()['authority_reference'];
 
-        return DB::transaction(function () use ($cycle, $actor, $authorityReference): AdmissionCycle {
+        $published = DB::transaction(function () use ($cycle, $actor, $authorityReference): AdmissionCycle {
             $locked = AdmissionCycle::query()->lockForUpdate()->findOrFail($cycle->id);
 
             if ($locked->state !== AdmissionCycle::StateDraft) {
@@ -70,6 +74,47 @@ class PublishAdmissionCycle
 
             return $locked->refresh();
         }, attempts: 3);
+
+        $this->notifyAccounting($published);
+
+        return $published;
+    }
+
+    private function notifyAccounting(AdmissionCycle $published): void
+    {
+        $accountingUsers = User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn ($query) => $query->where('name', User::StaffRoleAccounting))
+            ->get();
+
+        if ($accountingUsers->isEmpty()) {
+            return;
+        }
+
+        $published->loadMissing('term.academicYear');
+        $term = $published->term;
+        $termLabel = $term instanceof Term
+            ? collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ')
+            : 'the target term';
+        $cycleLabel = trim((string) $published->label) !== '' ? (string) $published->label : (string) $published->code;
+        $feePlansUrl = Route::has('filament.admin.resources.fee-plans.index')
+            ? route('filament.admin.resources.fee-plans.index', array_filter(['term' => $published->term_id]))
+            : null;
+
+        $notification = Notification::make()
+            ->title("Admission cycle published: {$cycleLabel}")
+            ->body("{$cycleLabel} for {$termLabel} is now published. Review or prepare Fee Plans for its accepting programs.")
+            ->info();
+
+        if ($feePlansUrl !== null) {
+            $notification->actions([
+                Action::make('reviewFeePlans')
+                    ->label('Open Fee Plans')
+                    ->url($feePlansUrl),
+            ]);
+        }
+
+        $notification->sendToDatabase($accountingUsers);
     }
 
     private function authorize(User $actor): void

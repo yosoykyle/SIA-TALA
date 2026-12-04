@@ -7,6 +7,7 @@ use App\Actions\Scheduling\FacultyTermWorkloadProjection;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
 use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
+use App\Filament\Resources\FacultyTermLoadOverrides\Schemas\FacultyTermLoadOverrideForm;
 use App\Filament\Resources\Rooms\RoomResource;
 use App\Filament\Resources\Rooms\Schemas\RoomForm;
 use App\Filament\Resources\Rooms\Schemas\RoomInfolist;
@@ -786,117 +787,15 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
                     ->get();
 
-                $selectedFacultyIds = $facultyUsers->pluck('id')->map(fn (mixed $id): int => (int) $id)->all();
+                $selectedFacultyIds = $facultyUsers->pluck('id')->map(fn (mixed $id): int => (int) $id)->values()->all();
 
-                $currentFacultyIds = FacultyQualification::query()
-                    ->where('course_id', $course->id)
-                    ->where('is_active', true)
-                    ->pluck('faculty_user_id')
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->all();
-
-                $removedFacultyIds = array_values(array_diff($currentFacultyIds, $selectedFacultyIds));
-
-                if ($removedFacultyIds !== []) {
-                    $activeOfficialMeetings = SectionMeeting::query()
-                        ->activeOfficial()
-                        ->whereIn('faculty_user_id', $removedFacultyIds)
-                        ->whereHas('scheduleRun.term', fn (Builder $query): Builder => $query->where('state', '!=', Term::StateClosed))
-                        ->with([
-                            'faculty',
-                            'scheduleRun.term',
-                            'schedulingDemand.courseComponent.courseSpecification.course',
-                            'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
-                        ])
-                        ->get();
-
-                    $conflicts = [];
-
-                    foreach ($activeOfficialMeetings as $meeting) {
-                        $meetingCourse = $meeting->schedulingDemand?->courseComponent?->courseSpecification?->course
-                            ?? $meeting->schedulingDemand?->termOffering?->curriculumEntry?->courseSpecification?->course;
-
-                        if (! $meetingCourse instanceof Course || (int) $meetingCourse->id !== (int) $course->id) {
-                            continue;
-                        }
-
-                        $facultyName = (string) ($meeting->faculty?->name ?? 'Assigned teacher');
-                        $termLabel = $meeting->scheduleRun?->term?->label ?: ($meeting->scheduleRun?->term?->typeLabel() ?? 'Active term');
-                        $conflicts[$meeting->faculty_user_id.'|'.$termLabel] = "{$facultyName} ({$termLabel})";
-                    }
-
-                    if ($conflicts !== []) {
-                        $message = 'Cannot remove qualification for '.$course->code.' because '.implode(', ', array_values($conflicts)).' currently teaches live official classes. Reassign those classes via Timetable -> Revise official schedule first.';
-
-                        Notification::make()
-                            ->title('Cannot remove qualified teacher')
-                            ->body($message)
-                            ->danger()
-                            ->persistent()
-                            ->send();
-
-                        throw ValidationException::withMessages([
-                            $schema->getStatePath().'.faculty_user_ids' => $message,
-                        ]);
-                    }
-                }
-
-                $trimmedNotes = filled($data['notes'] ?? null) ? trim((string) $data['notes']) : null;
-
-                DB::transaction(function () use ($facultyUsers, $removedFacultyIds, $course, $actor, $trimmedNotes): void {
-                    $now = now();
-
-                    if ($removedFacultyIds !== []) {
-                        FacultyQualification::query()
-                            ->where('course_id', $course->id)
-                            ->where('is_active', true)
-                            ->whereIn('faculty_user_id', $removedFacultyIds)
-                            ->update(['is_active' => false]);
-
-                        $removedUsers = User::query()->whereIn('id', $removedFacultyIds)->get();
-                        foreach ($removedUsers as $removedFaculty) {
-                            activity()
-                                ->performedOn($removedFaculty)
-                                ->causedBy($actor)
-                                ->event('faculty_qualifications_synced')
-                                ->withProperties([
-                                    'faculty_user_id' => $removedFaculty->id,
-                                    'course_id' => $course->id,
-                                    'action' => 'removed',
-                                ])
-                                ->log('Removed qualified subject from faculty');
-                        }
-                    }
-
-                    foreach ($facultyUsers as $faculty) {
-                        $attributes = [
-                            'is_active' => true,
-                            'recorded_by' => $actor->id,
-                            'recorded_at' => $now,
-                        ];
-                        if ($trimmedNotes !== null) {
-                            $attributes['notes'] = $trimmedNotes;
-                        }
-
-                        FacultyQualification::query()->updateOrCreate(
-                            [
-                                'faculty_user_id' => $faculty->id,
-                                'course_id' => $course->id,
-                            ],
-                            $attributes,
-                        );
-
-                        activity()
-                            ->performedOn($faculty)
-                            ->causedBy($actor)
-                            ->event('faculty_qualifications_synced')
-                            ->withProperties([
-                                'faculty_user_id' => $faculty->id,
-                                'course_id' => $course->id,
-                            ])
-                            ->log('Assigned qualified subject to faculty');
-                    }
-                });
+                SchoolResources::syncCourseFacultyWithGuard(
+                    $course,
+                    $selectedFacultyIds,
+                    $actor,
+                    $data['notes'] ?? null,
+                    $schema,
+                );
 
                 $this->refreshActiveTermScheduling($actor);
                 $this->resetResourceCaches();
@@ -1477,7 +1376,8 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     ->icon(Heroicon::OutlinedPencilSquare)
                     ->size('sm')
                     ->button()
-                    ->color('danger')
+                    ->color('warning')
+                    ->outlined()
                     ->extraAttributes(['class' => 'whitespace-nowrap'])
                     ->visible(fn (array $record): bool => ! ($this->getViewData()['readOnly'] ?? false)
                         && ! $this->isTermClosed()
@@ -1923,37 +1823,35 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                             $baseUnits = (float) ($data['default_max_units_snapshot'] ?? 0);
                             $overloadUnits = (float) ($data['approved_overload_units'] ?? 0);
                             $isActive = (bool) ($data['is_active'] ?? true);
-                            $effectiveAllowed = $isActive
-                                ? ($baseUnits + $overloadUnits)
-                                : (float) ($term->default_max_units ?? 24);
-                            $publishedLoadUnits = $this->publishedOfficialLoadUnits($term, $facultyId);
-
-                            if ($publishedLoadUnits > 0.0 && ($effectiveAllowed + 0.0001) < $publishedLoadUnits) {
-                                $formattedPublished = rtrim(rtrim(number_format($publishedLoadUnits, 2, '.', ''), '0'), '.');
-                                $formattedAllowed = rtrim(rtrim(number_format($effectiveAllowed, 2, '.', ''), '0'), '.');
-                                $message = "{$record['name']} currently has {$formattedPublished} assigned units on the published official timetable. Cannot lower their allowed limit to {$formattedAllowed} units: reassign classes via Timetable → Revise official schedule first.";
-
-                                Notification::make()
-                                    ->title('Cannot lower teaching load below published load')
-                                    ->body($message)
-                                    ->danger()
-                                    ->persistent()
-                                    ->send();
-
-                                throw ValidationException::withMessages([
-                                    $schema->getStatePath().'.default_max_units_snapshot' => $message,
-                                ]);
-                            }
-
                             $authority = $overloadUnits > 0.0 && filled($data['authority'] ?? null)
                                 ? trim((string) $data['authority'])
                                 : null;
 
-                            DB::transaction(function () use ($term, $facultyId, $actor, $data, $baseUnits, $overloadUnits, $authority, $isActive): void {
+                            $floorError = DB::transaction(function () use ($term, $facultyId, $actor, $data, $record, $baseUnits, $overloadUnits, $authority, $isActive): ?string {
+                                $lockedTerm = Term::query()->whereKey($term->id)->lockForUpdate()->firstOrFail();
+                                if ($lockedTerm->state === Term::StateClosed) {
+                                    return 'This Term is closed and read-only.';
+                                }
+
+                                $effectiveAllowed = $isActive
+                                    ? ($baseUnits + $overloadUnits)
+                                    : (float) ($lockedTerm->default_max_units ?? 24);
+
+                                $error = FacultyTermLoadOverrideForm::validateLoadLimitFloor(
+                                    $lockedTerm,
+                                    $facultyId,
+                                    $effectiveAllowed,
+                                    (string) ($record['name'] ?? 'This teacher'),
+                                );
+
+                                if ($error !== null) {
+                                    return $error;
+                                }
+
                                 $override = FacultyTermLoadOverride::query()->updateOrCreate(
                                     [
                                         'faculty_user_id' => $facultyId,
-                                        'term_id' => $term->id,
+                                        'term_id' => $lockedTerm->id,
                                     ],
                                     [
                                         'default_max_units_snapshot' => $baseUnits,
@@ -1969,13 +1867,28 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                     ->causedBy($actor)
                                     ->event('faculty_load_override_saved')
                                     ->withProperties([
-                                        'term_id' => $term->id,
+                                        'term_id' => $lockedTerm->id,
                                         'faculty_user_id' => $facultyId,
                                         'allowed_units' => $override->allowedLoadUnits(),
                                         'is_active' => $override->is_active,
                                     ])
                                     ->log('Saved faculty teaching load override');
-                            });
+
+                                return null;
+                            }, attempts: 3);
+
+                            if ($floorError !== null) {
+                                Notification::make()
+                                    ->title('Cannot lower teaching load below published load')
+                                    ->body($floorError)
+                                    ->danger()
+                                    ->persistent()
+                                    ->send();
+
+                                throw ValidationException::withMessages([
+                                    $schema->getStatePath().'.default_max_units_snapshot' => $floorError,
+                                ]);
+                            }
 
                             $this->refreshSchedulingAfterAvailabilityChange($actor, $term);
                             $this->resetResourceCaches();
@@ -2023,28 +1936,17 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                             $facultyId = (int) $record['faculty_user_id'];
                             $reason = trim((string) ($data['reason'] ?? ''));
 
-                            $hasPublishedMeetings = SectionMeeting::query()
-                                ->activeOfficial()
-                                ->where('faculty_user_id', $facultyId)
-                                ->whereHas('scheduleRun', fn (Builder $query): Builder => $query->where('term_id', $term->id))
-                                ->exists();
+                            $blocked = DB::transaction(function () use ($term, $facultyId, $actor, $reason): bool {
+                                $lockedTerm = Term::query()->whereKey($term->id)->lockForUpdate()->firstOrFail();
 
-                            if ($hasPublishedMeetings) {
-                                Notification::make()
-                                    ->title($record['name'].' still has published classes this term')
-                                    ->body('Reassign their published classes on the Timetable first, then mark them as not teaching.')
-                                    ->warning()
-                                    ->persistent()
-                                    ->send();
+                                if ($lockedTerm->state === Term::StateClosed || FacultyTermLoadOverrideForm::facultyHasPublishedMeetings($lockedTerm, $facultyId)) {
+                                    return true;
+                                }
 
-                                return;
-                            }
-
-                            DB::transaction(function () use ($term, $facultyId, $actor, $reason): void {
                                 $override = FacultyTermLoadOverride::query()->updateOrCreate(
                                     [
                                         'faculty_user_id' => $facultyId,
-                                        'term_id' => $term->id,
+                                        'term_id' => $lockedTerm->id,
                                     ],
                                     [
                                         'default_max_units_snapshot' => 0,
@@ -2060,12 +1962,25 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                     ->causedBy($actor)
                                     ->event('faculty_marked_not_teaching_for_term')
                                     ->withProperties([
-                                        'term_id' => $term->id,
+                                        'term_id' => $lockedTerm->id,
                                         'faculty_user_id' => $facultyId,
                                         'reason' => $reason,
                                     ])
                                     ->log('Marked faculty as not teaching for term');
-                            });
+
+                                return false;
+                            }, attempts: 3);
+
+                            if ($blocked) {
+                                Notification::make()
+                                    ->title($record['name'].' still has published classes this term')
+                                    ->body('Reassign their published classes on the Timetable first, then mark them as not teaching.')
+                                    ->warning()
+                                    ->persistent()
+                                    ->send();
+
+                                return;
+                            }
 
                             $facultyUser = User::query()->find($facultyId);
                             if ($facultyUser instanceof User) {
@@ -2340,7 +2255,10 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         abort_unless($actor instanceof User && $actor->hasRole(User::StaffRoleRegistrar) && RoomResource::canEdit($record), 403);
                         abort_if($this->isTermClosed(), 403);
 
-                        $record->update(['is_active' => true]);
+                        DB::transaction(function () use ($record): void {
+                            $locked = Room::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
+                            $locked->update(['is_active' => true]);
+                        }, attempts: 3);
                         $this->refreshActiveTermScheduling($actor);
                         $this->resetResourceCaches();
 
@@ -2500,7 +2418,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                             ->send();
                     }),
                 Action::make('inspectRoom')
-                    ->label('Details')
+                    ->label('Open')
                     ->icon(Heroicon::OutlinedEye)
                     ->size('sm')
                     ->button()
@@ -3208,96 +3126,13 @@ class TermResources extends TermPlanningWorkbench implements HasTable
      */
     private function syncFacultySubjects(User $faculty, array $selectedCourseIds, User $actor, ?string $notes = null): void
     {
-        $currentCourseIds = FacultyQualification::query()
-            ->where('faculty_user_id', $faculty->id)
-            ->where('is_active', true)
-            ->pluck('course_id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->all();
-
-        $removedCourseIds = array_values(array_diff($currentCourseIds, $selectedCourseIds));
-
-        if ($removedCourseIds !== []) {
-            $activeOfficialMeetings = SectionMeeting::query()
-                ->activeOfficial()
-                ->where('faculty_user_id', $faculty->id)
-                ->whereHas('scheduleRun.term', fn (Builder $query): Builder => $query->where('state', '!=', Term::StateClosed))
-                ->with([
-                    'scheduleRun.term',
-                    'schedulingDemand.courseComponent.courseSpecification.course',
-                    'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
-                ])
-                ->get();
-
-            $conflicts = [];
-
-            foreach ($activeOfficialMeetings as $meeting) {
-                $course = $meeting->schedulingDemand?->courseComponent?->courseSpecification?->course
-                    ?? $meeting->schedulingDemand?->termOffering?->curriculumEntry?->courseSpecification?->course;
-
-                if (! $course instanceof Course || ! in_array((int) $course->id, $removedCourseIds, true)) {
-                    continue;
-                }
-
-                $termLabel = $meeting->scheduleRun?->term?->label ?: ($meeting->scheduleRun?->term?->typeLabel() ?? 'Active term');
-                $conflicts[$course->id.'|'.$termLabel] = "{$course->code} ({$termLabel})";
-            }
-
-            if ($conflicts !== []) {
-                $message = $faculty->name.' is currently assigned to published official meetings for '.implode(', ', array_values($conflicts)).'. Reassign those classes via Timetable → Revise official schedule first.';
-
-                Notification::make()
-                    ->title('Cannot remove qualified subject')
-                    ->body($message)
-                    ->danger()
-                    ->persistent()
-                    ->send();
-
-                throw ValidationException::withMessages([
-                    'course_ids' => $message,
-                ]);
-            }
-        }
-
-        DB::transaction(function () use ($faculty, $selectedCourseIds, $actor, $notes): void {
-            $now = now();
-            $trimmedNotes = filled($notes) ? trim($notes) : null;
-
-            FacultyQualification::query()
-                ->where('faculty_user_id', $faculty->id)
-                ->where('is_active', true)
-                ->when($selectedCourseIds !== [], fn (Builder $query): Builder => $query->whereNotIn('course_id', $selectedCourseIds))
-                ->update(['is_active' => false]);
-
-            foreach ($selectedCourseIds as $courseId) {
-                $attributes = [
-                    'is_active' => true,
-                    'recorded_by' => $actor->id,
-                    'recorded_at' => $now,
-                ];
-                if ($trimmedNotes !== null) {
-                    $attributes['notes'] = $trimmedNotes;
-                }
-
-                FacultyQualification::query()->updateOrCreate(
-                    [
-                        'faculty_user_id' => $faculty->id,
-                        'course_id' => $courseId,
-                    ],
-                    $attributes,
-                );
-            }
-
-            activity()
-                ->performedOn($faculty)
-                ->causedBy($actor)
-                ->event('faculty_qualifications_synced')
-                ->withProperties([
-                    'faculty_user_id' => $faculty->id,
-                    'course_ids' => $selectedCourseIds,
-                ])
-                ->log('Updated faculty qualified subjects');
-        });
+        SchoolResources::syncFacultySubjectsWithGuard(
+            $faculty,
+            $selectedCourseIds,
+            $actor,
+            $notes,
+            refreshScheduling: false,
+        );
 
         $openTerms = Term::query()
             ->where('state', '!=', Term::StateClosed)
@@ -3312,35 +3147,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
 
     private function publishedOfficialLoadUnits(Term $term, int $facultyId): float
     {
-        $meetings = SectionMeeting::query()
-            ->activeOfficial()
-            ->where('faculty_user_id', $facultyId)
-            ->whereHas('scheduleRun', fn (Builder $query): Builder => $query->where('term_id', $term->id))
-            ->with([
-                'schedulingDemand.sectionDeliveryGroup.section.courseRevision',
-                'schedulingDemand.termOffering.curriculumEntry.courseSpecification',
-                'schedulingDemand.courseComponent.courseSpecification',
-            ])
-            ->get();
-
-        $loadGroups = [];
-
-        foreach ($meetings as $meeting) {
-            $demand = $meeting->schedulingDemand;
-            if ($demand === null) {
-                continue;
-            }
-
-            $key = ((int) $demand->term_offering_id).':'.((int) $demand->section_delivery_group_id);
-            $spec = $demand->sectionDeliveryGroup?->section?->courseRevision
-                ?? $demand->courseComponent?->courseSpecification
-                ?? $demand->termOffering?->curriculumEntry?->courseSpecification;
-            $units = (float) ($spec?->credit_units ?? 0.0);
-
-            $loadGroups[$key] = max((float) ($loadGroups[$key] ?? 0.0), $units);
-        }
-
-        return round(array_sum($loadGroups), 2);
+        return FacultyTermLoadOverrideForm::publishedAssignedLoadUnits($term, $facultyId);
     }
 
     /**
@@ -3413,18 +3220,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
     {
         app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
 
-        ScheduleGenerationRun::query()
-            ->where('term_id', $term->id)
-            ->whereIn('status', [
-                ScheduleGenerationRun::StatusQueued,
-                ScheduleGenerationRun::StatusDispatching,
-                ScheduleGenerationRun::StatusUnderReview,
-            ])
-            ->where(function (Builder $query): void {
-                $query->whereNull('candidate_state')
-                    ->orWhereNotIn('candidate_state', ['Superseded', 'Rejected']);
-            })
-            ->update(['candidate_state' => 'Stale', 'updated_at' => now()]);
+        ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
     }
 
     /** @return Model|array<string, mixed>|null */

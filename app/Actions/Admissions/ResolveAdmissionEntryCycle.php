@@ -2,6 +2,7 @@
 
 namespace App\Actions\Admissions;
 
+use App\Models\AcademicYear;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\Term;
@@ -17,7 +18,11 @@ class ResolveAdmissionEntryCycle
         }
         $flag = $studentType === AdmissionApplication::PathFirstYear ? 'accepts_first_year' : 'accepts_transferee';
         $cycles = AdmissionCycle::query()->where('state', AdmissionCycle::StatePublished)
-            ->whereHas('term', fn (Builder $query): Builder => $query->where('state', Term::StateActive))
+            ->whereHas('term', fn (Builder $query): Builder => $query
+                ->whereIn('state', [Term::StateDraft, Term::StateActive])
+                ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                    ->where('is_operational', true)
+                    ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived])))
             ->where('opens_at', '<=', now())->where('closes_at', '>', now())
             ->whereHas('programs', fn (Builder $query): Builder => $query->whereKey($programId)->where('is_active', true)->where('admission_cycle_program.'.$flag, true))
             ->whereHas('requirementSets', fn (Builder $query): Builder => $query->where('application_path', $studentType)->where('state', 'Published')->where('effective_at', '<=', now()))

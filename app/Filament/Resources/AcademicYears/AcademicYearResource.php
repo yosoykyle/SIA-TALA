@@ -40,6 +40,11 @@ class AcademicYearResource extends Resource
         return 'Registrar';
     }
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return false;
+    }
+
     public static function form(Schema $schema): Schema
     {
         return AcademicYearForm::configure($schema);

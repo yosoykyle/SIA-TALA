@@ -14,7 +14,6 @@ use App\Models\Enrollment;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
-use App\Models\ScheduleGenerationRun;
 use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
@@ -66,31 +65,48 @@ class BuildOfficialScheduleOutput
             ? (int) $version->term_id
             : ($requestedTermId > 0 ? $requestedTermId : null);
         $resolvedTerm = $resolvedTermId !== null ? Term::query()->find($resolvedTermId) : null;
-        $meetings = SectionMeeting::query()
-            ->activeOfficial()
-            ->with([
-                'scheduleRun',
-                'schedulingDemand.termOffering.term',
-                'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
-                'schedulingDemand.sectionDeliveryGroup.section',
-                'schedulingDemand.courseComponent',
-                'faculty',
-                'room',
-            ])
-            ->where('faculty_user_id', $faculty->id)
-            ->when(
-                $version instanceof PublishedTimetableVersion,
-                fn ($query) => $query->where('published_timetable_version_id', $version->id),
-                fn ($query) => $requestedVersionId === 0 && $availableVersions->isEmpty()
-                    ? $query->whereNull('published_timetable_version_id')
-                        ->whereHas('scheduleRun', fn ($runQuery) => $runQuery->where('status', ScheduleGenerationRun::StatusPublished))
-                    : $query->whereRaw('1 = 0'),
-            )
-            ->orderBy('day_of_week')
-            ->orderBy('starts_at')
-            ->orderBy('id');
-        $ownedMeetings = (clone $meetings)->get();
-        $meetings = FacultyScheduleFilters::apply($meetings, $criteria)->get();
+
+        if ($version instanceof PublishedTimetableVersion) {
+            $meetingsQuery = OfficialTimetableImpactGuard::officialMeetingsQuery((int) $version->term_id)
+                ->with([
+                    'timetableVersion.term',
+                    'classOffering.courseRevision.course',
+                    'classOffering.termOffering.term',
+                    'classOffering.termOffering.curriculumEntry.courseSpecification.course',
+                    'schedulingDemand.termOffering.term',
+                    'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
+                    'schedulingDemand.sectionDeliveryGroup.section.courseRevision.course',
+                    'schedulingDemand.courseComponent',
+                    'faculty',
+                    'room',
+                ])
+                ->where('published_timetable_version_id', $version->id)
+                ->where('faculty_user_id', $faculty->id)
+                ->orderBy('day_of_week')
+                ->orderBy('starts_at')
+                ->orderBy('meeting_sequence')
+                ->orderBy('id');
+        } elseif ($requestedVersionId === 0 && $availableVersions->isEmpty()) {
+            $meetingsQuery = OfficialTimetableImpactGuard::legacyOfficialSectionMeetingsQuery($resolvedTermId)
+                ->with([
+                    'scheduleRun.term',
+                    'schedulingDemand.termOffering.term',
+                    'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
+                    'schedulingDemand.sectionDeliveryGroup.section.courseRevision.course',
+                    'schedulingDemand.courseComponent',
+                    'faculty',
+                    'room',
+                ])
+                ->where('faculty_user_id', $faculty->id)
+                ->orderBy('day_of_week')
+                ->orderBy('starts_at')
+                ->orderBy('id');
+        } else {
+            $meetingsQuery = PublishedTimetableMeeting::query()->whereRaw('1 = 0');
+        }
+
+        $ownedMeetings = (clone $meetingsQuery)->get();
+        $meetings = FacultyScheduleFilters::apply($meetingsQuery, $criteria)->get();
         $criteriaDescription = FacultyScheduleFilters::describe($criteria, $ownedMeetings);
         $externallyArranged = $this->externallyArrangedForFaculty($faculty, $resolvedTermId, $filtered ? $criteria : []);
         $returnContext = ['termId' => $resolvedTermId, 'scheduleView' => $request->query('view', 'week')];
@@ -103,7 +119,13 @@ class BuildOfficialScheduleOutput
         }
 
         if ($meetings->isNotEmpty() || $externallyArranged !== []) {
-            $versions = $meetings->pluck('scheduleRun.publication_version')->filter()->unique()->values();
+            $versions = $meetings
+                ->map(fn (PublishedTimetableMeeting|SectionMeeting $meeting): ?int => $meeting instanceof PublishedTimetableMeeting
+                    ? $meeting->timetableVersion?->version
+                    : $meeting->scheduleRun?->publication_version)
+                ->filter()
+                ->unique()
+                ->values();
 
             DB::table('output_access_logs')->insert([
                 'output_type' => 'FACULTY_SCHEDULE',
@@ -114,7 +136,9 @@ class BuildOfficialScheduleOutput
                 'actor_role' => $faculty->getRoleNames()->first(),
                 'action' => 'PRINT',
                 'copy_context' => 'FACULTY_COPY',
-                'schedule_version' => $versions->count() === 1 ? $versions->first() : null,
+                'schedule_version' => $version instanceof PublishedTimetableVersion
+                    ? $version->version
+                    : ($versions->count() === 1 ? $versions->first() : null),
                 'filter_summary' => json_encode([
                     'timetable_version_id' => $version?->id,
                     'term_id' => $resolvedTermId,
@@ -133,17 +157,34 @@ class BuildOfficialScheduleOutput
         }
 
         $facultyUnits = $this->calculateDistinctOfferingUnits(
-            $meetings->map(fn (SectionMeeting $meeting): ?object => $meeting->schedulingDemand?->termOffering?->curriculumEntry?->courseSpecification ? (object) [
-                'key' => (int) ($meeting->schedulingDemand?->term_offering_id ?? 0).'|'.(int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0),
-                'units' => (float) $meeting->schedulingDemand->termOffering->curriculumEntry->courseSpecification->credit_units,
-            ] : null)->filter(),
+            $meetings->map(function (PublishedTimetableMeeting|SectionMeeting $meeting): ?object {
+                $demand = $meeting->schedulingDemand;
+                $section = $meeting instanceof PublishedTimetableMeeting
+                    ? ($meeting->classOffering ?? $demand?->sectionDeliveryGroup?->section)
+                    : $demand?->sectionDeliveryGroup?->section;
+                $spec = $section?->courseRevision
+                    ?? $demand?->termOffering?->curriculumEntry?->courseSpecification
+                    ?? $section?->termOffering?->curriculumEntry?->courseSpecification;
+
+                if (! $spec instanceof CourseSpecification) {
+                    return null;
+                }
+
+                $offeringId = (int) ($demand?->term_offering_id ?? $section?->term_offering_id ?? 0);
+                $sectionId = (int) ($section?->id ?? ($meeting instanceof PublishedTimetableMeeting ? $meeting->section_id : 0));
+
+                return (object) [
+                    'key' => $offeringId.'|'.$sectionId,
+                    'units' => (float) $spec->credit_units,
+                ];
+            })->filter(),
             collect($externallyArranged)->map(fn (array $item): object => (object) [
                 'key' => 'ext|'.$item['course'].'|'.$item['section'],
                 'units' => is_numeric(str_replace(' units', '', $item['units'])) ? (float) str_replace(' units', '', $item['units']) : 0.0,
             ]),
         );
         $facultyWeeklyHours = $this->calculateWeeklyContactHours(
-            $meetings->map(fn (SectionMeeting $meeting): array => [
+            $meetings->map(fn (PublishedTimetableMeeting|SectionMeeting $meeting): array => [
                 'starts_at' => (string) $meeting->starts_at,
                 'ends_at' => (string) $meeting->ends_at,
             ]),
@@ -173,7 +214,7 @@ class BuildOfficialScheduleOutput
                 default => 'Unavailable',
             },
             'rows' => $meetings
-                ->map(fn (SectionMeeting $meeting): array => $this->meetingRow($meeting))
+                ->map(fn (PublishedTimetableMeeting|SectionMeeting $meeting): array => $this->meetingRow($meeting))
                 ->values()
                 ->all(),
             'externally_arranged' => $externallyArranged,
@@ -600,21 +641,35 @@ class BuildOfficialScheduleOutput
     /**
      * @return array<string, string>
      */
-    private function meetingRow(SectionMeeting $meeting): array
+    private function meetingRow(PublishedTimetableMeeting|SectionMeeting $meeting): array
     {
         $room = $meeting->getRelation('room');
         $faculty = $meeting->getRelation('faculty');
+        $demand = $meeting->relationLoaded('schedulingDemand') || $meeting->scheduling_demand_id !== null
+            ? $meeting->schedulingDemand
+            : null;
+        $section = $meeting instanceof PublishedTimetableMeeting
+            ? (($meeting->relationLoaded('classOffering') ? $meeting->getRelation('classOffering') : $meeting->classOffering)
+                ?? $demand?->sectionDeliveryGroup?->section)
+            : $demand?->sectionDeliveryGroup?->section;
+        $spec = $section?->courseRevision
+            ?? $demand?->termOffering?->curriculumEntry?->courseSpecification
+            ?? $section?->termOffering?->curriculumEntry?->courseSpecification;
+        $termLabel = $meeting instanceof PublishedTimetableMeeting
+            ? ($meeting->timetableVersion?->term?->label ?? $demand?->termOffering?->term?->label ?? $section?->termOffering?->term?->label)
+            : $demand?->termOffering?->term?->label;
+        $componentType = $demand?->courseComponent?->component_type;
 
         return [
-            'term' => (string) $meeting->schedulingDemand?->termOffering?->term?->label,
-            'course' => (string) $meeting->schedulingDemand?->termOffering?->curriculumEntry?->courseSpecification?->course?->code,
-            'description' => (string) $meeting->schedulingDemand?->termOffering?->curriculumEntry?->courseSpecification?->title,
-            'section' => (string) $meeting->schedulingDemand?->sectionDeliveryGroup?->section?->code,
-            'component' => CourseComponent::typeOptions()[$meeting->schedulingDemand?->courseComponent?->component_type] ?? str((string) $meeting->schedulingDemand?->courseComponent?->component_type)->lower()->headline()->toString(),
+            'term' => (string) $termLabel,
+            'course' => (string) ($spec?->course?->code ?? ''),
+            'description' => (string) ($spec?->title ?? ''),
+            'section' => (string) ($section?->code ?? ''),
+            'component' => CourseComponent::typeOptions()[$componentType] ?? ($componentType !== null ? str((string) $componentType)->lower()->headline()->toString() : 'Published schedule'),
             'day' => SectionMeeting::dayOptions()[(int) $meeting->day_of_week] ?? 'Unscheduled',
-            'time' => $this->timeRange($meeting),
-            'room' => $room instanceof Room ? $room->code : 'TBA',
-            'modality' => SectionMeeting::modalityOptions()[$meeting->modality] ?? str($meeting->modality)->headline()->toString(),
+            'time' => $meeting instanceof PublishedTimetableMeeting ? $this->publishedTimeRange($meeting) : $this->timeRange($meeting),
+            'room' => ($room instanceof Room ? $room->code : null) ?? ($meeting instanceof PublishedTimetableMeeting ? $meeting->location_label : null) ?? 'TBA',
+            'modality' => SectionMeeting::modalityOptions()[$meeting->modality] ?? str((string) $meeting->modality)->headline()->toString(),
             'faculty' => $faculty instanceof User ? $faculty->name : '',
         ];
     }

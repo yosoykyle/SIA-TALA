@@ -104,7 +104,7 @@ final class AcademicSetupAndTermPlanningHolisticUxTest extends TestCase
 
         $children = collect($programsCurriculaItem->getChildItems())->values();
         $this->assertSame(
-            ['Programs', 'Curricula', 'Subject catalog'],
+            ['Programs', 'Subject catalog', 'Curricula'],
             $children->map->getLabel()->all(),
         );
         $this->assertSame('1', $children[1]->getBadge());

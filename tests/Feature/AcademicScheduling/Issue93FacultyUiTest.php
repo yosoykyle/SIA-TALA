@@ -107,6 +107,45 @@ class Issue93FacultyUiTest extends TestCase
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('Available on selected times')
+            ->assertSee('Save update')
+            ->assertSee('Reason for update')
+            ->assertDontSee('Save availability')
+            ->assertSee('8 hours/week across 2 days (excluding breaks)')
+            ->assertSee('Monday')
+            ->assertSee('Wednesday')
+            ->assertDontSee('Availability history')
+            ->assertDontSee('Version 1 · Available on selected times')
+            ->assertDontSee('Term #'.$package->term_id)
+            ->assertDontSee('<details', false);
+
+        $publishedRun = ScheduleGenerationRun::query()->create([
+            'term_id' => $package->term_id,
+            'status' => ScheduleGenerationRun::StatusPublished,
+            'requested_by' => $registrar->id,
+            'input_snapshot' => [],
+            'input_hash' => hash('sha256', 'ui-pub-win-'.uniqid()),
+            'solver_version' => 'test',
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'publication_version' => 1,
+        ]);
+        PublishedTimetableVersion::query()->create([
+            'term_id' => $package->term_id,
+            'schedule_run_id' => $publishedRun->id,
+            'version' => 1,
+            'state' => PublishedTimetableVersion::StatePublished,
+            'authority_reference' => 'UI-PUB-WIN',
+            'publication_reason' => 'Lock post-publish windows test',
+            'source_versions' => [],
+            'impact_summary' => [],
+            'content_hash' => hash('sha256', 'ui-ver-win-'.uniqid()),
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+        ]);
+
+        Livewire::actingAs($faculty)
+            ->test(MyAvailability::class, ['termId' => $package->term_id])
+            ->assertSee('Available on selected times')
             ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
             ->assertDontSee('Choose teaching times')
             ->assertDontSee('Save availability')
@@ -153,7 +192,8 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSet('termId', $firstTerm->id)
             ->assertSee('Prior Active Term')
             ->assertSee('Available during all teaching hours')
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
+            ->assertSee('Save update')
+            ->assertSee('Reason for update')
             ->assertDontSee('Choose a term to view your availability');
 
         $firstTerm->update(['state' => Term::StateClosed]);
@@ -228,34 +268,64 @@ class Issue93FacultyUiTest extends TestCase
             ],
         ]);
 
+        // Pre-publish: Faculty can self-revise directly with a required reason (after missing reason fails validation).
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('Available except recorded unavailable times')
             ->assertSee('Recorded unavailable times')
             ->assertSee('1:00 PM–3:00 PM')
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
-            ->assertDontSee('Save availability')
-            ->assertDontSee('Save update')
-            ->assertDontSee('Reason for update')
+            ->assertSee('Save update')
+            ->assertSee('Reason for update')
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeAnyApproved)
-            ->set('correctionReason', 'Attempted self-edit after submission')
+            ->set('correctionReason', '')
             ->call('saveAvailability')
-            ->assertStatus(409);
-
-        app(RecordFacultyAvailabilityDeclaration::class)->execute(
-            term: $package->term,
-            faculty: $faculty,
-            actor: $faculty,
-            correctionReason: 'Registrar-applied update to full approved teaching hours',
-            availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
-        );
+            ->assertHasErrors(['correctionReason'])
+            ->set('correctionReason', 'Self-revised pre-publish to full approved hours')
+            ->call('saveAvailability')
+            ->assertHasNoErrors();
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('Available during all teaching hours')
-            ->assertSee('Available across all approved school teaching hours.')
-            ->assertSee('Registrar-applied update to full approved teaching hours')
-            ->assertDontSee('Save availability');
+            ->assertSee('Available across all approved hours; follows grid updates automatically.')
+            ->assertSee('Self-revised pre-publish to full approved hours');
+
+        // Post-publish: once an official timetable exists, Faculty sees the locked state and receives 409 on self-edit.
+        $publishedRun = ScheduleGenerationRun::query()->create([
+            'term_id' => $package->term_id,
+            'status' => ScheduleGenerationRun::StatusPublished,
+            'requested_by' => $registrar->id,
+            'input_snapshot' => [],
+            'input_hash' => hash('sha256', 'ui-pub-1-'.uniqid()),
+            'solver_version' => 'test',
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'publication_version' => 1,
+        ]);
+        PublishedTimetableVersion::query()->create([
+            'term_id' => $package->term_id,
+            'schedule_run_id' => $publishedRun->id,
+            'version' => 1,
+            'state' => PublishedTimetableVersion::StatePublished,
+            'authority_reference' => 'UI-PUB-1',
+            'publication_reason' => 'Lock post-publish availability',
+            'source_versions' => [],
+            'impact_summary' => [],
+            'content_hash' => hash('sha256', 'ui-ver-1-'.uniqid()),
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+        ]);
+
+        Livewire::actingAs($faculty)
+            ->test(MyAvailability::class, ['termId' => $package->term_id])
+            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
+            ->assertDontSee('Save availability')
+            ->assertDontSee('Save update')
+            ->assertDontSee('Reason for update')
+            ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeCannotTeach)
+            ->set('correctionReason', 'Attempted self-edit after timetable publish')
+            ->call('saveAvailability')
+            ->assertStatus(409);
     }
 
     #[Test]
@@ -280,6 +350,42 @@ class Issue93FacultyUiTest extends TestCase
         // Registrar narrows Thursday approved hours to end at 7:00 PM (19:00).
         $package->teachingGridRows()->where('day_of_week', 4)->update(['ends_at' => '19:00:00']);
 
+        // Pre-publish: Faculty can self-revise directly when approved hours narrow.
+        $prePublishPage = Livewire::actingAs($faculty)
+            ->test(MyAvailability::class, ['termId' => $package->term_id])
+            ->assertSee('School teaching hours changed')
+            ->assertSee('Adjust the highlighted days below to match the updated school hours.')
+            ->assertSee('Outside approved hours')
+            ->assertSee('Save update')
+            ->assertSee('Reason for update')
+            ->assertSet('dayWindows.4.0', ['start_time' => '13:00', 'end_time' => '20:00']);
+
+        // Post-publish: once an official timetable exists, MyAvailability locks with 409 and Registrar guidance.
+        $publishedRun = ScheduleGenerationRun::query()->create([
+            'term_id' => $package->term_id,
+            'status' => ScheduleGenerationRun::StatusPublished,
+            'requested_by' => $registrar->id,
+            'input_snapshot' => [],
+            'input_hash' => hash('sha256', 'ui-pub-2-'.uniqid()),
+            'solver_version' => 'test',
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+            'publication_version' => 1,
+        ]);
+        PublishedTimetableVersion::query()->create([
+            'term_id' => $package->term_id,
+            'schedule_run_id' => $publishedRun->id,
+            'version' => 1,
+            'state' => PublishedTimetableVersion::StatePublished,
+            'authority_reference' => 'UI-PUB-2',
+            'publication_reason' => 'Lock post-publish availability',
+            'source_versions' => [],
+            'impact_summary' => [],
+            'content_hash' => hash('sha256', 'ui-ver-2-'.uniqid()),
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+        ]);
+
         $page = Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('School teaching hours changed')
@@ -288,11 +394,12 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
             ->assertSee('1:00 PM–8:00 PM')
             ->assertDontSee('Save availability')
+            ->assertDontSee('Save update')
             ->assertSet('dayWindows.4.0', ['start_time' => '13:00', 'end_time' => '20:00']);
 
         $page
             ->set('dayWindows.4.0.end_time', '19:00')
-            ->set('correctionReason', 'Attempted self-edit after grid change')
+            ->set('correctionReason', 'Attempted self-edit after timetable publish')
             ->call('saveAvailability')
             ->assertStatus(409);
 

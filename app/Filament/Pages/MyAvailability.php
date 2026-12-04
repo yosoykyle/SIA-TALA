@@ -11,6 +11,8 @@ use App\Models\FacultyAvailabilityDeadline;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\FacultyTermLoadOverride;
+use App\Models\PublishedTimetableVersion;
+use App\Models\ScheduleGenerationRun;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -107,11 +109,33 @@ class MyAvailability extends Page
         return $this->declarationsQuery()->exists();
     }
 
+    public function hasPublishedTimetable(?Term $term = null): bool
+    {
+        $targetTerm = $term ?? ($this->termId !== null ? Term::query()->find($this->termId) : null);
+
+        if (! $targetTerm instanceof Term) {
+            return false;
+        }
+
+        if (PublishedTimetableVersion::query()
+            ->where('term_id', $targetTerm->id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->exists()) {
+            return true;
+        }
+
+        return ScheduleGenerationRun::query()
+            ->where('term_id', $targetTerm->id)
+            ->where('status', ScheduleGenerationRun::StatusPublished)
+            ->doesntHave('timetableVersions')
+            ->exists();
+    }
+
     public function isAvailabilityLocked(): bool
     {
         return $this->isSelectedTermClosed()
             || $this->isRegistrarMarkedNotTeaching()
-            || $this->hasExistingDeclaration();
+            || ($this->hasExistingDeclaration() && $this->hasPublishedTimetable());
     }
 
     public function cancelEdits(): void
@@ -313,10 +337,11 @@ class MyAvailability extends Page
         abort_unless($selectedTerm->state !== Term::StateClosed, 409);
         abort_unless(! $this->isRegistrarMarkedNotTeaching(), 409);
         abort_unless($this->hasActiveCoreCalendar(), 409);
+        $hasExistingDeclaration = $this->hasExistingDeclaration();
         abort_if(
-            $this->hasExistingDeclaration(),
+            $hasExistingDeclaration && $this->hasPublishedTimetable($selectedTerm),
             409,
-            'Availability is already submitted for this term. Contact the Registrar for changes.',
+            'Availability is locked for this term because an official timetable has already been published. Contact the Registrar for changes.',
         );
         $this->resetValidation();
 
@@ -326,6 +351,12 @@ class MyAvailability extends Page
             FacultyAvailabilityDeclaration::ModeCannotTeach,
         ], true)) {
             $this->addError('availabilityMode', 'Choose how you can teach this term.');
+
+            return;
+        }
+
+        if ($hasExistingDeclaration && blank(trim($this->correctionReason))) {
+            $this->addError('correctionReason', 'Enter a brief reason for updating your availability.');
 
             return;
         }
@@ -455,7 +486,11 @@ class MyAvailability extends Page
         $registrarNotTeaching = (bool) ($status['registrar_not_teaching'] ?? false);
         $registrarNotTeachingReason = $status['registrar_not_teaching_reason'] ?? null;
         $hasDeclaration = (bool) ($status['has_declaration'] ?? false);
-        $canEditAvailability = $hasActiveCoreCalendar && ! $isTermClosed && ! $registrarNotTeaching && ! $hasDeclaration;
+        $hasPublishedTimetable = $term instanceof Term && $this->hasPublishedTimetable($term);
+        $canEditAvailability = $hasActiveCoreCalendar
+            && ! $isTermClosed
+            && ! $registrarNotTeaching
+            && (! $hasDeclaration || ! $hasPublishedTimetable);
 
         $draftWindows = $canEditAvailability && $this->availabilityMode === FacultyAvailabilityDeclaration::ModeWindows
             ? $this->compiledDraftWindows()
@@ -506,6 +541,7 @@ class MyAvailability extends Page
             'registrarNotTeaching' => $registrarNotTeaching,
             'registrarNotTeachingReason' => $registrarNotTeachingReason,
             'hasDeclaration' => $hasDeclaration,
+            'hasPublishedTimetable' => $hasPublishedTimetable,
             'currentDeclaration' => $currentDeclaration,
             'effectiveMode' => $status['effective_mode'] ?? null,
             'statusHeading' => $registrarNotTeaching

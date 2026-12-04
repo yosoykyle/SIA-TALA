@@ -21,6 +21,7 @@
                         tag="a"
                         :href="\App\Filament\Pages\TermOverview::getUrl()"
                         wire:click.prevent="backToAcademicYears"
+                        :spa-mode="false"
                         color="gray"
                         size="sm"
                         icon="heroicon-o-arrow-left"
@@ -98,7 +99,7 @@
         @else
             <div class="tala-overview-note" role="note" aria-label="Academic years overview">
                 <x-filament::icon icon="heroicon-o-information-circle" class="tala-overview-note__icon" aria-hidden="true" />
-                <p>Select an academic year to manage its terms, calendars, sections &amp; classes, faculty &amp; rooms, and timetable. Activating a draft year's first term activates that academic year.</p>
+                <p>Select an academic year to open its terms. Activating a draft year's first term activates that academic year.</p>
             </div>
         @endif
 

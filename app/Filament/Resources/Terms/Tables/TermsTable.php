@@ -48,7 +48,7 @@ class TermsTable
                 Action::make('openPlanning')->label('Open planning')->button()->color('gray')
                     ->visible(fn (): bool => TermPlanningWorkbench::canAccess())
                     ->url(fn (Term $record): string => TermPlanningWorkbench::getUrl(['termId' => $record->id])),
-                ViewAction::make()->label('View details')->button()->color('gray')
+                ViewAction::make()->label('Open')->button()->color('gray')
                     ->url(fn (Term $record, ListTerms $livewire): string => TermResource::getUrl('view', ['record' => $record, 'viewTab' => $livewire->viewTab, 'resourceView' => $livewire->resourceView])),
                 EditAction::make()->label('Edit settings')->button()->color('gray')
                     ->url(fn (Term $record, ListTerms $livewire): string => TermResource::getUrl('edit', ['record' => $record, 'viewTab' => $livewire->viewTab, 'resourceView' => $livewire->resourceView])),

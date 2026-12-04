@@ -112,6 +112,7 @@ class TimetablePresentation
                 $meeting['isPinned'] = true;
             }
 
+            $deliveryGroup = self::related($demand, 'sectionDeliveryGroup');
             $cohortIds = $captured['cohort_or_student_group_ids'] ?? [];
 
             $cohorts = $class && $class->relationLoaded('cohorts') ? $class->cohorts : collect();
@@ -122,7 +123,7 @@ class TimetablePresentation
 
             $program = self::related($curriculum, 'program');
 
-            $meeting['sections'] = collect($cohortIds)->map(function ($id) use ($cohorts, $captured, $demand, $class, $term): array {
+            $meeting['sections'] = collect($cohortIds)->map(function ($id) use ($cohorts, $captured, $demand, $deliveryGroup, $class, $term): array {
                 $cohort = $cohorts->firstWhere('id', $id);
                 $cohortProgram = self::related($cohort, 'program');
                 $cohortCurriculum = self::related($cohort, 'curriculumVersion');
@@ -134,7 +135,30 @@ class TimetablePresentation
                         && (int) self::related($entry, 'courseSpecification')?->course_id === (int) $courseId)
                         ->pluck('year_level')->filter()->unique()->values()->all() : [];
 
-                return ['id' => (string) $id, 'label' => $cohort?->reference ?? 'Captured student group #'.$id,
+                $label = $cohort?->reference;
+                if (! is_string($label) || trim($label) === '') {
+                    $groupName = ($deliveryGroup instanceof SectionDeliveryGroup
+                        && $deliveryGroup->getKey() !== null
+                        && (int) $deliveryGroup->getKey() === (int) $id)
+                        ? trim((string) $deliveryGroup->name)
+                        : '';
+                    $isGenericGroupName = $groupName === ''
+                        || in_array(strtolower($groupName), ['whole class', 'default', 'main', 'synthetic whole class'], true)
+                        || preg_match('/^Delivery Group \d+$/i', $groupName) === 1;
+                    $sectionCode = trim((string) ($class?->class_reference ?: $class?->code ?: ''));
+                    if (! $isGenericGroupName) {
+                        $label = $groupName;
+                    } elseif ($deliveryGroup instanceof SectionDeliveryGroup
+                        && $deliveryGroup->getKey() !== null
+                        && (int) $deliveryGroup->getKey() === (int) $id
+                        && $sectionCode !== '') {
+                        $label = $sectionCode;
+                    } else {
+                        $label = 'Captured student group #'.$id;
+                    }
+                }
+
+                return ['id' => (string) $id, 'label' => $label,
                     'program' => $cohortProgram?->name ?? 'Program not associated', 'years' => $years,
                     'year' => count($years) === 1 ? $years[0] : ($years === [] ? 'Year not associated' : 'Multiple curriculum years')];
             })->all();
@@ -250,6 +274,24 @@ class TimetablePresentation
 
         }
 
+        $courseBadgesByKey = [];
+
+        foreach ($meetings as $meeting) {
+            $courseKey = strtoupper(trim((string) ($meeting['courseCode'] ?: ($meeting['courseId'] ?? $meeting['courseTitle'] ?? ''))));
+            $badge = strtoupper(trim((string) ($meeting['componentBadge'] ?: (($meeting['component'] ?? '') === 'Laboratory' ? 'LAB' : 'LEC'))));
+
+            if ($courseKey !== '' && $badge !== '') {
+                $courseBadgesByKey[$courseKey][$badge] = true;
+            }
+        }
+
+        $meetings = array_map(function (array $meeting) use ($courseBadgesByKey): array {
+            $courseKey = strtoupper(trim((string) ($meeting['courseCode'] ?: ($meeting['courseId'] ?? $meeting['courseTitle'] ?? ''))));
+            $meeting['hasMixedComponents'] = $courseKey !== '' && count($courseBadgesByKey[$courseKey] ?? []) > 1;
+
+            return $meeting;
+        }, $meetings);
+
         $filters = [];
 
         foreach (['faculty', 'room', 'class', 'modality'] as $field) {
@@ -296,7 +338,14 @@ class TimetablePresentation
 
         $end = self::minutes($record->ends_at);
 
-        $modality = $record->getAttribute('modality') ?? $demand?->modality;
+        $rawModality = strtoupper(trim((string) ($record->getAttribute('modality') ?? $demand?->modality ?? '')));
+        $modalityCode = match ($rawModality) {
+            'FACE_TO_FACE', 'FACE-TO-FACE', 'FACE TO FACE' => 'FACE_TO_FACE',
+            'ONLINE' => 'ONLINE',
+            'HYBRID' => 'HYBRID',
+            default => null,
+        };
+        $modality = $modalityCode ?? ($rawModality !== '' ? $rawModality : null);
 
         $componentType = $component?->component_type ?? $source['component_type'] ?? null;
 
@@ -362,9 +411,14 @@ class TimetablePresentation
 
             'room' => (string) ($room?->code ?? $record->getAttribute('location_label') ?? ($modality === 'ONLINE' ? 'Online' : 'Room unassigned')),
 
-            'modality' => match ($modality) {
+            'modalityCode' => $modalityCode,
 
-                'FACE_TO_FACE' => 'Face to face', 'ONLINE' => 'Online', default => 'Modality unavailable'
+            'modality' => match ($modalityCode) {
+
+                'FACE_TO_FACE' => 'Face-to-face',
+                'ONLINE' => 'Online',
+                'HYBRID' => 'Hybrid',
+                default => 'Modality unavailable',
 
             },
 

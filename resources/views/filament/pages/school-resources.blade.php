@@ -15,6 +15,7 @@
                         :active="$tab === 'faculty'"
                         icon="heroicon-o-user"
                         wire:click.prevent="chooseTab('faculty')"
+                        :spa-mode="false"
                         wire:loading.attr="aria-disabled"
                         wire:target="chooseTab"
                     >
@@ -26,6 +27,7 @@
                         :active="$tab === 'rooms'"
                         icon="heroicon-o-building-office-2"
                         wire:click.prevent="chooseTab('rooms')"
+                        :spa-mode="false"
                         wire:loading.attr="aria-disabled"
                         wire:target="chooseTab"
                     >
@@ -43,10 +45,10 @@
                                     <strong class="tala-resource-readiness-bar__count">{{ $qualifiedFacultyCount }} of {{ $activeFacultyCount }}</strong>
                                     <span>active {{ \Illuminate\Support\Str::plural('faculty member', $activeFacultyCount) }} qualified</span>
                                 </h2>
-                                <span class="tala-resource-readiness-bar__breakdown">· School-wide directory shared across all terms</span>
+                                <span class="tala-resource-readiness-bar__breakdown">· Shared across all terms</span>
                             </div>
                             <p class="tala-resource-readiness-bar__meta">
-                                Subject qualifications apply across every term. Per-term availability and load overrides are managed in Term Planning &rarr; Faculty &amp; rooms.
+                                Per-term availability and load limits live in Term Planning &rarr; Faculty &amp; rooms.
                             </p>
                         </div>
                     </div>
@@ -66,11 +68,11 @@
                                     @else
                                         ·
                                     @endif
-                                    School-wide catalog shared across all terms
+                                    Shared across all terms
                                 </span>
                             </div>
                             <p class="tala-resource-readiness-bar__meta">
-                                Campus rooms and capacities are shared across every term. Term-only maintenance closures are managed in Term Planning &rarr; Faculty &amp; rooms.
+                                Term-only maintenance closures live in Term Planning &rarr; Faculty &amp; rooms.
                             </p>
                         </div>
                     </div>

@@ -630,6 +630,14 @@ class CurriculumSpreadsheetImportService
                 $replacedExistingEntries = count($existingEntryIds);
 
                 if ($existingEntryIds !== []) {
+                    $candidateDraftSpecIds = $lockedCurriculum->entries()
+                        ->whereIn('id', $existingEntryIds)
+                        ->pluck('course_specification_id')
+                        ->filter()
+                        ->unique()
+                        ->values()
+                        ->all();
+
                     ExternalCompetencyRequirement::query()
                         ->whereIn('curriculum_entry_id', $existingEntryIds)
                         ->update(['curriculum_entry_id' => null]);
@@ -637,6 +645,8 @@ class CurriculumSpreadsheetImportService
                     CurriculumEntry::query()
                         ->whereIn('id', $existingEntryIds)
                         ->delete();
+
+                    CurriculumVersionLifecycleService::pruneOrphanedDraftForks($candidateDraftSpecIds);
                 }
 
                 $lockedCurriculum->unsetRelation('entries');

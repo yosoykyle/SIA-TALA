@@ -61,7 +61,7 @@ class RoomsTable
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filter')->color('gray')->labeledFrom(null))
             ->recordActions([
-                ViewAction::make()->label('View details')->button()->color('gray')->authorize('view')->url(fn (Room $record, Component $livewire): string => RoomResource::getUrl('view', [
+                ViewAction::make()->label('Open')->button()->color('gray')->authorize('view')->url(fn (Room $record, Component $livewire): string => RoomResource::getUrl('view', [
                     'record' => $record,
                     ...($livewire instanceof ListRooms && $livewire->termId !== null ? ['termId' => $livewire->termId] : []),
                 ])),

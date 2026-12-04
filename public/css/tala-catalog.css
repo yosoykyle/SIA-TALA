@@ -19,19 +19,6 @@
     padding: var(--tala-card-pad-compact) var(--tala-card-pad);
 }
 
-.tala-catalog-onboarding {
-    overflow: hidden;
-    padding: var(--tala-card-pad);
-}
-
-.tala-catalog-onboarding .servitech-journey-art {
-    opacity: 0.16;
-}
-
-.dark .tala-catalog-onboarding .servitech-journey-art {
-    opacity: 0.12;
-}
-
 /* Header & subheading balance inside ReviewCurriculumVersion */
 .tala-curriculum-heading {
     display: inline-flex;
@@ -478,6 +465,20 @@
     border-block-start: 1px solid var(--tala-edge);
 }
 
+.tala-semester-item {
+    display: flex;
+    align-items: center;
+    background: var(--tala-surface);
+}
+
+.tala-semester-item__check {
+    margin-inline-start: 0.75rem;
+}
+
+.tala-semester-item .tala-semester-row__grip {
+    margin-inline-start: 0.375rem;
+}
+
 .tala-semester-item.sortable-ghost {
     opacity: 0.45;
     background: var(--tala-surface-sunken);
@@ -485,28 +486,31 @@
 
 .tala-semester-row {
     appearance: none;
+    flex: 1 1 0%;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(3.5rem, auto) minmax(5.5rem, auto);
     align-items: center;
     gap: 0.625rem;
+    min-inline-size: 0;
     inline-size: 100%;
     min-block-size: 2.625rem;
     padding: 0.55rem 0.875rem;
     border: 0;
-    background: var(--tala-surface);
+    background: transparent;
     color: var(--tala-text);
     text-align: start;
     cursor: pointer;
 }
 
 @media (prefers-reduced-motion: no-preference) {
+    .tala-semester-item,
     .tala-semester-row {
         transition: background-color 150ms ease, box-shadow 150ms ease;
     }
 }
 
 @media (hover: hover) {
-    .tala-semester-row:hover {
+    .tala-semester-item:hover {
         background: var(--tala-surface-sunken);
     }
 }
@@ -516,16 +520,23 @@
     outline-offset: -2px;
 }
 
+.tala-semester-item.is-selected,
 .tala-semester-row.is-selected {
     background: var(--tala-brand-tint);
     color: var(--tala-on-brand-tint);
     box-shadow: inset 0 0 0 1px var(--tala-selected-edge);
 }
 
+.tala-semester-item.is-selected .tala-semester-row {
+    color: inherit;
+}
+
+.tala-semester-item.is-incomplete:not(.is-selected),
 .tala-semester-row.is-incomplete:not(.is-selected) {
     background: var(--tala-status-warning-bg);
 }
 
+.tala-semester-item.is-moved:not(.is-selected),
 .tala-semester-row.is-moved:not(.is-selected) {
     border-inline-start: 3px solid var(--tala-brand);
     background: var(--tala-brand-tint);
@@ -570,6 +581,7 @@
 }
 
 @media (hover: hover) {
+    .tala-semester-item:hover .tala-semester-row__grip,
     .tala-semester-row:hover .tala-semester-row__grip,
     .tala-semester-row__grip:hover {
         opacity: 0.9;
@@ -606,6 +618,7 @@
     white-space: nowrap;
 }
 
+.tala-semester-item.is-selected .tala-semester-row__code,
 .tala-semester-row.is-selected .tala-semester-row__code {
     color: inherit;
 }
@@ -671,6 +684,7 @@
     white-space: nowrap;
 }
 
+.tala-semester-item.is-selected .tala-semester-row__prereq,
 .tala-semester-row.is-selected .tala-semester-row__prereq {
     color: inherit;
     background: color-mix(in srgb, var(--tala-brand) 16%, transparent);
@@ -695,6 +709,7 @@
     white-space: nowrap;
 }
 
+.tala-semester-item.is-selected .tala-semester-row__units,
 .tala-semester-row.is-selected .tala-semester-row__units {
     color: inherit;
 }
@@ -728,12 +743,14 @@
 }
 
 @media (hover: hover) {
+    .tala-semester-item:hover .tala-semester-row__chevron,
     .tala-semester-row:hover .tala-semester-row__chevron {
         opacity: 1;
         color: var(--tala-brand-foreground);
     }
 }
 
+.tala-semester-item.is-selected .tala-semester-row__chevron,
 .tala-semester-row.is-selected .tala-semester-row__chevron {
     opacity: 1;
     color: inherit;
@@ -946,15 +963,18 @@
 }
 
 .tala-semester-row:focus-visible .tala-row-edit-hint,
+.tala-semester-item.is-selected .tala-row-edit-hint,
 .tala-semester-row.is-selected .tala-row-edit-hint {
     opacity: 1;
 }
 
+.tala-semester-item.is-selected .tala-row-edit-hint,
 .tala-semester-row.is-selected .tala-row-edit-hint {
     color: inherit;
 }
 
 @media (hover: hover) {
+    .tala-semester-item:hover .tala-row-edit-hint,
     .tala-semester-row:hover .tala-row-edit-hint {
         opacity: 1;
     }
@@ -1773,9 +1793,10 @@
 
 /* ReviewCurriculumVersion Review step: structured advisory notice rows */
 .tala-advisory-card {
-    border: 1px solid var(--tala-status-warning-border);
+    border: 1px solid var(--tala-edge);
     border-radius: var(--tala-card-radius);
     background: var(--tala-surface);
+    box-shadow: inset 0 2px 0 var(--tala-status-warning-icon), var(--tala-material-raised);
     overflow: hidden;
 }
 
@@ -1786,8 +1807,8 @@
     justify-content: space-between;
     gap: 0.5rem 1rem;
     padding: 0.75rem 1rem;
-    background: var(--tala-status-warning-bg);
-    border-block-end: 1px solid var(--tala-status-warning-border);
+    background: var(--tala-surface);
+    border-block-end: 1px solid var(--tala-edge);
 }
 
 .tala-advisory-card__title {
@@ -1796,7 +1817,7 @@
     gap: 0.5rem;
     font-size: 0.875rem;
     font-weight: 600;
-    color: var(--tala-status-warning-fg);
+    color: var(--tala-text);
 }
 
 .tala-advisory-card__title > .fi-icon {
@@ -3629,4 +3650,95 @@
     .tala-import-pill-action {
         outline: 2px solid Highlight;
     }
+}
+
+/* Public Program Card Preview inside ProgramForm */
+.tala-program-preview {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.tala-program-preview__heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.25rem 0.75rem;
+}
+
+.tala-program-preview__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--tala-text);
+}
+
+.tala-program-preview__hint {
+    font-size: 0.75rem;
+    color: var(--tala-muted);
+}
+
+.tala-program-preview__card {
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius, 0.75rem);
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-raised);
+    overflow: hidden;
+}
+
+.tala-program-preview__top {
+    padding: 1rem 1.125rem 0.875rem;
+    background: var(--tala-surface-sunken);
+    border-block-end: 1px solid var(--tala-edge);
+    display: grid;
+    gap: 0.5rem;
+}
+
+.tala-program-preview__title-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.tala-program-preview__title {
+    margin: 0;
+    font-size: 1.0625rem;
+    line-height: 1.3;
+    font-weight: 700;
+    color: var(--tala-text);
+    text-wrap: balance;
+    overflow-wrap: break-word;
+}
+
+.tala-program-preview__title.is-placeholder {
+    color: var(--tala-muted);
+}
+
+.tala-program-preview__duration {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.35;
+    font-weight: 600;
+    color: var(--tala-muted);
+}
+
+.tala-program-preview__body {
+    padding: 0.875rem 1.125rem;
+    display: grid;
+    gap: 0.375rem;
+}
+
+.tala-program-preview__description {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--tala-muted);
+    text-wrap: pretty;
+}
+
+.tala-program-preview__empty {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--tala-muted);
 }

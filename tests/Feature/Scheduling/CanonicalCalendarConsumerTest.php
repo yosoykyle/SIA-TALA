@@ -8,7 +8,7 @@ use App\Actions\Calendar\TermTeachingGrid;
 use App\Actions\Enrollment\RegistrationShortageProjection;
 use App\Actions\Grades\AuthorizeLateGradeEncoding;
 use App\Actions\Grades\GradeWindowService;
-use App\Actions\Scheduling\TermSchedulingReadinessService;
+use App\Actions\Scheduling\ReadyTermPlanningProjection;
 use App\Models\AdmissionApplication;
 use App\Models\CalendarEvent;
 use App\Models\CourseEnrollment;
@@ -25,6 +25,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
+use App\Support\TermPlanningStepState;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
@@ -214,7 +215,10 @@ class CanonicalCalendarConsumerTest extends TestCase
 
         $this->assertSame([], app(TermTeachingGrid::class)->rows($term));
         $this->assertSame(30, app(TermTeachingGrid::class)->slotMinutes($term));
-        $this->assertContains('active_core_calendar', app(TermSchedulingReadinessService::class)->evaluateTerm($term)['missing_term_fields']);
+        $projection = app(ReadyTermPlanningProjection::class)->forTerm($term);
+        $this->assertFalse($projection['ready']);
+        $this->assertContains('calendar_not_active', array_column($projection['blockers'], 'code'));
+        $this->assertFalse(TermPlanningStepState::evaluate($term)['calendar_done']);
     }
 
     private function window(Term $term, string $type, string $opensOn, string $closesOn, ?string $cutoff = null): TermCalendarWindow

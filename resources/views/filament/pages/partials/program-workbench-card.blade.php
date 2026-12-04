@@ -93,7 +93,7 @@
             icon="heroicon-o-arrow-right"
             icon-position="after"
         >
-            Details
+            Open
         </x-filament::button>
     </footer>
 </article>

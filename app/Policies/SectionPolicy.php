@@ -20,7 +20,7 @@ class SectionPolicy
      */
     public function view(User $user, Section $section): bool
     {
-        return $user->can('manage-schedules');
+        return $user->can('manage-schedules') || $user->hasRole(User::StaffRoleAcademicHead);
     }
 
     /**

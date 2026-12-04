@@ -23,7 +23,6 @@ use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\Terms\Schemas\TermForm;
 use App\Models\AcademicYear;
 use App\Models\AdmissionCycle;
-use App\Models\CandidateScheduleRow;
 use App\Models\CourseEnrollment;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
@@ -48,6 +47,7 @@ use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TimetableRevision;
 use App\Models\User;
+use App\Queries\Academics\ActiveTermResolver;
 use App\Support\DisplayDate;
 use App\Support\HasClassPreparationActions;
 use App\Support\TermPlanningStepState;
@@ -121,21 +121,6 @@ class TermPlanningWorkbench extends Page
 
     #[Url]
     public ?int $selectedRunId = null;
-
-    #[Url]
-    public string $candidateViewMode = 'matrix';
-
-    #[Url]
-    public ?string $candidateFilterFaculty = null;
-
-    #[Url]
-    public ?string $candidateFilterRoom = null;
-
-    #[Url]
-    public ?string $candidateFilterSection = null;
-
-    #[Url]
-    public ?string $candidateFilterModality = null;
 
     #[Url]
     public ?int $selectedVersionId = null;
@@ -274,38 +259,9 @@ class TermPlanningWorkbench extends Page
             return [(int) $activeCalendarTermIds->sole(), 'the only term with an active calendar'];
         }
 
-        $today = CarbonImmutable::today(config('app.display_timezone', 'Asia/Manila'))->toDateString();
-
-        $currentActiveTermId = Term::query()
-            ->where('state', Term::StateActive)
-            ->whereDate('starts_on', '<=', $today)
-            ->whereDate('ends_on', '>=', $today)
-            ->orderBy('starts_on')
-            ->orderByDesc('id')
-            ->value('id');
-
-        if ($currentActiveTermId !== null) {
-            return [(int) $currentActiveTermId, null];
-        }
-
-        $upcomingActiveTermId = Term::query()
-            ->where('state', Term::StateActive)
-            ->whereDate('starts_on', '>', $today)
-            ->orderBy('starts_on')
-            ->orderBy('id')
-            ->value('id');
-
-        if ($upcomingActiveTermId !== null) {
-            return [(int) $upcomingActiveTermId, null];
-        }
-
-        $activeId = Term::query()
-            ->where('state', Term::StateActive)
-            ->latest('starts_on')
-            ->value('id');
-
-        if ($activeId !== null) {
-            return [(int) $activeId, null];
+        $operationalTerm = ActiveTermResolver::resolveOperational();
+        if ($operationalTerm instanceof Term) {
+            return [(int) $operationalTerm->id, null];
         }
 
         $draftId = Term::query()
@@ -1770,7 +1726,7 @@ class TermPlanningWorkbench extends Page
                         $this->assertOperationalWindowsValid($source, $data['windows'] ?? [], $schema->getStatePath().'.windows');
 
                         $merged = [...$this->calendarPackageFormData($source), ...collect($data)->only(['windows'])->all()];
-                        $version = ((int) TermCalendarPackage::query()->where('term_id', $term->id)->max('version')) + 1;
+                        $version = ((int) TermCalendarPackage::query()->where('term_id', $term->id)->lockForUpdate()->max('version')) + 1;
 
                         $package = TermCalendarPackage::query()->create([
                             ...collect($merged)->except(['source_package_id', 'source_token', 'windows', 'teaching_grid_rows', 'dated_exceptions'])->all(),
@@ -3082,49 +3038,20 @@ class TermPlanningWorkbench extends Page
 
                 try {
 
-                    $pinCommitments = SchedulingCommitment::query()
-                        ->where('term_id', $run->term_id)
-                        ->where(function ($query): void {
-                            $query->where('authority_reference', 'REGISTRAR-PIN')
-                                ->orWhere('authority_reference', 'like', 'REGISTRAR-PIN:%');
-                        })
-                        ->get()
-                        ->map(fn (SchedulingCommitment $c): array => $c->only([
-                            'term_id', 'section_id', 'faculty_user_id', 'room_id', 'day_of_week',
-                            'starts_at', 'ends_at', 'authority_reference', 'reason', 'recorded_by',
-                        ]))
-                        ->all();
-
-                    if ($pinCommitments !== []) {
-                        SchedulingCommitment::query()
-                            ->where('term_id', $run->term_id)
-                            ->where(function ($query): void {
-                                $query->where('authority_reference', 'REGISTRAR-PIN')
-                                    ->orWhere('authority_reference', 'like', 'REGISTRAR-PIN:%');
-                            })
-                            ->delete();
+                    if ($run->contract_version === ScheduleGenerationRun::ContractVersion
+                        && $run->candidate_state !== 'Accepted') {
+                        $acceptReason = filled($data['publication_note'] ?? null)
+                            ? (string) $data['publication_note']
+                            : 'Approved for official timetable publication.';
+                        $run = app(ReviewTimetableCandidate::class)->accept($run, $actor, $acceptReason);
                     }
 
-                    try {
-                        if ($run->contract_version === ScheduleGenerationRun::ContractVersion
-                            && $run->candidate_state !== 'Accepted') {
-                            $acceptReason = filled($data['publication_note'] ?? null)
-                                ? (string) $data['publication_note']
-                                : 'Approved for official timetable publication.';
-                            $run = app(ReviewTimetableCandidate::class)->accept($run, $actor, $acceptReason);
-                        }
-
-                        app(SchedulePublishService::class)->publish(
-                            $run,
-                            $actor,
-                            $data['publication_note'] ?? null,
-                            authorityReference: null,
-                        );
-                    } finally {
-                        foreach ($pinCommitments as $commitmentPayload) {
-                            SchedulingCommitment::query()->create($commitmentPayload);
-                        }
-                    }
+                    app(SchedulePublishService::class)->publish(
+                        $run,
+                        $actor,
+                        $data['publication_note'] ?? null,
+                        authorityReference: null,
+                    );
 
                     $this->viewTab = 'published';
 
@@ -3346,26 +3273,6 @@ class TermPlanningWorkbench extends Page
 
     }
 
-    public function setCandidateViewMode(string $mode): void
-    {
-
-        $this->candidateViewMode = in_array($mode, ['matrix', 'table'], true) ? $mode : 'matrix';
-
-    }
-
-    public function resetCandidateFilters(): void
-    {
-
-        $this->candidateFilterFaculty = null;
-
-        $this->candidateFilterRoom = null;
-
-        $this->candidateFilterSection = null;
-
-        $this->candidateFilterModality = null;
-
-    }
-
     public function selectPublishedVersion(int $versionId): void
     {
 
@@ -3396,7 +3303,6 @@ class TermPlanningWorkbench extends Page
         $this->viewTab = static::$planningTab;
         $this->selectedRunId = null;
         $this->selectedVersionId = null;
-        $this->resetCandidateFilters();
 
         if (static::class !== self::class) {
             $url = static::getUrl(['termId' => $resolvedId]);
@@ -3513,16 +3419,6 @@ class TermPlanningWorkbench extends Page
 
         $allCandidateRows = collect();
 
-        $filteredCandidateRows = collect();
-
-        $candidateFacultyOptions = collect();
-
-        $candidateRoomOptions = collect();
-
-        $candidateSectionOptions = collect();
-
-        $candidateModalityOptions = collect();
-
         $solverOutcome = [];
 
         $solverDispatch = [];
@@ -3573,90 +3469,6 @@ class TermPlanningWorkbench extends Page
                 ->orderBy('id')
 
                 ->get();
-
-            $candidateFacultyOptions = $allCandidateRows
-
-                ->filter(fn (CandidateScheduleRow $r): bool => $r->faculty !== null)
-
-                ->mapWithKeys(fn (CandidateScheduleRow $r): array => [(int) $r->faculty_user_id => (string) $r->faculty?->name])
-
-                ->unique()
-
-                ->sort();
-
-            $candidateRoomOptions = $allCandidateRows
-
-                ->filter(fn (CandidateScheduleRow $r): bool => $r->room !== null)
-
-                ->mapWithKeys(fn (CandidateScheduleRow $r): array => [(int) $r->room_id => (string) ($r->room?->code ?? $r->room?->name)])
-
-                ->unique()
-
-                ->sort();
-
-            $candidateSectionOptions = $allCandidateRows
-
-                ->mapWithKeys(function (CandidateScheduleRow $r): array {
-
-                    $section = data_get($r, 'schedulingDemand.sectionDeliveryGroup.section');
-
-                    return $section ? [(int) $section->id => (string) $section->code] : [];
-
-                })
-
-                ->unique()
-
-                ->sort();
-
-            $candidateModalityOptions = $allCandidateRows
-
-                ->mapWithKeys(function (CandidateScheduleRow $r): array {
-
-                    $modality = data_get($r, 'schedulingDemand.modality');
-
-                    return $modality ? [(string) $modality => TermOffering::modalityOptions()[$modality] ?? (string) $modality] : [];
-
-                })
-
-                ->filter()
-
-                ->unique()
-
-                ->sort();
-
-            $filteredCandidateRows = $allCandidateRows;
-
-            if ($this->candidateFilterFaculty) {
-
-                $filteredCandidateRows = $filteredCandidateRows->where('faculty_user_id', (int) $this->candidateFilterFaculty);
-
-            }
-
-            if ($this->candidateFilterRoom) {
-
-                $filteredCandidateRows = $filteredCandidateRows->where('room_id', (int) $this->candidateFilterRoom);
-
-            }
-
-            if ($this->candidateFilterSection) {
-
-                $filteredCandidateRows = $filteredCandidateRows->filter(
-
-                    fn (CandidateScheduleRow $r): bool => (int) data_get($r, 'schedulingDemand.sectionDeliveryGroup.section.id') === (int) $this->candidateFilterSection,
-
-                );
-
-            }
-
-            if ($this->candidateFilterModality) {
-
-                $filteredCandidateRows = $filteredCandidateRows->filter(
-
-                    fn (CandidateScheduleRow $r): bool => (string) data_get($r, 'schedulingDemand.modality') === (string) $this->candidateFilterModality,
-
-                );
-
-            }
 
         }
 
@@ -3908,18 +3720,6 @@ class TermPlanningWorkbench extends Page
             'qualityMeasures' => $qualityMeasures,
 
             'publicationSummary' => $publicationSummary,
-
-            'candidateRows' => $filteredCandidateRows,
-
-            'allCandidateRowsCount' => $allCandidateRows->count(),
-
-            'candidateFacultyOptions' => $candidateFacultyOptions,
-
-            'candidateRoomOptions' => $candidateRoomOptions,
-
-            'candidateSectionOptions' => $candidateSectionOptions,
-
-            'candidateModalityOptions' => $candidateModalityOptions,
 
         ];
 

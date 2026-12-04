@@ -510,7 +510,7 @@ class AdminPanelProvider extends PanelProvider
 
     /**
      * Attach the 3 Programs & Curricula pillar child items for the Registrar sidebar
-     * in exact execution order: Programs -> Subjects -> Curricula.
+     * in exact execution order: Programs -> Subject catalog -> Curricula.
      *
      * @param  list<NavigationItem>  $items
      * @return list<NavigationItem>
@@ -705,8 +705,8 @@ class AdminPanelProvider extends PanelProvider
 
         return [
             $programsItem,
-            $curriculaItem,
             $coursesItem,
+            $curriculaItem,
         ];
     }
 

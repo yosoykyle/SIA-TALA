@@ -25,13 +25,13 @@ class FacultyQualificationForm
         return $schema
             ->components([
                 Section::make('Qualification')
-                    ->description('Record the approved teacher and course. Qualifications apply across Terms.')
+                    ->description('Record the approved teacher and subject. Qualifications apply across Terms.')
                     ->schema([
                         Group::make([
                             Select::make('faculty_user_id')
                                 ->label('Teacher')
                                 ->unique(ignoreRecord: true, modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule->where('course_id', $get('course_id')))
-                                ->validationMessages(['unique' => 'A qualification already exists for this faculty member and course. Edit the existing record.'])
+                                ->validationMessages(['unique' => 'A qualification already exists for this faculty member and subject. Edit the existing record.'])
                                 ->relationship(
                                     'faculty',
                                     'name',
@@ -44,7 +44,7 @@ class FacultyQualificationForm
                                 ->preload()
                                 ->required(),
                             Select::make('course_id')
-                                ->label('Approved course')
+                                ->label('Approved subject')
                                 ->relationship(
                                     'course',
                                     'code',
@@ -98,6 +98,6 @@ class FacultyQualificationForm
     {
         $course->loadMissing(['specifications' => fn (HasMany $query): HasMany => $query->where('state', CourseSpecification::StateActive)->latest('id')]);
 
-        return ($course->specifications->first()?->title ?? 'Approved course title unavailable').' ('.$course->code.')';
+        return ($course->specifications->first()?->title ?? 'Approved subject title unavailable').' ('.$course->code.')';
     }
 }

@@ -429,7 +429,7 @@ final class TAL66SchedulePublicationTest extends TestCase
             ])
             ->test(TermTimetable::class)
             ->assertOk()
-            ->assertSee('Official · Live · 1 meeting')
+            ->assertSee('Official Rev 1 · Active · 1 meeting')
             ->assertSee('8:00 AM–10:00 AM')
             ->assertActionDoesNotExist('create')
             ->assertActionDoesNotExist('edit')

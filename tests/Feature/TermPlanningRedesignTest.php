@@ -249,20 +249,26 @@ final class TermPlanningRedesignTest extends TestCase
         $expected = collect([...$sharedIds, ...$thirdIds])->sort()->values()->all();
 
         $page = Livewire::withQueryParams(['termId' => $fixture['term_id'], 'selectedRunId' => $run->id])->test(TermTimetable::class)
+            ->assertSet('timetableView', 'section')
+            ->call('showTimetableView', 'whole')
             ->set('programFilter', $mathCohort->program->name)->set('yearFilter', 'Third Year')
             ->assertViewHas('masterGroups', fn (array $groups): bool => collect($groups)->flatMap(fn (array $group): array => array_column($group['meetings'], 'id'))->unique()->sort()->values()->all() === $expected)
             ->assertViewHas('timetablePresentation', fn (array $presentation): bool => collect(array_column($presentation['meetings'], 'id'))->sort()->values()->all() === $expected);
         $this->assertSame(1, substr_count($page->html(), 'wire:partial="action-modals"'));
-        $page->mountAction('expandTimetable')->assertMountedActionModalSee($mathCohort->reference)
-            ->assertMountedActionModalDontSee($prefix.'-HR-2A')->unmountAction();
+        $page->assertActionDoesNotExist('expandTimetable');
         $page->call('showTimetableView', 'list')
+            ->assertSet('programFilter', null)
+            ->assertSet('yearFilter', null)
+            ->set('programFilter', $mathCohort->program->name)->set('yearFilter', 'Third Year')
             ->assertViewHas('timetablePresentation', fn (array $presentation): bool => collect(array_column($presentation['meetings'], 'id'))->sort()->values()->all() === $expected);
         foreach ($expected as $meetingId) {
             $page->assertSeeHtml("wire:key=\"list-meeting-{$meetingId}\"");
         }
         $page->assertSet('timetableView', 'whole')->assertSet('timetableFormat', 'list');
         $this->assertSame(1, substr_count($page->html(), 'wire:partial="action-modals"'));
-        $page->call('showTimetableView', 'section')->set('viewFilter', (string) $mathCohort->id)
+        $page->call('showTimetableView', 'section')
+            ->set('programFilter', $mathCohort->program->name)->set('yearFilter', 'Third Year')
+            ->set('viewFilter', (string) $mathCohort->id)
             ->assertViewHas('timetablePresentation', fn (array $presentation): bool => collect(array_column($presentation['meetings'], 'id'))->sort()->values()->all() === $sharedIds);
         $page->call('showTimetableFormat', 'week')->call('showTimetableFormat', 'list')
             ->assertSet('timetableView', 'section')->assertSet('viewFilter', (string) $mathCohort->id)
@@ -277,7 +283,7 @@ final class TermPlanningRedesignTest extends TestCase
         $this->assertSame(1, substr_count($page->html(), 'wire:partial="action-modals"'));
 
         foreach ([['selectedRunId' => $run->id], ['selectedVersionId' => $fixture['published_version_id']]] as $source) {
-            $focused = Livewire::withQueryParams(['termId' => $fixture['term_id'], ...$source])->test(TermTimetable::class);
+            $focused = Livewire::withQueryParams(['termId' => $fixture['term_id'], 'timetableView' => 'whole', ...$source])->test(TermTimetable::class);
             $allMeetings = collect($focused->viewData('timetablePresentation')['meetings']);
             $search = $allMeetings->first()['courseTitle'];
             $matchingIds = $allMeetings->filter(fn (array $meeting): bool => str_contains($meeting['courseTitle'], $search))->pluck('id')->sort()->values()->all();
@@ -291,11 +297,10 @@ final class TermPlanningRedesignTest extends TestCase
             }
             $focused->set('tableSearch', 'NO-MEETING-MATCH')->assertSee('No meetings match this view.')
                 ->call('clearViewFilters')->assertSet('tableSearch', '');
-            foreach (['section', 'faculty', 'room'] as $blankCriterion) {
+            foreach (['faculty', 'room'] as $blankCriterion) {
                 $focused->call('showTimetableView', $blankCriterion)->call('showTimetableFormat', 'list')
                     ->assertSet('viewFilter', null)
                     ->assertSee(match ($blankCriterion) {
-                        'section' => 'Choose a student section to see its weekly meetings.',
                         'faculty' => 'Choose a teacher to see their weekly meetings.',
                         default => 'Choose a room to see its weekly meetings.',
                     })->assertDontSeeHtml('class="fi-ta-table');
@@ -682,7 +687,7 @@ final class TermPlanningRedesignTest extends TestCase
             foreach ($buttons as $button) {
                 $this->assertSame('button', $button->getAttribute('type'));
                 $this->assertFalse($button->hasAttribute('x-bind:aria-pressed'));
-                $this->assertStringContainsString("\$dispatch('open-modal'", $button->getAttribute('x-on:click'));
+                $this->assertStringContainsString('openInspector(', $button->getAttribute('x-on:click'));
             }
             $dialogIds[] = $dialogId;
         }

@@ -17,8 +17,8 @@
         @endphp
         <div class="tala-calendar-grid">
             <section class="tala-task-surface tala-calendar-sheet" aria-labelledby="teaching-calendar-heading">
-                @if ($overviewPackage)
-                    @php
+                @php
+                    if ($overviewPackage) {
                         $packageStateColor = match ($overviewPackage->state) {
                             \App\Models\TermCalendarPackage::StateActive => 'success',
                             \App\Models\TermCalendarPackage::StateDraft => 'warning',
@@ -30,56 +30,43 @@
                             \App\Models\TermCalendarPackage::StateClosed => 'Closed',
                             default => (string) $overviewPackage->state,
                         };
-                    @endphp
-                    <header class="tala-calendar-sheet-heading">
-                        <div class="tala-calendar-sheet-heading__title">
-                            <h2 id="teaching-calendar-heading"><x-filament::icon icon="heroicon-o-calendar" aria-hidden="true" /><span>Teaching schedule &amp; dates</span></h2>
+                    }
+                @endphp
+                <header class="tala-calendar-sheet-heading">
+                    <div class="tala-calendar-sheet-heading__title">
+                        <h2 id="teaching-calendar-heading"><x-filament::icon icon="heroicon-o-calendar" aria-hidden="true" /><span>Teaching schedule &amp; dates</span></h2>
+                        @if ($overviewPackage)
                             <x-filament::badge :color="$packageStateColor" size="sm">{{ $packageStateLabel }}</x-filament::badge>
                             @if ($overviewPackage->updated_at)
                                 <span class="tala-calendar-sheet-heading__meta tabular-nums">Updated {{ $overviewPackage->updated_at->timezone(config('app.display_timezone'))->format('M j, Y') }}</span>
                             @endif
-                        </div>
-                        @if (! $readOnly && ! $calendarScheduleLocked)
-                            <div class="tala-calendar-sheet-heading__action flex flex-wrap items-center gap-2">
-                                @if ($draftPackages->isNotEmpty())
-                                    {{ $this->discardDraftCalendarAction }}
-                                @endif
-                                {{ $this->saveAndActivateCalendarAction }}
-                            </div>
+                        @else
+                            <x-filament::badge color="gray" size="sm">Not set</x-filament::badge>
                         @endif
-                    </header>
+                    </div>
+                    @if (! $readOnly && ! $calendarScheduleLocked)
+                        <div class="tala-calendar-sheet-heading__action flex flex-wrap items-center gap-2">
+                            @if ($draftPackages->isNotEmpty())
+                                {{ $this->discardDraftCalendarAction }}
+                            @endif
+                            {{ $this->saveAndActivateCalendarAction }}
+                        </div>
+                    @endif
+                </header>
 
-                    @if ($this->isTermClosed($term))
-                        <div class="tala-calendar-published-strip">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
-                                <span>This term is closed and read-only.</span>
-                            </div>
+                @if ($this->isTermClosed($term))
+                    <div class="tala-calendar-published-strip">
+                        <div class="tala-calendar-published-strip__copy">
+                            <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
+                            <span>This term is closed and read-only.</span>
                         </div>
-                    @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
-                        <div class="tala-warning-banner mt-3" role="status">
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <div class="tala-calendar-published-strip__copy">
-                                    <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
-                                    <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
-                                </div>
-                                <x-filament::button
-                                    tag="a"
-                                    :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
-                                    color="gray"
-                                    size="sm"
-                                    icon="heroicon-m-arrow-right"
-                                    icon-position="after"
-                                >
-                                    Open timetable
-                                </x-filament::button>
-                            </div>
-                        </div>
-                    @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
-                        <div class="tala-calendar-published-strip">
+                    </div>
+                @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
+                    <div class="tala-warning-banner mt-3" role="status">
+                        <div class="flex flex-wrap items-center justify-between gap-3">
                             <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
-                                <span>Teaching hours and daily breaks are locked because {{ $enrolledStudentCount === 1 ? '1 student is' : $enrolledStudentCount.' students are' }} enrolled in this term's official timetable. Daily breaks can no longer be changed for this term; use Revise official schedule in 4. Timetable only to move individual classes.</span>
+                                <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
+                                <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
                             </div>
                             <x-filament::button
                                 tag="a"
@@ -92,28 +79,47 @@
                                 Open timetable
                             </x-filament::button>
                         </div>
-                    @endif
+                    </div>
+                @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
+                    <div class="tala-calendar-published-strip">
+                        <div class="tala-calendar-published-strip__copy">
+                            <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
+                            <span>Teaching hours and daily breaks are locked because {{ $enrolledStudentCount === 1 ? '1 student is' : $enrolledStudentCount.' students are' }} enrolled in this term's official timetable. Daily breaks can no longer be changed for this term; use Revise official schedule in 4. Timetable only to move individual classes.</span>
+                        </div>
+                        <x-filament::button
+                            tag="a"
+                            :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
+                            color="gray"
+                            size="sm"
+                            icon="heroicon-m-arrow-right"
+                            icon-position="after"
+                        >
+                            Open timetable
+                        </x-filament::button>
+                    </div>
+                @endif
 
-                    <dl class="tala-calendar-facts">
-                        <div class="tala-calendar-facts__item">
-                            <dt>Classes run</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['classes_run'] }}</dd>
-                            @if ($scheduleSummary['classes_run_note'])
-                                <dd class="tala-calendar-facts__note">{{ $scheduleSummary['classes_run_note'] }}</dd>
-                            @endif
-                        </div>
-                        <div class="tala-calendar-facts__item">
-                            <dt>Teaching hours</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['teaching_hours'] }}</dd>
-                            <dd class="tala-calendar-facts__note">{{ $scheduleSummary['teaching_hours_note'] }}</dd>
-                        </div>
-                        <div class="tala-calendar-facts__item">
-                            <dt>Schedule increments</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['grid_slots'] }}</dd>
-                            @if (filled($scheduleSummary['grid_slots_note'] ?? null))<dd class="tala-calendar-facts__note">{{ $scheduleSummary['grid_slots_note'] }}</dd>@endif
-                        </div>
-                    </dl>
+                <dl class="tala-calendar-facts">
+                    <div class="tala-calendar-facts__item">
+                        <dt>Classes run</dt>
+                        <dd class="tabular-nums">{{ $scheduleSummary['classes_run'] }}</dd>
+                        @if ($scheduleSummary['classes_run_note'])
+                            <dd class="tala-calendar-facts__note">{{ $scheduleSummary['classes_run_note'] }}</dd>
+                        @endif
+                    </div>
+                    <div class="tala-calendar-facts__item">
+                        <dt>Teaching hours</dt>
+                        <dd class="tabular-nums">{{ $scheduleSummary['teaching_hours'] }}</dd>
+                        <dd class="tala-calendar-facts__note">{{ $scheduleSummary['teaching_hours_note'] }}</dd>
+                    </div>
+                    <div class="tala-calendar-facts__item">
+                        <dt>Schedule increments</dt>
+                        <dd class="tabular-nums">{{ $scheduleSummary['grid_slots'] }}</dd>
+                        @if (filled($scheduleSummary['grid_slots_note'] ?? null))<dd class="tala-calendar-facts__note">{{ $scheduleSummary['grid_slots_note'] }}</dd>@endif
+                    </div>
+                </dl>
 
+                @if ($overviewPackage)
                     @include('filament.pages.partials.term-teaching-week', ['teachingWeekRows' => $this->teachingWeekRows($overviewPackage)])
 
                     @if (! $readOnly && ! $calendarScheduleLocked && ! $scheduleSummary['has_breaks'] && $overviewPackage->teachingGridRows->isNotEmpty())
@@ -157,86 +163,6 @@
                         <p class="tala-work-footnote tala-calendar-footnote">{{ $calendarMeta }}</p>
                     @endif
                 @else
-                    <header class="tala-calendar-sheet-heading">
-                        <div class="tala-calendar-sheet-heading__title">
-                            <h2 id="teaching-calendar-heading"><x-filament::icon icon="heroicon-o-calendar" aria-hidden="true" /><span>Teaching schedule &amp; dates</span></h2>
-                            <x-filament::badge color="gray" size="sm">Not set</x-filament::badge>
-                        </div>
-                        @if (! $readOnly && ! $calendarScheduleLocked)
-                            <div class="tala-calendar-sheet-heading__action flex flex-wrap items-center gap-2">
-                                @if ($draftPackages->isNotEmpty())
-                                    {{ $this->discardDraftCalendarAction }}
-                                @endif
-                                {{ $this->saveAndActivateCalendarAction }}
-                            </div>
-                        @endif
-                    </header>
-
-                    @if ($this->isTermClosed($term))
-                        <div class="tala-calendar-published-strip">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
-                                <span>This term is closed and read-only.</span>
-                            </div>
-                        </div>
-                    @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
-                        <div class="tala-warning-banner mt-3" role="status">
-                            <div class="flex flex-wrap items-center justify-between gap-3">
-                                <div class="tala-calendar-published-strip__copy">
-                                    <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
-                                    <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
-                                </div>
-                                <x-filament::button
-                                    tag="a"
-                                    :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
-                                    color="gray"
-                                    size="sm"
-                                    icon="heroicon-m-arrow-right"
-                                    icon-position="after"
-                                >
-                                    Open timetable
-                                </x-filament::button>
-                            </div>
-                        </div>
-                    @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
-                        <div class="tala-calendar-published-strip">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
-                                <span>Teaching hours and daily breaks are locked because {{ $enrolledStudentCount === 1 ? '1 student is' : $enrolledStudentCount.' students are' }} enrolled in this term's official timetable. Daily breaks can no longer be changed for this term; use Revise official schedule in 4. Timetable only to move individual classes.</span>
-                            </div>
-                            <x-filament::button
-                                tag="a"
-                                :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
-                                color="gray"
-                                size="sm"
-                                icon="heroicon-m-arrow-right"
-                                icon-position="after"
-                            >
-                                Open timetable
-                            </x-filament::button>
-                        </div>
-                    @endif
-
-                    <dl class="tala-calendar-facts">
-                        <div class="tala-calendar-facts__item">
-                            <dt>Classes run</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['classes_run'] }}</dd>
-                            @if ($scheduleSummary['classes_run_note'])
-                                <dd class="tala-calendar-facts__note">{{ $scheduleSummary['classes_run_note'] }}</dd>
-                            @endif
-                        </div>
-                        <div class="tala-calendar-facts__item">
-                            <dt>Teaching hours</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['teaching_hours'] }}</dd>
-                            <dd class="tala-calendar-facts__note">{{ $scheduleSummary['teaching_hours_note'] }}</dd>
-                        </div>
-                        <div class="tala-calendar-facts__item">
-                            <dt>Schedule increments</dt>
-                            <dd class="tabular-nums">{{ $scheduleSummary['grid_slots'] }}</dd>
-                            @if (filled($scheduleSummary['grid_slots_note'] ?? null))<dd class="tala-calendar-facts__note">{{ $scheduleSummary['grid_slots_note'] }}</dd>@endif
-                        </div>
-                    </dl>
-
                     <p class="tala-work-footnote">Pre-filled with term dates and default Mon–Sat hours. Activate the calendar to unlock Step 2 (Sections &amp; classes).</p>
                 @endif
             </section>

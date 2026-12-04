@@ -17,6 +17,8 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -164,14 +166,16 @@ final class ActivateTermCalendarPackage
                     ->where('status', CourseEnrollment::StatusActive)
                     ->where('is_current', true)
                     ->whereHas('enrollment', fn ($query) => $query->where('term_id', $locked->term_id))
+                    ->lockForUpdate()
                     ->exists()
                     || Enrollment::query()
                         ->where('term_id', $locked->term_id)
                         ->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
+                        ->lockForUpdate()
                         ->exists();
 
                 if (! $hasOfficialEnrollments) {
-                    $reboundCount = Section::query()
+                    $reboundIds = Section::query()
                         ->whereNotNull('confirmed_at')
                         ->whereNotIn('state', [Section::StateClosed, Section::StateCancelled])
                         ->where(function ($query) use ($locked): void {
@@ -182,9 +186,17 @@ final class ActivateTermCalendarPackage
                             $query->whereNull('term_calendar_package_id')
                                 ->orWhere('term_calendar_package_id', '!=', $locked->id);
                         })
-                        ->update(['term_calendar_package_id' => $locked->id]);
+                        ->lockForUpdate()
+                        ->pluck('id')
+                        ->all();
 
-                    $shouldRefreshDemands = $reboundCount > 0;
+                    if ($reboundIds !== []) {
+                        Section::query()
+                            ->whereIn('id', $reboundIds)
+                            ->update(['term_calendar_package_id' => $locked->id]);
+                    }
+
+                    $shouldRefreshDemands = count($reboundIds) > 0;
                 }
             }
 
@@ -213,14 +225,61 @@ final class ActivateTermCalendarPackage
         if ($shouldRefreshDemands && $activated->term instanceof Term) {
             try {
                 app(GenerateSchedulingDemand::class)->forTerm($actor, $activated->term);
-            } catch (Throwable) {
-                // Keep calendar activation non-blocking if draft classes or prerequisites are incomplete.
+            } catch (Throwable $exception) {
+                Log::warning('Scheduling demand refresh failed after calendar activation.', [
+                    'term_id' => $activated->term_id,
+                    'package_id' => $activated->id,
+                    'message' => $exception->getMessage(),
+                ]);
+                report($exception);
             }
         }
 
         $this->notifyAffectedFaculty($activated);
+        $this->notifyAccounting($activated);
 
         return $activated;
+    }
+
+    private function notifyAccounting(TermCalendarPackage $activated): void
+    {
+        $accountingUsers = User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn ($query) => $query->where('name', User::StaffRoleAccounting))
+            ->get();
+
+        if ($accountingUsers->isEmpty()) {
+            return;
+        }
+
+        $activated->loadMissing('term.academicYear');
+        $term = $activated->term;
+        $termLabel = $term instanceof Term
+            ? collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ')
+            : 'this term';
+
+        $body = $term instanceof Term && $term->type !== Term::TypeSpecialTerm
+            ? "The academic calendar for {$termLabel} is now active. Review enrollment dates and Fee Plans for offered programs."
+            : "The academic calendar for {$termLabel} is now active. Review enrollment dates.";
+
+        $feePlansUrl = Route::has('filament.admin.resources.fee-plans.index')
+            ? route('filament.admin.resources.fee-plans.index', array_filter(['term' => $activated->term_id]))
+            : null;
+
+        $notification = Notification::make()
+            ->title("Term calendar activated for {$termLabel}")
+            ->body($body)
+            ->info();
+
+        if ($feePlansUrl !== null) {
+            $notification->actions([
+                Action::make('reviewFeePlans')
+                    ->label('Open Fee Plans')
+                    ->url($feePlansUrl),
+            ]);
+        }
+
+        $notification->sendToDatabase($accountingUsers);
     }
 
     private function notifyAffectedFaculty(TermCalendarPackage $activated): void
@@ -239,7 +298,12 @@ final class ActivateTermCalendarPackage
         $termLabel = trim((string) $activated->term?->label) !== ''
             ? (string) $activated->term->label
             : 'this term';
-        $availabilityUrl = MyAvailability::getUrl(['termId' => (int) $activated->term_id]);
+        $availabilityRouteName = MyAvailability::getRouteName();
+        $availabilityUrl = is_string($availabilityRouteName) && Route::has($availabilityRouteName)
+            ? MyAvailability::getUrl(['termId' => (int) $activated->term_id])
+            : (Route::has('filament.admin.pages.my-availability')
+                ? route('filament.admin.pages.my-availability', ['termId' => (int) $activated->term_id])
+                : null);
 
         foreach ($declarations as $declaration) {
             if (! $declaration->faculty instanceof User || $declaration->faculty->status !== User::StatusActive) {
@@ -257,16 +321,20 @@ final class ActivateTermCalendarPackage
                 ? '1 of your saved teaching windows falls'
                 : "{$outsideCount} of your saved teaching windows fall";
 
-            Notification::make()
+            $notification = Notification::make()
                 ->title("Action needed: update your teaching times for {$termLabel}")
                 ->body("School teaching hours changed and {$windowPhrase} outside the updated hours. Review your availability if you need to adjust your schedule.")
-                ->warning()
-                ->actions([
+                ->warning();
+
+            if ($availabilityUrl !== null) {
+                $notification->actions([
                     Action::make('reviewAvailability')
                         ->label('Review my availability')
                         ->url($availabilityUrl),
-                ])
-                ->sendToDatabase($declaration->faculty);
+                ]);
+            }
+
+            $notification->sendToDatabase($declaration->faculty);
         }
     }
 }

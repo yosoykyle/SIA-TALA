@@ -151,7 +151,7 @@ class ViewProgram extends ViewRecord
         $program = $this->programRecord();
 
         return [
-            $this->returnToOversightAction('Return to Academic Oversight')
+            $this->returnToOversightAction('Academic Oversight')
                 ->visible(fn (): bool => $this->isReadOnly()),
             EditAction::make()
                 ->label('Edit')
@@ -170,52 +170,78 @@ class ViewProgram extends ViewRecord
                     $actor = $this->actor();
                     abort_unless($this->canManage(), 403);
 
-                    $wasActive = (bool) $record->is_active;
-                    $previous = $record->only(['code', 'name', 'description', 'duration_years', 'is_active']);
+                    $fresh = DB::transaction(function () use ($record, $data, $actor): ?Program {
+                        $locked = Program::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
+                        $wasActive = (bool) $locked->is_active;
+                        $targetActive = (bool) ($data['is_active'] ?? true);
 
-                    $record->update($data);
-                    $fresh = $record->fresh();
+                        if ($wasActive && ! $targetActive) {
+                            $blockReason = ProgramsTable::deactivationBlockReason($locked);
+                            if ($blockReason !== null) {
+                                Notification::make()
+                                    ->title('Program cannot be deactivated')
+                                    ->body($blockReason)
+                                    ->danger()
+                                    ->send();
 
-                    if ($fresh instanceof Program) {
-                        $this->record = $fresh;
-                        $updated = $fresh->only(['code', 'name', 'description', 'duration_years', 'is_active']);
+                                throw ValidationException::withMessages([
+                                    'is_active' => $blockReason,
+                                ]);
+                            }
+                        }
+
+                        $previous = $locked->only(['code', 'name', 'description', 'duration_years', 'is_active']);
+                        $locked->update($data);
+                        $updatedModel = $locked->fresh();
+
+                        if (! $updatedModel instanceof Program) {
+                            return null;
+                        }
+
+                        $updated = $updatedModel->only(['code', 'name', 'description', 'duration_years', 'is_active']);
 
                         activity()
-                            ->performedOn($fresh)
+                            ->performedOn($updatedModel)
                             ->causedBy($actor)
                             ->event('program_updated')
                             ->withProperties([
-                                'program_code' => $fresh->code,
-                                'program_name' => $fresh->name,
-                                'duration_years' => $fresh->duration_years,
+                                'program_code' => $updatedModel->code,
+                                'program_name' => $updatedModel->name,
+                                'duration_years' => $updatedModel->duration_years,
                                 'previous' => $previous,
                                 'updated' => $updated,
                             ])
                             ->log('Program updated');
 
-                        if ($wasActive && ! $fresh->is_active) {
+                        if ($wasActive && ! $updatedModel->is_active) {
                             activity()
-                                ->performedOn($fresh)
+                                ->performedOn($updatedModel)
                                 ->causedBy($actor)
                                 ->event('program_deactivated')
                                 ->withProperties([
-                                    'program_code' => $fresh->code,
-                                    'program_name' => $fresh->name,
+                                    'program_code' => $updatedModel->code,
+                                    'program_name' => $updatedModel->name,
                                     'source' => 'edit_program_details',
                                 ])
                                 ->log('Program deactivated');
-                        } elseif (! $wasActive && $fresh->is_active) {
+                        } elseif (! $wasActive && $updatedModel->is_active) {
                             activity()
-                                ->performedOn($fresh)
+                                ->performedOn($updatedModel)
                                 ->causedBy($actor)
                                 ->event('program_reactivated')
                                 ->withProperties([
-                                    'program_code' => $fresh->code,
-                                    'program_name' => $fresh->name,
+                                    'program_code' => $updatedModel->code,
+                                    'program_name' => $updatedModel->name,
                                     'source' => 'edit_program_details',
                                 ])
                                 ->log('Program reactivated');
                         }
+
+                        return $updatedModel;
+                    }, attempts: 3);
+
+                    if ($fresh instanceof Program) {
+                        $this->record = $fresh;
 
                         return $fresh;
                     }
@@ -237,7 +263,7 @@ class ViewProgram extends ViewRecord
                     $program = $this->programRecord();
                     abort_unless($this->canManage(), 403);
 
-                    $blockReason = ProgramsTable::deactivationBlockReason($program);
+                    $blockReason = ProgramsTable::deactivateWithLock($program, $actor);
 
                     if ($blockReason !== null) {
                         Notification::make()
@@ -249,18 +275,7 @@ class ViewProgram extends ViewRecord
                         return;
                     }
 
-                    $program->update(['is_active' => false]);
                     $this->record = $program->fresh();
-
-                    activity()
-                        ->performedOn($program)
-                        ->causedBy($actor)
-                        ->event('program_deactivated')
-                        ->withProperties([
-                            'program_code' => $program->code,
-                            'program_name' => $program->name,
-                        ])
-                        ->log('Program deactivated');
 
                     Notification::make()
                         ->title("{$program->code} deactivated")

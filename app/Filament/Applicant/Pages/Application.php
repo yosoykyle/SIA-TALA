@@ -11,6 +11,7 @@ use App\Actions\Admissions\SubmitAdmissionApplication;
 use App\Actions\Applicants\ApplicantEntryGate;
 use App\Actions\Applicants\ApplicantEntryReadinessService;
 use App\Filament\Components\ResumableWizard;
+use App\Models\AcademicYear;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionRequirement;
@@ -215,7 +216,12 @@ class Application extends Page
             ->where('state', AdmissionCycle::StatePublished)
             ->where('opens_at', '<=', now())
             ->where('closes_at', '>', now())
-            ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now()));
+            ->where(fn (Builder $period): Builder => $period->whereNull('period_ends_at')->orWhere('period_ends_at', '>', now()))
+            ->whereHas('term', fn (Builder $term): Builder => $term
+                ->whereIn('state', [Term::StateDraft, Term::StateActive])
+                ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                    ->where('is_operational', true)
+                    ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived])));
     }
 
     public static function openCycleWithoutApplication(User $user): ?AdmissionCycle
@@ -1735,7 +1741,11 @@ class Application extends Page
                 ->where('state', AdmissionCycle::StatePublished)
                 ->where('opens_at', '<=', now())
                 ->where('closes_at', '>', now())
-                ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+                ->whereHas('term', fn (Builder $term): Builder => $term
+                    ->whereIn('state', [Term::StateDraft, Term::StateActive])
+                    ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                        ->where('is_operational', true)
+                        ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived])))
                 ->with('term:id,academic_year_id')
                 ->get()
                 ->pluck('term.academic_year_id')
@@ -1750,7 +1760,11 @@ class Application extends Page
                     ->where('state', AdmissionCycle::StatePublished)
                     ->where('opens_at', '<=', now())
                     ->where('closes_at', '>', now())
-                    ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+                    ->whereHas('term', fn (Builder $term): Builder => $term
+                        ->whereIn('state', [Term::StateDraft, Term::StateActive])
+                        ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                            ->where('is_operational', true)
+                            ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived])))
                     ->when(in_array($path, [AdmissionApplication::PathFirstYear, AdmissionApplication::PathTransferee], true), fn (Builder $cycle): Builder => $cycle->where('admission_cycle_program.'.$flag, true)))
                 ->when(
                     $schoolUsesBatches && $openAcademicYearIds !== [],

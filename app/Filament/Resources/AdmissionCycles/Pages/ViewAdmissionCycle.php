@@ -88,6 +88,16 @@ class ViewAdmissionCycle extends ViewRecord
             Action::make('publish')
                 ->label('Publish cycle')
                 ->disabled(fn (): bool => app(AdmissionCycleReadinessService::class)->for($this->cycle())['blockers'] !== [])
+                ->tooltip(function (): ?string {
+                    $blockerCount = count(app(AdmissionCycleReadinessService::class)->for($this->cycle())['blockers']);
+
+                    return $blockerCount > 0
+                        ? trans_choice(
+                            'Resolve :count setup finding below before publishing.|Resolve :count setup findings below before publishing.',
+                            $blockerCount,
+                        )
+                        : null;
+                })
                 ->icon('heroicon-o-check-badge')
                 ->color('primary')
                 ->outlined(fn (): bool => app(AdmissionCycleReadinessService::class)->for($this->cycle())['blockers'] !== [])

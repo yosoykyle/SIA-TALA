@@ -5,8 +5,8 @@ namespace Database\Seeders;
 use App\Actions\Enrollment\AcademicProgressionService;
 use App\Actions\Registrar\BuildTermOfferings;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
+use App\Actions\Scheduling\ReadyTermPlanningProjection;
 use App\Actions\Scheduling\SectionDeliveryGroupService;
-use App\Actions\Scheduling\TermSchedulingReadinessService;
 use App\Actions\SystemAdministration\CanonicalTalaSchedulingDataset;
 use App\Actions\SystemAdministration\ClientCurriculumFixtureCatalog;
 use App\Actions\SystemAdministration\SchedulingFacultyCapacityAssessment;
@@ -40,6 +40,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\TermPlanningStepState;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -68,7 +69,7 @@ final class ClientAlignedAcceptanceBaselineSeeder extends Seeder
         private readonly BuildTermOfferings $offeringBuilder,
         private readonly SectionDeliveryGroupService $deliveryGroupService,
         private readonly GenerateSchedulingDemand $demandGenerator,
-        private readonly TermSchedulingReadinessService $readinessService,
+        private readonly ReadyTermPlanningProjection $readinessProjection,
         private readonly ClientCurriculumFixtureCatalog $curriculumFixtureCatalog,
         private readonly CanonicalTalaSchedulingDataset $canonicalDataset,
         private readonly SchedulingFacultyCapacityAssessment $facultyCapacityAssessment,
@@ -117,14 +118,14 @@ final class ClientAlignedAcceptanceBaselineSeeder extends Seeder
             $this->createDownpaymentRules($term, $programs);
 
             $demandSummary = $this->demandGenerator->forTerm($registrar, $term);
-            $readiness = $this->readinessService->evaluateTerm($term);
+            $readinessPasses = $this->readinessPassesForTerm($term);
 
             $expectedDemands = $this->manifest()['counts']['scheduling_demands'];
 
             if ($demandSummary['total'] !== $expectedDemands
                 || $demandSummary['ready'] !== $expectedDemands
                 || $demandSummary['action_required'] !== 0
-                || ! $readiness['is_ready']) {
+                || ! $readinessPasses) {
                 throw new RuntimeException('The generated client acceptance baseline did not pass scheduling readiness.');
             }
 
@@ -1238,7 +1239,19 @@ final class ClientAlignedAcceptanceBaselineSeeder extends Seeder
 
     private function readinessPassesForTerm(Term $term): bool
     {
-        return $this->readinessService->evaluateTerm($term)['is_ready'];
+        $stepState = TermPlanningStepState::evaluate($term);
+        $projection = $this->readinessProjection->forTerm($term);
+        $disallowedBlockers = array_values(array_diff(
+            array_column($projection['blockers'], 'code'),
+            ['classes_not_confirmed'],
+        ));
+
+        return $stepState['calendar_done']
+            && $disallowedBlockers === []
+            && ! SchedulingDemand::query()
+                ->whereHas('termOffering', fn ($query) => $query->whereBelongsTo($term))
+                ->where('validation_state', '!=', SchedulingDemand::ValidationReadyForReview)
+                ->exists();
     }
 
     private function courseCatalogIsComplete(Term $term, Term $priorTerm): bool

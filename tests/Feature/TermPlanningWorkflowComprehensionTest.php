@@ -270,11 +270,11 @@ class TermPlanningWorkflowComprehensionTest extends TestCase
             ->assertSee('Responded ·');
         Livewire::withQueryParams(['termId' => $term->id])->test(TermTimetable::class)
             ->assertSet('timetableFormat', 'week')
-            ->assertSee('Whole Term')->assertSee('View weekly timetable')->assertSee('Not measured')
+            ->assertSee('All classes')->assertSee('View weekly timetable')->assertSee('Not measured')
             ->assertDontSee('0 Collisions')->assertDontSee('F A C E T O F A C E');
         Livewire::withQueryParams(['termId' => $term->id, 'timetableState' => 'official'])->test(TermTimetable::class)
             ->assertSet('timetableFormat', 'week')
-            ->assertSee('Whole Term')->assertSee('View weekly timetable')->assertSee('Print whole term')
+            ->assertSee('All classes')->assertSee('View weekly timetable')->assertSee('Print whole term')
             ->call('showTimetableFormat', 'week')->assertSet('timetableFormat', 'week')->assertSee('View meeting list');
     }
 

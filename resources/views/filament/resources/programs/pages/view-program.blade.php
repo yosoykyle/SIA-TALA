@@ -10,15 +10,15 @@
 
         <section aria-label="Program summary" class="tala-task-surface tala-program-summary-card">
             @if (filled($program->description))
-                <div style="display: grid; gap: 0.375rem;">
-                    <div style="display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.625rem;">
+                <div class="tala-program-summary__intro">
+                    <div class="tala-program-summary__intro-head">
                         <span class="tala-program-spec__term">
                             <x-filament::icon icon="heroicon-o-globe-alt" class="tala-program-spec__icon" aria-hidden="true" />
                             <span>Public program description</span>
                         </span>
                         <span class="tala-program-spec__note">· Shown on the public landing page and applicant catalog</span>
                     </div>
-                    <p class="tala-program-summary__lead" style="color: var(--tala-text);">{{ $program->description }}</p>
+                    <p class="tala-program-summary__lead tala-program-summary__lead--body">{{ $program->description }}</p>
                 </div>
             @endif
 

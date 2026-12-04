@@ -42,9 +42,10 @@ class SyncTeachingAssignmentsFromTimetable
     /**
      * Describe what a sync would change, without writing anything.
      *
+     * @param  list<int>  $temporarySubstituteSectionIds
      * @return list<array{section_id: int, class: string, outcome: string, designated: ?int, co_faculty: list<int>, add_co_faculty: list<int>, end_co_faculty: list<int>, designate: bool, add_roster: bool}>
      */
-    public function plan(PublishedTimetableVersion $version): array
+    public function plan(PublishedTimetableVersion $version, array $temporarySubstituteSectionIds = []): array
     {
         $meetings = PublishedTimetableMeeting::query()
             ->where('published_timetable_version_id', $version->id)
@@ -55,6 +56,15 @@ class SyncTeachingAssignmentsFromTimetable
         if ($meetings->isEmpty()) {
             return [];
         }
+
+        $effectiveTempSubSectionIds = array_values(array_unique(array_map(
+            'intval',
+            [
+                ...(array) data_get($version->impact_summary, 'temporary_substitute_section_ids', []),
+                ...$temporarySubstituteSectionIds,
+            ],
+        )));
+        $tempSubLookup = array_flip($effectiveTempSubSectionIds);
 
         $sections = Section::query()->whereIn('id', $meetings->pluck('section_id')->unique())->get()->keyBy('id');
         $facultyIds = User::query()
@@ -74,6 +84,7 @@ class SyncTeachingAssignmentsFromTimetable
                 $sectionMeetings,
                 $facultyIds,
                 $active->get($sectionId, collect()),
+                isset($tempSubLookup[(int) $sectionId]),
             ))
             ->filter(fn (array $plan): bool => $plan['class'] !== '')
             ->sortBy('class')
@@ -84,12 +95,13 @@ class SyncTeachingAssignmentsFromTimetable
     /**
      * Apply the plan for a published timetable version.
      *
+     * @param  list<int>  $temporarySubstituteSectionIds
      * @return list<array{section_id: int, class: string, outcome: string, designated: ?int, co_faculty: list<int>, add_co_faculty: list<int>, end_co_faculty: list<int>, designate: bool, add_roster: bool}>
      */
-    public function apply(PublishedTimetableVersion $version, User $actor): array
+    public function apply(PublishedTimetableVersion $version, User $actor, array $temporarySubstituteSectionIds = []): array
     {
         $authority = self::authorityFor($version);
-        $plans = $this->plan($version);
+        $plans = $this->plan($version, $temporarySubstituteSectionIds);
 
         foreach ($plans as $plan) {
             if (! in_array($plan['outcome'], [self::OutcomeAssigned, self::OutcomeUnchanged], true)) {
@@ -128,8 +140,13 @@ class SyncTeachingAssignmentsFromTimetable
      * @param  Collection<int, ClassOfferingTeachingAssignment>  $active
      * @return array{section_id: int, class: string, outcome: string, designated: ?int, co_faculty: list<int>, add_co_faculty: list<int>, end_co_faculty: list<int>, designate: bool, add_roster: bool}
      */
-    private function planSection(?Section $section, Collection $meetings, Collection $facultyIds, Collection $active): array
-    {
+    private function planSection(
+        ?Section $section,
+        Collection $meetings,
+        Collection $facultyIds,
+        Collection $active,
+        bool $preserveDesignatedForTemporarySubstitute = false,
+    ): array {
         $ranked = $meetings->groupBy('faculty_user_id')
             ->map(fn (Collection $facultyMeetings, int $facultyId): array => [
                 'faculty_id' => $facultyId,
@@ -159,6 +176,17 @@ class SyncTeachingAssignmentsFromTimetable
         }
 
         $currentDesignated = $active->firstWhere('role', ClassOfferingTeachingAssignment::RoleDesignated);
+
+        if ($preserveDesignatedForTemporarySubstitute && $currentDesignated instanceof ClassOfferingTeachingAssignment) {
+            return [
+                ...$plan,
+                'designated' => (int) $currentDesignated->faculty_user_id,
+                'designate' => false,
+                'add_co_faculty' => [],
+                'end_co_faculty' => [],
+                'add_roster' => $this->needsRoster($section),
+            ];
+        }
 
         if ($currentDesignated instanceof ClassOfferingTeachingAssignment && ! $currentDesignated->isFromPublishedTimetable()) {
             return [...$plan, 'outcome' => self::OutcomeManual, 'designated' => (int) $currentDesignated->faculty_user_id];

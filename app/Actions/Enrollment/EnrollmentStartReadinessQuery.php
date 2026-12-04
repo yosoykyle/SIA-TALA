@@ -4,15 +4,23 @@ namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
+use App\Models\AcademicYear;
+use App\Models\AdmissionCycle;
+use App\Models\CurriculumVersion;
+use App\Models\CurriculumVersionBatch;
 use App\Models\FeePlan;
 use App\Models\Program;
 use App\Models\PublishedTimetableVersion;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarWindow;
+use App\Models\TermOffering;
+use App\Queries\Academics\ActiveTermResolver;
+use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class EnrollmentStartReadinessQuery
 {
@@ -134,14 +142,72 @@ class EnrollmentStartReadinessQuery
             ->where('state', FeePlan::StatePublished)
             ->pluck('program_id');
 
+        $offeringProgramIds = TermOffering::query()
+            ->where('term_offerings.term_id', $term->id)
+            ->where('term_offerings.state', '!=', TermOffering::StateCancelled)
+            ->join('curriculum_entries', 'curriculum_entries.id', '=', 'term_offerings.curriculum_entry_id')
+            ->join('curriculum_versions', 'curriculum_versions.id', '=', 'curriculum_entries.curriculum_version_id')
+            ->pluck('curriculum_versions.program_id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        $batchProgramIds = $term->academic_year_id !== null
+            ? CurriculumVersionBatch::query()
+                ->where('academic_year_id', $term->academic_year_id)
+                ->whereHas('curriculumVersion', fn (Builder $query): Builder => $query->whereIn('state', [
+                    CurriculumVersion::StateActive,
+                    CurriculumVersion::StateSuperseded,
+                ]))
+                ->pluck('program_id')
+                ->filter()
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+            : collect();
+
+        $cycleProgramIds = DB::table('admission_cycle_program')
+            ->join('admission_cycles', 'admission_cycles.id', '=', 'admission_cycle_program.admission_cycle_id')
+            ->where('admission_cycles.term_id', $term->id)
+            ->where('admission_cycles.state', AdmissionCycle::StatePublished)
+            ->where('admission_cycles.closes_at', '>', now())
+            ->pluck('admission_cycle_program.program_id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values();
+
+        $scopedProgramIds = $offeringProgramIds
+            ->merge($batchProgramIds)
+            ->merge($cycleProgramIds)
+            ->unique()
+            ->values();
+
+        $hasScopedPrograms = $scopedProgramIds->isNotEmpty();
+        $hasTermOfferings = $offeringProgramIds->isNotEmpty();
+
         return Program::query()
-            ->where(function (Builder $query) use ($includeTeachOut): void {
-                $query->where('is_active', true);
+            ->where(function (Builder $query) use ($includeTeachOut, $hasScopedPrograms, $scopedProgramIds, $hasTermOfferings, $offeringProgramIds): void {
+                $query->where(function (Builder $activeQuery) use ($hasScopedPrograms, $scopedProgramIds): void {
+                    $activeQuery->where('is_active', true);
+
+                    if ($hasScopedPrograms) {
+                        $activeQuery->whereIn('id', $scopedProgramIds->all());
+                    }
+                });
 
                 if ($includeTeachOut) {
-                    $query->orWhereHas('studentProfiles', fn (Builder $profiles): Builder => $profiles
-                        ->active()
-                        ->where('lifecycle_status', StudentProfile::LifecycleActive));
+                    $query->orWhere(function (Builder $teachOutQuery) use ($hasTermOfferings, $offeringProgramIds): void {
+                        $teachOutQuery->where('is_active', false)
+                            ->whereHas('studentProfiles', fn (Builder $profiles): Builder => $profiles
+                                ->active()
+                                ->where('lifecycle_status', StudentProfile::LifecycleActive));
+
+                        if ($hasTermOfferings) {
+                            $teachOutQuery->whereIn('id', $offeringProgramIds->all());
+                        }
+                    });
                 }
             })
             ->whereNotIn('id', $publishedProgramIds)
@@ -150,8 +216,8 @@ class EnrollmentStartReadinessQuery
     }
 
     /**
-     * Build proactive Accounting readiness alerts for active Regular Semester terms
-     * whose Enrollment window is open now or opening within the next 7 days.
+     * Build proactive Accounting readiness alerts for active or intake-ready Regular Semester terms
+     * whose Enrollment window is open/opening soon, OR that already have a published Timetable or Admission Cycle.
      *
      * @return list<array{
      *     term_id: int,
@@ -164,29 +230,69 @@ class EnrollmentStartReadinessQuery
      *     first_program_id: int,
      * }>
      */
-    public function accountingReadinessAlerts(?CarbonImmutable $at = null, int $upcomingDays = 7): array
+    public function accountingReadinessAlerts(?CarbonImmutable $at = null, ?int $upcomingDays = null): array
     {
         $now = ($at ?? CarbonImmutable::now())->timezone('Asia/Manila');
-        $horizon = $now->addDays($upcomingDays)->endOfDay();
+        $windowHorizon = $now->addDays($upcomingDays ?? 7)->endOfDay();
 
         $terms = Term::query()
             ->with('academicYear')
-            ->where('state', Term::StateActive)
+            ->whereIn('state', [Term::StateDraft, Term::StateActive])
             ->where('type', '!=', Term::TypeSpecialTerm)
-            ->orderBy('starts_on')
+            ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                ->where('is_operational', true)
+                ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived]))
             ->get();
+
+        $terms = ActiveTermResolver::sortOperational($terms, $now);
+
+        $publishedTimetableTermIds = PublishedTimetableVersion::query()
+            ->whereIn('term_id', $terms->pluck('id'))
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->pluck('term_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
+
+        $publishedCycleTermIds = AdmissionCycle::query()
+            ->whereIn('term_id', $terms->pluck('id'))
+            ->where('state', AdmissionCycle::StatePublished)
+            ->where('closes_at', '>', $now)
+            ->pluck('term_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->all();
 
         $alerts = [];
 
         foreach ($terms as $term) {
-            $window = $this->calendar->configuredWindow((int) $term->id, TermCalendarWindow::TypeEnrollment);
-            if (! $window instanceof TermCalendarWindow) {
-                continue;
-            }
+            $termId = (int) $term->id;
+            $hasPublishedTimetable = in_array($termId, $publishedTimetableTermIds, true);
+            $hasPublishedAdmissionCycle = in_array($termId, $publishedCycleTermIds, true);
+            $window = $this->calendar->configuredWindow($termId, TermCalendarWindow::TypeEnrollment);
 
-            $bounds = $this->calendar->windowBounds($window);
-            if ($now->gt($bounds['closes_at']) || $bounds['opens_at']->gt($horizon)) {
-                continue;
+            if ($window instanceof TermCalendarWindow) {
+                $bounds = $this->calendar->windowBounds($window);
+                if ($now->gt($bounds['closes_at'])) {
+                    continue;
+                }
+
+                $withinWindowHorizon = ! $bounds['opens_at']->gt($windowHorizon);
+                $isActiveTerm = $term->state === Term::StateActive;
+
+                if (! ($isActiveTerm && $withinWindowHorizon) && ! $hasPublishedTimetable && ! $hasPublishedAdmissionCycle) {
+                    continue;
+                }
+
+                $opensAt = $bounds['opens_at'];
+                $closesAt = $bounds['closes_at'];
+                $isOpen = $now->betweenIncluded($opensAt, $closesAt);
+            } else {
+                if (! $hasPublishedTimetable && ! $hasPublishedAdmissionCycle) {
+                    continue;
+                }
+
+                $opensAt = DisplayDate::parseDate($term->starts_on) ?? $now;
+                $closesAt = DisplayDate::parseDate($term->ends_on) ?? $now->addMonths(4);
+                $isOpen = false;
             }
 
             $missingPrograms = $this->programsMissingPublishedFeePlan($term, includeTeachOut: true);
@@ -194,15 +300,13 @@ class EnrollmentStartReadinessQuery
                 continue;
             }
 
-            $isOpen = $now->betweenIncluded($bounds['opens_at'], $bounds['closes_at']);
-
             $alerts[] = [
-                'term_id' => (int) $term->id,
+                'term_id' => $termId,
                 'term_label' => (string) $term->label,
                 'academic_year_label' => $term->academicYear?->label,
                 'status' => $isOpen ? 'open' : 'opening_soon',
-                'opens_at' => $bounds['opens_at'],
-                'closes_at' => $bounds['closes_at'],
+                'opens_at' => $opensAt,
+                'closes_at' => $closesAt,
                 'missing_programs' => $missingPrograms->map(fn (Program $program): array => [
                     'id' => (int) $program->id,
                     'code' => (string) $program->code,

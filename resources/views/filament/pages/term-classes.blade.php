@@ -29,6 +29,7 @@
                             :badge="$cohorts->count()"
                             :badge-color="$classesView === 'cohorts' ? 'primary' : 'gray'"
                             wire:click.prevent="chooseClassesView('cohorts')"
+                            :spa-mode="false"
                             wire:loading.attr="aria-disabled"
                             wire:target="chooseClassesView"
                         >
@@ -42,6 +43,7 @@
                             :badge="$sourceClasses->count()"
                             :badge-color="$classesView === 'classes' ? 'primary' : 'gray'"
                             wire:click.prevent="chooseClassesView('classes')"
+                            :spa-mode="false"
                             wire:loading.attr="aria-disabled"
                             wire:target="chooseClassesView"
                         >
@@ -125,7 +127,7 @@
                                         {{ $termTypeLabel }} ({{ $ayLabel }}) schedules all running year levels together
                                     </p>
                                     <p class="tala-classes-context-bar__sub">
-                                        Add each student section by year level (Year 1, Year 2, Year 3, …) and auto-load its {{ $termTypeLabel }} subjects.
+                                        Add student sections by year level to auto-load their {{ $termTypeLabel }} subjects.
                                     </p>
                                 </div>
                             </div>
@@ -199,7 +201,7 @@
                                     <x-filament::badge :color="$headroomColor" size="sm">{{ $capacityHeadroom['status_label'] }}</x-filament::badge>
                                 </div>
                                 <p class="tala-resource-readiness-bar__meta">
-                                    All programs for {{ $term->label }} are scheduled together. {{ $classesView === 'cohorts' ? 'Filter by program below.' : 'Filter by program or year below.' }}
+                                    {{ $classesView === 'cohorts' ? 'Filter by program below.' : 'Filter by program or year below.' }}
                                 </p>
                             </header>
                             <dl class="tala-capacity-headroom__grid tabular-nums">
@@ -271,7 +273,7 @@
                         </section>
                     @endif
                 @elseif (! $hideCapacityHeadroom)
-                    <p class="tala-work-footnote">All programs for {{ $term->label }} are scheduled together. {{ $classesView === 'cohorts' ? 'Filter by program below.' : 'Filter by program or year below.' }}</p>
+                    <p class="tala-work-footnote">{{ $classesView === 'cohorts' ? 'Filter by program below.' : 'Filter by program or year below.' }}</p>
                 @endif
 
                 @php
@@ -407,6 +409,7 @@
                                         icon-position="after"
                                         :href="\App\Filament\Pages\TermClasses::getUrl(['termId' => $term->id, 'classesView' => 'classes'])"
                                         wire:click.prevent="chooseClassesView('classes')"
+                                        :spa-mode="false"
                                     >
                                         Open classes
                                     </x-filament::button>
@@ -429,6 +432,7 @@
                                         icon-position="after"
                                         :href="\App\Filament\Pages\TermClasses::getUrl(['termId' => $term->id, 'classesView' => 'classes'])"
                                         wire:click.prevent="chooseClassesView('classes')"
+                                        :spa-mode="false"
                                     >
                                         Next: Review classes
                                     </x-filament::button>

@@ -33,6 +33,7 @@ use App\Models\CurriculumVersion;
 use App\Models\CurriculumVersionBatch;
 use App\Models\OperationalEvent;
 use App\Models\Program;
+use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
@@ -606,6 +607,20 @@ class SwarmAuditGapsRegressionTest extends TestCase
             'published_by' => $registrar->id,
             'published_at' => now(),
         ]);
+        PublishedTimetableMeeting::query()->create([
+            'published_timetable_version_id' => $version->id,
+            'section_id' => $section->id,
+            'scheduling_demand_id' => $demand->id,
+            'meeting_sequence' => 1,
+            'faculty_user_id' => $registrar->id,
+            'room_id' => $room->id,
+            'day_of_week' => 1,
+            'starts_at' => '08:00:00',
+            'ends_at' => '11:00:00',
+            'modality' => TermOffering::ModalityFaceToFace,
+            'location_label' => $room->code,
+        ]);
+
         SectionMeeting::query()->create([
             'schedule_run_id' => $run->id,
             'published_timetable_version_id' => $version->id,

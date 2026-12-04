@@ -179,7 +179,7 @@ class TermForm
                                 ->suffixIcon(Heroicon::OutlinedCalendar)
                                 ->minDate(fn (Get $get): ?string => self::academicYearDateBound($get('academic_year_id'), 'start'))
                                 ->maxDate(fn (Get $get): ?string => self::academicYearDateBound($get('academic_year_id'), 'end'))
-                                ->helperText('Must be on or after the term start date.')
+                                ->helperText('Must be after the term start date.')
                                 ->disabled(fn (?Term $record): bool => $record?->hasActivatedCalendar() ?? false)
                                 ->validatedWhenNotDehydrated(false)
                                 ->required()
@@ -214,17 +214,16 @@ class TermForm
                 ->columnSpanFull(),
             Section::make('Faculty teaching-load default')
                 ->visible(fn (?Term $record): bool => $record !== null)
-                ->description('Recorded maximum teaching units for faculty in this Term (24 units by default per CHED CMO 40 s. 2008). An active faculty load exception takes precedence.')
+                ->description('Applied when a faculty member has no active load exception (CHED CMO 40 s. 2008).')
                 ->schema([
                     TextInput::make('default_max_units')
-                        ->label('Maximum teaching units per faculty member')
-                        ->hiddenLabel()
+                        ->label('Default maximum teaching units')
                         ->numeric()
                         ->default(24)
                         ->minValue(0)
                         ->suffix('units')
                         ->step(0.25)
-                        ->helperText('Defaults to 24 units. Used when a faculty member has no active load exception.'),
+                        ->helperText('Defaults to 24 units.'),
                 ])
                 ->columns(1)
                 ->columnSpanFull(),

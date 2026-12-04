@@ -265,8 +265,11 @@ final class FacultyTermWorkloadProjection
 
             $otherAvailableTeachers = 0;
             if ($fixedFacultyId !== $facultyUserId) {
+                $declarationsByFaculty = $ctx['declarations_by_faculty'];
                 foreach ($qualsByCourse[$courseId] ?? [] as $otherFacultyId) {
-                    if ($otherFacultyId !== $facultyUserId && ! isset($excludedIds[$otherFacultyId])) {
+                    if ($otherFacultyId !== $facultyUserId
+                        && ! isset($excludedIds[$otherFacultyId])
+                        && $declarationsByFaculty->has($otherFacultyId)) {
                         $otherAvailableTeachers++;
                     }
                 }

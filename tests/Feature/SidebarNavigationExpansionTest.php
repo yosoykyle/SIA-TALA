@@ -15,6 +15,7 @@ use App\Models\Enrollment;
 use App\Models\User;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Queries\Admissions\AdmissionQueueCounts;
+use Database\Seeders\DatabaseSeeder;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationBuilder;
 use Filament\Navigation\NavigationGroup;
@@ -30,6 +31,13 @@ use Tests\TestCase;
 class SidebarNavigationExpansionTest extends TestCase
 {
     use DatabaseTransactions;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(DatabaseSeeder::class);
+    }
 
     protected function tearDown(): void
     {

@@ -84,8 +84,8 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
         $this->assertNotNull($catalogItem);
         $this->assertSame([
             'Programs',
-            'Curricula',
             'Subject catalog',
+            'Curricula',
         ], collect($catalogItem->getChildItems())->map(fn ($child): string => $child->getLabel())->values()->all());
 
         $this->resolveCurrentCatalogPage(ListPrograms::class);
@@ -100,8 +100,8 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
 
         $this->assertSame([
             'Programs',
-            'Curricula',
             'Subject catalog',
+            'Curricula',
         ], $childLabels);
 
         foreach (['Academic Years', 'Terms', 'Programs', 'Subject catalog', 'Course Specifications', 'Curriculum Versions', 'Import Batches'] as $sourceRecordLabel) {
@@ -731,7 +731,6 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
             ->assertSet('subjectMode', 'readonly')
             ->assertActionVisible('viewSubjectDetails')
             ->assertActionHidden('removeSelectedSubject')
-            ->assertActionHidden('copySelectedSubject')
             ->assertActionHidden('addExternalCompetency')
             ->assertActionHidden('copyToDraft')
             ->assertActionHidden('activateCurriculum');
@@ -817,8 +816,8 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
         $this->assertTrue($overviewCatalogItem->isActive());
         $this->assertSame([
             'Programs',
-            'Curricula',
             'Subject catalog',
+            'Curricula',
         ], collect($overviewCatalogItem->getChildItems())->map(fn (NavigationItem $child): string => $child->getLabel())->values()->all());
 
         $registrarChecks = [
@@ -840,8 +839,8 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
             $children = collect($catalogItem->getChildItems());
             $this->assertSame([
                 'Programs',
-                'Curricula',
                 'Subject catalog',
+                'Curricula',
             ], $children->map(fn (NavigationItem $child): string => $child->getLabel())->values()->all());
 
             $byLabel = $children->keyBy(fn (NavigationItem $child): string => $child->getLabel());
@@ -900,8 +899,8 @@ class TAL96D5E1B2AAcademicReadinessTest extends TestCase
             $children = collect($oversight->getChildItems());
             $this->assertSame([
                 'Programs',
-                'Curricula',
                 'Subject catalog',
+                'Curricula',
             ], $children->map(fn (NavigationItem $child): string => $child->getLabel())->values()->all());
 
             foreach ($children as $child) {

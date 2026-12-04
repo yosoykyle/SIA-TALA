@@ -219,6 +219,69 @@
                 </section>
             </div>
 
+            <div class="oversight-columns">
+                <section class="oversight-panel tala-task-surface" aria-labelledby="oversight-intake-title">
+                    <header class="oversight-panel-heading">
+                        <h2 id="oversight-intake-title">Admission Cycle readiness</h2>
+                        <x-filament::badge :color="$admissionCycleReadiness['blocked_count'] > 0 ? 'warning' : ($admissionCycleReadiness['open_count'] > 0 ? 'success' : 'gray')">
+                            @if ($admissionCycleReadiness['blocked_count'] > 0)
+                                {{ $admissionCycleReadiness['blocked_count'] }} blocked
+                            @elseif ($admissionCycleReadiness['open_count'] > 0)
+                                {{ $admissionCycleReadiness['open_count'] }} open
+                            @elseif (count($admissionCycleReadiness['cycles']) > 0)
+                                {{ count($admissionCycleReadiness['cycles']) }} {{ str('cycle')->plural(count($admissionCycleReadiness['cycles'])) }}
+                            @else
+                                None for term
+                            @endif
+                        </x-filament::badge>
+                    </header>
+                    <div class="oversight-panel-body oversight-figure-body">
+                        @if ($admissionCycleReadiness['cycles'] !== [])
+                            <dl class="oversight-legend">
+                                @foreach ($admissionCycleReadiness['cycles'] as $cycle)
+                                    <div>
+                                        <dt>{{ $cycle['code'] }} · {{ $cycle['label'] }}</dt>
+                                        <dd>
+                                            {{ $cycle['status_label'] }}
+                                            @if ($cycle['programs_count'] > 0)
+                                                · {{ $cycle['programs_count'] }} {{ str('program')->plural($cycle['programs_count']) }}
+                                            @endif
+                                        </dd>
+                                    </div>
+                                @endforeach
+                            </dl>
+                        @elseif ($admissionCycleReadiness['upcoming_count'] > 0)
+                            <p class="oversight-muted">No admission cycles target this term. {{ $admissionCycleReadiness['upcoming_count'] }} upcoming {{ str('cycle')->plural($admissionCycleReadiness['upcoming_count']) }} configured for other open terms.</p>
+                        @else
+                            <p class="oversight-muted">No admission cycles are configured for this term.</p>
+                        @endif
+                    </div>
+                </section>
+
+                <section class="oversight-panel tala-task-surface" aria-labelledby="oversight-fee-plan-title">
+                    <header class="oversight-panel-heading">
+                        <h2 id="oversight-fee-plan-title">Accounting Fee Plan readiness</h2>
+                        @if (! $feePlanReadiness['applicable'])
+                            <x-filament::badge color="gray">Not required</x-filament::badge>
+                        @elseif ($feePlanReadiness['missing_count'] > 0)
+                            <x-filament::badge color="warning">{{ $feePlanReadiness['missing_count'] }} missing</x-filament::badge>
+                        @else
+                            <x-filament::badge color="success">Ready</x-filament::badge>
+                        @endif
+                    </header>
+                    <div class="oversight-panel-body oversight-figure-body">
+                        @if (! $feePlanReadiness['applicable'])
+                            <p class="oversight-muted">Special terms do not require a separate published program Fee Plan.</p>
+                        @elseif ($feePlanReadiness['missing_count'] > 0)
+                            <p class="oversight-figure"><strong>{{ $feePlanReadiness['missing_count'] }}</strong> {{ str('program')->plural($feePlanReadiness['missing_count']) }} missing a published Fee Plan</p>
+                            <p class="oversight-muted">{{ collect($feePlanReadiness['missing_programs'])->map(fn (array $p): string => $p['code'].' ('.$p['name'].')')->implode(', ') }}</p>
+                        @else
+                            <p class="oversight-muted">All offered programs for this term have a published Fee Plan.</p>
+                        @endif
+                    </div>
+                </section>
+            </div>
+
             <section class="oversight-panel tala-task-surface" aria-labelledby="oversight-records-title">
                 <header class="oversight-panel-heading">
                     <h2 id="oversight-records-title">Academic records</h2>

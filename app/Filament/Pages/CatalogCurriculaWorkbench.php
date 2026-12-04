@@ -7,6 +7,7 @@ use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Programs\ProgramResource;
 use App\Filament\Resources\Programs\Schemas\ProgramForm;
 use App\Filament\Resources\Programs\Tables\ProgramsTable;
+use App\Models\AdmissionCycle;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\Program;
@@ -85,6 +86,9 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
     /** @var Collection<int, Term>|null */
     private ?Collection $termsCache = null;
 
+    /** @var array<int, AdmissionCycle> */
+    private array $syntheticCycleCache = [];
+
     public function mount(): void
     {
         if ($this->programId !== null) {
@@ -112,7 +116,7 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
         $defaultTerm = $this->resolveDefaultReferenceTerm($terms);
         $this->selectedTermId = $defaultTerm?->id;
 
-        if ($defaultTerm instanceof Term && blank($this->tableFilters['term_id']['value'] ?? null)) {
+        if ($defaultTerm instanceof Term && ($this->selectedTermId !== null || blank($this->tableFilters['term_id']['value'] ?? null))) {
             $this->tableFilters['term_id']['value'] = (string) $defaultTerm->id;
         }
     }
@@ -132,6 +136,15 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
             $this->resetPage();
             $this->resetCardCaches();
         }
+    }
+
+    public function updatedSelectedTermId(): void
+    {
+        $this->tableFilters['term_id']['value'] = $this->selectedTermId !== null
+            ? (string) $this->selectedTermId
+            : null;
+        $this->resetPage();
+        $this->resetCardCaches();
     }
 
     public function resetWorkbenchFilters(): void
@@ -331,7 +344,9 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
         }
 
         $query = $this->oversightQueryParameters();
-        $availability = $program->admissionsAvailability();
+        $availability = $program->admissionsAvailability(
+            $referenceTerm instanceof Term ? $this->syntheticCycleForTerm($referenceTerm) : null,
+        );
         $enrolledCount = $this->enrolledCountsCache[$program->id]
             ?? $program->officialEnrolledStudentsCount($referenceTermId);
         $runningYears = $this->runningYearLevelsCache[$program->id] ?? [];
@@ -577,6 +592,20 @@ final class CatalogCurriculaWorkbench extends Page implements HasTable
         }
 
         return $this->resolveBaselineDefaultTerm($terms);
+    }
+
+    private function syntheticCycleForTerm(Term $term): AdmissionCycle
+    {
+        $termId = (int) $term->id;
+        if (isset($this->syntheticCycleCache[$termId])) {
+            return $this->syntheticCycleCache[$termId];
+        }
+
+        $term->loadMissing('academicYear');
+        $cycle = new AdmissionCycle(['term_id' => $termId]);
+        $cycle->setRelation('term', $term);
+
+        return $this->syntheticCycleCache[$termId] = $cycle;
     }
 
     private function resolveReferenceTerm(): ?Term

@@ -23,27 +23,24 @@
             $pendingGeneration = ! $showOfficial && $activeRun && in_array($activeRun->status, [\App\Models\ScheduleGenerationRun::StatusQueued, \App\Models\ScheduleGenerationRun::StatusDispatching], true);
             $isOfficialPublished = $showOfficial && $selectedVersion && $selectedVersion->state === \App\Models\PublishedTimetableVersion::StatePublished;
             $isOfficialSuperseded = $showOfficial && $selectedVersion && $selectedVersion->state !== \App\Models\PublishedTimetableVersion::StatePublished;
-            $timetableStateLabel = $showOfficial && $selectedVersion
-                ? ($isOfficialPublished
-                    ? ($isTermClosed
-                        ? 'Official timetable · Archived'
-                        : ($versions->count() > 1 ? 'Official timetable · Revision '.$selectedVersion->version : 'Official timetable'))
-                    : 'Historical official · Revision '.$selectedVersion->version)
-                : ($activeRun ? match ($activeRun->candidate_state) {
-                    'Accepted' => 'Draft accepted',
-                    'Rejected' => 'Past attempt · Discarded',
-                    'Stale', 'Superseded' => 'Past attempt · Needs current sources',
-                    default => match ($activeRun->status) {
-                        \App\Models\ScheduleGenerationRun::StatusQueued, \App\Models\ScheduleGenerationRun::StatusDispatching => 'Timetable generation in progress',
-                        \App\Models\ScheduleGenerationRun::StatusFailed => (strtolower((string) data_get($activeRun->diagnostics, 'solver_dispatch.status', '')) === 'cancelled' || strtoupper((string) data_get($activeRun->diagnostics, 'solver_dispatch.failure.code', '')) === 'CANCELLED_BY_REGISTRAR') ? 'Past attempt · Cancelled' : 'Past attempt · Failed',
-                        \App\Models\ScheduleGenerationRun::StatusBlocked => 'Past attempt · Blocked',
-                        \App\Models\ScheduleGenerationRun::StatusUnderReview => 'Draft timetable · Under review',
-                        default => \App\Models\ScheduleGenerationRun::statusOptions()[$activeRun->status] ?? $activeRun->status,
-                    },
-                } : null);
             $isEditableDraft = (bool) ($interactiveContext['editable'] ?? false);
             $isStaleLatestDraft = ! $showOfficial && ! $pendingGeneration && (bool) ($isLatestStaleDraft ?? ($interactiveContext['isStaleDraft'] ?? false));
             $isPastAttempt = ! $showOfficial && $activeRun && ! $pendingGeneration && ! $isEditableDraft && ! $isStaleLatestDraft;
+            $publishedVersionNumber = $selectedVersion?->version ?: ($activeRun?->publication_version ?: 1);
+            $workspaceStatusLabel = $showOfficial && $selectedVersion
+                ? ($isOfficialPublished
+                    ? ($isTermClosed
+                        ? "Official Rev {$publishedVersionNumber} · Archived · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount)
+                        : "Official Rev {$publishedVersionNumber} · Active · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount))
+                    : "Official Rev {$publishedVersionNumber} · Historical · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount))
+                : ($pendingGeneration
+                    ? 'Generating · Attempt #'.$activeRun->id
+                    : (! $showOfficial && $activeRun && $isEditableDraft
+                        ? 'Draft #'.$activeRun->id.' · Ready to publish'
+                        : ($isStaleLatestDraft
+                            ? 'Sources changed · Regeneration needed'
+                            : ($isPastAttempt ? 'Past attempt · Read-only' : null))));
+            $timetableStateLabel = $workspaceStatusLabel ?? ($showOfficial ? 'Official timetable' : 'Draft timetable');
             $isPostEnrollmentLocked = (bool) ($hasOfficialEnrollmentsBlockingRegen ?? false);
             $hasActiveDraft = ! empty($activeDraftOptions);
             $activeDraftOption = $hasActiveDraft ? $activeDraftOptions[0] : null;
@@ -57,13 +54,13 @@
                 && $isPastAttempt && $scopeMeetingCount > 0;
         @endphp
         <div class="tala-timetable-studio">
-            @if ($hasTimetableRecord)
-                <div class="tala-timetable-toolbar flex items-center justify-between gap-3" aria-label="Timetable actions and record controls">
-                    <div class="tala-timetable-toolbar__status flex items-center gap-2">
+            <div @class(['tala-timetable-toolbar flex items-center justify-between gap-3', 'is-quiet' => $pendingGeneration || ! $hasTimetableRecord]) aria-label="Timetable workspace controls">
+                <div class="tala-timetable-toolbar__status flex items-center gap-2">
+                    @if ($hasTimetableRecord)
                         <div class="tala-guide-filter tala-studio-source">
-                            <label for="timetable-source" class="tala-studio-source__label">Viewing:</label>
+                            <label for="timetable-source" class="tala-studio-source__label">Record:</label>
                             <x-filament::input.wrapper>
-                                <x-filament::input.select id="timetable-source" wire:change="chooseTimetable($event.target.value)">
+                                <x-filament::input.select id="timetable-source" wire:change="chooseTimetable($event.target.value)" :disabled="$pendingGeneration">
                                     @if ($versions->isNotEmpty())
                                         <optgroup label="Official schedule">
                                             @foreach ($versions as $version)
@@ -89,40 +86,32 @@
                             </x-filament::input.wrapper>
                         </div>
 
-                        @if ($isOfficialPublished && ! $isTermClosed)
+                        @if ($workspaceStatusLabel)
                             <span
-                                class="tala-timetable-status-pill is-official"
-                                title="Official live schedule: use Revise official schedule for approved changes"
+                                @class([
+                                    'tala-timetable-status-pill',
+                                    'is-official' => $isOfficialPublished && ! $isTermClosed,
+                                    'is-archived' => ($isOfficialPublished && $isTermClosed) || $isOfficialSuperseded || $isPastAttempt,
+                                    'is-draft' => $pendingGeneration || (! $showOfficial && $activeRun && $isEditableDraft),
+                                    'is-check is-warn' => $isStaleLatestDraft,
+                                ])
                             >
-                                <x-filament::icon icon="heroicon-m-lock-closed" />
-                                <span>Official · Live · {{ $scopeMeetingCount }} {{ \Illuminate\Support\Str::plural('meeting', $scopeMeetingCount) }}</span>
+                                @if ($isOfficialPublished && ! $isTermClosed)
+                                    <x-filament::icon icon="heroicon-m-lock-closed" aria-hidden="true" />
+                                @elseif (($isOfficialPublished && $isTermClosed) || $isOfficialSuperseded)
+                                    <x-filament::icon icon="heroicon-m-archive-box" aria-hidden="true" />
+                                @elseif ($isStaleLatestDraft)
+                                    <x-filament::icon icon="heroicon-m-exclamation-triangle" aria-hidden="true" />
+                                @elseif (! $showOfficial && $activeRun && $isEditableDraft)
+                                    <x-filament::icon icon="heroicon-m-pencil-square" aria-hidden="true" />
+                                @else
+                                    <x-filament::icon icon="heroicon-m-clock" aria-hidden="true" />
+                                @endif
+                                <span>{{ $workspaceStatusLabel }}</span>
                             </span>
-                        @elseif ($isOfficialPublished && $isTermClosed)
-                            <span
-                                class="tala-timetable-status-pill is-archived"
-                                title="Term is closed: read-only historical official schedule"
-                            >
-                                <x-filament::icon icon="heroicon-m-archive-box" />
-                                <span>Official · Archived · {{ $scopeMeetingCount }} {{ \Illuminate\Support\Str::plural('meeting', $scopeMeetingCount) }}</span>
-                            </span>
-                        @elseif ($isOfficialSuperseded)
-                            <span
-                                class="tala-timetable-status-pill is-archived"
-                                title="Superseded historical version: read-only"
-                            >
-                                <x-filament::icon icon="heroicon-m-clock" />
-                                <span>Historical · Rev {{ $selectedVersion->version }} · {{ $scopeMeetingCount }} {{ \Illuminate\Support\Str::plural('meeting', $scopeMeetingCount) }}</span>
-                            </span>
-                        @elseif ($pendingGeneration)
-                            <span class="tala-timetable-status-pill is-draft">
-                                <x-filament::icon icon="heroicon-m-clock" />
-                                <span>Generating · Attempt #{{ $activeRun->id }}</span>
-                            </span>
-                        @elseif (! $showOfficial && $activeRun && $isEditableDraft)
-                            <span class="tala-timetable-status-pill is-draft">
-                                <x-filament::icon icon="heroicon-m-pencil-square" />
-                                <span>Draft · Editable</span>
-                            </span>
+                        @endif
+
+                        @if (! $showOfficial && $activeRun && $isEditableDraft && ! $pendingGeneration)
                             @php
                                 $draftValidated = ($reviewEvidence['validated'] ?? false) === true;
                                 $draftConflictCount = (int) ($activeRun->publicationSummary()['conflicts'] ?? 0);
@@ -133,25 +122,19 @@
                                 title="Click to inspect verification checks"
                                 x-on:click="$dispatch('open-modal', { id: 'timetable-review-details' })"
                             >
-                                <x-filament::icon :icon="$draftValidated ? 'heroicon-m-check-circle' : 'heroicon-m-exclamation-triangle'" />
+                                <x-filament::icon :icon="$draftValidated ? 'heroicon-m-check-circle' : 'heroicon-m-exclamation-triangle'" aria-hidden="true" />
                                 <span>{{ $draftValidated ? 'Verified · 0 conflicts' : ($draftConflictCount > 0 ? $draftConflictCount.' '.\Illuminate\Support\Str::plural('conflict', $draftConflictCount) : 'Needs check') }}</span>
                             </button>
-                        @elseif ($isStaleLatestDraft)
-                            <span
-                                class="tala-timetable-status-pill is-check is-warn"
-                                title="Term calendar, classes, rooms, or faculty availability changed after this draft was generated. Regenerate to build a fresh draft."
-                            >
-                                <x-filament::icon icon="heroicon-m-exclamation-triangle" />
-                                <span>Sources changed · Regeneration needed</span>
-                            </span>
-                        @elseif ($isPastAttempt)
-                            <span class="tala-timetable-status-pill is-archived">
-                                <x-filament::icon icon="heroicon-m-clock" />
-                                <span>Past attempt · Read-only</span>
-                            </span>
                         @endif
-                    </div>
+                    @else
+                        <span class="tala-timetable-status-pill is-archived">
+                            <x-filament::icon icon="heroicon-o-table-cells" aria-hidden="true" />
+                            <span>No timetable yet</span>
+                        </span>
+                    @endif
+                </div>
 
+                @if ($hasTimetableRecord)
                     <div class="tala-studio-viewing">
                         @if ($canPublishDraft)
                             {{ $this->publishOfficialTimetableAction->size('sm') }}
@@ -188,7 +171,7 @@
                             </x-filament::button>
                         @endif
 
-                        <x-filament::dropdown placement="bottom-end" width="xs">
+                        <x-filament::dropdown placement="bottom-end" width="xs" teleport>
                             <x-slot name="trigger">
                                 <x-filament::button color="gray" size="sm" icon="heroicon-o-ellipsis-vertical" aria-label="More timetable actions" title="More timetable actions" />
                             </x-slot>
@@ -250,7 +233,10 @@
                             </x-filament::dropdown.list>
                         </x-filament::dropdown>
                     </div>
-                </div>
+                @endif
+            </div>
+
+            @if ($hasTimetableRecord && ! $pendingGeneration)
 
                 @if ($isEditableDraft && $isPostEnrollmentLocked)
                     <section class="tala-studio-context-strip is-warning" aria-label="Whole-term publication locked">
@@ -534,70 +520,11 @@
                 @endif
             @endif
 
+            @php
+                $hasDraftConflictBanner = ($hasVisibleStatusStrip ?? false);
+            @endphp
             <section class="tala-studio-board" aria-label="Scheduled meetings">
-                @if ($pendingGeneration)
-                    <div class="tala-studio-canvas is-generating" wire:key="timetable-board-generating-{{ $activeRun->id }}">
-                        <x-tala-operation-status :run="$activeRun" in-canvas wire:poll.5s.visible>
-                            @if ($this->cancelActiveRunAction->isVisible())
-                                <x-slot name="actions">
-                                    {{ $this->cancelActiveRunAction }}
-                                </x-slot>
-                            @endif
-                        </x-tala-operation-status>
-                    </div>
-                @elseif ($timetablePresentation && $scopeMeetingCount)
-                    @php
-                        $showDockRegenerate = ($isEditableDraft || $isStaleLatestDraft) && ! $readOnly && ! $isTermClosed && ! $isPostEnrollmentLocked
-                            && $this->regenerateTimetableAction->isVisible();
-                        $showDraftDockActions = ! $readOnly && ! $isTermClosed && $activeRun && ! $showOfficial
-                            && ($this->canUndoLastChange() || $this->canResetToSolverDraft() || $showDockRegenerate);
-                        $hasDraftDock = $showDraftDockActions;
-                    @endphp
-                    <div
-                        @class(['tala-studio-canvas', 'is-week' => $timetableFormat === 'week', 'has-draft-dock' => $hasDraftDock])
-                        wire:key="timetable-board-grid-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft-'.($activeRun?->id ?? '0') }}"
-                    >
-                        @if (! count($timetablePresentation['meetings']))
-                            <p class="tala-studio-empty-filter">No meetings match this view. <x-filament::button color="gray" size="sm" wire:click="clearViewFilters">Clear filters</x-filament::button></p>
-                        @elseif (in_array($timetableView, ['whole', 'section', 'faculty', 'room']) && ($timetableView === 'whole' || $viewFilter))
-                            <x-tala-timetable
-                                :presentation="$timetablePresentation"
-                                :interactive="true"
-                                :editable="$isEditableDraft"
-                                :is-official="$showOfficial"
-                                :schedule-context="$interactiveContext ?? []"
-                                :initial-view="$timetableView"
-                                :initial-format="$timetableFormat"
-                                :initial-entity="$viewFilter ?? ''"
-                                :initial-program="$programFilter ?? ''"
-                                :initial-year="$yearFilter ?? ''"
-                                :initial-search="$tableSearch ?? ''"
-                                :overview-id="$stableOverviewId"
-                                focused
-                                controlled
-                                embedded
-                                :show-window="false"
-                                wire:key="guide-week-{{ $term?->id }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft-'.$activeRun?->id }}"
-                            >
-                                @if ($showDraftDockActions)
-                                    <x-slot name="draftDock">
-                                        @if ($this->canUndoLastChange())
-                                            {{ $this->undoLastChangeAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
-                                        @endif
-                                        @if ($this->canResetToSolverDraft())
-                                            {{ $this->resetToSolverDraftAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--warning']) }}
-                                        @endif
-                                        @if ($showDockRegenerate)
-                                            {{ $this->regenerateTimetableAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
-                                        @endif
-                                    </x-slot>
-                                @endif
-                            </x-tala-timetable>
-                        @else
-                            <p class="tala-studio-empty-filter">{{ match ($timetableView) {'section' => 'Choose a student section to see its weekly meetings.', 'faculty' => 'Choose a teacher to see their weekly meetings.', default => 'Choose a room to see its weekly meetings.'} }}</p>
-                        @endif
-                    </div>
-                @else
+                <div class="tala-studio-stage">
                     @php
                         $readiness = $generationReadiness ?? $this->generationReadiness();
                         $readinessBlockers = $readiness['blockers'] ?? [];
@@ -611,21 +538,17 @@
                         $isRejectedFeasibleOutcome = $activeRun instanceof \App\Models\ScheduleGenerationRun
                             && $activeRun->candidate_state === 'Rejected'
                             && in_array($reviewEvidence['outcome'] ?? '', ['Optimal', 'Feasible', 'Local adjustment'], true);
-                        $isDraftEmptyHero = (bool) ($activeRun && ! $showOfficial);
-                        $isErrorEmptyHero = $isDraftEmptyHero && ! $isCancelledRun && (
+                        $showGridLayer = ! $pendingGeneration && $timetablePresentation && $scopeMeetingCount > 0;
+                        $isDraftEmptyHero = (bool) ($activeRun && ! $showOfficial && ! $showGridLayer);
+                        $isInPlaceSolverError = ! $pendingGeneration && $isDraftEmptyHero && ! $isCancelledRun && (
                             $isErrorSeverity
                             || $hasSolverIssue
                             || $activeRun->status === \App\Models\ScheduleGenerationRun::StatusFailed
                             || ($activeRun->status === \App\Models\ScheduleGenerationRun::StatusBlocked && ! $isRejectedFeasibleOutcome)
                         );
-                        $emptyHeroTone = $isErrorEmptyHero ? ($isErrorSeverity ? 'danger' : 'warning') : ($isDraftEmptyHero ? 'neutral' : 'default');
-                        $emptyStageMood = match ($emptyHeroTone) {
-                            'danger' => 'error',
-                            'warning' => 'stalled',
-                            default => 'calm',
-                        };
-                        $solverJsPath = public_path('js/tala-solver-stage.js');
-                        $solverJsUrl = asset('js/tala-solver-stage.js').'?v='.(is_file($solverJsPath) ? filemtime($solverJsPath) : '1');
+                        $showSolverStatusLayer = $pendingGeneration
+                            || (! empty($justCompletedSolverRun) && $showGridLayer && $activeRun)
+                            || $isInPlaceSolverError;
                         $emptyDescription = $isDraftEmptyHero
                             ? ($plainFailure['explanation'] ?? $reviewEvidence['meaning'] ?? 'Inspect the recorded findings and adjust the inputs before trying again.')
                             : ($readiness['ready']
@@ -633,198 +556,308 @@
                                 : (count($readinessBlockers) > 1
                                     ? 'Resolve '.count($readinessBlockers).' remaining prerequisites below before generating a whole-term timetable.'
                                     : ($readiness['reason'] ?? 'Complete the remaining prerequisite before generating a timetable.')));
-                        $emptyHeroHeading = $isDraftEmptyHero
-                            ? ($isCancelledRun
-                                ? 'Generation was cancelled'
-                                : (in_array($activeRun->status, [\App\Models\ScheduleGenerationRun::StatusQueued, \App\Models\ScheduleGenerationRun::StatusDispatching], true) ? 'Preparing your timetable' : 'No timetable was created'))
-                            : 'No timetable yet';
+                        $stageFailureMessage = $isInPlaceSolverError
+                            ? trim($emptyDescription.' '.(($plainFailure !== null && ($plainFailure['nextStep'] ?? '') !== '' && ! str_contains($emptyDescription, (string) $plainFailure['nextStep'])) ? $plainFailure['nextStep'] : ''))
+                            : null;
+                        $showDockRegenerate = ($isEditableDraft || $isStaleLatestDraft) && ! $readOnly && ! $isTermClosed && ! $isPostEnrollmentLocked
+                            && $this->regenerateTimetableAction->isVisible();
+                        $showDraftDockActions = ! $readOnly && ! $isTermClosed && $activeRun && ! $showOfficial
+                            && ($this->canUndoLastChange() || $this->canResetToSolverDraft() || $showDockRegenerate);
+                        $hasDraftDock = $showDraftDockActions;
                     @endphp
-                    <div
-                        @class([
-                            'tala-guide-empty-work',
-                            'tala-timetable-empty-stage',
-                            'is-error-stage' => $emptyHeroTone === 'danger',
-                            'is-warning-stage' => $emptyHeroTone === 'warning',
-                        ])
-                        wire:key="timetable-board-empty-{{ $activeRun?->id ?? 'none' }}"
-                        data-tala-ambient-stage
-                        data-stage-mood="{{ $emptyStageMood }}"
-                        data-script-url="{{ $solverJsUrl }}"
-                        x-data="{
-                            init() {
-                                if (window.talaAmbientStageMount) {
-                                    window.talaAmbientStageMount(this.$el);
-                                    return;
+
+                    @if ($showGridLayer)
+                        <div
+                            @class(['tala-studio-stage__layer', 'is-grid', 'tala-studio-canvas', 'is-week' => $timetableFormat === 'week', 'has-draft-dock' => $hasDraftDock])
+                            wire:key="timetable-board-grid-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft' }}"
+                        >
+                            @if (! count($timetablePresentation['meetings']))
+                                <p class="tala-studio-empty-filter">No meetings match this view. <x-filament::button color="gray" size="sm" wire:click="clearViewFilters">Clear filters</x-filament::button></p>
+                            @elseif (in_array($timetableView, ['whole', 'section', 'faculty', 'room']) && ($timetableView === 'whole' || $viewFilter))
+                                <x-tala-timetable
+                                    :presentation="$timetablePresentation"
+                                    :interactive="true"
+                                    :editable="$isEditableDraft"
+                                    :is-official="$showOfficial"
+                                    :schedule-context="$interactiveContext ?? []"
+                                    :initial-view="$timetableView"
+                                    :initial-format="$timetableFormat"
+                                    :initial-entity="$viewFilter ?? ''"
+                                    :initial-program="$programFilter ?? ''"
+                                    :initial-year="$yearFilter ?? ''"
+                                    :initial-search="$tableSearch ?? ''"
+                                    :overview-id="$stableOverviewId"
+                                    focused
+                                    controlled
+                                    embedded
+                                    :show-window="false"
+                                    wire:key="guide-week-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft' }}"
+                                >
+                                    @if ($showDraftDockActions)
+                                        <x-slot name="draftDock">
+                                            @if ($this->canUndoLastChange())
+                                                {{ $this->undoLastChangeAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
+                                            @endif
+                                            @if ($this->canResetToSolverDraft())
+                                                {{ $this->resetToSolverDraftAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--warning']) }}
+                                            @endif
+                                            @if ($showDockRegenerate)
+                                                {{ $this->regenerateTimetableAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
+                                            @endif
+                                        </x-slot>
+                                    @endif
+                                </x-tala-timetable>
+                            @else
+                                <p class="tala-studio-empty-filter">{{ match ($timetableView) {'section' => 'Choose a student section to see its weekly meetings.', 'faculty' => 'Choose a teacher to see their weekly meetings.', default => 'Choose a room to see its weekly meetings.'} }}</p>
+                            @endif
+                        </div>
+                    @endif
+
+                    @if ($showSolverStatusLayer)
+                        @php
+                            $canRetryHero = ! $readOnly && ! $isTermClosed && $this->canRetryActiveRun();
+                            $solverErrorHeadline = $isErrorSeverity ? ($failureAlertTitle ?? 'Generation failed') : 'Needs review';
+                        @endphp
+                        <div
+                            @class([
+                                'tala-studio-stage__layer',
+                                'is-status',
+                                'tala-studio-canvas',
+                                'is-generating',
+                                'is-settling' => ! empty($justCompletedSolverRun) && ! $pendingGeneration && ! $isInPlaceSolverError,
+                                'is-error-stage' => $isInPlaceSolverError,
+                            ])
+                            wire:key="timetable-solver-stage-{{ $activeRun->id }}"
+                            x-data="{}"
+                            x-on:tala:solver-settled="
+                                $el.classList.add('is-settled');
+                                $el.setAttribute('hidden', 'hidden');
+                                $el.setAttribute('aria-hidden', 'true');
+                                if ($wire && typeof $wire.acknowledgeSolverSettled === 'function' && ! ($wire.mountedActions && $wire.mountedActions.length)) {
+                                    $wire.acknowledgeSolverSettled({{ (int) $activeRun->id }});
                                 }
-                                if (!document.querySelector('script[data-tala-solver-stage-loader]')) {
-                                    const script = document.createElement('script');
-                                    script.src = this.$el.dataset.scriptUrl;
-                                    script.dataset.talaSolverStageLoader = 'true';
-                                    script.onload = () => window.talaAmbientStageMount && window.talaAmbientStageMount(this.$el);
-                                    document.head.appendChild(script);
-                                }
-                            }
-                        }"
-                    >
-                        <x-tala-ambient-backdrop variant="stage" wire:ignore />
-                        <div class="tala-timetable-empty-stage__content">
-                            @if ($isDraftEmptyHero)
-                                @php
-                                    $canRetryHero = ! $readOnly && ! $isTermClosed && $this->canRetryActiveRun();
-                                    $heroKickerLabel = match (true) {
-                                        $isCancelledRun => 'Attempt #'.$activeRun->id.' · Cancelled',
-                                        $isErrorSeverity => 'Attempt #'.$activeRun->id.' · '.($failureAlertTitle ?? 'Generation failed'),
-                                        $isErrorEmptyHero => 'Attempt #'.$activeRun->id.' · Needs review',
-                                        default => 'Attempt #'.$activeRun->id.' · '.$this->plainAttemptStatusLabel($activeRun),
-                                    };
-                                    $heroCombinedBody = trim($emptyDescription.' '.(($plainFailure !== null && ($plainFailure['nextStep'] ?? '') !== '' && ! str_contains($emptyDescription, (string) $plainFailure['nextStep'])) ? $plainFailure['nextStep'] : ''));
-                                @endphp
-                                <div @class(['tala-error-stage', 'is-danger' => $emptyHeroTone === 'danger', 'is-warning' => $emptyHeroTone === 'warning'])>
-                                    <div class="tala-error-stage__icon" aria-hidden="true">
-                                        <x-filament::icon :icon="$isErrorEmptyHero ? 'heroicon-o-exclamation-triangle' : 'heroicon-o-clock'" />
-                                    </div>
-                                    <p class="tala-error-stage__kicker">{{ $heroKickerLabel }}</p>
-                                    <h2 class="tala-error-stage__heading">{{ $emptyHeroHeading }}</h2>
-                                    <p class="tala-error-stage__body">{{ $heroCombinedBody }}</p>
-                                    <div class="tala-error-stage__actions">
+                            "
+                        >
+                            <x-tala-operation-status
+                                :run="$activeRun"
+                                in-canvas
+                                :poll="$pendingGeneration"
+                                :just-completed="! empty($justCompletedSolverRun) && ! $pendingGeneration && ! $isInPlaceSolverError"
+                                :meeting-count="$scopeMeetingCount"
+                                :failure-title="$isInPlaceSolverError ? $solverErrorHeadline : null"
+                                :failure-heading="$isInPlaceSolverError ? 'No timetable was created' : null"
+                                :failure-message="$stageFailureMessage"
+                                :error-ref="$isInPlaceSolverError && $failureTechnical !== '' ? $failureTechnical : null"
+                            >
+                                <x-slot name="actions">
+                                    @if ($pendingGeneration)
+                                        @if ($this->cancelActiveRunAction->isVisible())
+                                            {{ $this->cancelActiveRunAction }}
+                                        @endif
+                                    @elseif ($isInPlaceSolverError)
                                         @if ($canRetryHero)
                                             {{ $this->retrySolverRunAction }}
                                         @elseif ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready'])
                                             {{ $this->generateTimetableAction }}
                                         @endif
                                         <x-filament::button tag="a" color="gray" icon="heroicon-o-document-text" :href="$this->timetableReviewUrl($activeRun->id)">Open solver report</x-filament::button>
-                                    </div>
-                                    @if ($plainFailure !== null && ($failureTechnical ?? '') !== '')
-                                        <p class="tala-error-stage__ref">
-                                            <span class="tala-error-stage__ref-label">{{ $isCancelledRun ? 'Details' : 'Error reference' }}</span>
-                                            <code class="tala-error-stage__ref-code">{{ $failureTechnical }}</code>
-                                        </p>
                                     @endif
-                                </div>
-                            @else
-                                <x-servitech-empty-state
-                                    :illustrated="true"
-                                    :heading="$emptyHeroHeading"
-                                    :description="$emptyDescription"
-                                >
-                                    @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready']){{ $this->generateTimetableAction }}@endif
-                                </x-servitech-empty-state>
-                            @endif
+                                </x-slot>
 
-                            @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && ! $readiness['ready'] && $readinessBlockers !== [])
-                                @php
-                                    $groupedBlockers = collect($readinessBlockers)
-                                        ->groupBy(fn (array $blocker): string => ($blocker['code'] ?? $blocker['label']).'|'.($blocker['url'] ?? ''))
-                                        ->map(function ($group): array {
-                                            $first = $group->first();
-
-                                            return [
-                                                'label' => $first['label'],
-                                                'url' => $first['url'],
-                                                'reasons' => $group->pluck('reason')->unique()->values()->all(),
-                                            ];
-                                        })
-                                        ->values();
-                                @endphp
-                                <div class="tala-timetable-prerequisites" aria-label="Timetable prerequisites checklist">
-                                    <div class="tala-timetable-prerequisites__head">
-                                        <h2>{{ count($readinessBlockers) === 1 ? '1 prerequisite remaining' : count($readinessBlockers).' prerequisites remaining' }}</h2>
-                                        <p>Complete each step below before generating a whole-term timetable.</p>
-                                    </div>
-                                    <ul class="tala-guide-history" aria-label="Timetable prerequisites">
-                                        @foreach ($groupedBlockers as $blockerGroup)
-                                            @php
-                                                $blockerStepLabel = match ($blockerGroup['label']) {
-                                                    'Term Calendar', 'Term calendar' => 'Calendar',
-                                                    'Classes', 'Classes & sections', 'Sections & classes' => 'Sections & classes',
-                                                    'Resources', 'Faculty & rooms' => 'Faculty & rooms',
-                                                    'Timetable' => 'Timetable',
-                                                    default => $blockerGroup['label'],
-                                                };
-                                            @endphp
-                                            <li data-blocker-label="{{ $blockerGroup['label'] }}">
-                                                @if (count($blockerGroup['reasons']) === 1)
-                                                    <span>{{ $blockerGroup['reasons'][0] }}</span>
-                                                @else
-                                                    <div class="grid gap-1">
-                                                        <strong>{{ count($blockerGroup['reasons']) }} items in {{ $blockerStepLabel }}</strong>
-                                                        <ul class="list-disc ps-4 text-xs text-[var(--tala-muted)] grid gap-0.5">
-                                                            @foreach ($blockerGroup['reasons'] as $reasonLine)
-                                                                <li>{{ $reasonLine }}</li>
+                                @if ($isInPlaceSolverError && ($hasConflictGuideItems ?? false))
+                                    <x-slot name="afterCard">
+                                        <section class="tala-conflict-guide" aria-label="Conflict resolution guide">
+                                            <header class="tala-conflict-guide__head">
+                                                <h2>{{ count($resolvedConflictDiagnosis['items']) === 1 ? 'Conflict found and how to fix it' : 'Conflicts found and how to fix them' }}</h2>
+                                                @if (($resolvedConflictDiagnosis['summary'] ?? '') !== '')
+                                                    <p class="tala-conflict-guide__summary">{{ $resolvedConflictDiagnosis['summary'] }}</p>
+                                                @endif
+                                            </header>
+                                            @foreach ($resolvedConflictDiagnosis['items'] as $conflictItem)
+                                                <article @class([
+                                                    'tala-conflict-card',
+                                                    'is-danger' => ($conflictItem['severity'] ?? 'danger') === 'danger',
+                                                    'is-warning' => ($conflictItem['severity'] ?? '') === 'warning',
+                                                ])>
+                                                    <header class="tala-conflict-card__head">
+                                                        <h3>{{ $conflictItem['title'] }}</h3>
+                                                        <x-filament::badge :color="($conflictItem['severity'] ?? 'danger') === 'danger' ? 'danger' : 'warning'" size="sm">{{ $conflictItem['category'] }}</x-filament::badge>
+                                                    </header>
+                                                    @if (! empty($conflictItem['involved']))
+                                                        <ul class="tala-conflict-card__chips" aria-label="Involved people, classes, rooms, or times">
+                                                            @foreach ($conflictItem['involved'] as $entityChip)
+                                                                <li class="tala-conflict-card__chip">{{ $entityChip }}</li>
                                                             @endforeach
                                                         </ul>
-                                                    </div>
-                                                @endif
-                                                <x-filament::button
-                                                    tag="a"
-                                                    size="sm"
-                                                    :color="$loop->first ? 'primary' : 'gray'"
-                                                    :icon="match ($blockerGroup['label']) { 'Classes', 'Classes & sections', 'Sections & classes' => 'heroicon-o-rectangle-group', 'Resources', 'Faculty & rooms' => 'heroicon-o-users', 'Timetable' => 'heroicon-o-table-cells', default => 'heroicon-o-calendar' }"
-                                                    :href="$blockerGroup['url']"
-                                                >
-                                                    {{ $blockerStepLabel }}
-                                                </x-filament::button>
-                                            </li>
-                                        @endforeach
-                                    </ul>
-                                </div>
-                            @endif
+                                                    @endif
+                                                    <p class="tala-conflict-card__why"><strong>Why:</strong> {{ $conflictItem['why'] }}</p>
+                                                    @if (! empty($conflictItem['how_to_fix']))
+                                                        <ul class="tala-conflict-card__fixes" aria-label="What you can do">
+                                                            @foreach ($conflictItem['how_to_fix'] as $fixStep)
+                                                                <li>@if ($loop->first)<strong>What you can do:</strong> @endif{{ $fixStep }}</li>
+                                                            @endforeach
+                                                        </ul>
+                                                    @endif
+                                                    @if (! empty($conflictItem['action_url']) && ! empty($conflictItem['action_label']))
+                                                        <div class="tala-conflict-card__action">
+                                                            <x-filament::button
+                                                                tag="a"
+                                                                size="sm"
+                                                                :color="($conflictItem['severity'] ?? 'danger') === 'danger' ? 'primary' : 'gray'"
+                                                                icon="heroicon-m-arrow-right"
+                                                                icon-position="after"
+                                                                :href="$conflictItem['action_url']"
+                                                            >
+                                                                {{ $conflictItem['action_label'] }}
+                                                            </x-filament::button>
+                                                        </div>
+                                                    @endif
+                                                </article>
+                                            @endforeach
+                                        </section>
+                                    </x-slot>
+                                @endif
+                            </x-tala-operation-status>
+                        </div>
+                    @endif
 
-                            @if ($isDraftEmptyHero && ($hasConflictGuideItems ?? false))
-                                <section class="tala-conflict-guide" aria-label="Conflict resolution guide">
-                                    <header class="tala-conflict-guide__head">
-                                        <h2>{{ count($resolvedConflictDiagnosis['items']) === 1 ? 'Conflict found and how to fix it' : 'Conflicts found and how to fix them' }}</h2>
-                                        @if (($resolvedConflictDiagnosis['summary'] ?? '') !== '')
-                                            <p class="tala-conflict-guide__summary">{{ $resolvedConflictDiagnosis['summary'] }}</p>
+                    @if (! $showGridLayer && ! $showSolverStatusLayer)
+                        @php
+                            $emptyHeroTone = $isDraftEmptyHero ? 'neutral' : 'default';
+                            $emptyStageMood = 'calm';
+                            $solverJsPath = public_path('js/tala-solver-stage.js');
+                            $solverJsUrl = asset('js/tala-solver-stage.js').'?v='.(is_file($solverJsPath) ? filemtime($solverJsPath) : '1');
+                            $emptyHeroHeading = $isDraftEmptyHero
+                                ? ($isCancelledRun ? 'Generation was cancelled' : 'No timetable was created')
+                                : 'No timetable yet';
+                        @endphp
+                        <div
+                            class="tala-studio-stage__layer is-empty tala-guide-empty-work tala-timetable-empty-stage"
+                            wire:key="timetable-board-empty-{{ $activeRun?->id ?? 'none' }}"
+                            data-tala-ambient-stage
+                            data-stage-mood="{{ $emptyStageMood }}"
+                            data-script-url="{{ $solverJsUrl }}"
+                            x-data="{
+                                init() {
+                                    if (window.talaAmbientStageMount) {
+                                        window.talaAmbientStageMount(this.$el);
+                                        return;
+                                    }
+                                    if (!document.querySelector('script[data-tala-solver-stage-loader]')) {
+                                        const script = document.createElement('script');
+                                        script.src = this.$el.dataset.scriptUrl;
+                                        script.dataset.talaSolverStageLoader = 'true';
+                                        script.onload = () => window.talaAmbientStageMount && window.talaAmbientStageMount(this.$el);
+                                        document.head.appendChild(script);
+                                    }
+                                }
+                            }"
+                        >
+                            <x-tala-ambient-backdrop variant="stage" wire:ignore />
+                            <div class="tala-timetable-empty-stage__content">
+                                @if ($isDraftEmptyHero)
+                                    @php
+                                        $canRetryHero = ! $readOnly && ! $isTermClosed && $this->canRetryActiveRun();
+                                        $heroKickerLabel = $isCancelledRun
+                                            ? 'Attempt #'.$activeRun->id.' · Cancelled'
+                                            : 'Attempt #'.$activeRun->id.' · '.$this->plainAttemptStatusLabel($activeRun);
+                                        $heroCombinedBody = trim($emptyDescription.' '.(($plainFailure !== null && ($plainFailure['nextStep'] ?? '') !== '' && ! str_contains($emptyDescription, (string) $plainFailure['nextStep'])) ? $plainFailure['nextStep'] : ''));
+                                    @endphp
+                                    <div class="tala-error-stage">
+                                        <div class="tala-error-stage__icon" aria-hidden="true">
+                                            <x-filament::icon icon="heroicon-o-clock" />
+                                        </div>
+                                        <p class="tala-error-stage__kicker">{{ $heroKickerLabel }}</p>
+                                        <h2 class="tala-error-stage__heading">{{ $emptyHeroHeading }}</h2>
+                                        <p class="tala-error-stage__body">{{ $heroCombinedBody }}</p>
+                                        <div class="tala-error-stage__actions">
+                                            @if ($canRetryHero)
+                                                {{ $this->retrySolverRunAction }}
+                                            @elseif ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready'])
+                                                {{ $this->generateTimetableAction }}
+                                            @endif
+                                            <x-filament::button tag="a" color="gray" icon="heroicon-o-document-text" :href="$this->timetableReviewUrl($activeRun->id)">Open solver report</x-filament::button>
+                                        </div>
+                                        @if ($plainFailure !== null && ($failureTechnical ?? '') !== '')
+                                            <p class="tala-error-stage__ref">
+                                                <span class="tala-error-stage__ref-label">{{ $isCancelledRun ? 'Details' : 'Error reference' }}</span>
+                                                <code class="tala-error-stage__ref-code">{{ $failureTechnical }}</code>
+                                            </p>
                                         @endif
-                                    </header>
-                                    @foreach ($resolvedConflictDiagnosis['items'] as $conflictItem)
-                                        <article @class([
-                                            'tala-conflict-card',
-                                            'is-danger' => ($conflictItem['severity'] ?? 'danger') === 'danger',
-                                            'is-warning' => ($conflictItem['severity'] ?? '') === 'warning',
-                                        ])>
-                                            <header class="tala-conflict-card__head">
-                                                <h3>{{ $conflictItem['title'] }}</h3>
-                                                <x-filament::badge :color="($conflictItem['severity'] ?? 'danger') === 'danger' ? 'danger' : 'warning'" size="sm">{{ $conflictItem['category'] }}</x-filament::badge>
-                                            </header>
-                                            @if (! empty($conflictItem['involved']))
-                                                <ul class="tala-conflict-card__chips" aria-label="Involved people, classes, rooms, or times">
-                                                    @foreach ($conflictItem['involved'] as $entityChip)
-                                                        <li class="tala-conflict-card__chip">{{ $entityChip }}</li>
-                                                    @endforeach
-                                                </ul>
-                                            @endif
-                                            <p class="tala-conflict-card__why"><strong>Why:</strong> {{ $conflictItem['why'] }}</p>
-                                            @if (! empty($conflictItem['how_to_fix']))
-                                                <ul class="tala-conflict-card__fixes" aria-label="What you can do">
-                                                    @foreach ($conflictItem['how_to_fix'] as $fixStep)
-                                                        <li>@if ($loop->first)<strong>What you can do:</strong> @endif{{ $fixStep }}</li>
-                                                    @endforeach
-                                                </ul>
-                                            @endif
-                                            @if (! empty($conflictItem['action_url']) && ! empty($conflictItem['action_label']))
-                                                <div class="tala-conflict-card__action">
+                                    </div>
+                                @else
+                                    <x-servitech-empty-state
+                                        :illustrated="true"
+                                        :heading="$emptyHeroHeading"
+                                        :description="$emptyDescription"
+                                    >
+                                        @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready']){{ $this->generateTimetableAction }}@endif
+                                    </x-servitech-empty-state>
+                                @endif
+
+                                @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && ! $readiness['ready'] && $readinessBlockers !== [])
+                                    @php
+                                        $groupedBlockers = collect($readinessBlockers)
+                                            ->groupBy(fn (array $blocker): string => ($blocker['code'] ?? $blocker['label']).'|'.($blocker['url'] ?? ''))
+                                            ->map(function ($group): array {
+                                                $first = $group->first();
+
+                                                return [
+                                                    'label' => $first['label'],
+                                                    'url' => $first['url'],
+                                                    'reasons' => $group->pluck('reason')->unique()->values()->all(),
+                                                ];
+                                            })
+                                            ->values();
+                                    @endphp
+                                    <div class="tala-timetable-prerequisites" aria-label="Timetable prerequisites checklist">
+                                        <div class="tala-timetable-prerequisites__head">
+                                            <h2>{{ count($readinessBlockers) === 1 ? '1 prerequisite remaining' : count($readinessBlockers).' prerequisites remaining' }}</h2>
+                                            <p>Complete each step below before generating a whole-term timetable.</p>
+                                        </div>
+                                        <ul class="tala-guide-history" aria-label="Timetable prerequisites">
+                                            @foreach ($groupedBlockers as $blockerGroup)
+                                                @php
+                                                    $blockerStepLabel = match ($blockerGroup['label']) {
+                                                        'Term Calendar', 'Term calendar' => 'Calendar',
+                                                        'Classes', 'Classes & sections', 'Sections & classes' => 'Sections & classes',
+                                                        'Resources', 'Faculty & rooms' => 'Faculty & rooms',
+                                                        'Timetable' => 'Timetable',
+                                                        default => $blockerGroup['label'],
+                                                    };
+                                                @endphp
+                                                <li data-blocker-label="{{ $blockerGroup['label'] }}">
+                                                    @if (count($blockerGroup['reasons']) === 1)
+                                                        <span>{{ $blockerGroup['reasons'][0] }}</span>
+                                                    @else
+                                                        <div class="grid gap-1">
+                                                            <strong>{{ count($blockerGroup['reasons']) }} items in {{ $blockerStepLabel }}</strong>
+                                                            <ul class="list-disc ps-4 text-xs text-[var(--tala-muted)] grid gap-0.5">
+                                                                @foreach ($blockerGroup['reasons'] as $reasonLine)
+                                                                    <li>{{ $reasonLine }}</li>
+                                                                @endforeach
+                                                            </ul>
+                                                        </div>
+                                                    @endif
                                                     <x-filament::button
                                                         tag="a"
                                                         size="sm"
-                                                        :color="($conflictItem['severity'] ?? 'danger') === 'danger' ? 'primary' : 'gray'"
-                                                        icon="heroicon-m-arrow-right"
-                                                        icon-position="after"
-                                                        :href="$conflictItem['action_url']"
+                                                        :color="$loop->first ? 'primary' : 'gray'"
+                                                        :icon="match ($blockerGroup['label']) { 'Classes', 'Classes & sections', 'Sections & classes' => 'heroicon-o-rectangle-group', 'Resources', 'Faculty & rooms' => 'heroicon-o-users', 'Timetable' => 'heroicon-o-table-cells', default => 'heroicon-o-calendar' }"
+                                                        :href="$blockerGroup['url']"
                                                     >
-                                                        {{ $conflictItem['action_label'] }}
+                                                        {{ $blockerStepLabel }}
                                                     </x-filament::button>
-                                                </div>
-                                            @endif
-                                        </article>
-                                    @endforeach
-                                </section>
-                            @endif
+                                                </li>
+                                            @endforeach
+                                        </ul>
+                                    </div>
+                                @endif
+                            </div>
                         </div>
-                    </div>
-                    <script src="{{ $solverJsUrl }}" data-navigate-once></script>
-                @endif
+                        <script src="{{ $solverJsUrl }}" data-navigate-once></script>
+                    @endif
+                </div>
             </section>
 
             @php
@@ -1039,9 +1072,8 @@
                                 <div class="tala-evidence-source-switch"><div><h3>Current official timetable</h3><p class="tala-work-footnote">The published timetable stays live until replaced.</p></div><x-filament::button color="gray" size="sm" wire:click="chooseTimetable('official:{{ $currentVersion->id }}')" x-on:click="$dispatch('close-modal', { id: 'timetable-review-details' })">View official</x-filament::button></div>
                             @endif
                         </section>
-                        @if ($activeRun && ! $showOfficial)
-                            @if ($canPublishDraft)<p class="tala-work-footnote">Ready to publish. Publication rechecks independent validation, source freshness and Registrar authority for the whole term.@if ($currentVersion) The current official timetable stays live until published.@endif</p>@endif
-                            @if (! $readOnly && ! $isTermClosed && $this->retainedCandidateNextStep())<p class="tala-work-footnote">{{ $this->retainedCandidateNextStep() }}</p>@endif
+                        @if ($activeRun && ! $showOfficial && ! $readOnly && ! $isTermClosed && $this->retainedCandidateNextStep())
+                            <p class="tala-work-footnote">{{ $this->retainedCandidateNextStep() }}</p>
                         @endif
                         @if ($activeRun && ! $showOfficial)
                             <section class="tala-evidence-surface" aria-label="Result measures">
@@ -1120,7 +1152,7 @@
                             roomOptions: {{ \Illuminate\Support\Js::from($interactiveContext['roomOptions'] ?? []) }},
                             programOptions: {{ \Illuminate\Support\Js::from($interactiveContext['programOptions'] ?? []) }},
                             yearOptions: {{ \Illuminate\Support\Js::from($interactiveContext['yearOptions'] ?? []) }},
-                            scope: {{ \Illuminate\Support\Js::from(in_array($timetableView, ['whole', 'section', 'faculty', 'room'], true) ? $timetableView : 'whole') }},
+                            scope: {{ \Illuminate\Support\Js::from(in_array($timetableView, ['whole', 'section', 'faculty', 'room'], true) ? $timetableView : 'section') }},
                             entity: {{ \Illuminate\Support\Js::from((string) ($viewFilter ?? '')) }},
                             program: {{ \Illuminate\Support\Js::from((string) ($programFilter ?? '')) }},
                             year: {{ \Illuminate\Support\Js::from((string) ($yearFilter ?? '')) }},
@@ -1129,44 +1161,55 @@
                             syncFromActiveView(state = null) {
                                 const src = state || window.__talaTimetableFilterState;
                                 if (!src || typeof src !== 'object') return;
-                                this.scope = ['whole', 'section', 'faculty', 'room'].includes(src.viewMode) ? src.viewMode : 'whole';
-                                this.program = String(src.programFilter || '');
-                                this.year = String(src.yearFilter || '');
+                                this.scope = ['whole', 'section', 'faculty', 'room'].includes(src.viewMode) ? src.viewMode : 'section';
+                                this.program = this.scope === 'section' ? String(src.programFilter || '') : '';
+                                this.year = this.scope === 'section' ? String(src.yearFilter || '') : '';
                                 this.entity = this.scope === 'whole' ? '' : String(src.entityFilter || '');
                                 this.onProgramOrYearChange();
                                 this.format = (src.format === 'list' || src.mode === 'list') ? 'list' : 'week';
                                 this.search = String(src.searchQuery || '');
                             },
                             onScopeChange() {
+                                const prevScope = this.scope;
                                 this.entity = '';
+                                this.program = '';
+                                this.year = '';
+                                if (this.scope === 'whole') {
+                                    this.format = 'list';
+                                } else {
+                                    this.format = 'week';
+                                }
+                                if (this.scope === 'section' && this.filteredSectionOptions.length > 0) {
+                                    this.entity = String(this.filteredSectionOptions[0].id);
+                                }
                             },
                             get canSelectSection() {
-                                return Boolean((this.program || '').trim() !== '' && (this.year || '').trim() !== '');
+                                return true;
                             },
                             get filteredSectionOptions() {
-                                if (!this.canSelectSection) return [];
                                 return (this.sectionOptions || []).filter(sec => {
-                                    const progOk = sec.program === this.program;
-                                    const yearOk = Array.isArray(sec.years) && sec.years.includes(this.year);
+                                    const progOk = !this.program || sec.program === this.program;
+                                    const yearOk = !this.year || (Array.isArray(sec.years) && sec.years.includes(this.year));
                                     return progOk && yearOk;
                                 });
                             },
                             onProgramOrYearChange() {
                                 if (this.scope !== 'section') return;
-                                if (!this.canSelectSection) {
+                                const opts = this.filteredSectionOptions;
+                                if (opts.length === 0) {
                                     this.entity = '';
                                     return;
                                 }
                                 if (this.entity !== '') {
-                                    const stillValid = this.filteredSectionOptions.some(sec => String(sec.id) === String(this.entity));
+                                    const stillValid = opts.some(sec => String(sec.id) === String(this.entity));
                                     if (!stillValid) {
-                                        this.entity = '';
+                                        this.entity = String(opts[0].id);
                                     }
                                 }
                             },
                             matchesMeeting(m) {
                                 if (!m) return false;
-                                if (this.scope === 'section' && this.entity !== '' && this.canSelectSection) {
+                                if (this.scope === 'section' && this.entity !== '') {
                                     const secMatch = (m.sections || []).some(s => String(s.id) === String(this.entity) || s.label === this.entity)
                                         || m.class === this.entity;
                                     if (!secMatch) return false;
@@ -1175,7 +1218,7 @@
                                 } else if (this.scope === 'room' && this.entity !== '') {
                                     if (m.room !== this.entity) return false;
                                 }
-                                if (this.program !== '' || this.year !== '') {
+                                if (this.scope === 'section' && (this.program !== '' || this.year !== '')) {
                                     const progYearMatch = (m.sections || []).some(s => {
                                         const pOk = !this.program || s.program === this.program;
                                         const yOk = !this.year || (s.years || []).includes(this.year);
@@ -1253,18 +1296,18 @@
                         x-on:tala-timetable-filter-sync.window="syncFromActiveView($event.detail)"
                     >
                         <div class="grid gap-1.5">
-                            <label for="print-opt-scope" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">What to print</label>
+                            <label for="print-opt-scope" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">View by</label>
                             <x-filament::input.wrapper>
                                 <x-filament::input.select id="print-opt-scope" x-model="scope" x-on:change="onScopeChange()">
-                                    <option value="whole">Whole term (all classes)</option>
                                     <option value="section">By student section</option>
                                     <option value="faculty">By teacher</option>
                                     <option value="room">By room</option>
+                                    <option value="whole">All classes (whole term)</option>
                                 </x-filament::input.select>
                             </x-filament::input.wrapper>
                         </div>
 
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" x-show="programOptions.length > 0 || yearOptions.length > 0">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" x-cloak x-show="scope === 'section' && (programOptions.length > 0 || yearOptions.length > 0)">
                             <div class="grid gap-1.5" x-show="programOptions.length > 0">
                                 <label for="print-opt-program" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Program</label>
                                 <x-filament::input.wrapper>
@@ -1292,17 +1335,14 @@
 
                         <div class="grid gap-1.5" x-cloak x-show="scope === 'section'">
                             <label for="print-opt-section" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Student section</label>
-                            <div x-show="canSelectSection">
-                                <x-filament::input.wrapper>
-                                    <x-filament::input.select id="print-opt-section" x-model="entity">
-                                        <option value="" x-text="filteredSectionOptions.length === 0 ? 'No sections match selection' : 'All matching sections'"></option>
-                                        <template x-for="sec in filteredSectionOptions" :key="sec.id">
-                                            <option :value="sec.id" x-text="sec.label"></option>
-                                        </template>
-                                    </x-filament::input.select>
-                                </x-filament::input.wrapper>
-                            </div>
-                            <p class="tala-rail-hint" x-show="!canSelectSection">Choose a program and year level to filter by section.</p>
+                            <x-filament::input.wrapper>
+                                <x-filament::input.select id="print-opt-section" x-model="entity">
+                                    <option value="" x-text="filteredSectionOptions.length === 0 ? 'No sections match selection' : 'All matching sections'"></option>
+                                    <template x-for="sec in filteredSectionOptions" :key="sec.id">
+                                        <option :value="sec.id" x-text="sec.label"></option>
+                                    </template>
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
                         </div>
 
                         <div class="grid gap-1.5" x-cloak x-show="scope === 'faculty'">

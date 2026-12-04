@@ -68,7 +68,6 @@
                         wire:key="year-card-{{ $tab['year'] }}"
                         x-on:click="pendingYear = {{ $tab['year'] }}; pendingReview = false"
                         wire:click="selectYear({{ $tab['year'] }})"
-                        @if ($isThisYearActive) aria-current="step" @endif
                         x-bind:aria-current="(!pendingReview && (pendingYear ?? ({{ $activeStep === 'year' ? $activeYear : 'null' }})) === {{ $tab['year'] }}) ? 'step' : false"
                         x-bind:class="{ 'is-active': !pendingReview && (pendingYear ?? ({{ $activeStep === 'year' ? $activeYear : 'null' }})) === {{ $tab['year'] }} }"
                         @class([
@@ -114,7 +113,6 @@
                     wire:key="step-card-review"
                     x-on:click="pendingReview = true; pendingYear = null"
                     wire:click="selectReviewStep"
-                    @if ($activeStep === 'review') aria-current="step" @endif
                     x-bind:aria-current="(pendingReview || (!pendingYear && '{{ $activeStep }}' === 'review')) ? 'step' : false"
                     x-bind:class="{ 'is-active': pendingReview || (!pendingYear && '{{ $activeStep }}' === 'review') }"
                     @class([
@@ -328,39 +326,38 @@
                                                     <li
                                                         wire:key="entry-{{ $row['id'] }}"
                                                         @if ($canEdit && ! $isSearching) wire:sort:item="{{ $row['id'] }}" @endif
-                                                        class="tala-semester-item"
+                                                        @class([
+                                                            'tala-semester-item',
+                                                            'is-selected' => ($selectedSubject && $selectedSubject->id === $row['id']) || ($isEditableDraft && $canEdit && $row['is_checked']),
+                                                            'is-incomplete' => $row['incomplete_message'] !== null,
+                                                            'is-moved' => ($row['just_moved_label'] ?? null) !== null || ($row['source_moved_label'] ?? null) !== null,
+                                                        ])
                                                     >
+                                                        @if ($isEditableDraft && $canEdit)
+                                                            <input
+                                                                type="checkbox"
+                                                                class="fi-checkbox-input fi-valid tala-semester-item__check shrink-0"
+                                                                wire:click="toggleEntrySelection({{ $row['id'] }})"
+                                                                @checked($row['is_checked'])
+                                                                aria-label="Select {{ $row['code'] }}"
+                                                            />
+                                                        @endif
+                                                        @if ($canEdit && ! $isSearching)
+                                                            <span
+                                                                class="tala-semester-row__grip"
+                                                                wire:sort:handle
+                                                                title="Drag to reorder subject"
+                                                                aria-hidden="true"
+                                                            >
+                                                                <x-filament::icon icon="heroicon-m-bars-2" aria-hidden="true" />
+                                                            </span>
+                                                        @endif
                                                         <button
                                                             type="button"
                                                             wire:click="selectCurriculumSubject({{ $row['id'] }})"
-                                                            @class([
-                                                                'tala-semester-row',
-                                                                'is-selected' => ($selectedSubject && $selectedSubject->id === $row['id']) || ($isEditableDraft && $canEdit && $row['is_checked']),
-                                                                'is-incomplete' => $row['incomplete_message'] !== null,
-                                                                'is-moved' => ($row['just_moved_label'] ?? null) !== null || ($row['source_moved_label'] ?? null) !== null,
-                                                            ])
+                                                            class="tala-semester-row"
                                                         >
                                                             <span class="tala-semester-row__lead">
-                                                                @if ($isEditableDraft && $canEdit)
-                                                                    <input
-                                                                        type="checkbox"
-                                                                        class="fi-checkbox-input fi-valid shrink-0"
-                                                                        wire:click.stop="toggleEntrySelection({{ $row['id'] }})"
-                                                                        @checked($row['is_checked'])
-                                                                        aria-label="Select {{ $row['code'] }}"
-                                                                    />
-                                                                @endif
-                                                                @if ($canEdit && ! $isSearching)
-                                                                    <span
-                                                                        class="tala-semester-row__grip"
-                                                                        wire:sort:handle
-                                                                        x-on:click.stop
-                                                                        title="Drag to reorder subject"
-                                                                        aria-hidden="true"
-                                                                    >
-                                                                        <x-filament::icon icon="heroicon-m-bars-2" aria-hidden="true" />
-                                                                    </span>
-                                                                @endif
                                                                 <span class="tala-semester-row__main">
                                                                     <span class="tala-semester-row__primary">
                                                                         <span class="tala-semester-row__code">{{ $row['code'] }}</span>
@@ -503,39 +500,38 @@
                                                 <li
                                                     wire:key="entry-summer-{{ $row['id'] }}"
                                                     @if ($canEdit && ! $isSearching) wire:sort:item="{{ $row['id'] }}" @endif
-                                                    class="tala-semester-item"
+                                                    @class([
+                                                        'tala-semester-item',
+                                                        'is-selected' => ($selectedSubject && $selectedSubject->id === $row['id']) || ($isEditableDraft && $canEdit && $row['is_checked']),
+                                                        'is-incomplete' => $row['incomplete_message'] !== null,
+                                                        'is-moved' => ($row['just_moved_label'] ?? null) !== null || ($row['source_moved_label'] ?? null) !== null,
+                                                    ])
                                                 >
+                                                    @if ($isEditableDraft && $canEdit)
+                                                        <input
+                                                            type="checkbox"
+                                                            class="fi-checkbox-input fi-valid tala-semester-item__check shrink-0"
+                                                            wire:click="toggleEntrySelection({{ $row['id'] }})"
+                                                            @checked($row['is_checked'])
+                                                            aria-label="Select {{ $row['code'] }}"
+                                                        />
+                                                    @endif
+                                                    @if ($canEdit && ! $isSearching)
+                                                        <span
+                                                            class="tala-semester-row__grip"
+                                                            wire:sort:handle
+                                                            title="Drag to reorder subject"
+                                                            aria-hidden="true"
+                                                        >
+                                                            <x-filament::icon icon="heroicon-m-bars-2" aria-hidden="true" />
+                                                        </span>
+                                                    @endif
                                                     <button
                                                         type="button"
                                                         wire:click="selectCurriculumSubject({{ $row['id'] }})"
-                                                        @class([
-                                                            'tala-semester-row',
-                                                            'is-selected' => ($selectedSubject && $selectedSubject->id === $row['id']) || ($isEditableDraft && $canEdit && $row['is_checked']),
-                                                            'is-incomplete' => $row['incomplete_message'] !== null,
-                                                            'is-moved' => ($row['just_moved_label'] ?? null) !== null || ($row['source_moved_label'] ?? null) !== null,
-                                                        ])
+                                                        class="tala-semester-row"
                                                     >
                                                         <span class="tala-semester-row__lead">
-                                                            @if ($isEditableDraft && $canEdit)
-                                                                <input
-                                                                    type="checkbox"
-                                                                    class="fi-checkbox-input fi-valid shrink-0"
-                                                                    wire:click.stop="toggleEntrySelection({{ $row['id'] }})"
-                                                                    @checked($row['is_checked'])
-                                                                    aria-label="Select {{ $row['code'] }}"
-                                                                />
-                                                            @endif
-                                                            @if ($canEdit && ! $isSearching)
-                                                                <span
-                                                                    class="tala-semester-row__grip"
-                                                                    wire:sort:handle
-                                                                    x-on:click.stop
-                                                                    title="Drag to reorder subject"
-                                                                    aria-hidden="true"
-                                                                >
-                                                                    <x-filament::icon icon="heroicon-m-bars-2" aria-hidden="true" />
-                                                                </span>
-                                                            @endif
                                                             <span class="tala-semester-row__main">
                                                                 <span class="tala-semester-row__primary">
                                                                     <span class="tala-semester-row__code">{{ $row['code'] }}</span>
@@ -742,9 +738,6 @@
                                     >
                                         Open subject
                                     </x-filament::button>
-                                @endif
-                                @if ($canEdit && $subjectMode === 'placement')
-                                    {{ $this->copySelectedSubjectAction }}
                                 @endif
                                 @if ($canEdit)
                                     {{ $this->replaceSelectedSubjectAction }}

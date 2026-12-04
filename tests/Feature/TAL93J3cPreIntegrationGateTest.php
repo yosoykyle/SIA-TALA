@@ -172,6 +172,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
 
         foreach ($manifest as &$entry) {
             $entry['allowed'] = array_values(array_diff($entry['allowed'], [
+                'AcademicYearResource',
                 'StaffEntry',
                 'TermClassProposal',
                 'TermPlanningWorkbench',

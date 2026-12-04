@@ -2,6 +2,7 @@
 
 namespace App\Actions\Admissions;
 
+use App\Models\AcademicYear;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionRequirementSet;
 use App\Models\CurriculumVersion;
@@ -25,11 +26,18 @@ class AdmissionCycleReadinessService
      */
     public function for(AdmissionCycle $cycle): array
     {
-        $cycle->loadMissing(['term', 'requirementSets.requirements', 'registrarOwner.roles.permissions']);
+        $cycle->loadMissing(['term.academicYear', 'requirementSets.requirements', 'registrarOwner.roles.permissions']);
         $blockers = [];
 
-        if (! $cycle->term instanceof Term
-            || $cycle->term->state !== Term::StateActive
+        $term = $cycle->term;
+        $academicYear = $term?->academicYear;
+        $hasValidTargetTerm = $term instanceof Term
+            && in_array($term->state, [Term::StateDraft, Term::StateActive], true)
+            && $academicYear instanceof AcademicYear
+            && (bool) $academicYear->is_operational
+            && ! in_array($academicYear->state, [AcademicYear::StateClosed, AcademicYear::StateArchived], true);
+
+        if (! $hasValidTargetTerm
             || $cycle->opens_at === null
             || $cycle->closes_at === null
             || $cycle->correction_closes_at === null
@@ -37,11 +45,11 @@ class AdmissionCycleReadinessService
             || $cycle->closes_at->greaterThan($cycle->correction_closes_at)) {
             $blockers[] = $this->blocker(
                 'target_term_and_dates',
-                'Admission Cycle and active academic term',
+                'Admission Cycle and target academic term',
                 'Registrar',
                 'The target term, opening, public closing, or correction boundary is invalid.',
                 'Correct the cycle term and dates.',
-                'Select an active term, ensure opening precedes public closing and public closing is not after the correction boundary, then rerun readiness.',
+                'Select a Draft or Active term in an open operational academic year, ensure opening precedes public closing and public closing is not after the correction boundary, then rerun readiness.',
             );
         }
 

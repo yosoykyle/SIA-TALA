@@ -3,6 +3,7 @@
 namespace App\Actions\Scheduling;
 
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
+use App\Filament\Resources\ScheduleGenerationRuns\Schemas\PublishedScheduleRevisionForm;
 use App\Models\CorVersion;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
@@ -61,9 +62,14 @@ final class RevisePublishedTimetable
 
             $preparedRevision = $this->impactGuard->assertReady($preparedRevision, $locked, $changesByMeetingId);
 
-            // Reassignment scope metadata stays on the Draft revision (and its content hash) only.
+            // Reassignment/expansion metadata stays on the Draft revision (and its content hash) only.
+            $rawChangesByMeetingId = $changesByMeetingId;
             $changesByMeetingId = array_map(
-                fn (array $change): array => array_diff_key($change, ['reassignment_scope' => true, 'add_co_faculty' => true]),
+                fn (array $change): array => array_diff_key($change, [
+                    'reassignment_scope' => true,
+                    'add_co_faculty' => true,
+                    'expand_availability' => true,
+                ]),
                 $changesByMeetingId,
             );
 
@@ -180,6 +186,41 @@ final class RevisePublishedTimetable
                 $this->assertNoPairwiseStudentConflict((int) $locked->term_id, $payloads->all());
             }
 
+            $temporarySubstituteSectionIds = [];
+            $permanentTakeoverSectionIds = [];
+            $snapshotChanges = is_array($preparedRevision->changes_snapshot) ? $preparedRevision->changes_snapshot : [];
+
+            foreach ($meetings as $meeting) {
+                $meetingId = (int) $meeting->id;
+                $rawChange = $rawChangesByMeetingId[$meetingId] ?? ($snapshotChanges[$meetingId] ?? null);
+                if (! is_array($rawChange) || ($rawChange['remove'] ?? false) === true) {
+                    continue;
+                }
+
+                if (! array_key_exists('faculty_user_id', $rawChange)
+                    || (int) $rawChange['faculty_user_id'] === (int) $meeting->faculty_user_id) {
+                    continue;
+                }
+
+                $scope = $rawChange['reassignment_scope']
+                    ?? ($snapshotChanges[$meetingId]['reassignment_scope'] ?? null);
+
+                if ($scope === PublishedScheduleRevisionForm::ScopePermanentTakeover) {
+                    $permanentTakeoverSectionIds[] = (int) $meeting->section_id;
+                } else {
+                    $temporarySubstituteSectionIds[] = (int) $meeting->section_id;
+                }
+            }
+
+            $priorTemporarySubstituteSectionIds = array_map(
+                'intval',
+                (array) data_get($locked->impact_summary, 'temporary_substitute_section_ids', []),
+            );
+            $effectiveTemporarySubstituteSectionIds = array_values(array_unique(array_diff(
+                [...$priorTemporarySubstituteSectionIds, ...$temporarySubstituteSectionIds],
+                $permanentTakeoverSectionIds,
+            )));
+
             $nextVersion = ((int) PublishedTimetableVersion::query()->where('term_id', $locked->term_id)->lockForUpdate()->max('version')) + 1;
             $contentHash = hash('sha256', json_encode([
                 'term_id' => (int) $locked->term_id,
@@ -214,6 +255,7 @@ final class RevisePublishedTimetable
                     'timetable_revision_id' => $preparedRevision->id,
                     'changed_meeting_ids' => array_map('intval', array_keys($changesByMeetingId)),
                     'changed_count' => count($changesByMeetingId),
+                    'temporary_substitute_section_ids' => $effectiveTemporarySubstituteSectionIds,
                 ],
                 'content_hash' => $contentHash,
                 'published_by' => $actor->id,
@@ -264,7 +306,7 @@ final class RevisePublishedTimetable
             $locked->forceFill(['state' => PublishedTimetableVersion::StateSuperseded])->save();
             $sourceRun->forceFill(['status' => ScheduleGenerationRun::StatusSuperseded])->save();
             $this->impactGuard->markPublished($preparedRevision, $successor, $actor);
-            $this->teachingAssignments->apply($successor, $actor);
+            $this->teachingAssignments->apply($successor, $actor, $effectiveTemporarySubstituteSectionIds);
             $this->retryWaitingRegularCases->afterCommit((int) $successor->term_id, $actor);
 
             $changedSectionIds = $meetings

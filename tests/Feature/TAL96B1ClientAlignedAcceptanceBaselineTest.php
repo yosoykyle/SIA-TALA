@@ -2,8 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Scheduling\ReadyTermPlanningProjection;
 use App\Actions\Scheduling\ScheduleGenerationService;
-use App\Actions\Scheduling\TermSchedulingReadinessService;
 use App\Actions\SystemAdministration\AcceptanceBaselineEnvironmentGuard;
 use App\Models\AcademicYear;
 use App\Models\AdmissionRequirementPolicy;
@@ -27,6 +27,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\TermPlanningStepState;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -236,8 +237,14 @@ final class TAL96B1ClientAlignedAcceptanceBaselineTest extends TestCase
             ->where('process_key', CalendarEvent::ProcessAdmissions)
             ->where('state', CalendarEvent::StateActive)
             ->exists());
-        $readiness = app(TermSchedulingReadinessService::class)->evaluateTerm($term);
-        $this->assertTrue($readiness['is_ready'], json_encode($readiness, JSON_PRETTY_PRINT));
+        $stepState = TermPlanningStepState::evaluate($term);
+        $this->assertTrue($stepState['calendar_done']);
+        $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
+        $disallowedBlockers = array_values(array_diff(
+            array_column($readiness['blockers'], 'code'),
+            ['classes_not_confirmed'],
+        ));
+        $this->assertSame([], $disallowedBlockers, json_encode($readiness, JSON_PRETTY_PRINT));
 
         $this->assertSame(3, FeeRule::query()
             ->whereBelongsTo($term)

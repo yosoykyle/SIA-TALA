@@ -335,6 +335,11 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         $other = $this->scheduleFixture();
         $tuesday = $fixture['meeting']->replicate();
         $tuesday->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
+        $tuesdayPublished = PublishedTimetableMeeting::query()
+            ->where('published_timetable_version_id', $fixture['timetable']->id)
+            ->firstOrFail()
+            ->replicate();
+        $tuesdayPublished->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
         $criteria = ['course_id' => $fixture['course']->id, 'class_id' => $fixture['section']->id, 'room_id' => $fixture['room']->id, 'day_of_week' => 2, 'modality' => TermOffering::ModalityFaceToFace, 'search' => $fixture['course']->code];
         $page = Livewire::actingAs($fixture['faculty'])->test(FacultySchedule::class, ['termId' => $fixture['term']->id])
             ->set('tableSearch', $criteria['search'])
@@ -418,6 +423,11 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         $fixture = $this->scheduleFixture();
         $tuesday = $fixture['meeting']->replicate();
         $tuesday->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
+        $tuesdayPublished = PublishedTimetableMeeting::query()
+            ->where('published_timetable_version_id', $fixture['timetable']->id)
+            ->firstOrFail()
+            ->replicate();
+        $tuesdayPublished->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
 
         Livewire::actingAs($fixture['faculty'])->test(FacultySchedule::class, ['termId' => $fixture['term']->id])
             ->filterTable('day_of_week', 2)
@@ -439,9 +449,19 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         CourseSpecification::factory()->for($fixture['course'])->create(['title' => 'Unassociated special title']);
         $second = $fixture['meeting']->replicate();
         $second->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
+        $secondPublished = PublishedTimetableMeeting::query()
+            ->where('published_timetable_version_id', $fixture['timetable']->id)
+            ->firstOrFail()
+            ->replicate();
+        $secondPublished->fill(['meeting_sequence' => 2, 'day_of_week' => 2])->save();
         $wrongActor = $fixture['meeting']->replicate();
         $wrongActor->fill(['meeting_sequence' => 3, 'faculty_user_id' => $other['faculty']->id])->save();
+        $wrongActorPublished = $secondPublished->replicate();
+        $wrongActorPublished->fill(['meeting_sequence' => 3, 'faculty_user_id' => $other['faculty']->id])->save();
         $other['meeting']->update(['faculty_user_id' => $fixture['faculty']->id]);
+        PublishedTimetableMeeting::query()
+            ->where('published_timetable_version_id', $other['timetable']->id)
+            ->update(['faculty_user_id' => $fixture['faculty']->id]);
         $other['meeting']->schedulingDemand->termOffering->curriculumEntry->courseSpecification->update(['title' => 'Applied Research 100%_Studio']);
 
         $page = Livewire::actingAs($fixture['faculty'])->test(FacultySchedule::class, ['termId' => $fixture['term']->id])->set('tableSearch', 'Applied Research');
@@ -466,7 +486,11 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         $other['meeting']->update(['faculty_user_id' => $fixture['faculty']->id]);
         $sameTermOtherFaculty = $fixture['meeting']->replicate();
         $sameTermOtherFaculty->fill(['faculty_user_id' => $other['faculty']->id, 'meeting_sequence' => 3])->save();
-        $pending = ScheduleGenerationRun::factory()->create(['term_id' => $fixture['term']->id, 'status' => ScheduleGenerationRun::StatusUnderReview]);
+        $pending = ScheduleGenerationRun::factory()->create([
+            'term_id' => $fixture['term']->id,
+            'status' => ScheduleGenerationRun::StatusUnderReview,
+            'candidate_state' => 'UnderReview',
+        ]);
         $record = app(RecordFacultyAvailabilityDeclaration::class);
         $record->execute($fixture['term'], $fixture['faculty'], $fixture['faculty'], FacultyAvailabilityDeclaration::DeclarationAvailable, []);
         $corrected = $record->execute($fixture['term'], $fixture['faculty'], $fixture['faculty'], FacultyAvailabilityDeclaration::DeclarationUnavailable, [], 'Cannot teach this Term');

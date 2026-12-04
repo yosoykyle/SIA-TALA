@@ -3,11 +3,11 @@
 namespace App\Actions\Calendar;
 
 use App\Models\AcademicYear;
+use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Support\DisplayDate;
-use Carbon\CarbonImmutable;
 
 final class TermCalendarPackageReadinessService
 {
@@ -103,10 +103,10 @@ final class TermCalendarPackageReadinessService
         }
 
         foreach ($package->teachingGridRows as $row) {
-            $starts = strtotime((string) $row->starts_at);
-            $ends = strtotime((string) $row->ends_at);
+            $starts = FacultyAvailabilityDeclaration::clockToMinutes((string) $row->starts_at);
+            $ends = FacultyAvailabilityDeclaration::clockToMinutes((string) $row->ends_at);
 
-            if ($row->day_of_week < 1 || $row->day_of_week > 7 || $starts === false || $ends === false || $ends <= $starts || ($starts % 1800) !== 0 || ($ends % 1800) !== 0) {
+            if ($row->day_of_week < 1 || $row->day_of_week > 7 || $starts === null || $ends === null || $ends <= $starts || ($starts % 30) !== 0 || ($ends % 30) !== 0) {
                 $blockers[] = $this->blocker('teaching_grid_invalid', 'Weekly teaching hours', 'Registrar', 'A teaching day has invalid hours or times that are not on 30-minute intervals.', 'Fix the start and end times for the affected day.', 'Update the draft calendar until weekly teaching hours are valid.');
                 break;
             }
@@ -120,10 +120,10 @@ final class TermCalendarPackageReadinessService
                     break 2;
                 }
 
-                $bStarts = strtotime((string) ($break['starts_at'] ?? ''));
-                $bEnds = strtotime((string) ($break['ends_at'] ?? ''));
+                $bStarts = FacultyAvailabilityDeclaration::clockToMinutes((string) ($break['starts_at'] ?? ''));
+                $bEnds = FacultyAvailabilityDeclaration::clockToMinutes((string) ($break['ends_at'] ?? ''));
 
-                if ($bStarts === false || $bEnds === false || $bEnds <= $bStarts || ($bStarts % 1800) !== 0 || ($bEnds % 1800) !== 0) {
+                if ($bStarts === null || $bEnds === null || $bEnds <= $bStarts || ($bStarts % 30) !== 0 || ($bEnds % 30) !== 0) {
                     $blockers[] = $this->blocker('teaching_grid_break_invalid', 'Scheduled breaks', 'Registrar', 'A scheduled break is incomplete, out of order, or not on 30-minute intervals.', 'Fix the affected break times.', 'Update the draft calendar until all breaks are valid.');
                     break 2;
                 }
@@ -146,10 +146,14 @@ final class TermCalendarPackageReadinessService
 
         $exceptionsList = [];
         foreach ($package->datedExceptions as $exception) {
-            $exStarts = CarbonImmutable::parse((string) $exception->starts_on);
-            $exEnds = CarbonImmutable::parse((string) $exception->ends_on);
+            $exStarts = DisplayDate::parseDate($exception->starts_on);
+            $exEnds = DisplayDate::parseDate($exception->ends_on);
 
-            if ($exEnds->lt($exStarts) || $exStarts->lt($administrativeStartsOn) || $exEnds->gt($administrativeEndsOn)) {
+            if ($exStarts === null
+                || $exEnds === null
+                || $exEnds->lt($exStarts)
+                || ($administrativeStartsOn !== null && $exStarts->lt($administrativeStartsOn))
+                || ($administrativeEndsOn !== null && $exEnds->gt($administrativeEndsOn))) {
                 $blockers[] = $this->blocker('dated_exception_invalid', 'Holidays & special dates', 'Registrar', 'A holiday or special date has an invalid date range or falls outside the term dates.', 'Fix the start and end dates for the affected entry.', 'Update the draft calendar until all holidays and special dates are valid.');
                 break;
             }

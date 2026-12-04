@@ -19,11 +19,24 @@
 ])
 @php
     $overviewId = $overviewId ?: str_replace('.', '-', uniqid('timetable-overview-', true));
-    $meetingId = $overviewId.'-meeting';
+    $inspectorId = $overviewId.'-inspector';
     $renderMeetings = $interactive
         ? ($presentation['allMeetings'] ?? $presentation['meetings'] ?? [])
         : ($presentation['meetings'] ?? []);
     $gridSlots = $presentation['gridSlots'] ?? [];
+
+    $courseComponentSets = [];
+    foreach ($renderMeetings as $rm) {
+        $ck = strtoupper(trim((string) ($rm['courseCode'] ?? $rm['courseTitle'] ?? '')));
+        $cb = strtoupper(trim((string) ($rm['componentBadge'] ?? (($rm['component'] ?? '') === 'Laboratory' ? 'LAB' : 'LEC'))));
+        if ($ck !== '' && $cb !== '') {
+            $courseComponentSets[$ck][$cb] = true;
+        }
+    }
+
+    $resolvedInitialView = in_array($initialView, ['whole', 'section', 'faculty', 'room'], true)
+        ? $initialView
+        : ($interactive ? 'section' : 'whole');
 
     $activeDayNumbers = collect($presentation['days'] ?? [])
         ->pluck('number')
@@ -76,18 +89,20 @@
         'tala-timetable-official' => $isOfficial,
     ]) }}
     x-data="{
-        storageKey: {{ \Illuminate\Support\Js::from('tala-tt-state:'.$overviewId) }},
-        selectedStorageKey: {{ \Illuminate\Support\Js::from('tala-tt-selected:'.$overviewId) }},
-        hasExplicitServerFilters: {{ \Illuminate\Support\Js::from($initialView !== 'whole' || ($initialEntity ?? '') !== '' || ($initialProgram ?? '') !== '' || ($initialYear ?? '') !== '' || ($initialSearch ?? '') !== '' || $initialFormat === 'list') }},
         mode: {{ \Illuminate\Support\Js::from($interactive && $initialFormat === 'list' ? 'list' : 'weekly') }},
         selected: null,
+        inspectorId: {{ \Illuminate\Support\Js::from($inspectorId) }},
+        inspectorOpen: false,
+        inspectorReturnEl: null,
         interactive: {{ \Illuminate\Support\Js::from((bool) $interactive) }},
         editable: {{ \Illuminate\Support\Js::from((bool) $editable) }},
         isOfficial: {{ \Illuminate\Support\Js::from((bool) $isOfficial) }},
         meetings: {{ \Illuminate\Support\Js::from($renderMeetings) }},
         filters: {faculty: '', room: '', class: '', modality: ''},
-        viewMode: {{ \Illuminate\Support\Js::from(in_array($initialView, ['whole', 'section', 'faculty', 'room'], true) ? $initialView : 'whole') }},
+        viewMode: {{ \Illuminate\Support\Js::from($resolvedInitialView) }},
         entityFilter: {{ \Illuminate\Support\Js::from((string) ($initialEntity ?? '')) }},
+        entitySearch: '',
+        entityMenuOpen: false,
         programFilter: {{ \Illuminate\Support\Js::from((string) ($initialProgram ?? '')) }},
         yearFilter: {{ \Illuminate\Support\Js::from((string) ($initialYear ?? '')) }},
         searchQuery: {{ \Illuminate\Support\Js::from((string) ($initialSearch ?? '')) }},
@@ -125,12 +140,8 @@
             facultyId: '',
         },
         init() {
-            if (this.interactive && !this.hasExplicitServerFilters) {
-                this.restoreFilterState();
-            }
             if (this.interactive) {
                 this.syncSectionEntityGuard();
-                this.restoreSelectedMeeting();
             }
             this.$watch('selected', (val) => {
                 this.expandAvailabilityReason = '';
@@ -138,10 +149,6 @@
                 if (m) {
                     this.syncEditForm(m);
                     this.liveAnnouncement = 'Selected ' + [m.courseCode, m.componentBadge || m.component, m.dayLabel, m.time, m.faculty].filter(Boolean).join(', ') + '. Class inspector updated.';
-                }
-                this.persistSelectedMeeting(m ?? null);
-                if (val && window.innerWidth < 1152) {
-                    this.$nextTick(() => this.$refs.railInspector?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
                 }
             });
             if (this.interactive) {
@@ -155,17 +162,97 @@
                         if (prop === 'mode') {
                             this.syncPrintPageOrientation();
                         }
-                        this.persistFilterState();
+                        this.syncBrowserUrl();
                         this.broadcastFilterState();
                     });
                 });
             }
         },
-        focusInspector() {
+        openInspector(meetingId, event = null) {
+            this.selected = meetingId;
+            const m = this.meetings.find(item => item.id === meetingId);
+            if (m) {
+                this.syncEditForm(m);
+            }
+            this.inspectorReturnEl = event?.currentTarget ?? document.activeElement ?? null;
+            this.inspectorOpen = true;
             this.$nextTick(() => {
-                this.$refs.railInspector?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                this.$refs.inspectorHeading?.focus();
+                const drawer = this.$refs.inspectorDrawer || document.getElementById(this.inspectorId);
+                const heading = this.$refs.inspectorHeading || drawer?.querySelector('[data-inspector-heading]');
+                const closeBtn = this.$refs.inspectorCloseBtn || drawer?.querySelector('[data-inspector-close]');
+                if (heading && typeof heading.focus === 'function') {
+                    heading.focus();
+                } else if (closeBtn && typeof closeBtn.focus === 'function') {
+                    closeBtn.focus();
+                }
             });
+        },
+        closeInspector() {
+            const returnEl = this.inspectorReturnEl;
+            this.inspectorOpen = false;
+            this.inspectorReturnEl = null;
+            this.$nextTick(() => {
+                if (returnEl && typeof returnEl.focus === 'function' && returnEl.isConnected) {
+                    returnEl.focus();
+                }
+            });
+        },
+        trapInspectorFocus(event) {
+            const drawer = this.$refs.inspectorDrawer || document.getElementById(this.inspectorId);
+            if (!this.inspectorOpen || !drawer) return;
+            const focusable = Array.from(drawer.querySelectorAll(
+                'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex=\'-1\'])'
+            )).filter(el => el.offsetParent !== null || el.getClientRects().length > 0);
+            if (focusable.length === 0) return;
+            const first = focusable[0];
+            const last = focusable[focusable.length - 1];
+            if (event.shiftKey && document.activeElement === first) {
+                event.preventDefault();
+                last.focus();
+            } else if (!event.shiftKey && document.activeElement === last) {
+                event.preventDefault();
+                first.focus();
+            }
+        },
+        syncBrowserUrl() {
+            if (!this.interactive || typeof window === 'undefined' || !window.history?.replaceState) {
+                return;
+            }
+            try {
+                const url = new URL(window.location.href);
+                url.searchParams.set('timetableView', this.viewMode || 'section');
+                url.searchParams.set('timetableFormat', this.mode === 'list' ? 'list' : 'week');
+                if (this.viewMode !== 'whole' && this.entityFilter) {
+                    url.searchParams.set('viewFilter', this.entityFilter);
+                } else {
+                    url.searchParams.delete('viewFilter');
+                }
+                if (this.viewMode === 'section' && this.programFilter) {
+                    url.searchParams.set('programFilter', this.programFilter);
+                } else {
+                    url.searchParams.delete('programFilter');
+                }
+                if (this.viewMode === 'section' && this.yearFilter) {
+                    url.searchParams.set('yearFilter', this.yearFilter);
+                } else {
+                    url.searchParams.delete('yearFilter');
+                }
+                window.history.replaceState(window.history.state, '', url.toString());
+            } catch (e) {}
+        },
+        syncServerFilters(nextFilters) {
+            if (!this.interactive || !nextFilters || typeof nextFilters !== 'object') return;
+            const nextView = ['whole', 'section', 'faculty', 'room'].includes(nextFilters.viewMode) ? nextFilters.viewMode : 'section';
+            this.viewMode = nextView;
+            this.programFilter = nextView === 'section' ? String(nextFilters.programFilter || '') : '';
+            this.yearFilter = nextView === 'section' ? String(nextFilters.yearFilter || '') : '';
+            this.entityFilter = nextView === 'whole' ? '' : String(nextFilters.entityFilter || '');
+            this.searchQuery = String(nextFilters.searchQuery || '');
+            this.mode = nextFilters.format === 'list' ? 'list' : 'weekly';
+            this.entitySearch = '';
+            this.syncSectionEntityGuard();
+            this.syncPrintPageOrientation();
+            this.broadcastFilterState();
         },
         syncPrintPageOrientation() {
             if (!this.interactive || typeof document === 'undefined') {
@@ -184,33 +271,62 @@
                 : '@page { size: A4 portrait; margin: 12mm; }';
         },
         get canSelectSection() {
-            return Boolean((this.programFilter || '').trim() !== '' && (this.yearFilter || '').trim() !== '');
+            return true;
         },
         get filteredSectionOptions() {
-            if (!this.canSelectSection) {
-                return [];
-            }
             return (this.sectionOptions || []).filter(sec => {
-                const progOk = sec.program === this.programFilter;
-                const yearOk = Array.isArray(sec.years) && sec.years.includes(this.yearFilter);
+                const progOk = !this.programFilter || sec.program === this.programFilter;
+                const yearOk = !this.yearFilter || (Array.isArray(sec.years) && sec.years.includes(this.yearFilter));
                 return progOk && yearOk;
             });
+        },
+        get searchedSectionOptions() {
+            const q = (this.entitySearch || '').trim().toLowerCase();
+            if (q === '') return this.filteredSectionOptions;
+            return this.filteredSectionOptions.filter(sec =>
+                [sec.label, sec.program, ...(sec.years || [])].filter(Boolean).join(' ').toLowerCase().includes(q)
+            );
+        },
+        get searchedFacultyOptions() {
+            const q = (this.entitySearch || '').trim().toLowerCase();
+            if (q === '') return this.facultyOptions || [];
+            return (this.facultyOptions || []).filter(fac => String(fac).toLowerCase().includes(q));
+        },
+        get searchedRoomOptions() {
+            const q = (this.entitySearch || '').trim().toLowerCase();
+            if (q === '') return this.roomOptions || [];
+            return (this.roomOptions || []).filter(rm => String(rm).toLowerCase().includes(q));
+        },
+        onEntitySearchInput() {
+            if (this.viewMode === 'section') {
+                const matches = this.searchedSectionOptions;
+                if (matches.length > 0 && !matches.some(sec => String(sec.id) === String(this.entityFilter))) {
+                    this.entityFilter = String(matches[0].id);
+                }
+            } else if (this.viewMode === 'faculty') {
+                const matches = this.searchedFacultyOptions;
+                if (matches.length > 0 && !matches.includes(this.entityFilter)) {
+                    this.entityFilter = String(matches[0]);
+                }
+            } else if (this.viewMode === 'room') {
+                const matches = this.searchedRoomOptions;
+                if (matches.length > 0 && !matches.includes(this.entityFilter)) {
+                    this.entityFilter = String(matches[0]);
+                }
+            }
         },
         syncSectionEntityGuard() {
             if (this.viewMode !== 'section') {
                 return;
             }
-            if (!this.canSelectSection) {
-                if (this.entityFilter !== '') {
-                    this.entityFilter = '';
-                }
+            const opts = this.filteredSectionOptions;
+            if (opts.length === 0) {
+                this.entityFilter = '';
                 return;
             }
-            if (this.entityFilter !== '') {
-                const stillValid = this.filteredSectionOptions.some(sec => String(sec.id) === String(this.entityFilter));
-                if (!stillValid) {
-                    this.entityFilter = '';
-                }
+            const stillValid = this.entityFilter !== '' && opts.some(sec => String(sec.id) === String(this.entityFilter));
+            if (!stillValid) {
+                this.entityFilter = String(opts[0].id);
             }
         },
         broadcastFilterState() {
@@ -218,9 +334,10 @@
             const snapshot = {
                 viewMode: this.viewMode,
                 entityFilter: this.entityFilter,
-                programFilter: this.programFilter,
-                yearFilter: this.yearFilter,
+                programFilter: this.viewMode === 'section' ? this.programFilter : '',
+                yearFilter: this.viewMode === 'section' ? this.yearFilter : '',
                 searchQuery: this.searchQuery,
+                triageFilter: this.triageFilter,
                 mode: this.mode,
                 format: this.mode === 'list' ? 'list' : 'week',
             };
@@ -229,19 +346,23 @@
         },
         applyPrintFilters(detail) {
             if (!this.interactive || !detail || typeof detail !== 'object') return;
-            const nextView = ['whole', 'section', 'faculty', 'room'].includes(detail.viewMode) ? detail.viewMode : 'whole';
+            const nextView = ['whole', 'section', 'faculty', 'room'].includes(detail.viewMode) ? detail.viewMode : 'section';
             this.viewMode = nextView;
-            this.programFilter = String(detail.programFilter || '');
-            this.yearFilter = String(detail.yearFilter || '');
+            this.programFilter = nextView === 'section' ? String(detail.programFilter || '') : '';
+            this.yearFilter = nextView === 'section' ? String(detail.yearFilter || '') : '';
             this.entityFilter = nextView === 'whole' ? '' : String(detail.entityFilter || '');
+            this.entitySearch = '';
             this.syncSectionEntityGuard();
             if (typeof detail.searchQuery === 'string') {
                 this.searchQuery = detail.searchQuery;
             }
+            if (typeof detail.triageFilter === 'string') {
+                this.triageFilter = detail.triageFilter;
+            }
             this.mode = detail.format === 'list' ? 'list' : 'weekly';
             this.selectedListDay = 'all';
             this.syncPrintPageOrientation();
-            this.persistFilterState();
+            this.syncBrowserUrl();
             this.broadcastFilterState();
             if (detail.triggerPrint) {
                 this.$nextTick(() => {
@@ -250,80 +371,24 @@
                 });
             }
         },
-        meetingIdentity(m) {
+        normalizeModalityCode(m) {
             if (!m) return '';
-            if (m.schedulingDemandId) {
-                return Number(m.schedulingDemandId) + ':' + Number(m.meetingSequence || 1);
-            }
-            return String(m.id ?? '');
+            if (m.modalityCode) return String(m.modalityCode).toUpperCase();
+            const raw = String(m.modality || '').trim().toUpperCase().replace(/[\s-]+/g, '_');
+            if (raw === 'FACE_TO_FACE' || raw === 'FACETOFACE') return 'FACE_TO_FACE';
+            if (raw === 'ONLINE') return 'ONLINE';
+            if (raw === 'HYBRID') return 'HYBRID';
+            return raw;
         },
-        persistSelectedMeeting(m) {
-            if (!this.interactive) return;
-            try {
-                const identity = this.meetingIdentity(m);
-                if (identity) {
-                    window.sessionStorage.setItem(this.selectedStorageKey, identity);
-                } else {
-                    window.sessionStorage.removeItem(this.selectedStorageKey);
-                }
-            } catch (e) {}
+        isFaceToFace(m) {
+            return this.normalizeModalityCode(m) === 'FACE_TO_FACE';
         },
-        restoreSelectedMeeting() {
-            if (!this.interactive) return;
-            try {
-                const savedIdentity = window.sessionStorage.getItem(this.selectedStorageKey);
-                if (!savedIdentity) return;
-                const matched = this.meetings.find(item =>
-                    this.meetingIdentity(item) === savedIdentity || String(item.id) === savedIdentity
-                );
-                if (matched) {
-                    this.selected = matched.id;
-                    this.syncEditForm(matched);
-                }
-            } catch (e) {}
+        isOnlineMeeting(m) {
+            return Boolean(m && (this.normalizeModalityCode(m) === 'ONLINE' || (m.roomId === null && m.room === 'Online')));
         },
-        persistFilterState() {
-            if (!this.interactive) return;
-            try {
-                window.sessionStorage.setItem(this.storageKey, JSON.stringify({
-                    viewMode: this.viewMode,
-                    entityFilter: this.entityFilter,
-                    programFilter: this.programFilter,
-                    yearFilter: this.yearFilter,
-                    searchQuery: this.searchQuery,
-                    mode: this.mode,
-                    triageFilter: this.triageFilter,
-                }));
-            } catch (e) {}
-        },
-        restoreFilterState() {
-            try {
-                const raw = window.sessionStorage.getItem(this.storageKey);
-                if (!raw) return;
-                const saved = JSON.parse(raw);
-                if (!saved || typeof saved !== 'object') return;
-                if (['whole', 'section', 'faculty', 'room'].includes(saved.viewMode)) {
-                    this.viewMode = saved.viewMode;
-                }
-                if (typeof saved.entityFilter === 'string') {
-                    this.entityFilter = saved.entityFilter;
-                }
-                if (typeof saved.programFilter === 'string') {
-                    this.programFilter = saved.programFilter;
-                }
-                if (typeof saved.yearFilter === 'string') {
-                    this.yearFilter = saved.yearFilter;
-                }
-                if (typeof saved.searchQuery === 'string') {
-                    this.searchQuery = saved.searchQuery;
-                }
-                if (saved.mode === 'list' || saved.mode === 'weekly') {
-                    this.mode = saved.mode;
-                }
-                if (['all', 'late_impact', 'conflicts', 'locked', 'face_to_face', 'online'].includes(saved.triageFilter)) {
-                    this.triageFilter = saved.triageFilter;
-                }
-            } catch (e) {}
+        meetingBadge(m) {
+            if (!m) return 'LEC';
+            return m.componentBadge || (m.component === 'Laboratory' ? 'LAB' : 'LEC');
         },
         syncServerMeetings(nextMeetings) {
             const prevSelected = this.selectedMeeting;
@@ -362,10 +427,24 @@
             this.setViewMode(newMode);
         },
         setViewMode(newMode) {
-            const switched = this.viewMode !== newMode;
+            const previousView = this.viewMode;
+            const switched = previousView !== newMode;
             this.viewMode = newMode;
+            this.entityMenuOpen = false;
             if (switched) {
                 this.entityFilter = '';
+                this.entitySearch = '';
+                this.programFilter = '';
+                this.yearFilter = '';
+                this.triageFilter = 'all';
+            }
+            if (newMode === 'whole') {
+                this.entityFilter = '';
+                this.mode = 'list';
+                return;
+            }
+            if (previousView === 'whole') {
+                this.mode = 'weekly';
             }
             if (newMode === 'section') {
                 this.syncSectionEntityGuard();
@@ -373,8 +452,6 @@
                 this.entityFilter = this.facultyOptions[0] ? String(this.facultyOptions[0]) : '';
             } else if (newMode === 'room' && !this.entityFilter) {
                 this.entityFilter = this.roomOptions[0] ? String(this.roomOptions[0]) : '';
-            } else if (newMode === 'whole') {
-                this.entityFilter = '';
             }
         },
         setFormat(newFormat) {
@@ -390,48 +467,89 @@
         get conflictCount() {
             return (this.meetings || []).filter(m => Boolean(m && (m.status === 'Conflict recorded' || m.offGrid))).length;
         },
+        get needsReviewCount() {
+            return (this.meetings || []).filter(m => Boolean(m && (m.isLateImpact || (!this.isOfficial && (m.status === 'Conflict recorded' || m.offGrid))))).length;
+        },
         get pinnedCount() {
             return (this.meetings || []).filter(m => Boolean(m && m.isPinned)).length;
         },
         get faceToFaceCount() {
-            return (this.meetings || []).filter(m => Boolean(m && m.modality === 'Face-to-Face')).length;
+            return (this.meetings || []).filter(m => this.isFaceToFace(m)).length;
         },
         get onlineCount() {
-            return (this.meetings || []).filter(m => Boolean(m && m.modality === 'Online')).length;
+            return (this.meetings || []).filter(m => this.isOnlineMeeting(m)).length;
         },
         get hasTriageChips() {
-            return this.lateImpactCount > 0
-                || (!this.isOfficial && this.conflictCount > 0)
+            return this.needsReviewCount > 0
                 || this.pinnedCount > 0
                 || this.faceToFaceCount > 0
                 || this.onlineCount > 0;
         },
         hasActiveFilters() {
-            return this.viewMode !== 'whole'
-                || this.entityFilter !== ''
-                || this.programFilter !== ''
+            return this.programFilter !== ''
                 || this.yearFilter !== ''
+                || this.entitySearch.trim() !== ''
                 || this.triageFilter !== 'all'
                 || (this.mode === 'list' && this.selectedListDay !== 'all')
                 || (this.searchQuery || '').trim() !== '';
         },
         clearAllFilters() {
-            this.viewMode = 'whole';
-            this.entityFilter = '';
             this.programFilter = '';
             this.yearFilter = '';
+            this.entitySearch = '';
+            this.entityMenuOpen = false;
             this.searchQuery = '';
             this.selectedListDay = 'all';
             this.triageFilter = 'all';
             this.filters = {faculty: '', room: '', class: '', modality: ''};
+            if (this.viewMode === 'section') {
+                this.entityFilter = '';
+                this.syncSectionEntityGuard();
+            }
+        },
+        toggleEntityMenu() {
+            this.entityMenuOpen = !this.entityMenuOpen;
+            if (this.entityMenuOpen) {
+                this.$nextTick(() => {
+                    const input = this.$refs.entitySearchInput;
+                    if (input && typeof input.focus === 'function') {
+                        input.focus();
+                    }
+                });
+            }
+        },
+        selectEntityOption(value) {
+            this.entityFilter = String(value ?? '');
+            this.entityMenuOpen = false;
+            this.entitySearch = '';
+        },
+        get entityTriggerLabel() {
+            if (this.viewMode === 'section') {
+                const match = (this.sectionOptions || []).find(sec => String(sec.id) === String(this.entityFilter));
+                return match ? match.label : (this.filteredSectionOptions.length === 0 ? 'No matching sections' : 'Select section');
+            }
+            if (this.viewMode === 'faculty') {
+                return this.entityFilter ? String(this.entityFilter) : 'All teachers';
+            }
+            if (this.viewMode === 'room') {
+                return this.entityFilter ? String(this.entityFilter) : 'All rooms';
+            }
+            return 'All classes';
+        },
+        matchesListDay(meeting) {
+            if (!meeting) return false;
+            if (this.mode === 'list' && this.selectedListDay !== 'all') {
+                return Number(meeting.day) === Number(this.selectedListDay);
+            }
+            return true;
         },
         matches(meeting) {
             if (!meeting) return false;
-            if (this.mode === 'list' && this.selectedListDay !== 'all' && Number(meeting.day) !== Number(this.selectedListDay)) {
-                return false;
-            }
             if (!this.interactive) {
                 return Object.entries(this.filters).every(([key, value]) => !value || meeting[key] === value);
+            }
+            if (this.triageFilter === 'needs_review' && !(meeting.isLateImpact || (!this.isOfficial && (meeting.status === 'Conflict recorded' || meeting.offGrid)))) {
+                return false;
             }
             if (this.triageFilter === 'late_impact' && !meeting.isLateImpact) {
                 return false;
@@ -442,13 +560,13 @@
             if (this.triageFilter === 'locked' && !meeting.isPinned) {
                 return false;
             }
-            if (this.triageFilter === 'face_to_face' && meeting.modality !== 'Face-to-Face') {
+            if (this.triageFilter === 'face_to_face' && !this.isFaceToFace(meeting)) {
                 return false;
             }
-            if (this.triageFilter === 'online' && meeting.modality !== 'Online') {
+            if (this.triageFilter === 'online' && !this.isOnlineMeeting(meeting)) {
                 return false;
             }
-            if (this.viewMode === 'section' && this.entityFilter !== '' && this.canSelectSection) {
+            if (this.viewMode === 'section' && this.entityFilter !== '') {
                 const secMatch = (meeting.sections || []).some(s => String(s.id) === String(this.entityFilter) || s.label === this.entityFilter)
                     || meeting.class === this.entityFilter;
                 if (!secMatch) return false;
@@ -457,7 +575,7 @@
             } else if (this.viewMode === 'room' && this.entityFilter !== '') {
                 if (meeting.room !== this.entityFilter) return false;
             }
-            if (this.programFilter !== '' || this.yearFilter !== '') {
+            if (this.viewMode === 'section' && (this.programFilter !== '' || this.yearFilter !== '')) {
                 const progYearMatch = (meeting.sections || []).some(s => {
                     const pOk = !this.programFilter || s.program === this.programFilter;
                     const yOk = !this.yearFilter || (s.years || []).includes(this.yearFilter);
@@ -611,6 +729,7 @@
             const meeting = this.selectedMeeting;
             const sectionMeetingId = meeting?.sectionMeetingId ? Number(meeting.sectionMeetingId) : null;
             if (this.$wire && typeof this.$wire.mountAction === 'function') {
+                this.inspectorOpen = false;
                 this.$wire.mountAction(
                     'revisePublishedSchedule',
                     sectionMeetingId ? { section_meeting_id: sectionMeetingId } : {}
@@ -677,11 +796,10 @@
             const target = this.selectedMeeting;
             this.isKeyboardMoveMode = true;
             this.activeMoveId = target.id;
+            this.inspectorOpen = false;
+            this.inspectorReturnEl = null;
             this.computeSlotEvaluations(target);
             this.liveAnnouncement = 'Move mode started for ' + (target.courseCode || 'meeting') + (target.class ? ' ' + target.class : '') + '. Use Tab to move between highlighted available slots or press Escape to cancel.';
-            if (!this.interactive) {
-                this.$dispatch('close-modal', { id: '{{ $meetingId }}' });
-            }
             this.$nextTick(() => {
                 const firstAvailable = this.$el.querySelector('.tala-timetable-drop-slot.is-slot-available');
                 if (firstAvailable) {
@@ -1244,15 +1362,11 @@
             const isOnlineMeeting = this.selectedMeeting.modality === 'Online' || (this.selectedMeeting.roomId === null && this.selectedMeeting.room === 'Online');
             const roomId = isOnlineMeeting ? null : (this.editForm.roomId ? Number(this.editForm.roomId) : null);
             const facultyId = this.editForm.facultyId ? Number(this.editForm.facultyId) : null;
-            this.persistSelectedMeeting(this.selectedMeeting);
             if (rowId > 0 && this.$wire && typeof this.$wire.moveAndExpandTeacherAvailability === 'function') {
                 try {
                     await this.$wire.moveAndExpandTeacherAvailability(rowId, day, startsAt, roomId, facultyId, reason);
                     this.expandAvailabilityReason = '';
                     this.liveAnnouncement = 'Schedule saved and teacher availability expanded.';
-                    if (!this.interactive) {
-                        this.$dispatch('close-modal', { id: '{{ $meetingId }}' });
-                    }
                 } catch (e) {}
             }
         },
@@ -1262,16 +1376,12 @@
             const rowId = Number(this.selectedMeeting.rowId || this.selectedMeeting.id);
             const day = Number(this.editForm.day || this.selectedMeeting.day || 1);
             const startsAt = String(this.editForm.startsAt || this.selectedMeeting.startsAt || '08:00');
-            const isOnlineMeeting = this.selectedMeeting.modality === 'Online' || (this.selectedMeeting.roomId === null && this.selectedMeeting.room === 'Online');
+            const isOnlineMeeting = this.isOnlineMeeting(this.selectedMeeting);
             const roomId = isOnlineMeeting ? null : (this.editForm.roomId ? Number(this.editForm.roomId) : null);
             const facultyId = this.editForm.facultyId ? Number(this.editForm.facultyId) : null;
-            this.persistSelectedMeeting(this.selectedMeeting);
             if (rowId > 0 && this.$wire && typeof this.$wire.updateCandidateMeeting === 'function') {
                 try {
                     await this.$wire.updateCandidateMeeting(rowId, day, startsAt, roomId, facultyId);
-                    if (!this.interactive) {
-                        this.$dispatch('close-modal', { id: '{{ $meetingId }}' });
-                    }
                 } catch (e) {}
             }
         }
@@ -1281,6 +1391,12 @@
 >
     @if ($interactive)
         <div wire:key="meetings-payload-{{ md5(json_encode($renderMeetings)) }}" x-init="syncServerMeetings({{ \Illuminate\Support\Js::from($renderMeetings) }})" hidden aria-hidden="true"></div>
+        <div
+            wire:key="filters-payload-{{ md5(json_encode([$resolvedInitialView, $initialFormat, $initialEntity, $initialProgram, $initialYear, $initialSearch])) }}"
+            x-init="syncServerFilters({{ \Illuminate\Support\Js::from(['viewMode' => $resolvedInitialView, 'format' => $initialFormat, 'entityFilter' => (string) ($initialEntity ?? ''), 'programFilter' => (string) ($initialProgram ?? ''), 'yearFilter' => (string) ($initialYear ?? ''), 'searchQuery' => (string) ($initialSearch ?? '')]) }})"
+            hidden
+            aria-hidden="true"
+        ></div>
     @endif
     @if (! $embedded)<div class="tala-timetable-heading">
         <div>
@@ -1303,37 +1419,337 @@
         <p class="tala-timetable-empty">No meetings are recorded for this version. Return to the timetable workflow to prepare or select a timetable.</p>
     @else
         @if ($interactive)
-            <div class="tala-timetable-studio-split">
-                <div class="tala-timetable-studio-main">
-                    <header class="tala-timetable-print-header">
-                        <div class="tala-timetable-print-header__main">
-                            <p class="tala-timetable-print-header__inst">{{ config('institution.name') }}</p>
-                            <div class="tala-timetable-print-header__title-row">
-                                <h2>{{ $presentation['title'] }} · {{ $presentation['source'] }}</h2>
-                                @if (! $isOfficial)
-                                    <span class="tala-timetable-print-badge is-draft">DRAFT — NOT OFFICIAL</span>
-                                @else
-                                    <span class="tala-timetable-print-badge">Official</span>
-                                @endif
+            <div class="tala-timetable-studio-main is-full-width">
+                <header class="tala-timetable-print-header">
+                    <div class="tala-timetable-print-header__main">
+                        <p class="tala-timetable-print-header__inst">{{ config('institution.name') }}</p>
+                        <div class="tala-timetable-print-header__title-row">
+                            <h2>{{ $presentation['title'] }} · {{ $presentation['source'] }}</h2>
+                            @if (! $isOfficial)
+                                <span class="tala-timetable-print-badge is-draft">DRAFT — NOT OFFICIAL</span>
+                            @else
+                                <span class="tala-timetable-print-badge">Official</span>
+                            @endif
+                        </div>
+                    </div>
+                    <div class="tala-timetable-print-header__meta">
+                        <span x-text="printFilterSummary"></span>
+                        <span>Layout: <strong x-text="mode === 'list' ? 'List view' : 'Weekly grid'"></strong></span>
+                        <span><strong x-text="visibleCount"></strong> <span x-text="visibleCount === 1 ? 'meeting' : 'meetings'"></span></span>
+                        <span>Generated: <strong>{{ now()->timezone('Asia/Manila')->format('M j, Y g:i A') }}</strong></span>
+                    </div>
+                </header>
+                <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" x-text="liveAnnouncement"></div>
+
+                @php
+                    $barProgramOptions = $scheduleContext['programOptions'] ?? [];
+                    $barYearOptions = $scheduleContext['yearOptions'] ?? [];
+                    $hasBarPrograms = count($barProgramOptions) >= 1;
+                    $hasBarYears = count($barYearOptions) >= 1;
+                @endphp
+                <div class="tala-timetable-filterbar" role="region" aria-label="Timetable filters and layout controls">
+                    <div class="tala-filterbar-primary">
+                        <div class="tala-filterbar-pivot-group">
+                            <span class="tala-filterbar-label">View by</span>
+                            <x-tala-navigation compact label="View by" class="tala-interactive-view-tabs">
+                                <x-filament::tabs.item
+                                    alpine-active="viewMode === 'section'"
+                                    x-bind:aria-pressed="viewMode === 'section'"
+                                    x-on:click="setViewMode('section')"
+                                >
+                                    Section
+                                </x-filament::tabs.item>
+                                <x-filament::tabs.item
+                                    alpine-active="viewMode === 'faculty'"
+                                    x-bind:aria-pressed="viewMode === 'faculty'"
+                                    x-on:click="setViewMode('faculty')"
+                                >
+                                    Teacher
+                                </x-filament::tabs.item>
+                                <x-filament::tabs.item
+                                    alpine-active="viewMode === 'room'"
+                                    x-bind:aria-pressed="viewMode === 'room'"
+                                    x-on:click="setViewMode('room')"
+                                >
+                                    Room
+                                </x-filament::tabs.item>
+                                <x-filament::tabs.item
+                                    alpine-active="viewMode === 'whole'"
+                                    x-bind:aria-pressed="viewMode === 'whole'"
+                                    x-on:click="setViewMode('whole')"
+                                >
+                                    All classes
+                                </x-filament::tabs.item>
+                            </x-tala-navigation>
+                        </div>
+
+                        <div class="tala-filterbar-primary-end">
+                            <div class="tala-filterbar-search">
+                                <label for="timetable-meeting-search" class="sr-only">Search meetings</label>
+                                <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
+                                    <x-filament::input
+                                        id="timetable-meeting-search"
+                                        type="search"
+                                        placeholder="Search schedule…"
+                                        maxlength="255"
+                                        x-model="searchQuery"
+                                    />
+                                </x-filament::input.wrapper>
+                            </div>
+
+                            <div class="tala-filterbar-format">
+                                <x-tala-navigation compact label="Timetable format" class="tala-interactive-format-tabs">
+                                    <x-filament::tabs.item
+                                        icon="heroicon-o-calendar-days"
+                                        alpine-active="mode === 'weekly'"
+                                        x-bind:aria-pressed="mode === 'weekly'"
+                                        x-on:click="setFormat('week')"
+                                        title="View weekly timetable"
+                                    >
+                                        Week
+                                    </x-filament::tabs.item>
+                                    <x-filament::tabs.item
+                                        icon="heroicon-o-list-bullet"
+                                        alpine-active="mode === 'list'"
+                                        x-bind:aria-pressed="mode === 'list'"
+                                        x-on:click="setFormat('list')"
+                                        title="View meeting list"
+                                    >
+                                        List
+                                    </x-filament::tabs.item>
+                                </x-tala-navigation>
                             </div>
                         </div>
-                        <div class="tala-timetable-print-header__meta">
-                            <span x-text="printFilterSummary"></span>
-                            <span>Layout: <strong x-text="mode === 'list' ? 'List view' : 'Weekly grid'"></strong></span>
-                            <span><strong x-text="visibleCount"></strong> <span x-text="visibleCount === 1 ? 'meeting' : 'meetings'"></span></span>
-                            <span>Generated: <strong>{{ now()->timezone('Asia/Manila')->format('M j, Y g:i A') }}</strong></span>
+                    </div>
+
+                    <div class="tala-filterbar-secondary">
+                        <div class="tala-filterbar-scope-group" x-cloak x-show="viewMode !== 'whole'">
+                            @if ($hasBarPrograms || $hasBarYears)
+                                <div class="tala-filterbar-narrowing" x-cloak x-show="viewMode === 'section'">
+                                    @if ($hasBarPrograms)
+                                        <div class="tala-filterbar-compact-select">
+                                            <label for="{{ $overviewId }}-program-select" class="sr-only">Program</label>
+                                            <x-filament::input.wrapper>
+                                                <x-filament::input.select id="{{ $overviewId }}-program-select" x-model="programFilter" aria-label="Program">
+                                                    <option value="">All programs</option>
+                                                    @foreach ($barProgramOptions as $prog)
+                                                        <option value="{{ $prog }}">{{ $prog }}</option>
+                                                    @endforeach
+                                                </x-filament::input.select>
+                                            </x-filament::input.wrapper>
+                                        </div>
+                                    @endif
+                                    @if ($hasBarYears)
+                                        <div class="tala-filterbar-compact-select is-year">
+                                            <label for="{{ $overviewId }}-year-select" class="sr-only">Year level</label>
+                                            <x-filament::input.wrapper>
+                                                <x-filament::input.select id="{{ $overviewId }}-year-select" x-model="yearFilter" aria-label="Year level">
+                                                    <option value="">All years</option>
+                                                    @foreach ($barYearOptions as $yr)
+                                                        <option value="{{ $yr }}">{{ $yr }}</option>
+                                                    @endforeach
+                                                </x-filament::input.select>
+                                            </x-filament::input.wrapper>
+                                        </div>
+                                    @endif
+                                </div>
+                            @endif
+
+                            <div
+                                class="tala-entity-combobox"
+                                x-on:click.outside="entityMenuOpen = false"
+                                x-on:keydown.escape.stop="entityMenuOpen = false"
+                            >
+                                <button
+                                    type="button"
+                                    class="tala-entity-combobox__trigger"
+                                    aria-haspopup="listbox"
+                                    x-bind:aria-expanded="entityMenuOpen ? 'true' : 'false'"
+                                    x-bind:aria-label="(viewMode === 'section' ? 'Student section: ' : (viewMode === 'faculty' ? 'Teacher: ' : 'Room: ')) + entityTriggerLabel"
+                                    x-bind:title="entityTriggerLabel"
+                                    x-on:click="toggleEntityMenu()"
+                                >
+                                    <span class="tala-entity-combobox__value" x-text="entityTriggerLabel"></span>
+                                    <x-filament::icon icon="heroicon-m-chevron-down" class="tala-entity-combobox__chevron" aria-hidden="true" />
+                                </button>
+
+                                <div class="tala-entity-combobox__popover" x-cloak x-show="entityMenuOpen">
+                                    <div class="tala-entity-combobox__popover-search">
+                                        <label
+                                            class="sr-only"
+                                            for="{{ $overviewId }}-entity-search"
+                                            x-text="viewMode === 'section' ? 'Find student section' : (viewMode === 'faculty' ? 'Find teacher' : 'Find room')"
+                                        >Find</label>
+                                        <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
+                                            <x-filament::input
+                                                id="{{ $overviewId }}-entity-search"
+                                                x-ref="entitySearchInput"
+                                                type="search"
+                                                x-model="entitySearch"
+                                                x-on:input="onEntitySearchInput()"
+                                                x-bind:placeholder="viewMode === 'section' ? 'Filter sections…' : (viewMode === 'faculty' ? 'Filter teachers…' : 'Filter rooms…')"
+                                                maxlength="100"
+                                            />
+                                        </x-filament::input.wrapper>
+                                    </div>
+
+                                    <div class="tala-entity-combobox__list" role="listbox" x-show="viewMode === 'section'">
+                                        <template x-if="searchedSectionOptions.length === 0">
+                                            <p class="tala-entity-combobox__empty">No sections match</p>
+                                        </template>
+                                        <template x-for="sec in searchedSectionOptions" :key="sec.id">
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                class="tala-entity-combobox__option"
+                                                :class="{ 'is-selected': String(entityFilter) === String(sec.id) }"
+                                                :aria-selected="String(entityFilter) === String(sec.id) ? 'true' : 'false'"
+                                                x-on:click="selectEntityOption(sec.id)"
+                                            >
+                                                <span class="tala-entity-combobox__option-label" x-text="sec.label"></span>
+                                                <x-filament::icon
+                                                    icon="heroicon-m-check"
+                                                    class="tala-entity-combobox__check"
+                                                    x-show="String(entityFilter) === String(sec.id)"
+                                                    aria-hidden="true"
+                                                />
+                                            </button>
+                                        </template>
+                                    </div>
+
+                                    <div class="tala-entity-combobox__list" role="listbox" x-show="viewMode === 'faculty'">
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            class="tala-entity-combobox__option"
+                                            :class="{ 'is-selected': entityFilter === '' }"
+                                            :aria-selected="entityFilter === '' ? 'true' : 'false'"
+                                            x-on:click="selectEntityOption('')"
+                                        >
+                                            <span class="tala-entity-combobox__option-label">All teachers</span>
+                                            <x-filament::icon icon="heroicon-m-check" class="tala-entity-combobox__check" x-show="entityFilter === ''" aria-hidden="true" />
+                                        </button>
+                                        <template x-for="fac in searchedFacultyOptions" :key="fac">
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                class="tala-entity-combobox__option"
+                                                :class="{ 'is-selected': entityFilter === fac }"
+                                                :aria-selected="entityFilter === fac ? 'true' : 'false'"
+                                                x-on:click="selectEntityOption(fac)"
+                                            >
+                                                <span class="tala-entity-combobox__option-label" x-text="fac"></span>
+                                                <x-filament::icon icon="heroicon-m-check" class="tala-entity-combobox__check" x-show="entityFilter === fac" aria-hidden="true" />
+                                            </button>
+                                        </template>
+                                    </div>
+
+                                    <div class="tala-entity-combobox__list" role="listbox" x-show="viewMode === 'room'">
+                                        <button
+                                            type="button"
+                                            role="option"
+                                            class="tala-entity-combobox__option"
+                                            :class="{ 'is-selected': entityFilter === '' }"
+                                            :aria-selected="entityFilter === '' ? 'true' : 'false'"
+                                            x-on:click="selectEntityOption('')"
+                                        >
+                                            <span class="tala-entity-combobox__option-label">All rooms</span>
+                                            <x-filament::icon icon="heroicon-m-check" class="tala-entity-combobox__check" x-show="entityFilter === ''" aria-hidden="true" />
+                                        </button>
+                                        <template x-for="rm in searchedRoomOptions" :key="rm">
+                                            <button
+                                                type="button"
+                                                role="option"
+                                                class="tala-entity-combobox__option"
+                                                :class="{ 'is-selected': entityFilter === rm }"
+                                                :aria-selected="entityFilter === rm ? 'true' : 'false'"
+                                                x-on:click="selectEntityOption(rm)"
+                                            >
+                                                <span class="tala-entity-combobox__option-label" x-text="rm"></span>
+                                                <x-filament::icon icon="heroicon-m-check" class="tala-entity-combobox__check" x-show="entityFilter === rm" aria-hidden="true" />
+                                            </button>
+                                        </template>
+                                    </div>
+                                </div>
+                            </div>
                         </div>
-                    </header>
-                    <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" x-text="liveAnnouncement"></div>
-                    <button
-                        type="button"
-                        class="tala-inspector-skip-btn"
-                        x-cloak
-                        x-show="selectedMeeting"
-                        x-on:click="focusInspector()"
-                    >
-                        Jump to class inspector
-                    </button>
+
+                        <span class="tala-filterbar-divider" aria-hidden="true" x-cloak x-show="viewMode !== 'whole' && hasTriageChips"></span>
+
+                        <div class="tala-triage-chips" x-cloak x-show="hasTriageChips" role="toolbar" aria-label="Modality and status filters">
+                            <button
+                                type="button"
+                                class="tala-triage-chip"
+                                :class="{ 'is-active': triageFilter === 'all' }"
+                                :aria-pressed="triageFilter === 'all' ? 'true' : 'false'"
+                                x-on:click="triageFilter = 'all'"
+                            >
+                                <span>All</span>
+                            </button>
+                            <button
+                                type="button"
+                                class="tala-triage-chip"
+                                x-show="faceToFaceCount > 0"
+                                :class="{ 'is-active': triageFilter === 'face_to_face' }"
+                                :aria-pressed="triageFilter === 'face_to_face' ? 'true' : 'false'"
+                                x-on:click="toggleTriageFilter('face_to_face')"
+                            >
+                                <span>Face-to-face</span>
+                                <span class="tala-triage-chip__count" x-text="faceToFaceCount"></span>
+                            </button>
+                            <button
+                                type="button"
+                                class="tala-triage-chip"
+                                x-show="onlineCount > 0"
+                                :class="{ 'is-active': triageFilter === 'online' }"
+                                :aria-pressed="triageFilter === 'online' ? 'true' : 'false'"
+                                x-on:click="toggleTriageFilter('online')"
+                            >
+                                <span>Online</span>
+                                <span class="tala-triage-chip__count" x-text="onlineCount"></span>
+                            </button>
+                            <button
+                                type="button"
+                                class="tala-triage-chip"
+                                x-show="pinnedCount > 0"
+                                :class="{ 'is-active': triageFilter === 'locked' }"
+                                :aria-pressed="triageFilter === 'locked' ? 'true' : 'false'"
+                                x-on:click="toggleTriageFilter('locked')"
+                            >
+                                <span>Locked</span>
+                                <span class="tala-triage-chip__count" x-text="pinnedCount"></span>
+                            </button>
+                            <button
+                                type="button"
+                                class="tala-triage-chip tala-triage-chip--warning"
+                                x-show="needsReviewCount > 0"
+                                :class="{ 'is-active': triageFilter === 'needs_review' }"
+                                :aria-pressed="triageFilter === 'needs_review' ? 'true' : 'false'"
+                                x-on:click="toggleTriageFilter('needs_review')"
+                            >
+                                <span>Needs review</span>
+                                <span class="tala-triage-chip__count" x-text="needsReviewCount"></span>
+                            </button>
+                        </div>
+
+                        <div class="tala-filterbar-summary">
+                            <span class="tala-filterbar-scope-pill">
+                                <strong x-text="visibleCount">{{ count($renderMeetings) }}</strong> / <span x-text="meetings.length">{{ count($renderMeetings) }}</span> meetings
+                            </span>
+                            <x-filament::button
+                                type="button"
+                                color="gray"
+                                size="xs"
+                                class="tala-interactive-clear-btn"
+                                x-cloak
+                                x-show="hasActiveFilters()"
+                                x-on:click="clearAllFilters()"
+                            >
+                                Reset
+                            </x-filament::button>
+                        </div>
+                    </div>
+                </div>
         @elseif (! $controlled)
         <div class="tala-timetable-filters" x-data="{ open: false }">
             <button type="button" class="fi-btn fi-color-gray fi-outlined fi-size-sm" x-on:click="open = ! open" x-bind:aria-expanded="open.toString()">
@@ -1374,290 +1790,6 @@
                 Clear the filters to see the full timetable.
             @endif
         </p>
-
-        @if (! $nativeDetails && ! $interactive)
-            <x-filament::modal footer-actions-alignment="end" :id="$meetingId" width="xl" sticky-header sticky-footer teleport="body" class="tala-meeting-dialog">
-                <x-slot name="heading">
-                    <div class="tala-inspector-heading-row">
-                        <span x-text="selectedMeeting?.courseTitle || selectedMeeting?.courseCode || 'Meeting details'"></span>
-                        <span
-                            class="tala-timetable-component-badge"
-                            :class="(selectedMeeting?.componentBadge || (selectedMeeting?.component === 'Laboratory' ? 'LAB' : 'LEC')) === 'LAB' ? 'is-lab' : 'is-lec'"
-                            x-text="selectedMeeting?.componentBadge || (selectedMeeting?.component === 'Laboratory' ? 'LAB' : 'LEC')"
-                        ></span>
-                    </div>
-                </x-slot>
-                <x-slot name="description">
-                    <span class="tala-inspector-subline">
-                        <strong x-text="selectedMeeting?.courseCode"></strong><template x-if="selectedMeeting?.class && selectedMeeting.class.trim().toUpperCase() !== (selectedMeeting?.courseCode || '').trim().toUpperCase()"><span> · <span x-text="selectedMeeting.class.replace(new RegExp('^' + (selectedMeeting?.courseCode || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*[·\\-:]\\s*', 'i'), '')"></span></span></template>
-                        <template x-if="selectedMeeting?.isPinned">
-                            <span class="tala-inspector-pinned-pill">
-                                <x-filament::icon icon="heroicon-m-lock-closed" />
-                                <span>Locked slot</span>
-                            </span>
-                        </template>
-                        @if ($editable)
-                            <span class="tala-inspector-state-pill is-draft">Draft · Editable</span>
-                        @elseif ($isOfficial)
-                            <span class="tala-inspector-state-pill is-official">Official · Locked</span>
-                        @endif
-                    </span>
-                </x-slot>
-
-                <div class="tala-inspector-body">
-                    <dl class="tala-meeting-facts">
-                        <div><dt>When</dt><dd><span x-text="selectedMeeting?.dayLabel"></span> · <span x-text="selectedMeeting?.time"></span></dd></div>
-                        <div><dt>Location</dt><dd x-text="selectedMeeting?.room"></dd></div>
-                        <div><dt>Teacher</dt><dd x-text="selectedMeeting?.faculty"></dd></div>
-                        <div><dt>Duration</dt><dd x-text="selectedMeeting?.duration"></dd></div>
-                        <div><dt>Delivery</dt><dd><span x-text="selectedMeeting?.modality"></span> · <span x-text="selectedMeeting?.component"></span> (<span x-text="selectedMeeting?.componentBadge || (selectedMeeting?.component === 'Laboratory' ? 'LAB' : 'LEC')"></span>)</dd></div>
-                        <div><dt>Record status</dt><dd x-text="selectedMeeting?.status"></dd></div>
-                    </dl>
-
-                    <p x-cloak x-show="selectedMeeting && !selectedMeeting.plottable" class="tala-timetable-guide">{{ $editable ? 'Meeting time is unavailable or invalid. Adjust the teaching calendar or select another day/time.' : 'Meeting time is unavailable or invalid. Contact the Registrar.' }}</p>
-                    <p x-cloak x-show="selectedMeeting?.offGrid" class="tala-timetable-guide">{{ $editable ? 'This meeting is outside the recorded teaching window. Adjust the teaching calendar or select another day/time.' : 'This meeting is outside the recorded teaching window. Contact the Registrar.' }}</p>
-
-                    @if ($editable)
-                        <div class="tala-inspector-quick-actions">
-                            <button
-                                type="button"
-                                class="tala-inspector-btn"
-                                :class="{ 'is-pinned': selectedMeeting?.isPinned }"
-                                title="Keeps this class fixed to this day, time, room, and teacher if you regenerate."
-                                x-on:click="togglePinSelected()"
-                            >
-                                <span class="tala-inspector-btn__icon" x-show="selectedMeeting?.isPinned" x-cloak><x-filament::icon icon="heroicon-o-lock-open" /></span>
-                                <span class="tala-inspector-btn__icon" x-show="!selectedMeeting?.isPinned"><x-filament::icon icon="heroicon-m-lock-closed" /></span>
-                                <span x-text="selectedMeeting?.isPinned ? 'Unlock slot' : 'Lock slot'">Lock slot</span>
-                            </button>
-
-                            <button
-                                type="button"
-                                class="tala-inspector-btn"
-                                x-on:click="startMoveOnGrid()"
-                            >
-                                <x-filament::icon icon="heroicon-o-arrows-pointing-out" />
-                                <span>Move on grid</span>
-                            </button>
-                            <p class="tala-inspector-pin-helper">Keeps this class fixed to this day, time, room, and teacher if you regenerate.</p>
-                        </div>
-
-                        <section class="tala-inspector-edit-card" aria-label="Edit schedule">
-                            <header class="tala-inspector-edit-card__header">
-                                <h3>Edit schedule</h3>
-                                <span
-                                    id="{{ $overviewId }}-modal-slot-check"
-                                    class="tala-inspector-slot-check"
-                                    :class="evaluateProposedEdit().valid ? 'is-valid' : 'is-conflict'"
-                                    x-text="evaluateProposedEdit().reason"
-                                ></span>
-                            </header>
-
-                            <div class="tala-inspector-edit-grid">
-                                <div class="tala-inspector-field">
-                                    <label for="{{ $overviewId }}-modal-day">Day</label>
-                                    <x-filament::input.wrapper>
-                                        <x-filament::input.select
-                                            id="{{ $overviewId }}-modal-day"
-                                            x-model.number="editForm.day"
-                                            required
-                                            x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                            aria-describedby="{{ $overviewId }}-modal-slot-check"
-                                        >
-                                            <template x-for="d in dayOptions" :key="d.value">
-                                                <option :value="d.value" x-text="d.label"></option>
-                                            </template>
-                                        </x-filament::input.select>
-                                    </x-filament::input.wrapper>
-                                </div>
-
-                                <div class="tala-inspector-field">
-                                    <label for="{{ $overviewId }}-modal-starts-at">Start time</label>
-                                    <x-filament::input.wrapper>
-                                        <x-filament::input.select
-                                            id="{{ $overviewId }}-modal-starts-at"
-                                            x-model="editForm.startsAt"
-                                            required
-                                            x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                            aria-describedby="{{ $overviewId }}-modal-slot-check"
-                                        >
-                                            <template x-for="slot in timeSlotOptions" :key="slot.value">
-                                                <option :value="slot.value" x-text="timeSlotOptionLabel(slot)"></option>
-                                            </template>
-                                        </x-filament::input.select>
-                                    </x-filament::input.wrapper>
-                                </div>
-
-                                <div class="tala-inspector-field" x-show="selectedMeeting && selectedMeeting.modality !== 'Online' && !(selectedMeeting.roomId === null && selectedMeeting.room === 'Online')">
-                                    <label for="{{ $overviewId }}-modal-room">Room (<span x-text="(selectedMeeting?.componentBadge || 'LEC') === 'LAB' ? 'Laboratory compatible' : 'Lecture compatible'"></span>)</label>
-                                    <x-filament::input.wrapper>
-                                        <x-filament::input.select
-                                            id="{{ $overviewId }}-modal-room"
-                                            x-model="editForm.roomId"
-                                            x-bind:required="selectedMeeting && selectedMeeting.modality !== 'Online' && !(selectedMeeting.roomId === null && selectedMeeting.room === 'Online')"
-                                            x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                            aria-describedby="{{ $overviewId }}-modal-slot-check"
-                                        >
-                                            <template x-for="rm in compatibleRoomsFor(selectedMeeting)" :key="rm.id">
-                                                <option :value="String(rm.id)" x-text="rm.code + (rm.name ? ' · ' + rm.name : '') + ' (' + rm.capacity + ' seats)'"></option>
-                                            </template>
-                                        </x-filament::input.select>
-                                    </x-filament::input.wrapper>
-                                </div>
-
-                                <div class="tala-inspector-field">
-                                    <label for="{{ $overviewId }}-modal-faculty">Qualified teacher</label>
-                                    <x-filament::input.wrapper>
-                                        <x-filament::input.select
-                                            id="{{ $overviewId }}-modal-faculty"
-                                            x-model="editForm.facultyId"
-                                            required
-                                            x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                            aria-describedby="{{ $overviewId }}-modal-slot-check"
-                                        >
-                                            <template x-for="teacher in qualifiedTeachersFor(selectedMeeting)" :key="teacher.id">
-                                                <option :value="String(teacher.id)" x-text="teacherOptionLabel(teacher)"></option>
-                                            </template>
-                                        </x-filament::input.select>
-                                    </x-filament::input.wrapper>
-                                    <template x-if="availabilityForFaculty(editForm.facultyId)">
-                                        <div class="tala-availability-summary">
-                                            <div class="tala-availability-summary__head">
-                                                <span class="tala-availability-summary__title">Declared availability</span>
-                                                <span
-                                                    class="tala-availability-badge"
-                                                    :class="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'is-no-response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'is-blocked' : 'is-ready')"
-                                                    x-text="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'No response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'Unavailable' : 'Recorded')"
-                                                ></span>
-                                            </div>
-                                            <p class="tala-availability-summary__line" x-text="availabilityForFaculty(editForm.facultyId).declaredSummary"></p>
-                                            <p class="tala-availability-summary__line" x-show="availabilityForFaculty(editForm.facultyId).freeSummary">
-                                                <strong>Free windows:</strong>
-                                                <span x-text="availabilityForFaculty(editForm.facultyId).freeSummary"></span>
-                                            </p>
-                                        </div>
-                                    </template>
-                                </div>
-                            </div>
-
-                            <template x-if="selectedTeacherLoadSummary()">
-                                <div class="tala-load-guard tala-load-guard--compact" :class="selectedTeacherLoadSummary().tone">
-                                    <div class="tala-load-guard__head">
-                                        <span class="tala-load-guard__title">Teaching load</span>
-                                        <span class="tala-load-guard__badge">
-                                            <template x-if="selectedTeacherLoadSummary().limit !== null">
-                                                <span>
-                                                    <span x-text="formatUnits(selectedTeacherLoadSummary().projected)"></span> / <span x-text="formatUnits(selectedTeacherLoadSummary().limit)"></span> units
-                                                    <template x-if="selectedTeacherLoadSummary().isOverloaded">
-                                                        <span> · Over by <span x-text="formatUnits(selectedTeacherLoadSummary().excess)"></span></span>
-                                                    </template>
-                                                    <template x-if="!selectedTeacherLoadSummary().isOverloaded">
-                                                        <span> · <span x-text="formatUnits(selectedTeacherLoadSummary().remaining)"></span> left</span>
-                                                    </template>
-                                                </span>
-                                            </template>
-                                            <template x-if="selectedTeacherLoadSummary().limit === null">
-                                                <span><span x-text="formatUnits(selectedTeacherLoadSummary().projected)"></span> units assigned</span>
-                                            </template>
-                                        </span>
-                                    </div>
-                                    <template x-if="selectedTeacherLoadSummary().limit !== null">
-                                        <div
-                                            class="tala-load-guard__track"
-                                            role="progressbar"
-                                            aria-label="Projected teaching load"
-                                            aria-valuemin="0"
-                                            :aria-valuenow="selectedTeacherLoadSummary().projected"
-                                            :aria-valuemax="selectedTeacherLoadSummary().limit"
-                                        >
-                                            <span class="tala-load-guard__fill" :style="{ width: selectedTeacherLoadSummary().percent + '%' }"></span>
-                                        </div>
-                                    </template>
-                                    <p class="tala-load-guard__alert" x-show="selectedTeacherLoadSummary().isOverloaded" x-cloak>
-                                        Exceeds teaching limit by <span x-text="formatUnits(selectedTeacherLoadSummary().excess)"></span> units. Approve a Load override in Step 3 (Faculty &amp; rooms) or choose another teacher.
-                                    </p>
-                                </div>
-                            </template>
-
-                            <div class="tala-conflict-suggestions" x-cloak x-show="selectedMeeting && !evaluateProposedEdit().valid" role="region" aria-label="Conflict resolution suggestions">
-                                <p x-text="evaluateProposedEdit().reason"></p>
-                                <span x-show="suggestedFreeSlots(3).length > 0">Conflict-free slots you can switch to:</span>
-                                <template x-for="slot in suggestedFreeSlots(3)" :key="slot.day + ':' + slot.start">
-                                    <button
-                                        type="button"
-                                        class="tala-conflict-suggestion-btn"
-                                        x-on:click="applySuggestedSlot(slot)"
-                                        :title="'Switch to ' + slot.fullDayLabel + ' ' + slot.timeLabel"
-                                    >
-                                        <span x-text="slot.dayLabel + ' · ' + slot.timeLabel"></span>
-                                    </button>
-                                </template>
-                                <span x-show="suggestedFreeSlots(3).length === 0">No open slots with this teacher and room. Try choosing another qualified teacher or room above.</span>
-                            </div>
-
-                            <div class="tala-availability-expand-panel" x-cloak x-show="canOfferAvailabilityExpansion()" role="region" aria-label="Move and expand teacher availability">
-                                <p class="tala-availability-expand-panel__title">Move &amp; expand teacher's availability (outside original request)</p>
-                                <p class="tala-availability-expand-panel__copy">No room, section, calendar, or teaching-load conflicts exist for this slot. Enter a reason to record the expansion and notify the teacher.</p>
-                                <label for="{{ $overviewId }}-modal-expand-reason" class="tala-availability-expand-panel__label">Reason for expanding availability</label>
-                                <textarea
-                                    id="{{ $overviewId }}-modal-expand-reason"
-                                    class="tala-availability-expand-panel__textarea"
-                                    rows="2"
-                                    maxlength="500"
-                                    required
-                                    x-model="expandAvailabilityReason"
-                                    placeholder="Explain why this slot is needed outside the teacher's declared request..."
-                                ></textarea>
-                                <x-filament::button
-                                    type="button"
-                                    color="warning"
-                                    size="sm"
-                                    class="w-full justify-center"
-                                    x-bind:disabled="expandAvailabilityReason.trim().length === 0"
-                                    x-on:click="submitExpandAvailability()"
-                                >
-                                    Move &amp; expand teacher's availability (outside original request)
-                                </x-filament::button>
-                            </div>
-
-                            <div class="tala-inspector-edit-card__footer">
-                                <span class="tala-inspector-edit-note">Draft adjustment · No approval memo required while under review.</span>
-                                <x-filament::button
-                                    type="button"
-                                    color="primary"
-                                    size="sm"
-                                    icon="heroicon-m-check"
-                                    x-bind:disabled="!evaluateProposedEdit().valid"
-                                    x-on:click="submitInlineEdit()"
-                                >
-                                    Save schedule changes
-                                </x-filament::button>
-                            </div>
-                        </section>
-                    @elseif ($isOfficial)
-                        <div class="tala-inspector-locked-notice">
-                            <div>
-                                <strong>Official timetable · Locked</strong>
-                                <p>Draft drag-and-drop and direct edits are disabled after publication to protect enrolled students and faculty.</p>
-                            </div>
-                            @if (! empty($scheduleContext['reviseOfficialUrl']))
-                                <x-filament::button
-                                    tag="a"
-                                    color="gray"
-                                    size="sm"
-                                    icon="heroicon-o-pencil-square"
-                                    :href="$scheduleContext['reviseOfficialUrl']"
-                                >
-                                    Revise schedule
-                                </x-filament::button>
-                            @endif
-                        </div>
-                    @endif
-                </div>
-
-                <x-slot name="footerActions"><x-filament::button color="gray" x-on:click="$dispatch('close-modal', { id: '{{ $meetingId }}' })">Close</x-filament::button></x-slot>
-            </x-filament::modal>
-        @endif
 
         @if ($presentation['slots'] > 0 && $presentation['days'] !== [])
             @if ($showWindow)<p x-show="mode === 'weekly'" class="tala-timetable-window">Recorded teaching window · {{ $presentation['ticks'][0]['label'] }}–{{ $presentation['ticks'][count($presentation['ticks']) - 1]['label'] }}</p>@endif
@@ -1737,6 +1869,8 @@
                                             ? trim((string) preg_replace('/^'.preg_quote($rawCode, '/').'\s*[·\-:]\s*/iu', '', $rawClass))
                                             : '';
                                         $componentBadge = $meeting['componentBadge'] ?? (($meeting['component'] ?? '') === 'Laboratory' ? 'LAB' : 'LEC');
+                                        $courseCompKey = strtoupper(trim((string) ($meeting['courseCode'] ?? $meeting['courseTitle'] ?? '')));
+                                        $isMixedComponent = (bool) ($meeting['hasMixedComponents'] ?? (count($courseComponentSets[$courseCompKey] ?? []) > 1));
                                         $isPinned = (bool) ($meeting['isPinned'] ?? false);
                                         $isLateImpact = (bool) ($meeting['isLateImpact'] ?? false);
                                         $hasConflict = ($meeting['status'] ?? '') === 'Conflict recorded' || (bool) ($meeting['offGrid'] ?? false);
@@ -1749,7 +1883,6 @@
                                     <button
                                         type="button"
                                         wire:key="week-meeting-{{ $meeting['id'] }}"
-                                        data-course-color="{{ $presentation['courseColors'][$meeting['courseCode']] ?? (crc32($meeting['courseCode']) % 4) + 1 }}"
                                         data-component="{{ $componentBadge }}"
                                         data-meeting-id="{{ $meeting['id'] }}"
                                         data-status="{{ $hasConflict ? 'conflict' : 'ok' }}"
@@ -1769,13 +1902,11 @@
                                         @if ($nativeDetails)
                                             wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })"
                                             aria-haspopup="dialog"
-                                        @elseif ($interactive)
-                                            x-on:click="selected = {{ \Illuminate\Support\Js::from($meeting['id']) }}"
-                                            :aria-current="selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} ? 'true' : null"
                                         @else
-                                            x-on:click="selected = {{ \Illuminate\Support\Js::from($meeting['id']) }}; $dispatch('open-modal', { id: '{{ $meetingId }}' })"
+                                            x-on:click="openInspector({{ \Illuminate\Support\Js::from($meeting['id']) }}, $event)"
                                             aria-haspopup="dialog"
-                                            aria-controls="{{ $meetingId }}"
+                                            aria-controls="{{ $inspectorId }}"
+                                            :aria-expanded="inspectorOpen && selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} ? 'true' : 'false'"
                                         @endif
                                         aria-label="{{ $meeting['courseCode'] }}, {{ $meeting['courseTitle'] }}, {{ $meeting['class'] }}, {{ $day['label'] }} {{ $meeting['time'] }}, {{ $meeting['faculty'] }}, {{ $meeting['room'] }}, {{ $meeting['component'] }} ({{ $componentBadge }}), {{ $meeting['modality'] }}{{ $isPinned ? ', Locked' : '' }}{{ $isLateImpact ? ', Late availability impact' : '' }}{{ $meeting['offGrid'] ? ', outside recorded teaching grid' : '' }}"
                                     >
@@ -1803,28 +1934,44 @@
                                                     <x-filament::icon icon="heroicon-m-lock-closed" />
                                                     <span class="sr-only">Locked</span>
                                                 </span>
-                                                @if ($isLateImpact)
-                                                    <span class="tala-timetable-late-badge" title="Affected by late faculty availability change">Late impact</span>
+                                                @if ($hasConflict)
+                                                    <span class="tala-timetable-status-dot is-conflict" title="Conflict recorded">
+                                                        <x-filament::icon icon="heroicon-m-exclamation-triangle" />
+                                                        <span class="sr-only">Needs review</span>
+                                                    </span>
+                                                @elseif ($isLateImpact)
+                                                    <span class="tala-timetable-status-dot is-warning" title="Affected by late faculty availability change">
+                                                        <x-filament::icon icon="heroicon-m-exclamation-circle" />
+                                                        <span class="sr-only">Late impact</span>
+                                                    </span>
                                                 @endif
-                                                <span class="tala-timetable-component-badge {{ $componentBadge === 'LAB' ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}@if (($meeting['meetingCount'] ?? 1) > 1) {{ $meeting['meetingSequence'] ?? 1 }}/{{ $meeting['meetingCount'] }}@endif</span>
+                                                @if ($isMixedComponent)
+                                                    <span class="tala-timetable-component-badge {{ $componentBadge === 'LAB' ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
+                                                @endif
                                             </span>
                                         </span>
                                         <span class="tala-timetable-tile-body">
                                             <strong class="tala-timetable-course-title">{{ $meeting['courseTitle'] ?: $meeting['courseCode'] }}</strong>
-                                            @if ($tileSectionLabel !== '')
-                                                <span
-                                                    class="tala-timetable-tile-class inline-flex w-fit max-w-full items-center truncate rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 text-xs font-semibold leading-tight tracking-wide text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
-                                                    x-show="viewMode !== 'section'"
-                                                    title="{{ $tileSectionLabel }}"
-                                                >{{ $tileSectionLabel }}</span>
-                                            @endif
                                             <span class="tala-timetable-tile-subline" title="{{ $tileMetaSummary }}">
                                                 <span class="tala-timetable-tile-time">{{ $compactTime }}</span>
+                                                @if ($tileSectionLabel !== '')
+                                                    <span
+                                                        class="tala-timetable-tile-class"
+                                                        @if ($interactive) x-show="viewMode !== 'section'" @endif
+                                                        title="{{ $tileSectionLabel }}"
+                                                    >{{ $tileSectionLabel }}</span>
+                                                @endif
                                                 @if ($roomLabel !== '')
-                                                    <span class="tala-timetable-tile-room">{{ $roomLabel }}</span>
+                                                    <span
+                                                        class="tala-timetable-tile-room"
+                                                        @if ($interactive) x-show="viewMode !== 'room'" @endif
+                                                    >{{ $roomLabel }}</span>
                                                 @endif
                                                 @if ($teacherLabel !== null)
-                                                    <span class="tala-timetable-tile-teacher">{{ $teacherLabel }}</span>
+                                                    <span
+                                                        class="tala-timetable-tile-teacher"
+                                                        @if ($interactive) x-show="viewMode !== 'faculty'" @endif
+                                                    >{{ $teacherLabel }}</span>
                                                 @endif
                                             </span>
                                         </span>
@@ -1889,12 +2036,11 @@
             @php
                 $listDayTabs = [
                     ['value' => 'all', 'label' => 'All days'],
-                    ['value' => 1, 'label' => 'Mon'],
-                    ['value' => 2, 'label' => 'Tue'],
-                    ['value' => 3, 'label' => 'Wed'],
-                    ['value' => 4, 'label' => 'Thu'],
-                    ['value' => 5, 'label' => 'Fri'],
-                    ['value' => 6, 'label' => 'Sat'],
+                    ...collect($presentation['days'] ?? [])->map(fn (array $day): array => [
+                        'value' => (int) $day['number'],
+                        'label' => \Illuminate\Support\Str::limit((string) ($day['short'] ?? $day['label']), 3, ''),
+                        'fullLabel' => (string) $day['label'],
+                    ])->all(),
                 ];
             @endphp
             <div class="tala-timetable-list-toolbar" x-cloak x-show="mode === 'list'" role="toolbar" aria-label="Filter list by day of week">
@@ -1906,6 +2052,7 @@
                             :class="{ 'is-active': String(selectedListDay) === '{{ $dayTab['value'] }}' }"
                             :aria-pressed="String(selectedListDay) === '{{ $dayTab['value'] }}' ? 'true' : 'false'"
                             x-on:click="selectedListDay = {{ is_int($dayTab['value']) ? $dayTab['value'] : "'all'" }}"
+                            @if (! empty($dayTab['fullLabel'])) title="{{ $dayTab['fullLabel'] }}" @endif
                         >
                             {{ $dayTab['label'] }}
                         </button>
@@ -1915,6 +2062,8 @@
             @foreach ($renderMeetings as $meeting)
                 @php
                     $componentBadge = $meeting['componentBadge'] ?? (($meeting['component'] ?? '') === 'Laboratory' ? 'LAB' : 'LEC');
+                    $courseCompKey = strtoupper(trim((string) ($meeting['courseCode'] ?? $meeting['courseTitle'] ?? '')));
+                    $isMixedComponent = (bool) ($meeting['hasMixedComponents'] ?? (count($courseComponentSets[$courseCompKey] ?? []) > 1));
                     $isLab = $componentBadge === 'LAB' || ($meeting['component'] ?? '') === 'Laboratory';
                     $isPinned = (bool) ($meeting['isPinned'] ?? false);
                     $isLateImpact = (bool) ($meeting['isLateImpact'] ?? false);
@@ -1929,8 +2078,8 @@
                     }
                 @endphp
                 @if ($nativeDetails)
-                    <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
-                        <button type="button" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" data-course-color="{{ $presentation['courseColors'][$meeting['courseCode']] ?? (crc32($meeting['courseCode']) % 4) + 1 }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
+                    <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
+                        <button type="button" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
                             <span class="tala-timetable-list-time">
                                 <strong class="tala-timetable-list-day">{{ $meeting['dayLabel'] }}</strong>
                                 <span class="tala-timetable-list-clock">{{ $meeting['time'] }}</span>
@@ -1940,37 +2089,34 @@
                                     <span class="tala-timetable-tile-code">{{ $meeting['courseCode'] }}</span>
                                     <strong class="tala-timetable-list-course-name">{{ $meeting['courseTitle'] ?: $meeting['courseCode'] }}</strong>
                                     @if ($displayListSection !== '')
-                                        <span class="tala-timetable-list-section">· {{ $displayListSection }}</span>
+                                        <span class="tala-timetable-list-section" @if ($interactive) x-show="viewMode !== 'section'" @endif>· {{ $displayListSection }}</span>
                                     @endif
-                                    <span class="tala-timetable-component-badge {{ $isLab ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
+                                    @if ($isMixedComponent)
+                                        <span class="tala-timetable-component-badge {{ $isLab ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
+                                    @endif
                                     @if ($isLateImpact)
                                         <span class="tala-timetable-late-badge">Late impact</span>
                                     @endif
                                 </span>
                             </span>
                             <span class="tala-timetable-meeting-room">
-                                <span class="tala-timetable-list-room">{{ $meeting['room'] }}</span>
-                                <span class="tala-timetable-list-teacher">{{ $meeting['faculty'] ?? 'View details' }}</span>
+                                <span class="tala-timetable-list-room" @if ($interactive) x-show="viewMode !== 'room'" @endif>{{ $meeting['room'] }}</span>
+                                <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
                             </span>
                         </button>
                     </div>
                 @else
-                <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
+                <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
                     <button
                         type="button"
                         class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}"
                         data-component="{{ $componentBadge }}"
-                        data-course-color="{{ $presentation['courseColors'][$meeting['courseCode']] ?? (crc32($meeting['courseCode']) % 4) + 1 }}"
                         @if ($isLateImpact) data-late-impact="true" @endif
-                        @if ($interactive)
-                            :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} }"
-                            :aria-current="selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} ? 'true' : null"
-                            x-on:click="selected = {{ \Illuminate\Support\Js::from($meeting['id']) }}"
-                        @else
-                            aria-haspopup="dialog"
-                            aria-controls="{{ $meetingId }}"
-                            x-on:click="selected = {{ \Illuminate\Support\Js::from($meeting['id']) }}; $dispatch('open-modal', { id: '{{ $meetingId }}' })"
-                        @endif
+                        :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} }"
+                        aria-haspopup="dialog"
+                        aria-controls="{{ $inspectorId }}"
+                        :aria-expanded="inspectorOpen && selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} ? 'true' : 'false'"
+                        x-on:click="openInspector({{ \Illuminate\Support\Js::from($meeting['id']) }}, $event)"
                     >
                         <span class="tala-timetable-list-time">
                             <strong class="tala-timetable-list-day">{{ $meeting['dayLabel'] }}</strong>
@@ -1981,9 +2127,11 @@
                                 <span class="tala-timetable-tile-code">{{ $meeting['courseCode'] }}</span>
                                 <strong class="tala-timetable-list-course-name">{{ $meeting['courseTitle'] ?: $meeting['courseCode'] }}</strong>
                                 @if ($displayListSection !== '')
-                                    <span class="tala-timetable-list-section">· {{ $displayListSection }}</span>
+                                    <span class="tala-timetable-list-section" @if ($interactive) x-show="viewMode !== 'section'" @endif>· {{ $displayListSection }}</span>
                                 @endif
-                                <span class="tala-timetable-component-badge {{ $isLab ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
+                                @if ($isMixedComponent)
+                                    <span class="tala-timetable-component-badge {{ $isLab ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
+                                @endif
                                 @if ($isLateImpact)
                                     <span class="tala-timetable-late-badge">Late impact</span>
                                 @endif
@@ -1991,8 +2139,8 @@
                             </span>
                         </span>
                         <span class="tala-timetable-meeting-room">
-                            <span class="tala-timetable-list-room">{{ $meeting['room'] }}</span>
-                            <span class="tala-timetable-list-teacher">{{ $meeting['faculty'] ?? 'View details' }}</span>
+                            <span class="tala-timetable-list-room" @if ($interactive) x-show="viewMode !== 'room'" @endif>{{ $meeting['room'] }}</span>
+                            <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
                         </span>
                     </button>
                 </div>
@@ -2004,669 +2152,53 @@
         @endif
 
         @if ($interactive)
-                    @php
-                        $hasDockSlot = isset($draftDock) && trim((string) $draftDock) !== '';
-                    @endphp
-                    @if ($editable || $hasDockSlot)
-                        <div
-                            class="tala-studio-draft-dock"
-                            role="toolbar"
-                            aria-label="Draft timetable actions"
-                            :class="{ 'is-move-mode': activeMoveMeeting !== null }"
-                            @if (! $hasDockSlot)
-                                x-cloak
-                                x-show="activeMoveMeeting !== null"
-                            @endif
-                        >
-                            @if ($editable)
-                                <div class="tala-studio-draft-dock__move" x-cloak x-show="activeMoveMeeting !== null">
-                                    <span class="tala-move-slot-banner__pulse" aria-hidden="true"></span>
-                                    <span class="tala-studio-draft-dock__move-text">
-                                        Moving <strong x-text="(activeMoveMeeting?.courseCode || '') + (activeMoveMeeting?.class ? ' · ' + activeMoveMeeting.class : '')"></strong>
-                                        <span class="tala-move-slot-banner__meta">(<span x-text="activeMoveMeeting?.duration"></span> · <span x-text="activeMoveMeeting?.faculty"></span> · <span x-text="activeMoveMeeting?.room"></span>)</span>
-                                        · Click or drop on a green slot
-                                    </span>
-                                    <button type="button" class="tala-move-slot-banner__cancel" x-on:click="cancelMoveMode()">
-                                        Cancel (Esc)
-                                    </button>
-                                </div>
-                            @endif
-                            @if ($hasDockSlot)
-                                <div class="tala-studio-draft-dock__actions" x-show="activeMoveMeeting === null">
-                                    {{ $draftDock }}
-                                </div>
-                            @endif
+            @php
+                $hasDockSlot = isset($draftDock) && trim((string) $draftDock) !== '';
+            @endphp
+            @if ($editable || $hasDockSlot)
+                <div
+                    class="tala-studio-draft-dock"
+                    role="toolbar"
+                    aria-label="Draft timetable actions"
+                    :class="{ 'is-move-mode': activeMoveMeeting !== null }"
+                    @if (! $hasDockSlot)
+                        x-cloak
+                        x-show="activeMoveMeeting !== null"
+                    @endif
+                >
+                    @if ($editable)
+                        <div class="tala-studio-draft-dock__move" x-cloak x-show="activeMoveMeeting !== null">
+                            <span class="tala-move-slot-banner__pulse" aria-hidden="true"></span>
+                            <span class="tala-studio-draft-dock__move-text">
+                                Moving <strong x-text="(activeMoveMeeting?.courseCode || '') + (activeMoveMeeting?.class ? ' · ' + activeMoveMeeting.class : '')"></strong>
+                                <span class="tala-move-slot-banner__meta">(<span x-text="activeMoveMeeting?.duration"></span> · <span x-text="activeMoveMeeting?.faculty"></span> · <span x-text="activeMoveMeeting?.room"></span>)</span>
+                                · Click or drop on a green slot
+                            </span>
+                            <button type="button" class="tala-move-slot-banner__cancel" x-on:click="cancelMoveMode()">
+                                Cancel (Esc)
+                            </button>
+                        </div>
+                    @endif
+                    @if ($hasDockSlot)
+                        <div class="tala-studio-draft-dock__actions" x-show="activeMoveMeeting === null">
+                            {{ $draftDock }}
                         </div>
                     @endif
                 </div>
-
-                <aside class="tala-timetable-studio-rail" aria-label="Timetable controls and class inspector">
-                    <section class="tala-rail-section tala-rail-controls" aria-label="Instant timetable filters and view controls">
-                        <div class="tala-rail-section-head">
-                            <h2 class="tala-rail-title">View &amp; filters</h2>
-                        </div>
-
-                        <x-tala-navigation compact stretch label="Timetable format" class="tala-interactive-format-tabs">
-                            <x-filament::tabs.item
-                                icon="heroicon-o-calendar-days"
-                                alpine-active="mode === 'weekly'"
-                                x-bind:aria-pressed="mode === 'weekly'"
-                                x-on:click="setFormat('week')"
-                                title="View weekly timetable"
-                            >
-                                Week
-                            </x-filament::tabs.item>
-                            <x-filament::tabs.item
-                                icon="heroicon-o-list-bullet"
-                                alpine-active="mode === 'list'"
-                                x-bind:aria-pressed="mode === 'list'"
-                                x-on:click="setFormat('list')"
-                                title="View meeting list"
-                            >
-                                List
-                            </x-filament::tabs.item>
-                        </x-tala-navigation>
-
-                        <x-tala-navigation compact stretch label="Timetable view" class="tala-interactive-view-tabs">
-                            <x-filament::tabs.item
-                                alpine-active="viewMode === 'whole'"
-                                x-bind:aria-pressed="viewMode === 'whole'"
-                                x-on:click="setViewMode('whole')"
-                            >
-                                <span aria-hidden="true">Whole</span><span class="sr-only">All (Whole Term)</span>
-                            </x-filament::tabs.item>
-                            <x-filament::tabs.item
-                                alpine-active="viewMode === 'section'"
-                                x-bind:aria-pressed="viewMode === 'section'"
-                                x-on:click="setViewMode('section')"
-                            >
-                                <span aria-hidden="true">Section</span><span class="sr-only">By section</span>
-                            </x-filament::tabs.item>
-                            <x-filament::tabs.item
-                                alpine-active="viewMode === 'faculty'"
-                                x-bind:aria-pressed="viewMode === 'faculty'"
-                                x-on:click="setViewMode('faculty')"
-                            >
-                                <span aria-hidden="true">Teacher</span><span class="sr-only">By teacher</span>
-                            </x-filament::tabs.item>
-                            <x-filament::tabs.item
-                                alpine-active="viewMode === 'room'"
-                                x-bind:aria-pressed="viewMode === 'room'"
-                                x-on:click="setViewMode('room')"
-                            >
-                                <span aria-hidden="true">Room</span><span class="sr-only">By room</span>
-                            </x-filament::tabs.item>
-                        </x-tala-navigation>
-
-                        @php
-                            $railProgramOptions = $scheduleContext['programOptions'] ?? [];
-                            $railYearOptions = $scheduleContext['yearOptions'] ?? [];
-                            $hasRailPrograms = count($railProgramOptions) >= 1;
-                            $hasRailYears = count($railYearOptions) >= 1;
-                        @endphp
-                        <div class="tala-rail-field" x-cloak x-show="viewMode === 'section' && canSelectSection">
-                            <label for="{{ $overviewId }}-section-select" class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Student section</label>
-                            <x-filament::input.wrapper>
-                                <x-filament::input.select id="{{ $overviewId }}-section-select" x-model="entityFilter">
-                                    <option value="" x-text="filteredSectionOptions.length === 0 ? 'No sections match selection' : 'All matching sections'"></option>
-                                    <template x-for="sec in filteredSectionOptions" :key="sec.id">
-                                        <option :value="sec.id" x-text="sec.label"></option>
-                                    </template>
-                                </x-filament::input.select>
-                            </x-filament::input.wrapper>
-                        </div>
-
-                        <p class="tala-rail-hint" x-cloak x-show="viewMode === 'section' && !canSelectSection">
-                            Choose a program and year level below to filter by section.
-                        </p>
-
-                        <div class="tala-rail-field" x-cloak x-show="viewMode === 'faculty'">
-                            <label for="{{ $overviewId }}-faculty-select" class="sr-only">Teacher</label>
-                            <x-filament::input.wrapper>
-                                <x-filament::input.select id="{{ $overviewId }}-faculty-select" x-model="entityFilter">
-                                    <option value="">All teachers</option>
-                                    <template x-for="fac in facultyOptions" :key="fac">
-                                        <option :value="fac" x-text="fac"></option>
-                                    </template>
-                                </x-filament::input.select>
-                            </x-filament::input.wrapper>
-                        </div>
-
-                        <div class="tala-rail-field" x-cloak x-show="viewMode === 'room'">
-                            <label for="{{ $overviewId }}-room-select" class="sr-only">Room</label>
-                            <x-filament::input.wrapper>
-                                <x-filament::input.select id="{{ $overviewId }}-room-select" x-model="entityFilter">
-                                    <option value="">All rooms</option>
-                                    <template x-for="rm in roomOptions" :key="rm">
-                                        <option :value="rm" x-text="rm"></option>
-                                    </template>
-                                </x-filament::input.select>
-                            </x-filament::input.wrapper>
-                        </div>
-
-                        <div class="tala-rail-search-row">
-                            <div class="tala-rail-field tala-rail-search">
-                                <label for="timetable-meeting-search" class="sr-only">Search meetings</label>
-                                <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
-                                    <x-filament::input
-                                        id="timetable-meeting-search"
-                                        type="search"
-                                        placeholder="Search schedule…"
-                                        maxlength="255"
-                                        x-model="searchQuery"
-                                    />
-                                </x-filament::input.wrapper>
-                            </div>
-                            <x-filament::button
-                                type="button"
-                                color="gray"
-                                size="sm"
-                                class="tala-interactive-clear-btn"
-                                x-cloak
-                                x-show="hasActiveFilters()"
-                                x-on:click="clearAllFilters()"
-                            >
-                                Reset
-                            </x-filament::button>
-                        </div>
-
-                        <details class="tala-rail-filters-disclosure" open>
-                            <summary class="tala-rail-filters-disclosure__summary">
-                                <span>Program, year &amp; quick filters</span>
-                                <span class="tala-rail-filters-disclosure__meta" x-text="(programFilter || yearFilter || triageFilter !== 'all') ? 'Active' : 'Optional'"></span>
-                            </summary>
-                            <div class="tala-rail-filters-disclosure__body">
-                                @if ($hasRailPrograms || $hasRailYears)
-                                    <div @class(['tala-rail-filter-pair' => $hasRailPrograms && $hasRailYears, 'grid gap-2' => ! ($hasRailPrograms && $hasRailYears)])>
-                                        @if ($hasRailPrograms)
-                                            <div class="tala-rail-field grid gap-1">
-                                                <label for="{{ $overviewId }}-program-select" class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Program</label>
-                                                <x-filament::input.wrapper>
-                                                    <x-filament::input.select id="{{ $overviewId }}-program-select" x-model="programFilter">
-                                                        <option value="">All programs</option>
-                                                        @foreach ($railProgramOptions as $prog)
-                                                            <option value="{{ $prog }}">{{ $prog }}</option>
-                                                        @endforeach
-                                                    </x-filament::input.select>
-                                                </x-filament::input.wrapper>
-                                            </div>
-                                        @endif
-                                        @if ($hasRailYears)
-                                            <div class="tala-rail-field grid gap-1">
-                                                <label for="{{ $overviewId }}-year-select" class="text-xs font-semibold uppercase tracking-wide text-zinc-500 dark:text-zinc-400">Year level</label>
-                                                <x-filament::input.wrapper>
-                                                    <x-filament::input.select id="{{ $overviewId }}-year-select" x-model="yearFilter">
-                                                        <option value="">All years</option>
-                                                        @foreach ($railYearOptions as $yr)
-                                                            <option value="{{ $yr }}">{{ $yr }}</option>
-                                                        @endforeach
-                                                    </x-filament::input.select>
-                                                </x-filament::input.wrapper>
-                                            </div>
-                                        @endif
-                                    </div>
-                                @endif
-
-                                <div class="tala-rail-triage" x-cloak x-show="hasTriageChips" role="toolbar" aria-label="Quick timetable filters">
-                                    <span class="tala-rail-triage__label">Quick filters</span>
-                                    <div class="tala-triage-chips">
-                                        <button
-                                            type="button"
-                                            class="tala-triage-chip tala-triage-chip--danger"
-                                            x-show="lateImpactCount > 0"
-                                            :class="{ 'is-active': triageFilter === 'late_impact' }"
-                                            :aria-pressed="triageFilter === 'late_impact' ? 'true' : 'false'"
-                                            x-on:click="toggleTriageFilter('late_impact')"
-                                        >
-                                            <span>Late impact</span>
-                                            <span class="tala-triage-chip__count" x-text="lateImpactCount"></span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="tala-triage-chip tala-triage-chip--warning"
-                                            x-show="!isOfficial && conflictCount > 0"
-                                            :class="{ 'is-active': triageFilter === 'conflicts' }"
-                                            :aria-pressed="triageFilter === 'conflicts' ? 'true' : 'false'"
-                                            x-on:click="toggleTriageFilter('conflicts')"
-                                        >
-                                            <span>Conflicts</span>
-                                            <span class="tala-triage-chip__count" x-text="conflictCount"></span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="tala-triage-chip"
-                                            x-show="pinnedCount > 0"
-                                            :class="{ 'is-active': triageFilter === 'locked' }"
-                                            :aria-pressed="triageFilter === 'locked' ? 'true' : 'false'"
-                                            x-on:click="toggleTriageFilter('locked')"
-                                        >
-                                            <span>Locked</span>
-                                            <span class="tala-triage-chip__count" x-text="pinnedCount"></span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="tala-triage-chip"
-                                            x-show="faceToFaceCount > 0"
-                                            :class="{ 'is-active': triageFilter === 'face_to_face' }"
-                                            :aria-pressed="triageFilter === 'face_to_face' ? 'true' : 'false'"
-                                            x-on:click="toggleTriageFilter('face_to_face')"
-                                        >
-                                            <span>Face-to-Face</span>
-                                            <span class="tala-triage-chip__count" x-text="faceToFaceCount"></span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            class="tala-triage-chip"
-                                            x-show="onlineCount > 0"
-                                            :class="{ 'is-active': triageFilter === 'online' }"
-                                            :aria-pressed="triageFilter === 'online' ? 'true' : 'false'"
-                                            x-on:click="toggleTriageFilter('online')"
-                                        >
-                                            <span>Online</span>
-                                            <span class="tala-triage-chip__count" x-text="onlineCount"></span>
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        </details>
-
-                        <p class="tala-rail-scope-line">
-                            <strong x-text="currentScopeLabel">Whole term</strong>
-                            <template x-if="programFilter"><span> · <span x-text="programFilter"></span></span></template>
-                            <template x-if="yearFilter"><span> · <span x-text="yearFilter"></span></span></template>
-                            · <span x-text="visibleCount">{{ count($renderMeetings) }}</span>/{{ count($renderMeetings) }}
-                        </p>
-                    </section>
-
-                    @php
-                        $inspectorIsTermClosed = (bool) ($scheduleContext['isTermClosed'] ?? false);
-                        $inspectorIsSuperseded = (bool) ($scheduleContext['isSupersededVersion'] ?? false);
-                        $inspectorHasEnrollmentLock = (bool) ($scheduleContext['hasOfficialEnrollmentsBlockingRegen'] ?? false);
-                        $inspectorActiveDraftId = $scheduleContext['activeDraftId'] ?? null;
-                    @endphp
-                    <section x-ref="railInspector" class="tala-rail-section tala-rail-inspector" aria-labelledby="{{ $overviewId }}-inspector-heading">
-                        <div class="tala-rail-section-head">
-                            <h2 id="{{ $overviewId }}-inspector-heading" x-ref="inspectorHeading" tabindex="-1" class="tala-rail-title">Class inspector</h2>
-                        </div>
-                        <div class="tala-rail-empty" x-show="!selectedMeeting">
-                            <div class="tala-rail-empty__icon" aria-hidden="true">
-                                <x-filament::icon icon="heroicon-o-cursor-arrow-rays" />
-                            </div>
-                            @if ($editable)
-                                <p class="tala-rail-empty__copy">Select any class on the timetable to inspect details, lock, move, or edit.</p>
-                            @elseif ($isOfficial && ! $inspectorIsTermClosed && ! $inspectorIsSuperseded && ! empty($scheduleContext['canReviseOfficial']))
-                                <p class="tala-rail-empty__copy">Select any class to inspect or start a revision.</p>
-                            @else
-                                <p class="tala-rail-empty__copy">Select any class on the timetable to inspect its recorded details.</p>
-                            @endif
-                            <div class="tala-rail-legend" aria-label="Timetable legend">
-                                <span class="tala-rail-legend__item">
-                                    <span class="tala-timetable-component-badge is-lec">LEC</span>
-                                    <span>Lecture</span>
-                                </span>
-                                <span class="tala-rail-legend__item">
-                                    <span class="tala-timetable-component-badge is-lab">LAB</span>
-                                    <span>Lab</span>
-                                </span>
-                                <span class="tala-rail-legend__item">
-                                    <span class="tala-timetable-pin-badge" aria-hidden="true"><x-filament::icon icon="heroicon-m-lock-closed" /></span>
-                                    <span>Locked</span>
-                                </span>
-                            </div>
-                        </div>
-
-                        <div class="tala-rail-selected" x-cloak x-show="selectedMeeting">
-                            <header class="tala-rail-selected__head">
-                                <div class="tala-rail-selected__badges">
-                                    <strong class="tala-rail-selected__code" x-text="selectedMeeting?.courseCode"></strong>
-                                    <span
-                                        class="tala-timetable-component-badge"
-                                        :class="(selectedMeeting?.componentBadge || (selectedMeeting?.component === 'Laboratory' ? 'LAB' : 'LEC')) === 'LAB' ? 'is-lab' : 'is-lec'"
-                                        x-text="selectedMeeting?.componentBadge || (selectedMeeting?.component === 'Laboratory' ? 'LAB' : 'LEC')"
-                                    ></span>
-                                    <template x-if="selectedMeeting?.isLateImpact">
-                                        <span class="tala-timetable-late-badge">Late impact</span>
-                                    </template>
-                                    <template x-if="selectedMeeting?.isPinned">
-                                        <span class="tala-inspector-pinned-pill">
-                                            <x-filament::icon icon="heroicon-m-lock-closed" />
-                                            <span>Locked</span>
-                                        </span>
-                                    </template>
-                                </div>
-                                <button
-                                    type="button"
-                                    class="tala-rail-close-btn"
-                                    x-on:click="selected = null"
-                                    aria-label="Clear selected class"
-                                    title="Clear selection"
-                                >
-                                    <x-filament::icon icon="heroicon-m-x-mark" />
-                                </button>
-                            </header>
-
-                            <div class="tala-rail-selected__titles">
-                                <h3 x-text="selectedMeeting?.courseTitle || selectedMeeting?.courseCode"></h3>
-                                <p x-show="selectedClassLabel(selectedMeeting) !== ''" x-text="selectedClassLabel(selectedMeeting)"></p>
-                            </div>
-
-                            <dl class="tala-rail-facts">
-                                <div><dt>When</dt><dd><span x-text="selectedMeeting?.dayLabel"></span> · <span x-text="selectedMeeting?.time"></span><template x-if="(selectedMeeting?.meetingCount || 1) > 1"><span> · Session <span x-text="selectedMeeting?.meetingSequence || 1"></span> of <span x-text="selectedMeeting?.meetingCount"></span></span></template></dd></div>
-                                <div><dt>Room</dt><dd x-text="selectedMeeting?.room"></dd></div>
-                                <div>
-                                    <dt>Teacher</dt>
-                                    <dd>
-                                        <span x-text="selectedMeeting?.faculty"></span>
-                                        <template x-if="selectedMeeting?.facultyId && availabilityForFaculty(selectedMeeting.facultyId) && (availabilityForFaculty(selectedMeeting.facultyId).status === 'NoResponse' || !availabilityForFaculty(selectedMeeting.facultyId).hasDeclaration)">
-                                            <span class="tala-availability-badge is-no-response">No response</span>
-                                        </template>
-                                    </dd>
-                                </div>
-                                @if (! $editable)
-                                    <template x-if="selectedMeeting?.facultyId && availabilityForFaculty(selectedMeeting.facultyId)">
-                                        <div class="tala-availability-summary" style="grid-column: 1 / -1;">
-                                            <div class="tala-availability-summary__head">
-                                                <span class="tala-availability-summary__title">Declared availability</span>
-                                                <span
-                                                    class="tala-availability-badge"
-                                                    :class="availabilityForFaculty(selectedMeeting.facultyId).status === 'NoResponse' || !availabilityForFaculty(selectedMeeting.facultyId).hasDeclaration ? 'is-no-response' : (availabilityForFaculty(selectedMeeting.facultyId).mode === 'cannot_teach' ? 'is-blocked' : 'is-ready')"
-                                                    x-text="availabilityForFaculty(selectedMeeting.facultyId).status === 'NoResponse' || !availabilityForFaculty(selectedMeeting.facultyId).hasDeclaration ? 'No response' : (availabilityForFaculty(selectedMeeting.facultyId).mode === 'cannot_teach' ? 'Unavailable' : 'Recorded')"
-                                                ></span>
-                                            </div>
-                                            <p class="tala-availability-summary__line" x-text="availabilityForFaculty(selectedMeeting.facultyId).declaredSummary"></p>
-                                            <p class="tala-availability-summary__line" x-show="availabilityForFaculty(selectedMeeting.facultyId).freeSummary">
-                                                <strong>Free windows:</strong>
-                                                <span x-text="availabilityForFaculty(selectedMeeting.facultyId).freeSummary"></span>
-                                            </p>
-                                        </div>
-                                    </template>
-                                @endif
-                                <div><dt>Delivery</dt><dd><span x-text="selectedMeeting?.modality"></span> · <span x-text="selectedMeeting?.component"></span></dd></div>
-                                <div><dt>Status</dt><dd x-text="selectedMeeting?.status"></dd></div>
-                            </dl>
-
-                            <p x-cloak x-show="selectedMeeting && !selectedMeeting.plottable" class="tala-rail-warning">Meeting time is unavailable or invalid.</p>
-                            <p x-cloak x-show="selectedMeeting?.offGrid" class="tala-rail-warning">Outside the recorded teaching window.</p>
-
-                            @if ($editable)
-                                <div class="tala-rail-actions">
-                                    <button
-                                        type="button"
-                                        class="tala-inspector-btn"
-                                        :class="{ 'is-pinned': selectedMeeting?.isPinned }"
-                                        title="Keeps this class fixed to this day, time, room, and teacher if you regenerate."
-                                        x-on:click="togglePinSelected()"
-                                    >
-                                        <span class="tala-inspector-btn__icon" x-show="selectedMeeting?.isPinned" x-cloak><x-filament::icon icon="heroicon-o-lock-open" /></span>
-                                        <span class="tala-inspector-btn__icon" x-show="!selectedMeeting?.isPinned"><x-filament::icon icon="heroicon-m-lock-closed" /></span>
-                                        <span x-text="selectedMeeting?.isPinned ? 'Unlock slot' : 'Lock slot'">Lock slot</span>
-                                    </button>
-                                    <button
-                                        type="button"
-                                        class="tala-inspector-btn"
-                                        x-on:click="startMoveOnGrid()"
-                                    >
-                                        <x-filament::icon icon="heroicon-o-arrows-pointing-out" />
-                                        <span>Move on grid</span>
-                                    </button>
-                                    <p class="tala-inspector-pin-helper">Keeps this class fixed to this day, time, room, and teacher if you regenerate.</p>
-                                </div>
-
-                                <section class="tala-rail-edit-card" aria-label="Edit schedule">
-                                    <header class="tala-inspector-edit-card__header">
-                                        <h4>Edit schedule</h4>
-                                        <span
-                                            id="{{ $overviewId }}-rail-slot-check"
-                                            class="tala-inspector-slot-check"
-                                            :class="evaluateProposedEdit().valid ? 'is-valid' : 'is-conflict'"
-                                            x-text="evaluateProposedEdit().reason"
-                                        ></span>
-                                    </header>
-
-                                    <div class="tala-rail-edit-fields">
-                                        <div class="tala-inspector-field">
-                                            <label for="{{ $overviewId }}-rail-day">Day</label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input.select
-                                                    id="{{ $overviewId }}-rail-day"
-                                                    x-model.number="editForm.day"
-                                                    required
-                                                    x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                                    aria-describedby="{{ $overviewId }}-rail-slot-check"
-                                                >
-                                                    <template x-for="d in dayOptions" :key="d.value">
-                                                        <option :value="d.value" x-text="d.label"></option>
-                                                    </template>
-                                                </x-filament::input.select>
-                                            </x-filament::input.wrapper>
-                                        </div>
-
-                                        <div class="tala-inspector-field">
-                                            <label for="{{ $overviewId }}-rail-starts-at">Start time</label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input.select
-                                                    id="{{ $overviewId }}-rail-starts-at"
-                                                    x-model="editForm.startsAt"
-                                                    required
-                                                    x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                                    aria-describedby="{{ $overviewId }}-rail-slot-check"
-                                                >
-                                                    <template x-for="slot in timeSlotOptions" :key="slot.value">
-                                                        <option :value="slot.value" x-text="timeSlotOptionLabel(slot)"></option>
-                                                    </template>
-                                                </x-filament::input.select>
-                                            </x-filament::input.wrapper>
-                                        </div>
-
-                                        <div class="tala-inspector-field" x-show="selectedMeeting && selectedMeeting.modality !== 'Online' && !(selectedMeeting.roomId === null && selectedMeeting.room === 'Online')">
-                                            <label for="{{ $overviewId }}-rail-room">Room (<span x-text="(selectedMeeting?.componentBadge || 'LEC') === 'LAB' ? 'Lab' : 'Lecture'"></span>)</label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input.select
-                                                    id="{{ $overviewId }}-rail-room"
-                                                    x-model="editForm.roomId"
-                                                    x-bind:required="selectedMeeting && selectedMeeting.modality !== 'Online' && !(selectedMeeting.roomId === null && selectedMeeting.room === 'Online')"
-                                                    x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                                    aria-describedby="{{ $overviewId }}-rail-slot-check"
-                                                >
-                                                    <template x-for="rm in compatibleRoomsFor(selectedMeeting)" :key="rm.id">
-                                                        <option :value="String(rm.id)" x-text="rm.code + (rm.name ? ' · ' + rm.name : '') + ' (' + rm.capacity + ' seats)'"></option>
-                                                    </template>
-                                                </x-filament::input.select>
-                                            </x-filament::input.wrapper>
-                                        </div>
-
-                                        <div class="tala-inspector-field">
-                                            <label for="{{ $overviewId }}-rail-faculty">Qualified teacher</label>
-                                            <x-filament::input.wrapper>
-                                                <x-filament::input.select
-                                                    id="{{ $overviewId }}-rail-faculty"
-                                                    x-model="editForm.facultyId"
-                                                    required
-                                                    x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
-                                                    aria-describedby="{{ $overviewId }}-rail-slot-check"
-                                                >
-                                                    <template x-for="teacher in qualifiedTeachersFor(selectedMeeting)" :key="teacher.id">
-                                                        <option :value="String(teacher.id)" x-text="teacherOptionLabel(teacher)"></option>
-                                                    </template>
-                                                </x-filament::input.select>
-                                            </x-filament::input.wrapper>
-                                            <template x-if="availabilityForFaculty(editForm.facultyId)">
-                                                <div class="tala-availability-summary">
-                                                    <div class="tala-availability-summary__head">
-                                                        <span class="tala-availability-summary__title">Declared availability</span>
-                                                        <span
-                                                            class="tala-availability-badge"
-                                                            :class="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'is-no-response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'is-blocked' : 'is-ready')"
-                                                            x-text="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'No response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'Unavailable' : 'Recorded')"
-                                                        ></span>
-                                                    </div>
-                                                    <p class="tala-availability-summary__line" x-text="availabilityForFaculty(editForm.facultyId).declaredSummary"></p>
-                                                    <p class="tala-availability-summary__line" x-show="availabilityForFaculty(editForm.facultyId).freeSummary">
-                                                        <strong>Free windows:</strong>
-                                                        <span x-text="availabilityForFaculty(editForm.facultyId).freeSummary"></span>
-                                                    </p>
-                                                </div>
-                                            </template>
-                                        </div>
-
-                                        <template x-if="selectedTeacherLoadSummary()">
-                                            <div class="tala-load-guard tala-load-guard--compact" :class="selectedTeacherLoadSummary().tone">
-                                                <div class="tala-load-guard__head">
-                                                    <span class="tala-load-guard__title">Teaching load</span>
-                                                    <span class="tala-load-guard__badge">
-                                                        <template x-if="selectedTeacherLoadSummary().limit !== null">
-                                                            <span>
-                                                                <span x-text="formatUnits(selectedTeacherLoadSummary().projected)"></span> / <span x-text="formatUnits(selectedTeacherLoadSummary().limit)"></span> units
-                                                                <template x-if="selectedTeacherLoadSummary().isOverloaded">
-                                                                    <span> · Over by <span x-text="formatUnits(selectedTeacherLoadSummary().excess)"></span></span>
-                                                                </template>
-                                                                <template x-if="!selectedTeacherLoadSummary().isOverloaded">
-                                                                    <span> · <span x-text="formatUnits(selectedTeacherLoadSummary().remaining)"></span> left</span>
-                                                                </template>
-                                                            </span>
-                                                        </template>
-                                                        <template x-if="selectedTeacherLoadSummary().limit === null">
-                                                            <span><span x-text="formatUnits(selectedTeacherLoadSummary().projected)"></span> units assigned</span>
-                                                        </template>
-                                                    </span>
-                                                </div>
-                                                <template x-if="selectedTeacherLoadSummary().limit !== null">
-                                                    <div
-                                                        class="tala-load-guard__track"
-                                                        role="progressbar"
-                                                        aria-label="Projected teaching load"
-                                                        aria-valuemin="0"
-                                                        :aria-valuenow="selectedTeacherLoadSummary().projected"
-                                                        :aria-valuemax="selectedTeacherLoadSummary().limit"
-                                                    >
-                                                        <span class="tala-load-guard__fill" :style="{ width: selectedTeacherLoadSummary().percent + '%' }"></span>
-                                                    </div>
-                                                </template>
-                                                <p class="tala-load-guard__alert" x-show="selectedTeacherLoadSummary().isOverloaded" x-cloak>
-                                                    Exceeds teaching limit by <span x-text="formatUnits(selectedTeacherLoadSummary().excess)"></span> units. Approve a Load override in Step 3 (Faculty &amp; rooms) or choose another teacher.
-                                                </p>
-                                            </div>
-                                        </template>
-
-                                        <div class="tala-conflict-suggestions" x-cloak x-show="selectedMeeting && !evaluateProposedEdit().valid" role="region" aria-label="Conflict resolution suggestions">
-                                            <p x-text="evaluateProposedEdit().reason"></p>
-                                            <span x-show="suggestedFreeSlots(3).length > 0">Conflict-free slots you can switch to:</span>
-                                            <template x-for="slot in suggestedFreeSlots(3)" :key="slot.day + ':' + slot.start">
-                                                <button
-                                                    type="button"
-                                                    class="tala-conflict-suggestion-btn"
-                                                    x-on:click="applySuggestedSlot(slot)"
-                                                    :title="'Switch to ' + slot.fullDayLabel + ' ' + slot.timeLabel"
-                                                >
-                                                    <span x-text="slot.dayLabel + ' · ' + slot.timeLabel"></span>
-                                                </button>
-                                            </template>
-                                            <span x-show="suggestedFreeSlots(3).length === 0">No open slots with this teacher and room. Try choosing another qualified teacher or room above.</span>
-                                        </div>
-
-                                        <div class="tala-availability-expand-panel" x-cloak x-show="canOfferAvailabilityExpansion()" role="region" aria-label="Move and expand teacher availability">
-                                            <p class="tala-availability-expand-panel__title">Move &amp; expand teacher's availability (outside original request)</p>
-                                            <p class="tala-availability-expand-panel__copy">No room, section, calendar, or teaching-load conflicts exist for this slot. Enter a reason to record the expansion and notify the teacher.</p>
-                                            <label for="{{ $overviewId }}-rail-expand-reason" class="tala-availability-expand-panel__label">Reason for expanding availability</label>
-                                            <textarea
-                                                id="{{ $overviewId }}-rail-expand-reason"
-                                                class="tala-availability-expand-panel__textarea"
-                                                rows="2"
-                                                maxlength="500"
-                                                required
-                                                x-model="expandAvailabilityReason"
-                                                placeholder="Explain why this slot is needed outside the teacher's declared request..."
-                                            ></textarea>
-                                            <x-filament::button
-                                                type="button"
-                                                color="warning"
-                                                size="sm"
-                                                class="w-full justify-center"
-                                                x-bind:disabled="expandAvailabilityReason.trim().length === 0"
-                                                x-on:click="submitExpandAvailability()"
-                                            >
-                                                Move &amp; expand teacher's availability (outside original request)
-                                            </x-filament::button>
-                                        </div>
-                                    </div>
-
-                                    <div class="tala-rail-edit-footer">
-                                        <x-filament::button
-                                            type="button"
-                                            color="primary"
-                                            size="sm"
-                                            icon="heroicon-m-check"
-                                            class="w-full justify-center"
-                                            x-bind:disabled="!evaluateProposedEdit().valid"
-                                            x-on:click="submitInlineEdit()"
-                                        >
-                                            Save schedule changes
-                                        </x-filament::button>
-                                    </div>
-                                </section>
-                            @elseif ($inspectorIsTermClosed)
-                                <div class="tala-rail-locked-box">
-                                    <span class="tala-inspector-state-pill is-archived">
-                                        <x-filament::icon icon="heroicon-m-archive-box" />
-                                        <span>{{ $isOfficial ? 'Official · Archived' : 'Term closed · Read-only' }}</span>
-                                    </span>
-                                    <p>Term is closed. Read-only historical record.</p>
-                                </div>
-                            @elseif ($isOfficial && $inspectorIsSuperseded)
-                                <div class="tala-rail-locked-box">
-                                    <span class="tala-inspector-state-pill is-archived">
-                                        <x-filament::icon icon="heroicon-m-clock" />
-                                        <span>Historical · Read-only</span>
-                                    </span>
-                                    <p>This earlier official version has been superseded and cannot be edited.</p>
-                                </div>
-                            @elseif ($isOfficial)
-                                <div class="tala-rail-locked-box">
-                                    <span class="tala-inspector-state-pill is-official">
-                                        <x-filament::icon icon="heroicon-m-lock-closed" />
-                                        <span>Official · Live</span>
-                                    </span>
-                                    @if ($inspectorHasEnrollmentLock)
-                                        <p>Whole-term regeneration is locked because students are officially enrolled. Use <strong>Revise schedule</strong> for approved changes.</p>
-                                    @elseif ($inspectorActiveDraftId !== null)
-                                        <p>Official schedule is locked against direct edits. Use <strong>Revise schedule</strong> for a targeted change, or <strong>Open draft</strong> above to continue editing the unpublished draft.</p>
-                                    @else
-                                        <p>Official schedule is locked against direct edits. Use <strong>Revise schedule</strong> for a targeted change, or <strong>New draft</strong> above to regenerate before enrollment starts.</p>
-                                    @endif
-                                    @if (! empty($scheduleContext['canReviseOfficial']) || ! empty($scheduleContext['reviseOfficialUrl']))
-                                        <x-filament::button
-                                            type="button"
-                                            color="primary"
-                                            size="sm"
-                                            icon="heroicon-o-pencil-square"
-                                            class="w-full justify-center"
-                                            x-on:click="reviseSelectedOfficialMeeting()"
-                                        >
-                                            Revise this class
-                                        </x-filament::button>
-                                    @endif
-                                </div>
-                            @elseif (! empty($scheduleContext['isStaleDraft']))
-                                <div class="tala-rail-locked-box">
-                                    <span class="tala-inspector-state-pill is-warning">
-                                        <x-filament::icon icon="heroicon-m-exclamation-triangle" />
-                                        <span>Sources changed · Regeneration needed</span>
-                                    </span>
-                                    <p>Term inputs changed after this draft was generated. Use <strong>Regenerate draft</strong> above to apply the latest changes before editing or publishing.</p>
-                                </div>
-                            @else
-                                <div class="tala-rail-locked-box">
-                                    <span class="tala-inspector-state-pill is-archived">
-                                        <x-filament::icon icon="heroicon-m-clock" />
-                                        <span>Past attempt · Read-only</span>
-                                    </span>
-                                    <p>This past attempt is read-only and cannot be edited or published.</p>
-                                </div>
-                            @endif
-                        </div>
-                    </section>
-                </aside>
-            </div>
+            @endif
+        </div>
+        @endif
+        @if (! $nativeDetails)
+            <x-tala-meeting-inspector
+                :inspector-id="$inspectorId"
+                :overview-id="$overviewId"
+                :editable="$editable"
+                :is-official="$isOfficial"
+                :is-term-closed="(bool) ($scheduleContext['isTermClosed'] ?? false)"
+                :is-superseded="(bool) ($scheduleContext['isSupersededVersion'] ?? false)"
+                :has-availability-data="! empty($scheduleContext['teacherAvailability'])"
+                :schedule-context="$scheduleContext"
+            />
         @endif
     @endif
 </section>

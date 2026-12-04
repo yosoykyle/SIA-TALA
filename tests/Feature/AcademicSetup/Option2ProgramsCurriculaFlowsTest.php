@@ -451,9 +451,26 @@ final class Option2ProgramsCurriculaFlowsTest extends TestCase
         $this->assertArrayHasKey($programReady->id, $cycleOptions);
         $this->assertArrayNotHasKey($programInactive->id, $cycleOptions);
 
-        // 3. Refined Deactivation Guard: allowed when attached to open cycle with 0 applicants and another active program exists;
+        // 3. Refined Deactivation Guard: still blocked when the sibling lacks Batch 2027–28 curriculum;
+        // allowed once another sibling active program is actually available in the open cycle (with 0 applicants);
         // blocked when an unresolved applicant exists in the open cycle.
-        $this->assertNull(ProgramsTable::deactivationBlockReason($programReady));
+        $this->assertStringContainsString(
+            'only active program in an open admission cycle',
+            (string) ProgramsTable::deactivationBlockReason($programReady),
+        );
+
+        $siblingDraft = $lifecycle->createDraft($registrar, $programNoBatch, 'BSBA-ADM-2027', startingBatch: $ay2027);
+        $workbench->quickPlaceSubject($registrar, $siblingDraft, [
+            'code' => 'BA100-ADM',
+            'title' => 'Intro to Business',
+            'credit_units' => 3,
+            'year_level' => 1,
+            'term_type' => Term::TypeFirstSemester,
+            'room_schedule_preset' => 'lecture',
+        ]);
+        $lifecycle->activate($registrar, $siblingDraft);
+
+        $this->assertNull(ProgramsTable::deactivationBlockReason($programReady->fresh()));
 
         AdmissionApplication::factory()->create([
             'admission_cycle_id' => $openCycle->id,

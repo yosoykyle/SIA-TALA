@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CalendarEvents\Schemas;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Resources\CalendarEvents\Pages\CreateCalendarEvent;
 use App\Filament\Resources\CalendarEvents\Pages\EditCalendarEvent;
 use App\Models\CalendarEvent;
@@ -115,11 +116,25 @@ class CalendarEventForm
 
     private static function isFaculty(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleFaculty) ?? false;
+        $user = auth()->user();
+
+        if (! $user instanceof User || ! $user->hasRole(User::StaffRoleFaculty)) {
+            return false;
+        }
+
+        if ($user->hasRole(User::StaffRoleRegistrar) || $user->can('manage-schedules')) {
+            return app(WorkspaceContextResolver::class)->selected($user) === User::StaffRoleFaculty;
+        }
+
+        return true;
     }
 
     private static function isRegistrar(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false;
+        $user = auth()->user();
+
+        return $user instanceof User
+            && ($user->hasRole(User::StaffRoleRegistrar) || $user->can('manage-schedules'))
+            && ! self::isFaculty();
     }
 }

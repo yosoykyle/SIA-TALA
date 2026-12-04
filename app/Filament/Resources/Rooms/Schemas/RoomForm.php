@@ -37,7 +37,7 @@ class RoomForm
                                 'spellcheck' => 'false',
                             ])
                             ->required()
-                            ->maxLength(255)
+                            ->maxLength(64)
                             ->unique(ignoreRecord: true)
                             ->validationMessages(['unique' => 'This room code already exists. Edit the existing room.'])
                             ->mutateStateForValidationUsing(fn (?string $state): ?string => $state === null ? null : strtoupper(trim($state)))
@@ -46,7 +46,7 @@ class RoomForm
                             ->label('Room name')
                             ->placeholder('e.g., Lecture Room 201')
                             ->required()
-                            ->maxLength(255),
+                            ->maxLength(64),
                         TextInput::make('building')
                             ->label('Building (optional)')
                             ->placeholder('e.g., Main Building')

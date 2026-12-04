@@ -4,9 +4,9 @@ namespace Tests\Feature;
 
 use App\Actions\Calendar\TermTeachingGrid;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
+use App\Actions\Scheduling\ReadyTermPlanningProjection;
 use App\Actions\Scheduling\ScheduleAssignmentValidationService;
 use App\Actions\Scheduling\ScheduleSolverSnapshotService;
-use App\Actions\Scheduling\TermSchedulingReadinessService;
 use App\Models\CalendarEvent;
 use App\Models\CourseComponent;
 use App\Models\CourseSpecification;
@@ -22,6 +22,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\TermPlanningStepState;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -83,10 +84,11 @@ class Issue58PlanningGridTest extends TestCase
         $this->travelTo(Carbon::parse('2026-08-10 08:00:00', 'UTC'));
         $context = $this->source();
         $grid = app(TermTeachingGrid::class);
-        $readiness = app(TermSchedulingReadinessService::class)->evaluateTerm($context['term']);
+        $stepState = TermPlanningStepState::evaluate($context['term']);
+        $projection = app(ReadyTermPlanningProjection::class)->forTerm($context['term']);
 
-        $this->assertTrue($readiness['is_ready']);
-        $this->assertSame([], $readiness['missing_term_fields']);
+        $this->assertTrue($stepState['calendar_done']);
+        $this->assertNotContains('calendar_not_active', array_column($projection['blockers'], 'code'));
         $this->assertSame(30, $grid->slotMinutes($context['term']));
         $this->assertSame([1, 2], array_column($grid->rows($context['term']), 'day_of_week'));
         $summary = app(GenerateSchedulingDemand::class)->forTerm($context['registrar'], $context['term']);

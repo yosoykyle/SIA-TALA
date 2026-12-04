@@ -196,14 +196,14 @@ final class TAL94D3aRevisionUxTest extends TestCase
         $registrar = $this->staff(User::StaffRoleRegistrar);
 
         foreach ([
-            [[], 'week'],
-            [['timetableFormat' => 'list'], 'list'],
-            [['timetableView' => 'list'], 'list'],
-        ] as [$query, $expectedFormat]) {
+            [[], 'week', 'section'],
+            [['timetableFormat' => 'list'], 'list', 'section'],
+            [['timetableView' => 'list'], 'list', 'whole'],
+        ] as [$query, $expectedFormat, $expectedView]) {
             Livewire::actingAs($registrar)->withQueryParams(['termId' => $term->id, ...$query])
                 ->test(TermTimetable::class)
                 ->assertSet('timetableFormat', $expectedFormat)
-                ->assertSet('timetableView', 'whole');
+                ->assertSet('timetableView', $expectedView);
         }
     }
 

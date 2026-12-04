@@ -390,29 +390,38 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                 && ! $this->isCalendarScheduleLocked())
             ->fillForm(function (): array {
                 $draft = $this->latestDraftCalendarPackage();
+                $active = $this->activeCalendarPackage();
+
                 if ($draft instanceof TermCalendarPackage) {
                     return $this->extractPackageFormData($draft) + [
                         'draft_package_id' => $draft->id,
                         'draft_token' => $draft->concurrencyToken(),
+                        'source_package_id' => $active?->id,
+                        'source_token' => $active?->concurrencyToken(),
                     ];
                 }
 
-                $active = $this->activeCalendarPackage();
                 if ($active instanceof TermCalendarPackage) {
                     return $this->extractPackageFormData($active) + [
                         'draft_package_id' => null,
                         'draft_token' => null,
+                        'source_package_id' => $active->id,
+                        'source_token' => $active->concurrencyToken(),
                     ];
                 }
 
                 return $this->defaultCalendarFormData($this->selectedTerm()) + [
                     'draft_package_id' => null,
                     'draft_token' => null,
+                    'source_package_id' => null,
+                    'source_token' => null,
                 ];
             })
             ->schema([
                 Hidden::make('draft_package_id'),
                 Hidden::make('draft_token'),
+                Hidden::make('source_package_id'),
+                Hidden::make('source_token'),
                 Placeholder::make('calendar_change_impact')
                     ->hiddenLabel()
                     ->visible(fn (): bool => $this->calendarChangeImpactSummary() !== null)
@@ -800,7 +809,25 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                         ->where('state', TermCalendarPackage::StateActive)
                         ->with('windows')
                         ->latest('version')
+                        ->lockForUpdate()
                         ->first();
+
+                    if (array_key_exists('source_package_id', $data) || array_key_exists('source_token', $data)) {
+                        if ((int) ($activeSourcePackage?->id ?? 0) !== (int) ($data['source_package_id'] ?? 0)
+                            || ($activeSourcePackage instanceof TermCalendarPackage
+                                && ! hash_equals($activeSourcePackage->concurrencyToken(), (string) ($data['source_token'] ?? '')))) {
+                            Notification::make()
+                                ->title('Calendar source changed')
+                                ->body('The active calendar was updated by another user. Reopen and try again.')
+                                ->danger()
+                                ->persistent()
+                                ->send();
+
+                            throw ValidationException::withMessages([
+                                'classes_start_on' => 'The active calendar was updated by another user. Reopen and try again.',
+                            ]);
+                        }
+                    }
 
                     $package = null;
                     $reusedDraft = false;
@@ -823,7 +850,7 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                             }
 
                             $package->update([
-                                ...collect($data)->except(['draft_package_id', 'draft_token', 'windows', 'teaching_grid_rows', 'dated_exceptions'])->all(),
+                                ...collect($data)->except(['draft_package_id', 'draft_token', 'source_package_id', 'source_token', 'windows', 'teaching_grid_rows', 'dated_exceptions'])->all(),
                                 'recorded_by' => $actor->id,
                             ]);
                             // Key term dates are edited exclusively via Card 2 (Set dates); preserve any saved windows.
@@ -834,9 +861,9 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                     }
 
                     if (! $package instanceof TermCalendarPackage) {
-                        $version = ((int) TermCalendarPackage::query()->where('term_id', $lockedTerm->id)->max('version')) + 1;
+                        $version = ((int) TermCalendarPackage::query()->where('term_id', $lockedTerm->id)->lockForUpdate()->max('version')) + 1;
                         $package = TermCalendarPackage::query()->create([
-                            ...collect($data)->except(['draft_package_id', 'draft_token', 'windows', 'teaching_grid_rows', 'dated_exceptions'])->all(),
+                            ...collect($data)->except(['draft_package_id', 'draft_token', 'source_package_id', 'source_token', 'windows', 'teaching_grid_rows', 'dated_exceptions'])->all(),
                             'term_id' => $lockedTerm->id,
                             'version' => $version,
                             'state' => TermCalendarPackage::StateDraft,
@@ -919,6 +946,7 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
             ->label('Discard draft')
             ->icon(Heroicon::OutlinedTrash)
             ->color('danger')
+            ->outlined()
             ->size('sm')
             ->requiresConfirmation()
             ->modalHeading('Discard draft calendar?')

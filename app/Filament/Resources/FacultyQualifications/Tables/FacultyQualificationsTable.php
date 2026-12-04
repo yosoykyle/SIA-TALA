@@ -32,8 +32,8 @@ class FacultyQualificationsTable
                     ->searchable()
                     ->sortable(),
                 TextColumn::make('course.code')
-                    ->label('Approved course')
-                    ->formatStateUsing(fn (?string $state, FacultyQualification $record): string => $record->course?->specifications->first()?->title ?? $state ?? 'Course unavailable')
+                    ->label('Approved subject')
+                    ->formatStateUsing(fn (?string $state, FacultyQualification $record): string => $record->course?->specifications->first()?->title ?? $state ?? 'Subject unavailable')
                     ->description(fn (FacultyQualification $record): ?string => $record->course?->code)
                     ->weight('medium')
                     ->wrap()
@@ -65,7 +65,7 @@ class FacultyQualificationsTable
                     ->searchable()
                     ->preload(),
                 SelectFilter::make('course_id')
-                    ->label('Course')
+                    ->label('Subject')
                     ->relationship('course', 'code')
                     ->searchable()
                     ->preload(),
@@ -81,7 +81,7 @@ class FacultyQualificationsTable
             ->filtersApplyAction(fn (Action $action): Action => $action->alpineClickHandler('$wire.applyTableFilters(); close()'))
             ->filtersRemoveAllAction(fn (Action $action): Action => $action->button()->label('Clear filters')->icon(null))
             ->recordActions([
-                ViewAction::make()->label('View')->size('xs')->button()->color('gray')->url(fn (FacultyQualification $record, Component $livewire): string => FacultyQualificationResource::getUrl('view', [
+                ViewAction::make()->label('Open')->size('xs')->button()->color('gray')->url(fn (FacultyQualification $record, Component $livewire): string => FacultyQualificationResource::getUrl('view', [
                     'record' => $record,
                     ...($livewire instanceof ListFacultyQualifications && $livewire->termId !== null ? ['termId' => $livewire->termId] : []),
                 ])),
@@ -92,8 +92,8 @@ class FacultyQualificationsTable
             ])
             ->recordActionsColumnLabel('Actions')
             ->toolbarActions([])
-            ->emptyStateHeading('No faculty course qualifications recorded')
-            ->emptyStateDescription('Record approved course qualifications so eligible teachers can be assigned to classes.')
+            ->emptyStateHeading('No faculty subject qualifications recorded')
+            ->emptyStateDescription('Record approved subject qualifications so eligible teachers can be assigned to classes.')
             ->emptyState(view('filament.partials.collection-empty-state'))
             ->stackedOnMobile()
             ->defaultSort('recorded_at', 'desc');

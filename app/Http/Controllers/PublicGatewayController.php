@@ -8,6 +8,7 @@ use App\Actions\Applicants\ApplicantEntryReadinessService;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Finance\SchoolPaymentChannels;
 use App\Filament\Applicant\Pages\Application;
+use App\Models\AcademicYear;
 use App\Models\AdmissionCycle;
 use App\Models\CurriculumVersion;
 use App\Models\CurriculumVersionBatch;
@@ -80,7 +81,7 @@ class PublicGatewayController extends Controller
                 ->where('state', AdmissionCycle::StatePublished)
                 ->where('opens_at', '<=', now())
                 ->where('closes_at', '>', now())
-                ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+                ->whereHas('term', fn (Builder $term): Builder => $this->scopeOperationalAdmissionTerm($term))
                 ->count();
         } catch (QueryException $exception) {
             report($exception);
@@ -210,7 +211,7 @@ class PublicGatewayController extends Controller
             ->where('state', AdmissionCycle::StatePublished)
             ->where('opens_at', '<=', now())
             ->where('closes_at', '>', now())
-            ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+            ->whereHas('term', fn (Builder $term): Builder => $this->scopeOperationalAdmissionTerm($term))
             ->with('term:id,academic_year_id')
             ->get()
             ->pluck('term.academic_year_id')
@@ -226,7 +227,7 @@ class PublicGatewayController extends Controller
                 ->where('state', AdmissionCycle::StatePublished)
                 ->where('opens_at', '<=', now())
                 ->where('closes_at', '>', now())
-                ->whereHas('term', fn (Builder $term): Builder => $term->where('state', Term::StateActive))
+                ->whereHas('term', fn (Builder $term): Builder => $this->scopeOperationalAdmissionTerm($term))
                 ->where(fn (Builder $eligible): Builder => $eligible
                     ->where('admission_cycle_program.accepts_first_year', true)
                     ->orWhere('admission_cycle_program.accepts_transferee', true)))
@@ -274,5 +275,18 @@ class PublicGatewayController extends Controller
             'label' => 'Open workspace',
             'url' => $url,
         ];
+    }
+
+    /**
+     * @param  Builder<Term>  $query
+     * @return Builder<Term>
+     */
+    private function scopeOperationalAdmissionTerm(Builder $query): Builder
+    {
+        return $query
+            ->whereIn('state', [Term::StateDraft, Term::StateActive])
+            ->whereHas('academicYear', fn (Builder $academicYear): Builder => $academicYear
+                ->where('is_operational', true)
+                ->whereNotIn('state', [AcademicYear::StateClosed, AcademicYear::StateArchived]));
     }
 }

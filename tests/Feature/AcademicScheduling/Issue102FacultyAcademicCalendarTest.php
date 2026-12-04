@@ -125,6 +125,7 @@ class Issue102FacultyAcademicCalendarTest extends TestCase
 
         // 1a. Non-closed draft term with active calendar outranks active-state term without calendar.
         $this->createActivatedPackage($registrar, $draftTerm);
+        $draftTerm->refresh()->update(['state' => Term::StateDraft]);
         $this->assertSame($draftTerm->id, $resolver->resolveId($faculty));
 
         // 1b. Active-state term with active calendar outranks draft term with active calendar.

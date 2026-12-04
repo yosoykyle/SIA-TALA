@@ -173,7 +173,7 @@ class AdmissionCycleInfolist
     {
         if (str_starts_with($finding['code'], 'requirement_set_')) {
             return $record->state === AdmissionCycle::StateDraft
-                ? ['label' => 'Set requirements', 'url' => AdmissionCycleResource::getUrl('edit', ['record' => $record, 'step' => 'form.programs-student-types::data::wizard-step'])]
+                ? ['label' => 'Set requirements', 'url' => AdmissionCycleForm::programsStepUrl($record)]
                 : ['label' => 'Open requirement sets', 'url' => AdmissionCycleResource::getUrl('view', ['record' => $record, 'relation' => '0'])];
         }
 

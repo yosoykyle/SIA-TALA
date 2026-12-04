@@ -884,7 +884,9 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             ->assertHasNoErrors()
             ->assertNotified('Availability response saved')
             ->assertSee('Wednesday')
-            ->assertSee('1:00 PM–3:00 PM');
+            ->assertSee('2 hours/week across 1 day (excluding breaks)')
+            ->assertSee('Save update')
+            ->assertSee('Reason for update');
 
         $this->assertDatabaseHas('faculty_availability_declarations', [
             'term_id' => $term->id,

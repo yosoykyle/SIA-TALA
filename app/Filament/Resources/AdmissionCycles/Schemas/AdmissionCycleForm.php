@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\AdmissionCycles\Schemas;
 
+use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Filament\Resources\AdmissionCycles\Pages\EditAdmissionCycle;
 use App\Filament\Resources\AdmissionCycles\RelationManagers\RequirementSetsRelationManager;
 use App\Models\AdmissionCycle;
@@ -32,6 +33,16 @@ use Livewire\Component;
 
 class AdmissionCycleForm
 {
+    public const WizardStepPrograms = 'form.programs-student-types::data::wizard-step';
+
+    public static function programsStepUrl(AdmissionCycle $record): string
+    {
+        return AdmissionCycleResource::getUrl('edit', [
+            'record' => $record,
+            'step' => self::WizardStepPrograms,
+        ]);
+    }
+
     public static function configure(Schema $schema): Schema
     {
         return $schema->components([
@@ -53,7 +64,7 @@ class AdmissionCycleForm
                                     ->badge()
                                     ->color(fn (?AdmissionCycle $record): string => $record instanceof AdmissionCycle ? AdmissionCycleInfolist::intakeStatus($record)['color'] : 'gray'),
                             ])
-                            ->description('Your logged-in Registrar account and institutional privacy/support details are applied automatically.')
+                            ->description('Registrar owner and institutional guidance are assigned automatically.')
                             ->schema([
                                 TextInput::make('label')
                                     ->label('Applicant-facing name')
@@ -81,10 +92,10 @@ class AdmissionCycleForm
                                         },
                                     ]),
                                 Select::make('term_id')
-                                    ->label('Academic Year')
-                                    ->validationAttribute('Academic Year')
-                                    ->placeholder('Choose the academic year and semester applicants will enter')
-                                    ->helperText('Selecting an academic year automatically detects programs with an open curriculum batch for that school year.')
+                                    ->label('Target term')
+                                    ->validationAttribute('Target term')
+                                    ->placeholder('Choose the target term (academic year and semester)')
+                                    ->helperText('Auto-detects active programs with an open curriculum batch for that school year.')
                                     ->relationship(
                                         name: 'term',
                                         titleAttribute: 'label',
@@ -128,7 +139,7 @@ class AdmissionCycleForm
                                     ->color('gray'),
                             ])
                             ->extraAttributes(['class' => 'tala-cycle-schedule-section'])
-                            ->description('Type or pick dates in Philippine Time (Asia/Manila). New applications close stops new submissions; corrections remain open until the correction deadline.')
+                            ->description('Philippine Time (Asia/Manila). New submissions stop at closing; corrections continue until the correction deadline.')
                             ->schema([
                                 DateTimePicker::make('opens_at')
                                     ->label('Applications open')
@@ -138,8 +149,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('opens_at', 'Applications open', allowUnchangedOrAlreadyStartedOnEdit: true)])
-                                    ->required()
-                                    ->helperText('When applicants can start and submit applications.'),
+                                    ->required(),
                                 DateTimePicker::make('closes_at')
                                     ->label('New applications close')
                                     ->validationAttribute('New applications close')
@@ -152,8 +162,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('closes_at', 'New applications close')])
-                                    ->required()
-                                    ->helperText('Stops new applicants from starting or submitting an application.'),
+                                    ->required(),
                                 DateTimePicker::make('correction_closes_at')
                                     ->label('Correction request deadline')
                                     ->validationAttribute('Correction request deadline')
@@ -166,8 +175,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('correction_closes_at', 'Correction request deadline')])
-                                    ->required()
-                                    ->helperText('Last date the Registrar can request corrections on submitted applications.'),
+                                    ->required(),
                             ])
                             ->columns(['default' => 1, 'lg' => 3]),
                         Section::make('Post-admission deadlines')
@@ -195,8 +203,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('requirements_due_at', 'Physical papers due')])
-                                    ->required()
-                                    ->helperText('Deadline for admitted applicants to submit physical papers.'),
+                                    ->required(),
                                 DateTimePicker::make('payment_due_at')
                                     ->label('Enrollment payment due')
                                     ->validationAttribute('Enrollment payment due')
@@ -211,8 +218,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('payment_due_at', 'Enrollment payment due')])
-                                    ->required()
-                                    ->helperText('Deadline for cleared applicants to complete enrollment payment.'),
+                                    ->required(),
                                 DateTimePicker::make('period_ends_at')
                                     ->label('Final admission cutoff')
                                     ->validationAttribute('Final admission cutoff')
@@ -225,8 +231,7 @@ class AdmissionCycleForm
                                     ->seconds(true)
                                     ->minDate(fn (?AdmissionCycle $record): ?string => self::isDraftOrNewCycle($record) ? DisplayDate::today()->format('Y-m-d H:i:s') : null)
                                     ->rules([self::cycleMinimumDateRule('period_ends_at', 'Final admission cutoff')])
-                                    ->required()
-                                    ->helperText('After this date, all unfinished applications are permanently closed.'),
+                                    ->required(),
                             ])
                             ->columns(['default' => 1, 'lg' => 3]),
                     ]),
@@ -358,7 +363,7 @@ class AdmissionCycleForm
         $closesAt = $get('closes_at');
 
         if (blank($opensAt) || blank($closesAt)) {
-            return 'Name the intake, pick the academic year, and set application dates.';
+            return 'Name the intake, pick the target term, and set application dates.';
         }
 
         $format = fn (mixed $value): string => CarbonImmutable::parse((string) $value, 'Asia/Manila')->format('M j, Y');

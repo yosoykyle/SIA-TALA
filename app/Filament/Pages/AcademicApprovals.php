@@ -4,14 +4,17 @@ namespace App\Filament\Pages;
 
 use App\Actions\Academics\ExaminationPeriodProjection;
 use App\Actions\AcademicSetup\AcademicReadinessService;
+use App\Actions\Admissions\AdmissionCycleReadinessService;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\TermCalendarPackageReadinessService;
+use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\Programs\ProgramResource;
 use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResource;
+use App\Models\AdmissionCycle;
 use App\Models\Enrollment;
 use App\Models\GradeRoster;
 use App\Models\Program;
@@ -23,6 +26,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\TermCohort;
 use App\Models\User;
+use App\Queries\Academics\ActiveTermResolver;
 use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Illuminate\Contracts\View\View;
@@ -55,12 +59,7 @@ class AcademicApprovals extends Page
             abort_unless(Term::query()->whereKey($this->termId)->exists(), 404);
         }
         if ($this->termId === null) {
-            $activeIds = TermCalendarPackage::query()
-                ->where('state', TermCalendarPackage::StateActive)
-                ->whereHas('term', fn ($query) => $query->where('state', '!=', Term::StateClosed))
-                ->distinct()
-                ->pluck('term_id');
-            $this->termId = $activeIds->count() === 1 ? (int) $activeIds->sole() : null;
+            $this->termId = ActiveTermResolver::resolveOperational()?->id;
         }
     }
 
@@ -165,6 +164,47 @@ class AcademicApprovals extends Page
         $hasClasses = $term && Section::query()->where('state', '!=', Section::StateCancelled)
             ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))->exists();
         $hasCohorts = $term && TermCohort::query()->where('term_id', $term->id)->exists();
+        $admissionCycleReadiness = $this->admissionCycleReadiness($term);
+        $feePlanReadiness = $this->feePlanReadiness($term);
+
+        if ($term instanceof Term && $term->state !== Term::StateClosed) {
+            foreach ($admissionCycleReadiness['cycles'] as $cycleInfo) {
+                if ($cycleInfo['blocker_count'] > 0) {
+                    $attention[] = [
+                        'title' => 'Admission cycle readiness blocked · '.$cycleInfo['code'],
+                        'detail' => $cycleInfo['first_blocker'] ?? 'This admission cycle has unresolved setup blockers.',
+                        'owner' => 'Registrar',
+                        'next_step' => 'Resolve the cycle readiness blockers before publishing or opening applications.',
+                        'action' => 'View programs',
+                        'url' => CatalogCurriculaWorkbench::getUrl(['oversightTermId' => $term->id]),
+                        'scope' => 'Selected term',
+                    ];
+                }
+            }
+
+            if ($feePlanReadiness['missing_count'] > 0
+                && ($timetable !== null || $hasClasses || $admissionCycleReadiness['published_count'] > 0)) {
+                $missingCodes = collect($feePlanReadiness['missing_programs'])
+                    ->pluck('code')
+                    ->take(5)
+                    ->implode(', ');
+                $extraCount = max(0, $feePlanReadiness['missing_count'] - 5);
+                $programList = $missingCodes.($extraCount > 0 ? " (+{$extraCount} more)" : '');
+
+                $attention[] = [
+                    'title' => $feePlanReadiness['missing_count'].' '.str('program')->plural($feePlanReadiness['missing_count']).' missing published Fee Plan',
+                    'detail' => 'Accounting has not published a fee plan for: '.$programList.'. Enrollment start will be blocked for these programs.',
+                    'owner' => 'Accounting',
+                    'next_step' => 'Coordinate with Accounting to publish fee plans for offered programs.',
+                    'action' => 'View enrollment cases',
+                    'url' => EnrollmentResource::getUrl('index', [
+                        'oversightTermId' => $term->id,
+                        'filters' => ['term' => ['value' => $term->id]],
+                    ]),
+                    'scope' => 'Selected term',
+                ];
+            }
+        }
         $termLinks = $term instanceof Term ? [
             [
                 'label' => 'Calendar',
@@ -207,6 +247,8 @@ class AcademicApprovals extends Page
             'terms' => Term::query()->with('academicYear')->latest('starts_on')->get(),
             'checkedAt' => now('Asia/Manila'),
             'enrollmentSummary' => $this->enrollmentSummary($term),
+            'admissionCycleReadiness' => $admissionCycleReadiness,
+            'feePlanReadiness' => $feePlanReadiness,
             'curriculumSummary' => [
                 'total' => $authorityRows->count(),
                 'ready' => $authorityRows->where('readiness.status', 'Active')->count(),
@@ -349,6 +391,166 @@ class AcademicApprovals extends Page
         $summary['url'] = EnrollmentResource::getUrl('index', ['oversightTermId' => $term->id, 'filters' => ['term' => ['value' => $term->id]]]);
 
         return $summary;
+    }
+
+    /**
+     * @return array{
+     *     cycles: list<array{
+     *         id: int,
+     *         code: string,
+     *         label: string,
+     *         state: string,
+     *         status_label: string,
+     *         status_color: string,
+     *         programs_count: int,
+     *         blocker_count: int,
+     *         first_blocker: ?string,
+     *     }>,
+     *     published_count: int,
+     *     draft_count: int,
+     *     open_count: int,
+     *     blocked_count: int,
+     *     upcoming_count: int,
+     * }
+     */
+    private function admissionCycleReadiness(?Term $term): array
+    {
+        if (! $term instanceof Term) {
+            return [
+                'cycles' => [],
+                'published_count' => 0,
+                'draft_count' => 0,
+                'open_count' => 0,
+                'blocked_count' => 0,
+                'upcoming_count' => 0,
+            ];
+        }
+
+        $now = now('Asia/Manila');
+        $readinessService = app(AdmissionCycleReadinessService::class);
+        $termCycles = AdmissionCycle::query()
+            ->where('term_id', $term->id)
+            ->where('state', '!=', AdmissionCycle::StateCancelled)
+            ->with(['term.academicYear', 'requirementSets.requirements', 'registrarOwner.roles.permissions'])
+            ->withCount('programs')
+            ->orderByDesc('opens_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $cycles = [];
+        $publishedCount = 0;
+        $draftCount = 0;
+        $openCount = 0;
+        $blockedCount = 0;
+
+        foreach ($termCycles as $cycle) {
+            $evaluation = $readinessService->for($cycle);
+            $blockers = $evaluation['blockers'];
+            $isPublished = $cycle->state === AdmissionCycle::StatePublished;
+            $isOpen = $isPublished
+                && $cycle->opens_at !== null
+                && $cycle->closes_at !== null
+                && $cycle->opens_at->lte($now)
+                && $cycle->closes_at->gt($now);
+
+            if ($isPublished) {
+                $publishedCount++;
+            } else {
+                $draftCount++;
+            }
+
+            if ($isOpen) {
+                $openCount++;
+            }
+
+            if ($blockers !== []) {
+                $blockedCount++;
+            }
+
+            $statusLabel = match (true) {
+                $isOpen && $blockers === [] => 'Open',
+                $isOpen => 'Open (blocked)',
+                $isPublished && $cycle->opens_at?->gt($now) => 'Published · Upcoming',
+                $isPublished => 'Published · Closed',
+                $blockers === [] => 'Draft · Ready',
+                default => 'Draft · Needs setup',
+            };
+
+            $statusColor = match (true) {
+                $blockers !== [] => 'warning',
+                $isOpen => 'success',
+                $isPublished => 'info',
+                default => 'gray',
+            };
+
+            $cycles[] = [
+                'id' => (int) $cycle->id,
+                'code' => (string) $cycle->code,
+                'label' => (string) ($cycle->label ?: $cycle->code),
+                'state' => (string) $cycle->state,
+                'status_label' => $statusLabel,
+                'status_color' => $statusColor,
+                'programs_count' => (int) ($cycle->programs_count ?? 0),
+                'blocker_count' => count($blockers),
+                'first_blocker' => $blockers[0]['reason'] ?? null,
+            ];
+        }
+
+        $upcomingCount = $termCycles->isEmpty()
+            ? AdmissionCycle::query()
+                ->where('term_id', '!=', $term->id)
+                ->where('state', '!=', AdmissionCycle::StateCancelled)
+                ->whereHas('term', fn ($query) => $query->whereIn('state', [Term::StateDraft, Term::StateActive]))
+                ->where(function ($query) use ($now): void {
+                    $query->whereNull('closes_at')
+                        ->orWhere('closes_at', '>', $now);
+                })
+                ->count()
+            : 0;
+
+        return [
+            'cycles' => $cycles,
+            'published_count' => $publishedCount,
+            'draft_count' => $draftCount,
+            'open_count' => $openCount,
+            'blocked_count' => $blockedCount,
+            'upcoming_count' => $upcomingCount,
+        ];
+    }
+
+    /**
+     * @return array{
+     *     applicable: bool,
+     *     missing_count: int,
+     *     missing_programs: list<array{id: int, code: string, name: string, is_active: bool}>,
+     * }
+     */
+    private function feePlanReadiness(?Term $term): array
+    {
+        if (! $term instanceof Term || $term->type === Term::TypeSpecialTerm) {
+            return [
+                'applicable' => false,
+                'missing_count' => 0,
+                'missing_programs' => [],
+            ];
+        }
+
+        $missingPrograms = app(EnrollmentStartReadinessQuery::class)
+            ->programsMissingPublishedFeePlan($term, includeTeachOut: true);
+
+        return [
+            'applicable' => true,
+            'missing_count' => $missingPrograms->count(),
+            'missing_programs' => $missingPrograms
+                ->map(fn (Program $program): array => [
+                    'id' => (int) $program->id,
+                    'code' => (string) $program->code,
+                    'name' => (string) $program->name,
+                    'is_active' => (bool) $program->is_active,
+                ])
+                ->values()
+                ->all(),
+        ];
     }
 
     /** @return array<string, mixed> */

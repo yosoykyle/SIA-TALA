@@ -3,13 +3,14 @@
 namespace Tests\Feature;
 
 use App\Actions\Scheduling\GenerateSchedulingDemand;
-use App\Actions\Scheduling\TermSchedulingReadinessService;
+use App\Actions\Scheduling\ReadyTermPlanningProjection;
 use App\Models\CalendarEvent;
 use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\FacultyTermLoadOverride;
 use App\Models\Program;
@@ -19,9 +20,11 @@ use App\Models\Section;
 use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
+use App\Support\TermPlanningStepState;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
@@ -231,30 +234,60 @@ final class TAL85CSchedulingDemandReadinessAcceptanceTest extends TestCase
         $this->assertContains('fixed_time_exceeds_scheduling_day', $findingKeys);
     }
 
-    public function test_term_scheduling_readiness_service_uses_clean_schema_sources(): void
+    public function test_canonical_term_planning_readiness_uses_clean_schema_sources(): void
     {
         $source = $this->sourceGraph();
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $package = TermCalendarPackage::query()
+            ->where('term_id', $source['term']->id)
+            ->where('state', TermCalendarPackage::StateActive)
+            ->firstOrFail();
 
-        $readiness = app(TermSchedulingReadinessService::class)->evaluateTerm($source['term']);
+        $source['section']->update([
+            'term_calendar_package_id' => $package->id,
+            'course_specification_id' => $source['specification']->id,
+            'confirmed_at' => now(),
+            'confirmed_by' => $registrar->id,
+        ]);
+        $cohort = TermCohort::factory()->for($source['term'])->create([
+            'program_id' => $source['offering']->curriculumEntry->curriculumVersion->program_id,
+            'curriculum_version_id' => $source['offering']->curriculumEntry->curriculum_version_id,
+            'confirmed_count' => 30,
+        ]);
+        $source['section']->cohorts()->attach($cohort, ['expected_count' => 30]);
 
-        $this->assertTrue($readiness['is_ready']);
-        $this->assertSame([], $readiness['missing_term_fields']);
-        $this->assertSame([], $readiness['section_issues']);
-        $this->assertSame([], $readiness['delivery_group_issues']);
-        $this->assertSame([], $readiness['faculty_input_issues']);
-        $this->assertSame([], $readiness['room_input_issues']);
-        $this->assertStringContainsString('term_offerings', $readiness['room_catalog_mode']);
-        $this->assertStringNotContainsString('legacy', $readiness['room_catalog_mode']);
+        $faculty = FacultyQualification::query()
+            ->where('course_id', $source['course']->id)
+            ->firstOrFail()
+            ->faculty;
+        FacultyAvailabilityDeclaration::factory()->create([
+            'term_id' => $source['term']->id,
+            'faculty_user_id' => $faculty->id,
+            'declaration' => FacultyAvailabilityDeclaration::DeclarationAvailable,
+            'availability_mode' => FacultyAvailabilityDeclaration::ModeAnyApproved,
+            'hard_unavailability' => [],
+        ]);
 
-        $source['term']->update(['default_max_units' => null]);
+        app(GenerateSchedulingDemand::class)->forTerm($registrar, $source['term']);
+
+        $readiness = app(ReadyTermPlanningProjection::class)->forTerm($source['term']);
+        $stepState = TermPlanningStepState::evaluate($source['term']);
+
+        $this->assertTrue($readiness['ready'], json_encode($readiness, JSON_PRETTY_PRINT));
+        $this->assertSame([], $readiness['blockers']);
+        $this->assertTrue($stepState['resources_done']);
+
+        $source['term']->update(['default_max_units' => 1.00]);
         FacultyTermLoadOverride::query()->delete();
         Room::query()->update(['is_active' => false]);
 
-        $blocked = app(TermSchedulingReadinessService::class)->evaluateTerm($source['term']);
+        $blocked = app(ReadyTermPlanningProjection::class)->forTerm($source['term']->fresh());
+        $blockerCodes = array_column($blocked['blockers'], 'code');
 
-        $this->assertFalse($blocked['is_ready']);
-        $this->assertContains('missing_default_faculty_load', $blocked['faculty_input_issues'][0]['missing_inputs']);
-        $this->assertContains('missing_suitable_room', $blocked['room_input_issues'][0]['missing_inputs']);
+        $this->assertFalse($blocked['ready']);
+        $this->assertContains('faculty_unit_capacity_exceeded', $blockerCodes);
+        $this->assertContains('rooms_unavailable', $blockerCodes);
+        $this->assertFalse(TermPlanningStepState::evaluate($source['term']->fresh())['resources_done']);
     }
 
     /**

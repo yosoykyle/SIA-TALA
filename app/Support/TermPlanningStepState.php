@@ -440,14 +440,26 @@ final class TermPlanningStepState
             ->where('state', '!=', TermOffering::StateCancelled)
             ->with([
                 'curriculumEntry.courseSpecification:id,course_id,scheduling_treatment',
-                'sections:id,term_offering_id,state,confirmed_at',
+                'sections:id,term_offering_id,course_specification_id,state,confirmed_at',
+                'sections.courseRevision:id,course_id,scheduling_treatment',
             ])
-            ->get();
+            ->get()
+            ->filter(function (TermOffering $offering): bool {
+                if ($offering->sections->isEmpty()) {
+                    return true;
+                }
+
+                return $offering->sections
+                    ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                    ->isNotEmpty();
+            })
+            ->values();
 
         if ($offerings->isEmpty()) {
             return 0;
         }
 
+        $hasConfirmedOfferings = false;
         if ($isLiveMode) {
             $confirmedOfferings = $offerings->filter(fn (TermOffering $offering): bool => $offering->sections
                 ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
@@ -455,17 +467,35 @@ final class TermPlanningStepState
                 ->isNotEmpty());
             if ($confirmedOfferings->isNotEmpty()) {
                 $offerings = $confirmedOfferings;
+                $hasConfirmedOfferings = true;
             }
         }
 
         $courseIds = $offerings
-            ->filter(function (TermOffering $offering): bool {
-                $specification = $offering->curriculumEntry?->courseSpecification;
+            ->flatMap(function (TermOffering $offering) use ($hasConfirmedOfferings): array {
+                $offeringSpecification = $offering->curriculumEntry?->courseSpecification;
 
-                return $specification === null
-                    || $specification->scheduling_treatment !== CourseSpecification::SchedulingExternallyArranged;
+                if ($offering->sections->isEmpty()) {
+                    return $offeringSpecification !== null ? [$offeringSpecification] : [];
+                }
+
+                $activeSections = $offering->sections
+                    ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed]);
+
+                if ($hasConfirmedOfferings) {
+                    $confirmedSections = $activeSections->whereNotNull('confirmed_at');
+                    if ($confirmedSections->isNotEmpty()) {
+                        $activeSections = $confirmedSections;
+                    }
+                }
+
+                return $activeSections
+                    ->map(fn (Section $section): ?CourseSpecification => $section->courseRevision ?? $offeringSpecification)
+                    ->filter()
+                    ->all();
             })
-            ->map(fn (TermOffering $offering): ?int => $offering->curriculumEntry?->courseSpecification?->course_id)
+            ->filter(fn (CourseSpecification $specification): bool => $specification->scheduling_treatment !== CourseSpecification::SchedulingExternallyArranged)
+            ->map(fn (CourseSpecification $specification): ?int => $specification->course_id)
             ->filter()
             ->unique()
             ->values();

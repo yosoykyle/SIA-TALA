@@ -3162,30 +3162,59 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     }
 }
 
-/* System Admin Users & Access modals: crimson danger submission, left-aligned hierarchy, target-account context banner, and scroll containment. */
+/* System-wide TALA accessible crimson danger buttons (solid and outlined, Light + Dark safe). */
 @media (forced-colors: none) {
-    .fi-body .fi-modal .fi-btn.fi-color-danger:not(.fi-outlined):not(label) {
+    .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]) {
         background-color: var(--danger-700, #b91c1c);
         background-image: none;
         color: #ffffff;
     }
 
-    .fi-body .fi-modal .fi-btn.fi-color-danger:not(.fi-outlined):not(label):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
+    .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
         background-color: var(--danger-800, #991b1b);
         color: #ffffff;
     }
 
-    .dark .fi-body .fi-modal .fi-btn.fi-color-danger:not(.fi-outlined):not(label) {
+    .dark .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]) {
         background-color: var(--danger-700, #b91c1c);
         color: #ffffff;
     }
 
-    .dark .fi-body .fi-modal .fi-btn.fi-color-danger:not(.fi-outlined):not(label):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
+    .dark .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
         background-color: var(--danger-600, #dc2626);
         color: #ffffff;
     }
 
-    .fi-body .fi-modal .fi-btn.fi-color-danger:not(.fi-outlined):not(label) > .fi-icon {
+    .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]) > .fi-icon {
+        color: currentColor;
+    }
+
+    .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]) {
+        background-color: color-mix(in srgb, var(--tala-surface, #ffffff) 90%, transparent);
+        background-image: none;
+        color: var(--tala-status-danger-fg, #7f1d1d);
+        --tw-ring-color: var(--tala-status-danger-border, color-mix(in srgb, var(--danger-600, #b91c1c) 38%, var(--tala-edge)));
+    }
+
+    .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
+        background-color: var(--tala-status-danger-bg, color-mix(in srgb, var(--danger-500, #ef4444) 10%, var(--tala-surface, #ffffff)));
+        color: var(--tala-status-danger-fg, #7f1d1d);
+        --tw-ring-color: var(--danger-600, #b91c1c);
+    }
+
+    .dark .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]) {
+        background-color: color-mix(in srgb, var(--tala-surface, #1b1c20) 86%, transparent);
+        color: var(--tala-status-danger-fg, #fca5a5);
+        --tw-ring-color: var(--tala-status-danger-border, color-mix(in srgb, var(--danger-400, #f87171) 35%, var(--tala-edge)));
+    }
+
+    .dark .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
+        background-color: var(--tala-status-danger-bg, color-mix(in srgb, var(--danger-500, #ef4444) 12%, var(--tala-surface, #1b1c20)));
+        color: var(--danger-200, #fecaca);
+        --tw-ring-color: var(--danger-400, #f87171);
+    }
+
+    .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]) > .fi-icon {
         color: currentColor;
     }
 }

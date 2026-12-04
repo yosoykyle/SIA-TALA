@@ -7,23 +7,25 @@
     </div>
 
     @if ($terms->isNotEmpty())
-        <div class="tala-program-panel__control shrink-0">
-            <label for="program-sections-term-select" class="tala-program-panel__control-label">
-                Term / SY
-            </label>
-            <x-filament::input.wrapper class="min-w-52">
-                <x-filament::input.select
-                    id="program-sections-term-select"
-                    wire:model.live="selectedTermId"
-                >
-                    @foreach ($terms as $termOption)
-                        <option value="{{ $termOption->id }}">
-                            {{ $termOption->label }}@if ($termOption->academicYear?->label) ({{ $termOption->academicYear->label }})@endif @if ($termOption->state === \App\Models\Term::StateActive) · Active @endif
-                        </option>
-                    @endforeach
-                </x-filament::input.select>
-            </x-filament::input.wrapper>
-        </div>
+        <x-record-scope-bar label="Selected term scope" class="mb-3">
+            <div class="tala-program-panel__control shrink-0">
+                <label for="program-sections-term-select" class="tala-program-panel__control-label">
+                    Term / SY
+                </label>
+                <x-filament::input.wrapper class="min-w-52">
+                    <x-filament::input.select
+                        id="program-sections-term-select"
+                        wire:model.live="selectedTermId"
+                    >
+                        @foreach ($terms as $termOption)
+                            <option value="{{ $termOption->id }}">
+                                {{ $termOption->label }}@if ($termOption->academicYear?->label) ({{ $termOption->academicYear->label }})@endif @if ($termOption->state === \App\Models\Term::StateActive) · Active @endif
+                            </option>
+                        @endforeach
+                    </x-filament::input.select>
+                </x-filament::input.wrapper>
+            </div>
+        </x-record-scope-bar>
     @endif
 </div>
 
@@ -135,17 +137,14 @@
                     class="tala-year-group"
                     x-bind:class="{ 'is-expanded': Boolean(expanded['{{ $yearRow['year_key'] }}']) }"
                 >
-                    <div
-                        class="tala-year-group__header"
-                        x-on:click="toggle('{{ $yearRow['year_key'] }}')"
-                    >
+                    <div class="tala-year-group__header">
                         <div class="tala-year-group__lead">
                             <button
                                 type="button"
                                 class="tala-year-group__trigger"
                                 aria-controls="{{ $drilldownId }}"
                                 x-bind:aria-expanded="Boolean(expanded['{{ $yearRow['year_key'] }}']).toString()"
-                                x-on:click.stop="toggle('{{ $yearRow['year_key'] }}')"
+                                x-on:click="toggle('{{ $yearRow['year_key'] }}')"
                             >
                                 <span
                                     class="tala-program-table__chevron"
@@ -179,7 +178,6 @@
                                 <x-filament::button
                                     tag="a"
                                     :href="$curr['url']"
-                                    x-on:click.stop
                                     size="sm"
                                     color="gray"
                                     icon="heroicon-m-book-open"

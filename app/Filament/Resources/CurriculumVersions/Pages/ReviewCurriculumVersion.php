@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\CurriculumVersions\Pages;
 
 use App\Actions\AcademicSetup\AcademicReadinessService;
-use App\Actions\AcademicSetup\CourseSpecificationLifecycleService;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
 use App\Actions\AcademicSetup\CurriculumVersionLifecycleService;
 use App\Actions\AcademicSetup\CurriculumWorkbenchService;
@@ -32,19 +31,15 @@ use App\Models\Term;
 use App\Models\TermCohort;
 use App\Models\User;
 use App\Support\CurriculumSpreadsheetWizard;
-use App\Support\RoomEquipment;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
@@ -1922,33 +1917,6 @@ class ReviewCurriculumVersion extends Page
             });
     }
 
-    public function copySelectedSubjectAction(): Action
-    {
-        return Action::make('copySelectedSubject')
-            ->label('Edit subject & schedule')
-            ->button()
-            ->size('sm')
-            ->color('primary')
-            ->icon(Heroicon::OutlinedPencilSquare)
-            ->visible(fn (): bool => $this->selectedEntryId !== null && $this->currentUserCan('update') && $this->subjectMode === 'placement')
-            ->action(function (array $data = []): void {
-                Gate::forUser($this->actor())->authorize('update', $this->curriculumVersion());
-                $entry = $this->selectedSubject();
-                $revisionCode = filled($data['revision_code'] ?? null)
-                    ? (string) $data['revision_code']
-                    : 'DRAFT-'.Str::ulid();
-                $draft = app(CourseSpecificationLifecycleService::class)->copyToDraft(
-                    $this->actor(),
-                    $this->authorizedSubject($entry),
-                    $revisionCode,
-                );
-                $entry->update(['course_specification_id' => $draft->id]);
-                $this->flushRenderCache();
-                $this->getRecord()->refresh();
-                $this->selectCurriculumSubject($entry->id);
-            });
-    }
-
     public function replaceSelectedSubjectAction(): Action
     {
         return Action::make('replaceSelectedSubject')
@@ -3534,32 +3502,7 @@ class ReviewCurriculumVersion extends Page
                     })
                     ->required()
                     ->maxLength(64),
-                TextInput::make('title')
-                    ->label('Subject name')
-                    ->required()
-                    ->maxLength(255),
-                TextInput::make('credit_units')
-                    ->label('Units')
-                    ->numeric()
-                    ->minValue(fn (Get $get): float => $get('academic_classification') === CourseSpecification::AcademicClassificationNonCredit ? 0.0 : 0.25)
-                    ->maxValue(30)
-                    ->step(0.25)
-                    ->required(),
-                Select::make('academic_classification')
-                    ->label('Subject type')
-                    ->options(CourseSpecificationForm::subjectTypeOptions())
-                    ->default(CourseSpecification::AcademicClassificationOrdinary)
-                    ->live()
-                    ->helperText('Controls GWA inclusion and marks TESDA competency courses. Link external TESDA NC assessments on the curriculum Review step.')
-                    ->required(),
-                Textarea::make('description')
-                    ->label('Subject description (optional)')
-                    ->placeholder('Brief overview of topics, competencies, or outcomes covered in this subject.')
-                    ->maxLength(2000)
-                    ->rows(2)
-                    ->columnSpanFull(),
-                Hidden::make('grading_profile_key')->default(CourseSpecification::GradingProfileServitechV1),
-                Hidden::make('grading_profile_version')->default(1),
+                ...CourseSpecificationForm::definitionFields(includeSubjectType: true, allowDynamicNonCreditZero: true),
             ])
             ->columns(['default' => 1, 'md' => 2])
             ->columnSpanFull();
@@ -3652,153 +3595,21 @@ class ReviewCurriculumVersion extends Page
         return [
             Section::make('Subject basics')
                 ->compact()
-                ->schema([
-                    TextInput::make('title')
-                        ->label('Subject name')
-                        ->required()
-                        ->maxLength(255),
-                    TextInput::make('credit_units')
-                        ->label('Units')
-                        ->numeric()
-                        ->minValue(fn (Get $get): float => $get('academic_classification') === CourseSpecification::AcademicClassificationNonCredit ? 0.0 : 0.25)
-                        ->maxValue(30)
-                        ->step(0.25)
-                        ->required(),
-                    Select::make('academic_classification')
-                        ->label('Subject type')
-                        ->options(CourseSpecificationForm::subjectTypeOptions())
-                        ->default(CourseSpecification::AcademicClassificationOrdinary)
-                        ->live()
-                        ->helperText('Controls GWA inclusion and marks TESDA competency courses. Link external TESDA NC assessments on the curriculum Review step.')
-                        ->required()
-                        ->columnSpanFull(),
-                    Textarea::make('description')
-                        ->label('Subject description (optional)')
-                        ->placeholder('Brief overview of topics, competencies, or outcomes covered in this subject.')
-                        ->maxLength(2000)
-                        ->rows(2)
-                        ->columnSpanFull(),
-                    Hidden::make('grading_profile_key')->default(CourseSpecification::GradingProfileServitechV1),
-                    Hidden::make('grading_profile_version')->default(1),
-                ])
+                ->schema(CourseSpecificationForm::definitionFields(
+                    includeSubjectType: true,
+                    subjectTypeFullWidth: true,
+                    allowDynamicNonCreditZero: true,
+                ))
                 ->columns(['default' => 1, 'md' => 2])
                 ->columnSpanFull(),
             Section::make('Weekly classes & teaching')
                 ->compact()
                 ->description('Configure Lec+Lab splits (e.g. 2h Lec + 3h Lab), delivery modes, and room equipment.')
-                ->schema([
-                    Radio::make('scheduling_treatment')
-                        ->label('Schedule type')
-                        ->options([
-                            CourseSpecification::SchedulingRecurring => 'Weekly scheduled class',
-                            CourseSpecification::SchedulingExternallyArranged => 'Externally arranged (no class schedule)',
-                        ])
-                        ->descriptions([
-                            CourseSpecification::SchedulingRecurring => 'Assigned fixed weekly days & times on the timetable',
-                            CourseSpecification::SchedulingExternallyArranged => 'No fixed weekly room/time slot (e.g. OJT, practicum, thesis)',
-                        ])
-                        ->default(CourseSpecification::SchedulingRecurring)
-                        ->columns(['default' => 1, 'sm' => 2])
-                        ->gridDirection(GridDirection::Row)
-                        ->extraAttributes([
-                            'class' => 'tala-choice-options tala-choice-options--cards',
-                        ])
-                        ->live()
-                        ->required()
-                        ->columnSpanFull(),
-                    CheckboxList::make('allowed_modalities')
-                        ->label('Allowed delivery modes')
-                        ->options(CourseSpecification::modalityOptions())
-                        ->columns(2)
-                        ->live()
-                        ->required()
-                        ->columnSpanFull(),
-                    Toggle::make('same_faculty_default')
-                        ->label('Same teacher for Lecture & Lab')
-                        ->helperText('Keep one teacher assigned to both Lecture and Lab meetings of a section.')
-                        ->inline(false)
-                        ->default(false)
-                        ->dehydratedWhenHidden()
-                        ->visible(fn (Get $get): bool => $get('scheduling_treatment') !== CourseSpecification::SchedulingExternallyArranged
-                            && count($get('components') ?? []) > 1)
-                        ->columnSpanFull(),
-                    Repeater::make('components')
-                        ->label('Class meetings')
-                        ->columnSpanFull()
-                        ->extraAttributes(['class' => 'tala-record-repeater'])
-                        ->live()
-                        ->schema([
-                            Select::make('component_type')
-                                ->label('Class format')
-                                ->options(CourseComponent::typeOptions())
-                                ->default(CourseComponent::TypeLecture)
-                                ->live()
-                                ->afterStateUpdated(function (?string $state, Set $set): void {
-                                    $set('room_type_default', match ($state) {
-                                        CourseComponent::TypeLecture => CourseComponent::RoomTypeLectureRoom,
-                                        CourseComponent::TypeLaboratory => CourseComponent::RoomTypeLaboratory,
-                                        default => null,
-                                    });
-                                })
-                                ->required(),
-                            Select::make('room_type_default')
-                                ->label('Room type')
-                                ->options(CourseComponent::roomTypeOptions())
-                                ->default(CourseComponent::RoomTypeLectureRoom)
-                                ->placeholder('Select room type')
-                                ->nullable(),
-                            Select::make('meeting_pattern')
-                                ->label('Weekly sessions')
-                                ->options(CourseComponent::meetingPatternOptions())
-                                ->default('2x90')
-                                ->live()
-                                ->afterStateUpdated(function (?string $state, Set $set): void {
-                                    $parsed = CourseComponent::parseMeetingPattern((string) $state);
-
-                                    if ($parsed !== null) {
-                                        $set('weekly_contact_hours', round(($parsed['count'] * $parsed['duration_minutes']) / 60, 2));
-                                    }
-                                })
-                                ->required(),
-                            TextInput::make('weekly_contact_hours')
-                                ->label('Weekly hours')
-                                ->numeric()
-                                ->default(3)
-                                ->minValue(0.25)
-                                ->maxValue(40)
-                                ->step(0.25)
-                                ->helperText('Auto-calculated from weekly sessions; adjust if needed.')
-                                ->required(),
-                            RoomEquipment::select('required_room_feature_keys')
-                                ->multiple()
-                                ->label('Room equipment (optional)')
-                                ->visible(function (Get $get): bool {
-                                    $modalities = (array) ($get('../../allowed_modalities') ?? []);
-
-                                    return in_array(CourseSpecification::ModalityFaceToFace, $modalities, true)
-                                        && $get('modality_restriction') !== CourseSpecification::ModalityOnline;
-                                }),
-                            Select::make('modality_restriction')
-                                ->label('Meeting delivery mode')
-                                ->placeholder('Follow subject modes')
-                                ->options(CourseSpecification::modalityOptions())
-                                ->nullable()
-                                ->live()
-                                ->visible(function (Get $get): bool {
-                                    $modalities = (array) ($get('../../allowed_modalities') ?? []);
-
-                                    return in_array(CourseSpecification::ModalityFaceToFace, $modalities, true)
-                                        && in_array(CourseSpecification::ModalityOnline, $modalities, true);
-                                }),
-                            Hidden::make('requires_consecutive_block')->default(false),
-                            Hidden::make('same_faculty')->default(false),
-                            Hidden::make('sequence')->default(1),
-                        ])
-                        ->columns(['default' => 1, 'md' => 2])
-                        ->defaultItems(1)
-                        ->addActionLabel('Add class meeting')
-                        ->visible(fn (Get $get): bool => $get('scheduling_treatment') !== CourseSpecification::SchedulingExternallyArranged),
-                ])
+                ->schema(CourseSpecificationForm::teachingFields(
+                    meetingPatternOptions: CourseComponent::meetingPatternOptions(),
+                    externalScheduleLabel: 'Externally arranged (no class schedule)',
+                    externalScheduleDescription: 'No fixed weekly room/time slot (e.g. OJT, practicum, thesis)',
+                ))
                 ->columns(['default' => 1, 'md' => 2])
                 ->columnSpanFull(),
             Section::make('Prerequisites, corequisites & equivalents (optional)')
@@ -4081,7 +3892,7 @@ class ReviewCurriculumVersion extends Page
             'Specification missing' => 'No subject linked. Remove this row or choose a subject.',
             default => $record !== null && $this->canEditSpecification($record)
                 ? 'Needs teaching details. Complete units, delivery modes, and class schedule below.'
-                : 'Needs teaching details. Select Edit subject & schedule below to complete them.',
+                : 'Needs teaching details. Open this subject to complete them.',
         };
     }
 

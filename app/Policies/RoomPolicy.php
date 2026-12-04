@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Actions\Scheduling\OfficialTimetableImpactGuard;
 use App\Models\CalendarEvent;
 use App\Models\CandidateScheduleRow;
 use App\Models\PublishedTimetableMeeting;
@@ -13,6 +14,10 @@ use App\Models\User;
 
 class RoomPolicy
 {
+    public function __construct(
+        private readonly OfficialTimetableImpactGuard $impactGuard,
+    ) {}
+
     /**
      * Determine whether the user can view any models.
      */
@@ -54,6 +59,18 @@ class RoomPolicy
     }
 
     /**
+     * Determine whether the Registrar can deactivate a room.
+     */
+    public function deactivate(User $user, Room $room): bool
+    {
+        if (! $this->canManage($user)) {
+            return false;
+        }
+
+        return ! $this->impactGuard->roomHasActiveOfficialMeetings((int) $room->id);
+    }
+
+    /**
      * Determine whether the Registrar can permanently delete an unreferenced room.
      */
     public function deleteUnusedRoom(User $user, Room $room): bool
@@ -62,7 +79,8 @@ class RoomPolicy
             return false;
         }
 
-        return ! SectionMeeting::query()->where('room_id', $room->id)->exists()
+        return ! $this->impactGuard->roomHasActiveOfficialMeetings((int) $room->id)
+            && ! SectionMeeting::query()->where('room_id', $room->id)->exists()
             && ! CandidateScheduleRow::query()->where('room_id', $room->id)->exists()
             && ! PublishedTimetableMeeting::query()->where('room_id', $room->id)->exists()
             && ! CalendarEvent::query()->where('room_id', $room->id)->exists()

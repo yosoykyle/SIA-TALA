@@ -3,12 +3,18 @@
 namespace App\Filament\Resources\FacultyTermLoadOverrides\Pages;
 
 use App\Filament\Resources\FacultyTermLoadOverrides\FacultyTermLoadOverrideResource;
+use App\Filament\Resources\FacultyTermLoadOverrides\Schemas\FacultyTermLoadOverrideForm;
+use App\Models\FacultyTermLoadOverride;
+use App\Models\ScheduleGenerationRun;
 use App\Models\Term;
+use App\Models\User;
 use App\Support\HasTermPlanningContext;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Resources\Pages\CreateRecord;
 use Filament\Support\Enums\Alignment;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CreateFacultyTermLoadOverride extends CreateRecord
@@ -68,7 +74,57 @@ class CreateFacultyTermLoadOverride extends CreateRecord
             throw ValidationException::withMessages(['data.term_id' => 'Record this Term’s default teaching load before adding a Faculty load exception.']);
         }
 
+        if ($term->state === Term::StateClosed) {
+            throw ValidationException::withMessages(['data.term_id' => 'This Term is closed and read-only.']);
+        }
+
         return [...$data, 'default_max_units_snapshot' => $term->default_max_units];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    protected function handleRecordCreation(array $data): Model
+    {
+        return DB::transaction(function () use ($data): FacultyTermLoadOverride {
+            $term = Term::query()->whereKey($data['term_id'] ?? null)->lockForUpdate()->first();
+
+            if (! $term instanceof Term || $term->default_max_units === null) {
+                throw ValidationException::withMessages(['data.term_id' => 'Record this Term’s default teaching load before adding a Faculty load exception.']);
+            }
+
+            if ($term->state === Term::StateClosed) {
+                throw ValidationException::withMessages(['data.term_id' => 'This Term is closed and read-only.']);
+            }
+
+            $facultyId = (int) ($data['faculty_user_id'] ?? 0);
+            $facultyName = User::query()->whereKey($facultyId)->value('name');
+            $baseUnits = (float) $term->default_max_units;
+            $overloadUnits = (float) ($data['approved_overload_units'] ?? 0);
+            $isActive = (bool) ($data['is_active'] ?? true);
+            $effectiveAllowed = $isActive ? ($baseUnits + $overloadUnits) : $baseUnits;
+
+            $floorError = FacultyTermLoadOverrideForm::validateLoadLimitFloor(
+                $term,
+                $facultyId,
+                $effectiveAllowed,
+                is_string($facultyName) ? $facultyName : null,
+            );
+
+            if ($floorError !== null) {
+                throw ValidationException::withMessages(['data.approved_overload_units' => $floorError]);
+            }
+
+            /** @var FacultyTermLoadOverride $created */
+            $created = parent::handleRecordCreation([
+                ...$data,
+                'default_max_units_snapshot' => $term->default_max_units,
+            ]);
+
+            ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
+
+            return $created;
+        }, attempts: 3);
     }
 
     protected function getRedirectUrl(): string
