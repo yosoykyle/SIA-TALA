@@ -716,7 +716,7 @@ final class SchedulingInvariantsAndRevisionSafetyTest extends TestCase
         $this->assertContains('faculty_unit_capacity_exceeded', array_column($projectionCap['blockers'], 'code'));
     }
 
-    public function test_mark_active_candidates_stale_for_term_preserves_accepted_candidates_and_stales_other_active_runs(): void
+    public function test_mark_active_candidates_stale_for_term_stales_unpublished_candidates_and_preserves_terminal_or_published_runs(): void
     {
         $term = Term::factory()->create(['state' => Term::StateActive]);
 
@@ -730,11 +730,29 @@ final class SchedulingInvariantsAndRevisionSafetyTest extends TestCase
             'status' => ScheduleGenerationRun::StatusUnderReview,
             'candidate_state' => 'PendingReview',
         ]);
+        $preservedRun = ScheduleGenerationRun::factory()->create([
+            'term_id' => $term->id,
+            'status' => ScheduleGenerationRun::StatusUnderReview,
+            'candidate_state' => 'Accepted',
+        ]);
+        $rejectedRun = ScheduleGenerationRun::factory()->create([
+            'term_id' => $term->id,
+            'status' => ScheduleGenerationRun::StatusUnderReview,
+            'candidate_state' => 'Rejected',
+        ]);
+        $publishedRun = ScheduleGenerationRun::factory()->create([
+            'term_id' => $term->id,
+            'status' => ScheduleGenerationRun::StatusPublished,
+            'candidate_state' => 'Accepted',
+        ]);
 
-        ScheduleGenerationRun::markActiveCandidatesStaleForTerm($term->id);
+        ScheduleGenerationRun::markActiveCandidatesStaleForTerm($term->id, $preservedRun->id);
 
-        $this->assertSame('Accepted', $acceptedRun->fresh()->candidate_state);
+        $this->assertSame('Stale', $acceptedRun->fresh()->candidate_state);
         $this->assertSame('Stale', $underReviewRun->fresh()->candidate_state);
+        $this->assertSame('Accepted', $preservedRun->fresh()->candidate_state);
+        $this->assertSame('Rejected', $rejectedRun->fresh()->candidate_state);
+        $this->assertSame('Accepted', $publishedRun->fresh()->candidate_state);
     }
 
     public function test_faculty_my_availability_allows_pre_publish_self_revision_with_reason_and_locks_post_publish(): void

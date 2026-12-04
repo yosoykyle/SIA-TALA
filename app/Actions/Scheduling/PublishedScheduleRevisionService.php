@@ -379,6 +379,7 @@ final class PublishedScheduleRevisionService
                 (string) $lockedRevision->reason,
                 false,
                 $lockedRevision,
+                true,
             );
             $lockedChanges = $this->withoutReassignmentMetadata($lockedChanges);
 
@@ -672,6 +673,7 @@ final class PublishedScheduleRevisionService
             $reason,
             $impact->changeType() === ScheduleRevisionEvent::ChangeSectionCancellation,
             $preparedRevision,
+            $impact->changeType() === ScheduleRevisionEvent::ChangeFacultyReassignment,
         );
         $events = [];
 

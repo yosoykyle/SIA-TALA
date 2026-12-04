@@ -40,6 +40,7 @@ final class RevisePublishedTimetable
         string $reason,
         bool $allowSectionCancellation = false,
         ?TimetableRevision $preparedRevision = null,
+        bool $defaultFacultyReassignmentToTemporarySubstitute = false,
     ): PublishedTimetableVersion {
         Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
         $preparedRevision ??= $this->impactGuard->prepare(
@@ -51,7 +52,7 @@ final class RevisePublishedTimetable
             $allowSectionCancellation,
         );
 
-        return DB::transaction(function () use ($current, $actor, $changesByMeetingId, $authorityReference, $reason, $allowSectionCancellation, $preparedRevision): PublishedTimetableVersion {
+        return DB::transaction(function () use ($current, $actor, $changesByMeetingId, $authorityReference, $reason, $allowSectionCancellation, $preparedRevision, $defaultFacultyReassignmentToTemporarySubstitute): PublishedTimetableVersion {
             Term::query()->whereKey($current->term_id)->lockForUpdate()->firstOrFail();
             $locked = PublishedTimetableVersion::query()->whereKey($current)->lockForUpdate()->firstOrFail();
             Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
@@ -207,8 +208,11 @@ final class RevisePublishedTimetable
 
                 if ($scope === PublishedScheduleRevisionForm::ScopePermanentTakeover) {
                     $permanentTakeoverSectionIds[] = (int) $meeting->section_id;
-                } else {
+                } elseif ($scope === PublishedScheduleRevisionForm::ScopeTemporarySubstitute
+                    || ($scope === null && $defaultFacultyReassignmentToTemporarySubstitute)) {
                     $temporarySubstituteSectionIds[] = (int) $meeting->section_id;
+                } else {
+                    $permanentTakeoverSectionIds[] = (int) $meeting->section_id;
                 }
             }
 

@@ -237,8 +237,8 @@ final class TermTimetableRound2Test extends TestCase
 
         $html = $page->html();
 
-        // Vanishing-meetings fix: active run ID in <x-tala-timetable> wire:key & meeting IDs in week/list keys.
-        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft-{$edit2->id}\"", $html);
+        // Stabilized wrapper wire:key preserves active filter state across edits while meeting IDs remain keyed per row.
+        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft\"", $html);
         $this->assertStringContainsString("wire:key=\"week-meeting-{$firstEdit2Row->id}\"", $html);
         $this->assertStringContainsString("wire:key=\"list-meeting-{$firstEdit2Row->id}\"", $html);
 
@@ -257,11 +257,14 @@ final class TermTimetableRound2Test extends TestCase
             ->assertActionVisible('resetToSolverDraft')
             ->assertActionVisible('regenerateTimetable');
 
-        // Clicking Undo last change advances to an immutable successor with updated wire:key.
+        // Clicking Undo last change advances to an immutable successor with updated meeting wire:keys while preserving wrapper state.
         $page->callAction('undoLastChange')->assertHasNoActionErrors();
         $undoneRunId = (int) $page->get('selectedRunId');
         $this->assertNotSame($edit2->id, $undoneRunId);
-        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft-{$undoneRunId}\"", $page->html());
+        $firstUndoneRow = CandidateScheduleRow::query()->where('schedule_run_id', $undoneRunId)->orderBy('id')->firstOrFail();
+        $undoneHtml = $page->html();
+        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft\"", $undoneHtml);
+        $this->assertStringContainsString("wire:key=\"week-meeting-{$firstUndoneRow->id}\"", $undoneHtml);
         $page->assertSee("Current draft · Attempt #{$undoneRunId} (1 edit)");
 
         // Official view uses concise "Revise schedule" button label.

@@ -126,7 +126,7 @@ final class TAL94D3cScheduleProjectionAcceptanceTest extends TestCase
             ->assertSee('Monday')
             ->assertSee('8:00 AM–11:00 AM')
             ->assertSee($owned['room']->code)
-            ->assertSee('Face to face')
+            ->assertSee('Face-to-face')
             ->assertDontSee('Asia/Manila');
 
         $this->actingAs($owned['student'])
