@@ -74,7 +74,17 @@ From the Laravel repository root (not this Python directory), the application wo
 php artisan queue:work database --queue=scheduling,default --timeout=360 --sleep=1 --no-interaction
 ```
 
-## Container and deployment boundary
+## Reference deployment: same VPS as Laravel
+
+Since December 6, 2026 the reference deployment runs this service on the same Hostinger KVM 2 VPS as Laravel (Architecture Specification §9.1). Docker is not required. Use a Python 3.12 virtual environment with `requirements.txt` installed, run as a non-root user under a process supervisor (for example systemd), and bind only to the loopback interface:
+
+```sh
+SOLVER_WORKER_COUNT=2 gunicorn --bind 127.0.0.1:8080 --workers 1 --threads 2 --timeout 330 tala_solver.server:app
+```
+
+Laravel then uses `TALA_SCHEDULING_SOLVER_DRIVER=local_http` and `TALA_SCHEDULING_SOLVER_URL=http://127.0.0.1:8080`, with no Google credential. At client scale (72 classes, 160 weekly meetings), two workers solved in a median of about 63 seconds with part-time Faculty windows, peaking near 300 MiB (Technical Formulation §11.8). Measure web response time during a solve after provisioning; if it is unacceptable, the Cloud Run path below is the separation fallback.
+
+## Container and optional Cloud Run fallback
 
 `Dockerfile` runs one non-root Gunicorn process with one worker, two threads, and a 330-second worker timeout. `cloudbuild.yaml` runs the Python suite before building the image.
 
@@ -84,7 +94,7 @@ Building, deploying, changing traffic, IAM, resources, or Cloud Run settings req
 - last identity observed in an application result;
 - separately verified active Cloud revision and traffic evidence.
 
-The accepted resource envelope remains 8 vCPU, 16 GiB, concurrency one, maximum two instances, and a 360-second Cloud Run request limit. This is dated configuration evidence, not a guarantee of optimality, capacity, or unchanged provider state. Promotion requires an immutable image digest, a zero-traffic candidate, health and canonical-journey evidence, explicit traffic authorization, and a retained rollback revision.
+For the fallback, the accepted resource envelope remains 8 vCPU, 16 GiB, concurrency one, maximum two instances, and a 360-second Cloud Run request limit. This is dated configuration evidence, not a guarantee of optimality, capacity, or unchanged provider state. Promotion requires an immutable image digest, a zero-traffic candidate, health and canonical-journey evidence, explicit traffic authorization, and a retained rollback revision.
 
 ## Historical evidence
 

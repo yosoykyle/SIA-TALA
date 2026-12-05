@@ -75,6 +75,7 @@ use Filament\Schemas\Components\Section as SchemaSection;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
@@ -2545,6 +2546,7 @@ class TermPlanningWorkbench extends Page
             ->color('primary')
             ->requiresConfirmation()
             ->modalHeading('Generate timetable')
+            ->modalAlignment(Alignment::Start)
 
             ->modalWidth('5xl')
             ->stickyModalHeader()

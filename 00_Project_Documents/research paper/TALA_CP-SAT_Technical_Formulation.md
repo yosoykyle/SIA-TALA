@@ -953,6 +953,44 @@ Following the P0/P1/P2 factored CP-SAT refactor of `cloud/scheduler-solver/tala_
 
 All 200-demand runs completed with zero hard-constraint violations (`_assert_zero_hard_violations`), and the full local Python test suite (`cloud/scheduler-solver/tests/`, `60` tests) passed in `26.257s`. These local measurements document refactored model scaling under `SOLVER_WORKER_COUNT = 1` and do not alter the July 2026 Cloud Run historical baseline in Sections 11.1–11.6.
 
+### 11.8 System-Level Client-Scale Rerun on Capped Containers (December 2026)
+
+This rerun answers one deployment question: can the factored solver share the application host, or does it still need a separate Cloud Run service? Unlike Sections 11.1–11.7, every input was entered through the running application rather than written to the database or synthesized in a test. It does not replace the July 2026 Cloud Run evidence. Cloud Run was not rerun because the project's Google Cloud billing was inactive.
+
+**Data and entry path.** The client's revised three-program diploma curriculum workbook (2025–2026, v3) and six continuing-student rosters were used. Curricula were imported through **Programs & Curricula → Import spreadsheet** and published. Rosters were imported through **Import existing students**, with prior terms auto-credited. Rooms and teacher subject qualifications were entered in **School Resources**. Every teacher submitted availability in **My availability**, and the Registrar ran **Term Planning** steps 1–4 and **Generate timetable**. Teacher accounts and the two operator accounts were created by the operator procedure in PRD 01, because staff invitations require a mail-routable domain and staff sign-in requires two-factor codes. Only account creation and sign-in bypassed the normal screens; no scheduling input did.
+
+| Input | Value |
+| --- | ---: |
+| Programs / curricula | 3 / 3 published, 152 subjects (34 with laboratory components) |
+| Term | First Semester, AY 2026–2027, Mon–Sat 07:00–19:00 system default grid, 30-minute increments, no break |
+| Student sections | 9 (Years 1–3 per program); Years 2–3 from rosters (31 students, one Irregular), Year 1 planned at 10 each |
+| Classes / scheduling demands / weekly meetings | 72 / 88 / 160 |
+| Teachers / qualified subject pairs | 20 / 152, one qualified teacher per subject as in the client workbook. Profiles A–D: all declared *Any school teaching time*. Profile E: the workbook's three Part-Time teachers declared *Specific weekly times* (Mon/Wed 07:00–13:00, Tue/Thu 13:00–19:00, Fri 13:00–19:00 plus Sat all day), the other 17 unchanged |
+| Rooms | 18 on campus (7 lecture, 6 laboratory, 4 computer laboratory, 1 special); off-campus practicum excluded |
+
+**Environment and controls.** Commit `5f9db32e`, image `tala-solver:bench-5f9db32e` (OR-Tools 9.15.6755, seed `20260718`), Laravel `local_http` driver on the same machine, and an isolated `tala_bench` database restored from one snapshot before every run. Host: Intel Core i5-1155G7 (4 cores / 8 threads), 7.8 GiB RAM, NVMe SSD, Windows 11 with Docker Desktop (WSL 2, 3.7 GiB VM). CPU and memory were capped with Docker `--cpus` and `--memory`, and `SOLVER_WORKER_COUNT` matched the CPU cap. Peak values come from one-second `docker stats` samples. Solve time is the Python service's own runtime; end-to-end time is Laravel's recorded attempt, including transport, independent validation and ingestion.
+
+| Profile | vCPU / memory cap / workers | Runs | Placed / required | Hard violations | Solve s, median (range) | End-to-end s, median (max) | Cohort idle min (median) | Faculty idle min (median) | Peak memory |
+| --- | --- | ---: | :---: | ---: | --- | --- | ---: | ---: | ---: |
+| A | 1 / 2 GiB / 1 | 3 | 160 / 160 | 0 | 46.2 (33.1–47.5) | 56.5 (58.7) | 2,340 | 8,220 | 132 MiB |
+| B | 2 / 3.5 GiB / 2 | 3 | 160 / 160 | 0 | 32.0 (22.7–52.4) | 42.8 (65.0) | 2,250 | 9,300 | 230 MiB |
+| C | 4 / 3.5 GiB / 4 | 3 | 160 / 160 | 0 | 36.3 (19.5–38.6) | 51.0 (55.8) | 1,500 | 9,150 | 246 MiB |
+| D | 8 / 3.5 GiB / 8 | 3 | 160 / 160 | 0 | 43.4 (27.5–63.7) | 51.4 (76.6) | 1,350 | 6,600 | 466 MiB |
+| E (part-time windows) | 2 / 3.5 GiB / 2 | 3 | 160 / 160 | 0 | 63.3 (49.4–64.2) | 72.3 (75.5) | 2,850 | 3,840 | 303 MiB |
+
+Findings:
+
+- **Every run was complete and hard-valid.** All 17 runs (including the two load runs below and the three part-time runs) placed 160/160 meetings with zero hard violations, accepted by Laravel's independent revalidation. The first objective level (cohort modality switches) reached proven optimum in every run.
+- **Solve time is not CPU-bound at this scale.** Medians stayed within roughly 30–50 seconds at every cap, well inside the 300-second request budget. Run-to-run variation on the same profile (up to about 2×) exceeded the difference between profiles. With one worker the schedule was identical across runs; with more workers it varied.
+- **More workers improved lower objective levels, not feasibility.** Median cohort idle time fell from 2,340 minutes (one worker) to 1,350 (eight workers); faculty load imbalance (72,800) and room-seat waste (about 5,750) were unchanged. Most runs stopped optimizing at a lower level when stagnation early-stop triggered, so these are retained feasible values, not optima.
+- **Realistic part-time availability doubled solve time but stayed feasible.** The client workbook marks three teachers (Santos, Tanaka, Tolentino) Part-Time without giving their days. Each declared two-day windows through their own **My availability** page, an assumed but conservative pattern. The page enforced each teacher's minimum-hours target, flagging a first 10-hour draft as short until it reached the required 12 hours. On the reference two-vCPU shape the median solve rose from 32 to 63 seconds and end-to-end generation from 43 to 72 seconds, still under a quarter of the 300-second budget, with peak memory about 300 MiB. Faculty idle time fell (median 3,840 versus 9,300 minutes) because part-time teaching was compressed into their windows, while cohort idle time rose slightly.
+- **Memory is small.** The largest peak was 466 MiB (eight workers); one or two workers stayed under 250 MiB, compared with the July model's 1-GiB failures and 8-GiB research profile.
+- **Co-tenancy was not isolated on this host.** An app page that took about 4.4–5.5 seconds idle rose to 10–30 seconds during a solve, both uncapped (eight workers) and capped (one worker). Because the slowdown appeared with one capped worker too, it cannot be attributed to solver CPU alone: the laptop also ran MySQL, the single-request PHP development server, the queue worker's validation and ingestion, and an automated browser, with about 0.6 GiB RAM free. Responsiveness on a production web server (PHP-FPM, Nginx) sharing a two-vCPU host remains **not verified**.
+
+**Limitations.** This is one machine, three repetitions per profile, and one term. The part-time windows are an assumed pattern, because the client file states employment status but not teaching days; actual declarations should replace them before acceptance. Year 1 sections use the planned 10 students per program, since no Year 1 roster exists yet. The workbook's per-subject room assignments were not imposed: TALA chooses any suitable room by type and capacity, and its room commitments are section-wide rather than per subject. Teacher and operator accounts were created by procedure rather than invitation, as noted above.
+
+**Deployment outcome.** On this evidence, [Architecture Specification §9.1](../architecture_specification.md) adopts the solver on the same two-vCPU, 8-GB reference VPS as Laravel, as a loopback Gunicorn service with two workers and no Cloud Run dependency. Web response time during a solve on the provisioned VPS is the remaining acceptance measurement; Cloud Run stays an optional separation fallback. Docker CPU caps approximate but do not reproduce a provider's vCPU. The 3.5-GiB cap reflects the Docker VM limit, not a VPS size. Results support capacity and memory sizing for the client-scale workload; they are not a performance guarantee or a Cloud Run comparison.
+
 ---
 
 ## 12. Equation-to-Implementation and Test Traceability

@@ -1,5 +1,7 @@
 # Developer Guide: CP-SAT Scheduling Solver & Google Cloud Run Setup
 
+> **Status (December 6, 2026):** Cloud Run is now the **optional fallback**, not the reference deployment. The reference deployment runs the solver on the same VPS as Laravel over loopback (`local_http`), with no Google account or credential; see [Architecture Specification §9.1](../architecture_specification.md) and the [solver README](../../cloud/scheduler-solver/README.md). Use this guide only if that fallback is adopted.
+
 This guide covers authorized live integration with the **TALA CP-SAT Scheduling Solver** on **Google Cloud Run**, plus cloud administration and integration verification. Ordinary local development starts with the local solver stub and log mail described in [README](../../README.md) and [CONTRIBUTING](../../CONTRIBUTING.md#3-add-integration-credentials-only-when-needed).
 
 ---

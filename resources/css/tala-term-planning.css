@@ -1010,7 +1010,7 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 .tala-studio-canvas.is-week .tala-timetable-day-heading { padding-block:.875rem; }
 .tala-studio-canvas .fi-ta { border-radius:0; box-shadow:none; }
 .tala-studio-canvas :is(.fi-ta-text-item,.fi-ta-text-description) { overflow-wrap:anywhere; }
-.tala-studio-canvas:not(.is-week) { padding:1rem 1.25rem 1.5rem; }
+.tala-studio-canvas:not(.is-week, .is-generating) { padding:1rem 1.25rem 1.5rem; }
 .tala-studio-canvas:not(.is-week) .fi-ta-ctn { background:var(--tala-surface); border:1px solid var(--tala-edge); border-radius:.75rem; box-shadow:var(--tala-material-raised); }
 .tala-studio-canvas:not(.is-week) .fi-ta-table { table-layout:fixed; min-inline-size:56rem; }
 .tala-studio-canvas:not(.is-week) .fi-ta-table :is(th,td):last-child { inline-size:11rem; }
