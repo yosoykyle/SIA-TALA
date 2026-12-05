@@ -1,13 +1,9 @@
 {
     "agents": [
         "antigravity",
-        "codex",
-        "kiro",
         "claude_code",
-        "junie",
         "opencode",
-        "cursor",
-        "copilot"
+        "codex"
     ],
     "cloud": false,
     "guidelines": true,
@@ -18,30 +14,11 @@
     ],
     "sail": false,
     "skills": [
-        "infer-conventions",
         "fortify-development",
-        "laravel-best-practices",
         "testing-best-practices",
-        "mcp-development",
         "livewire-development",
         "tailwindcss-development",
         "filament-development",
-        "better-accessibility",
-        "better-colors",
-        "better-interface",
-        "better-layout",
-        "better-typography",
-        "better-ui",
-        "better-writing",
-        "explain-interface",
-        "grilling",
-        "handoff",
-        "interface-review",
-        "laravel-filament",
-        "laravel-permission-development",
-        "laravel-security",
-        "laravel-simplifier",
-        "laravel-verification",
-        "variant"
+        "laravel-permission-development"
     ]
 }
