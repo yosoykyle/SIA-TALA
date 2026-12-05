@@ -76,7 +76,7 @@ php artisan queue:work database --queue=scheduling,default --timeout=360 --sleep
 
 ## Reference deployment: same VPS as Laravel
 
-Since December 6, 2026 the reference deployment runs this service on the same Hostinger KVM 2 VPS as Laravel (Architecture Specification §9.1). Docker is not required. Use a Python 3.12 virtual environment with `requirements.txt` installed, run as a non-root user under a process supervisor (for example systemd), and bind only to the loopback interface:
+Since December 6, 2026 the reference deployment runs this service on the same Hostinger KVM 2 VPS as Laravel (Architecture Specification §9.1). Docker is not required; [`cloud/vps/provision.sh`](../vps/provision.sh) and the [VPS deployment guide](../../00_Project_Documents/developer-guides/vps-deployment.md) set this up automatically. Use a Python 3.12 virtual environment with `requirements.txt` installed, run as a non-root user under a process supervisor (for example systemd), and bind only to the loopback interface:
 
 ```sh
 SOLVER_WORKER_COUNT=2 gunicorn --bind 127.0.0.1:8080 --workers 1 --threads 2 --timeout 330 tala_solver.server:app
