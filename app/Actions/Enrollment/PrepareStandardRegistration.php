@@ -138,6 +138,82 @@ class PrepareStandardRegistration
     }
 
     /** @return list<int> */
+    public function assertReadyForAutomaticPreparation(Enrollment $enrollment): array
+    {
+        $sectionIds = $this->sectionIds($enrollment);
+        $this->assertPublishedFeePlanExists($enrollment);
+
+        $sections = Section::query()
+            ->with([
+                'termOffering.curriculumEntry.courseSpecification.requirements',
+            ])
+            ->whereIn('id', $sectionIds)
+            ->get();
+
+        $curriculumIds = $sections
+            ->pluck('termOffering.curriculumEntry.curriculum_version_id')
+            ->filter()
+            ->unique();
+        $fallbackCurriculumId = $curriculumIds->count() === 1 ? (int) $curriculumIds->first() : null;
+        $curriculum = $this->eligibility->resolveStudentCurriculum($enrollment, $fallbackCurriculumId);
+
+        if (! $curriculum instanceof CurriculumVersion) {
+            $this->unavailable('Registrar must resolve the current assigned curriculum before preparing enrollment.');
+        }
+
+        $this->eligibility->assertEligible(
+            $enrollment,
+            $curriculum,
+            $sections->pluck('termOffering')->filter()->values(),
+        );
+
+        $timetable = PublishedTimetableVersion::query()
+            ->where('term_id', $enrollment->term_id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->latest('version')
+            ->first();
+
+        if ($timetable instanceof PublishedTimetableVersion) {
+            $meetings = PublishedTimetableMeeting::query()
+                ->where('published_timetable_version_id', $timetable->id)
+                ->whereIn('section_id', $sectionIds)
+                ->get();
+
+            foreach ($meetings as $meeting) {
+                if ($meetings->contains(fn ($other): bool => $other->id !== $meeting->id
+                    && $other->day_of_week === $meeting->day_of_week
+                    && $other->starts_at < $meeting->ends_at
+                    && $other->ends_at > $meeting->starts_at)) {
+                    throw ValidationException::withMessages([
+                        'sections' => 'The standard curriculum classes have a schedule clash in the published timetable.',
+                    ]);
+                }
+            }
+        }
+
+        foreach ($sections as $section) {
+            $reserved = EnrollmentSeatReservation::query()
+                ->where('section_id', $section->id)
+                ->where('enrollment_id', '!=', $enrollment->id)
+                ->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())
+                ->count();
+            $official = CourseEnrollment::query()
+                ->where('section_id', $section->id)
+                ->where('is_current', true)
+                ->where('status', CourseEnrollment::StatusActive)
+                ->count();
+
+            if ($reserved + $official >= $section->capacity) {
+                throw ValidationException::withMessages([
+                    'sections' => 'One or more standard curriculum classes are full.',
+                ]);
+            }
+        }
+
+        return $sectionIds;
+    }
+
+    /** @return list<int> */
     public function sectionIds(Enrollment $enrollment): array
     {
         $enrollment->loadMissing(['admissionApplication', 'studentProfile.entryTerm', 'term']);
@@ -356,18 +432,21 @@ class PrepareStandardRegistration
         return $this->eligibility->satisfiedCourseIds($profile)->isEmpty();
     }
 
-    private function assertPublishedFeePlanExists(Enrollment $enrollment): void
+    public function hasPublishedFeePlan(Enrollment $enrollment): bool
     {
         $programId = $enrollment->admissionApplication()->value('program_id')
             ?? $enrollment->studentProfile()->value('program_id');
 
-        $hasPublishedFeePlan = $programId !== null && FeePlan::query()
+        return $programId !== null && FeePlan::query()
             ->where('program_id', $programId)
             ->where('term_id', $enrollment->term_id)
             ->where('state', FeePlan::StatePublished)
             ->exists();
+    }
 
-        if (! $hasPublishedFeePlan) {
+    private function assertPublishedFeePlanExists(Enrollment $enrollment): void
+    {
+        if (! $this->hasPublishedFeePlan($enrollment)) {
             throw ValidationException::withMessages([
                 'assessment' => 'Unavailable: publish the exact Program-and-Term Fee Plan.',
             ]);

@@ -29,6 +29,7 @@ use App\Actions\Enrollment\ReopenRegistrationCase;
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
 use App\Actions\Enrollment\ReturnIrregularEnrollmentRequest;
 use App\Actions\Enrollment\StudentUnitLoadService;
+use App\Actions\Enrollment\SwitchBlockedStandardEnrollmentToAdvised;
 use App\Actions\Finance\AccountingDisplay;
 use App\Actions\Finance\CreateAssessmentFromPublishedFeePlan;
 use App\Actions\Finance\CreateContextualFinanceExport;
@@ -1096,6 +1097,10 @@ class ViewEnrollment extends ViewRecord
             return $this->finalizeOfficialEnrollmentAction();
         }
         if ($case->currentProposalVersion === null) {
+            if ($this->canSwitchBlockedRegularToAdvised()) {
+                return $this->switchToAdvisedSubjectsAction();
+            }
+
             return $this->prepareProposalAction();
         }
         if ($case->currentProposalVersion->state === RegistrationProposalVersion::StateDraft) {
@@ -1803,6 +1808,48 @@ class ViewEnrollment extends ViewRecord
         }
 
         return $this->regularPreparationBlockers[$key];
+    }
+
+    public function canSwitchBlockedRegularToAdvised(): bool
+    {
+        return $this->actor()->can('confirmPlacement', $this->getRecord())
+            && app(RetryStandardRegistrationPreparation::class)->canSwitchToAdvised($this->getRecord());
+    }
+
+    public function switchToAdvisedSubjectsAction(): Action
+    {
+        return Action::make('switchToAdvisedSubjects')
+            ->label('Advise subjects instead')
+            ->icon('heroicon-o-clipboard-document-list')
+            ->color('primary')
+            ->requiresConfirmation()
+            ->modalHeading('Switch to individually advised subjects?')
+            ->modalDescription('TALA will switch this enrollment from standard block preparation to Registrar advising, suggest the eligible subjects this student can take now, and list blocked subjects separately so you can approve or adjust them.')
+            ->modalSubmitActionLabel('Switch to advised subjects')
+            ->authorize(fn (): bool => $this->actor()->can('confirmPlacement', $this->getRecord()))
+            ->visible(fn (): bool => $this->canSwitchBlockedRegularToAdvised())
+            ->action(function (): void {
+                try {
+                    $switched = app(SwitchBlockedStandardEnrollmentToAdvised::class)->execute(
+                        $this->getRecord(),
+                        $this->actor(),
+                        (int) $this->getRecord()->lock_version,
+                    );
+                    $this->regularPreparationBlockers = [];
+                    $this->advisedSuggestions = [];
+                    $this->record = $switched;
+
+                    Notification::make()
+                        ->title('Switched to individually advised subjects')
+                        ->body('Review the suggested eligible subjects below or choose subjects manually.')
+                        ->success()
+                        ->send();
+
+                    $this->redirectToEnrollment();
+                } catch (Throwable $exception) {
+                    $this->failure('Could not switch to advised subjects', $exception);
+                }
+            });
     }
 
     public function retryAutomaticPreparationAction(): Action

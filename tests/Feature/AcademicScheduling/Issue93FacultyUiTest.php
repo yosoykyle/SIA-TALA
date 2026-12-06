@@ -59,7 +59,7 @@ class Issue93FacultyUiTest extends TestCase
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $inactiveTerm->id])
             ->assertSee('Teaching calendar is not active yet')
-            ->assertDontSee('Save availability');
+            ->assertDontSee('Send to Registrar');
 
         $package = $this->activePackage($registrar, [
             ['day_of_week' => 1, 'starts_at' => '07:30:00', 'ends_at' => '19:00:00', 'breaks' => [['starts_at' => '12:00:00', 'ends_at' => '13:00:00']]],
@@ -106,11 +106,11 @@ class Issue93FacultyUiTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Available on selected times')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
-            ->assertDontSee('Save availability')
-            ->assertSee('8 hours/week across 2 days (excluding breaks)')
+            ->assertSee('Only on certain days')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
+            ->assertDontSee('Send to Registrar')
+            ->assertSee('8 hours/week across 2 days')
             ->assertSee('Monday')
             ->assertSee('Wednesday')
             ->assertDontSee('Availability history')
@@ -145,12 +145,12 @@ class Issue93FacultyUiTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Available on selected times')
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
+            ->assertSee('Only on certain days')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
             ->assertDontSee('Choose teaching times')
-            ->assertDontSee('Save availability')
-            ->assertDontSee('Save update')
-            ->assertDontSee('Reason for update')
+            ->assertDontSee('Send to Registrar')
+            ->assertDontSee('Save changes')
+            ->assertDontSee('What changed?')
             ->assertSee('8 hours/week across 2 days (excluding breaks)')
             ->assertSee('Monday')
             ->assertSee('Wednesday')
@@ -162,7 +162,7 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSet('enabledDays.1', true)
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeCannotTeach)
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
 
         $this->assertSame(1, FacultyAvailabilityDeclaration::query()
             ->where('term_id', $package->term_id)
@@ -191,9 +191,9 @@ class Issue93FacultyUiTest extends TestCase
             ->test(MyAvailability::class)
             ->assertSet('termId', $firstTerm->id)
             ->assertSee('Prior Active Term')
-            ->assertSee('Available during all teaching hours')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
+            ->assertSee('Any time during school hours')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
             ->assertDontSee('Choose a term to view your availability');
 
         $firstTerm->update(['state' => Term::StateClosed]);
@@ -206,8 +206,8 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSet('termId', $secondTerm->id)
             ->assertSee('Next Active Term')
             ->assertSee('Not submitted yet')
-            ->assertSee('Save availability')
-            ->assertDontSee('Available during all teaching hours')
+            ->assertSee('Send to Registrar')
+            ->assertDontSeeHtml('<h2 id="faculty-availability-status-heading">Any time during school hours</h2>')
             ->assertDontSee('Prior Active Term');
     }
 
@@ -274,8 +274,8 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSee('Available except recorded unavailable times')
             ->assertSee('Recorded unavailable times')
             ->assertSee('1:00 PM–3:00 PM')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeAnyApproved)
             ->set('correctionReason', '')
             ->call('saveAvailability')
@@ -286,8 +286,8 @@ class Issue93FacultyUiTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Available during all teaching hours')
-            ->assertSee('Available across all approved hours; follows grid updates automatically.')
+            ->assertSee('Any time during school hours')
+            ->assertSee('You can be given classes on any school day and time. Changes to school hours apply automatically.')
             ->assertSee('Self-revised pre-publish to full approved hours');
 
         // Post-publish: once an official timetable exists, Faculty sees the locked state and receives 409 on self-edit.
@@ -318,14 +318,14 @@ class Issue93FacultyUiTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
-            ->assertDontSee('Save availability')
-            ->assertDontSee('Save update')
-            ->assertDontSee('Reason for update')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
+            ->assertDontSee('Send to Registrar')
+            ->assertDontSee('Save changes')
+            ->assertDontSee('What changed?')
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeCannotTeach)
             ->set('correctionReason', 'Attempted self-edit after timetable publish')
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
     }
 
     #[Test]
@@ -355,9 +355,9 @@ class Issue93FacultyUiTest extends TestCase
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('School teaching hours changed')
             ->assertSee('Adjust the highlighted days below to match the updated school hours.')
-            ->assertSee('Outside approved hours')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
+            ->assertSee('Outside school hours')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
             ->assertSet('dayWindows.4.0', ['start_time' => '13:00', 'end_time' => '20:00']);
 
         // Post-publish: once an official timetable exists, MyAvailability locks with 409 and Registrar guidance.
@@ -390,18 +390,18 @@ class Issue93FacultyUiTest extends TestCase
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('School teaching hours changed')
             ->assertSee('Some of your recorded teaching windows fall outside the updated school hours. Contact the Registrar if your availability needs adjustment.')
-            ->assertSee('Outside approved hours')
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
+            ->assertSee('Outside school hours')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
             ->assertSee('1:00 PM–8:00 PM')
-            ->assertDontSee('Save availability')
-            ->assertDontSee('Save update')
+            ->assertDontSee('Send to Registrar')
+            ->assertDontSee('Save changes')
             ->assertSet('dayWindows.4.0', ['start_time' => '13:00', 'end_time' => '20:00']);
 
         $page
             ->set('dayWindows.4.0.end_time', '19:00')
             ->set('correctionReason', 'Attempted self-edit after timetable publish')
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
 
         app(RecordFacultyAvailabilityDeclaration::class)->execute(
             term: $package->term,
@@ -499,11 +499,13 @@ class Issue93FacultyUiTest extends TestCase
             ->assertSeeHtml('tala-timetable-tile-class')
             ->assertSeeHtml('>'.$fixture['section']->code.'</span>');
 
-        // Filtering exposes Print filtered alongside Print all without a dropdown menu.
+        // Filtering consolidates Print filtered + Print all into a Print ActionGroup dropdown (and replaces Print schedule).
         $schedule->filterTable('day_of_week', 1)
+            ->assertDontSeeHtml('>Print schedule<')
             ->assertSee('Print filtered')
             ->assertSee('Print all');
-        $schedule->call('clearScheduleFilters');
+        $schedule->call('clearScheduleFilters')
+            ->assertSee('Print schedule');
 
         // Meeting details modal displays course & class code directly.
         $schedule->call('mountAction', 'viewMeeting', [], ['table' => true, 'recordKey' => (string) $meeting->id])

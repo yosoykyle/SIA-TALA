@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Grades\CurrentClassRosterOutput;
+use App\Actions\Grades\GradeRosterSpreadsheetService;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\GradeRoster;
 use App\Models\OutputAccessLog;
 use App\Models\User;
 use Illuminate\Http\Response;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class GradeRosterOutputController extends Controller
@@ -51,6 +55,18 @@ class GradeRosterOutputController extends Controller
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function gradeSheet(GradeRoster $roster): BinaryFileResponse
+    {
+        $result = app(GradeRosterSpreadsheetService::class)->exportGradeSheet($roster, $this->actor());
+        $this->recordAccess($roster, 'download', 'Class Grade Sheet');
+
+        return response()->download(
+            $result['path'],
+            $result['filename'],
+            ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'],
+        )->deleteFileAfterSend(true);
+    }
+
     private function actor(): User
     {
         $user = auth()->user();
@@ -60,15 +76,15 @@ class GradeRosterOutputController extends Controller
         return $user;
     }
 
-    private function recordAccess(GradeRoster $roster, string $action): void
+    private function recordAccess(GradeRoster $roster, string $action, string $outputType = 'Class Roster'): void
     {
         $user = auth()->user();
         OutputAccessLog::query()->create([
-            'output_type' => 'Class Roster',
+            'output_type' => $outputType,
             'source_record_type' => GradeRoster::class,
             'source_record_id' => $roster->id,
             'actor_user_id' => $user?->id,
-            'actor_role' => $user?->getRoleNames()->first(),
+            'actor_role' => $user instanceof User ? $this->roleInUse($user, $roster) : null,
             'action' => $action,
             'copy_context' => 'current official membership',
             'row_count' => $roster->rows()->where('is_current_membership', true)->count(),
@@ -77,6 +93,33 @@ class GradeRosterOutputController extends Controller
             'status' => 'generated',
             'occurred_at' => now(),
         ]);
+    }
+
+    /**
+     * The role the person is acting in: their selected workspace when set, else
+     * Faculty when they teach this class, else their Registrar or Academic Head role.
+     */
+    private function roleInUse(User $user, GradeRoster $roster): ?string
+    {
+        $selected = app(WorkspaceContextResolver::class)->selected($user);
+
+        if ($selected !== null && $user->hasRole($selected)) {
+            return $selected;
+        }
+
+        $teachesClass = $user->hasRole(User::StaffRoleFaculty)
+            && ClassOfferingTeachingAssignment::query()
+                ->where('section_id', $roster->section_id)
+                ->where('faculty_user_id', $user->id)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->exists();
+
+        return match (true) {
+            $teachesClass => User::StaffRoleFaculty,
+            $user->hasRole(User::StaffRoleRegistrar) => User::StaffRoleRegistrar,
+            $user->hasRole(User::StaffRoleAcademicHead) => User::StaffRoleAcademicHead,
+            default => $user->getRoleNames()->first(),
+        };
     }
 
     private function safeCsvCell(mixed $value): string

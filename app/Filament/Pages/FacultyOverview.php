@@ -22,6 +22,7 @@ use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\User;
 use App\Support\FacultyActiveTermResolver;
+use App\Support\FacultyGradeWork;
 use App\Support\TimetablePresentation;
 use BackedEnum;
 use Filament\Pages\Page;
@@ -144,9 +145,6 @@ class FacultyOverview extends Page
             ->values();
 
         $assignedClassCount = $termRosters->count();
-        $actionableClassCount = $termRosters
-            ->filter(fn (GradeRoster $roster): bool => $this->isRosterActionable($roster, $gradeWindow))
-            ->count();
 
         $availabilityStatus = app(FacultyAvailabilityStatusProjection::class)->forFaculty($term, $user);
         $hasActiveCoreCalendar = (bool) ($availabilityStatus['has_active_core_calendar'] ?? false);
@@ -194,7 +192,7 @@ class FacultyOverview extends Page
                 ->find($versionId)
             : null;
         $schedulePresentation = ($publishedVersion instanceof PublishedTimetableVersion && $officialMeetings->isNotEmpty())
-            ? TimetablePresentation::forPublished($publishedVersion, $officialMeetings)
+            ? TimetablePresentation::forPublished($publishedVersion, $officialMeetings, onlyPopulatedDays: true)
             : null;
 
         $scheduleMeetingCount = $officialMeetings->count();
@@ -215,11 +213,25 @@ class FacultyOverview extends Page
             ->values();
         $termOpenIncCount = (int) $termOpenIncClasses->sum('count');
 
+        $gradeWork = app(FacultyGradeWork::class)->summaryFor($user);
+        $activePackageForPhase = $availabilityStatus['active_calendar_package'] ?? null;
+        $activePackageForPhase?->loadMissing('windows');
+        $examWindow = $activePackageForPhase?->windows->first(
+            fn (TermCalendarWindow $window): bool => $window->window_type === TermCalendarWindow::TypeExaminationPeriod,
+        );
+        $gradeWindowState = (string) ($gradeWork['grade_window']['state'] ?? 'not_configured');
+        $isGradingPhase = ! $isTermClosed && (
+            $gradeWindowState === 'open'
+            || ($examWindow !== null && $gradeWindowState !== 'closed' && now($tz)->startOfDay()->gte($examWindow->opens_on))
+        );
+
         $actionItems = $this->buildActionItems(
             term: $term,
-            allRosters: $allRosters,
+            gradeWork: $gradeWork,
+            returnNotes: $allRosters->pluck('return_reason', 'id')->filter()->map(fn (mixed $note): string => (string) $note)->all(),
+            termEndsSoon: $term->ends_on !== null && now($tz)->startOfDay()->diffInDays($term->ends_on, false) <= 21,
+            assignedClassCount: $assignedClassCount,
             openIncClasses: $openIncClasses,
-            gradeWindow: $gradeWindow,
             isAvailabilityOpen: $isAvailabilityOpen,
             hasDeclaration: $hasDeclaration,
             needsGridReview: $needsGridReview,
@@ -230,13 +242,18 @@ class FacultyOverview extends Page
         $availabilityStatusLabel = match (true) {
             $registrarNotTeaching => 'Not teaching (Registrar)',
             ! $hasDeclaration => 'Not submitted yet',
-            $effectiveMode === FacultyAvailabilityDeclaration::ModeWindows => 'Available on selected times',
-            $effectiveMode === FacultyAvailabilityDeclaration::ModeAnyApproved => 'Available during all teaching hours',
-            $effectiveMode === FacultyAvailabilityDeclaration::ModeCannotTeach => 'Unavailable this term',
+            $effectiveMode === FacultyAvailabilityDeclaration::ModeWindows => 'Only on certain days',
+            $effectiveMode === FacultyAvailabilityDeclaration::ModeAnyApproved => 'Any time during school hours',
+            $effectiveMode === FacultyAvailabilityDeclaration::ModeCannotTeach => 'Not teaching this term',
             default => $latestDeclaration?->modeLabel() ?? 'Not submitted yet',
         };
 
         $windowCount = count($availabilityStatus['teaching_windows'] ?? []);
+        $isTimetablePublished = PublishedTimetableVersion::query()
+            ->where('term_id', $term->id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->exists();
+        $sentSuffix = $isTimetablePublished ? 'Ask the Registrar to change' : 'You can still update it';
         $availabilityNote = match (true) {
             $registrarNotTeaching => filled($registrarNotTeachingReason)
                 ? 'Marked not teaching (0 units): '.$registrarNotTeachingReason
@@ -247,24 +264,33 @@ class FacultyOverview extends Page
                 ? 'Reply by '.$replyByFormatted
                 : 'Share when you can teach so the Registrar can plan your classes.',
             $needsGridReview => 'Teaching hours changed after submission. Contact the Registrar if adjustments are needed.',
-            $effectiveMode === FacultyAvailabilityDeclaration::ModeWindows => $windowCount.' '.Str::plural('weekly window', $windowCount).' saved · Locked',
-            default => 'Submitted and locked for this term.',
+            $effectiveMode === FacultyAvailabilityDeclaration::ModeWindows => $windowCount.' '.Str::plural('weekly time', $windowCount).' sent · '.$sentSuffix,
+            default => 'Sent · '.$sentSuffix,
         };
 
-        $otherTermActionableCount = $allRosters
-            ->filter(fn (GradeRoster $roster): bool => (int) $roster->termOffering?->term_id !== (int) $term->id
-                && $this->isRosterActionable($roster, $gradeWindow))
-            ->count();
+        $gradeItems = collect($gradeWork['items'] ?? []);
+        $actionableClassCount = $gradeItems->where('is_earlier_term', false)->count();
+        $otherTermActionableCount = $gradeItems->where('is_earlier_term', true)->count();
+        $gradeWindowCloses = $gradeWork['grade_window']['closes_at'] ?? null;
+        $gradeWindowOpens = $gradeWork['grade_window']['opens_at'] ?? null;
 
         $gradesDescriptionParts = [
-            $assignedClassCount.' assigned '.Str::plural('class', $assignedClassCount),
-            $actionableClassCount > 0 ? $actionableClassCount.' needing action' : null,
+            $assignedClassCount.' '.Str::plural('class', $assignedClassCount),
+            $actionableClassCount > 0 ? $actionableClassCount.' need your grades' : null,
+            ($gradeWork['submitted'] ?? 0) > 0 ? $gradeWork['submitted'].' submitted' : null,
+            ($gradeWork['released'] ?? 0) > 0 ? $gradeWork['released'].' released' : null,
         ];
         $gradesNoteParts = [
+            match ($gradeWindowState) {
+                'open' => $gradeWindowCloses ? 'Grade entry open until '.$gradeWindowCloses->copy()->timezone($tz)->format('M j') : 'Grade entry open',
+                'upcoming' => $gradeWindowOpens ? 'Grade entry opens '.$gradeWindowOpens->copy()->timezone($tz)->format('M j') : null,
+                'closed' => 'Grade entry closed',
+                default => null,
+            },
             $termOpenIncCount > 0 ? $termOpenIncCount.' open INC '.Str::plural('completion', $termOpenIncCount) : null,
-            $otherTermActionableCount > 0 ? $otherTermActionableCount.' needing action in earlier terms' : null,
+            $otherTermActionableCount > 0 ? $otherTermActionableCount.' from earlier terms' : null,
         ];
-        $gradesNote = collect($gradesNoteParts)->filter()->implode(' · ') ?: 'View class masterlists, export CSV, or enter grades.';
+        $gradesNote = collect($gradesNoteParts)->filter()->implode(' · ') ?: 'Class lists, exports and grade entry.';
 
         $totalClassCount = $scheduleClassCount + $externallyArrangedCount;
         $activePackage = $availabilityStatus['active_calendar_package'] ?? null;
@@ -279,6 +305,8 @@ class FacultyOverview extends Page
             'scopeMeta' => $termResolver->scopeMeta($term, $hasActiveCoreCalendar),
             'noTermAttention' => [],
             'actionItems' => $actionItems,
+            'isGradingPhase' => $isGradingPhase,
+            'isTimetablePublished' => $isTimetablePublished,
             'schedulePresentation' => $schedulePresentation,
             'scheduleSummary' => [
                 'totalClassCount' => $totalClassCount,
@@ -352,20 +380,6 @@ class FacultyOverview extends Page
             ->sortBy(['course_code', 'section_code'])
             ->values()
             ->all();
-    }
-
-    private function isRosterActionable(GradeRoster $roster, GradeWindowService $gradeWindow): bool
-    {
-        if (! in_array($roster->state, [
-            GradeRoster::StateReturned,
-            GradeRoster::StateDraft,
-            GradeRoster::StateLateNotSubmitted,
-        ], true)) {
-            return false;
-        }
-
-        return $roster->state === GradeRoster::StateReturned
-            || $gradeWindow->isOpen($roster, LateGradeAuthorization::PeriodFinal);
     }
 
     /**
@@ -450,11 +464,17 @@ class FacultyOverview extends Page
      * @param  list<array<string, mixed>>  $affectedMeetings
      * @return list<array{badge: string, severity: string, title: string, summary: string, action_label: string, action_url: string, action_color: string}>
      */
+    /**
+     * @param  array{items: list<array<string, mixed>>, grade_window: array{state: string, opens_at: mixed, closes_at: mixed}}  $gradeWork
+     * @param  array<int, string>  $returnNotes  Registrar return notes keyed by grade roster id
+     */
     private function buildActionItems(
         Term $term,
-        Collection $allRosters,
+        array $gradeWork,
+        array $returnNotes,
+        bool $termEndsSoon,
+        int $assignedClassCount,
         Collection $openIncClasses,
-        GradeWindowService $gradeWindow,
         bool $isAvailabilityOpen,
         bool $hasDeclaration,
         bool $needsGridReview,
@@ -462,52 +482,77 @@ class FacultyOverview extends Page
         array $affectedMeetings,
     ): array {
         $items = [];
+        $tz = (string) config('app.display_timezone', 'Asia/Manila');
+        $readyToEnter = [];
 
-        $orderedRosters = $allRosters
-            ->sortBy(fn (GradeRoster $roster): array => [
-                (int) $roster->termOffering?->term_id === (int) $term->id ? 0 : 1,
-                $roster->state === GradeRoster::StateReturned ? 0 : 1,
-                $roster->id,
-            ])
-            ->values();
-
-        foreach ($orderedRosters as $roster) {
-            $otherTermLabel = (int) $roster->termOffering?->term_id !== (int) $term->id
-                ? $this->rosterTermLabel($roster)
-                : null;
-
-            if ($roster->state === GradeRoster::StateReturned) {
-                $items[] = [
-                    'badge' => 'Changes requested',
-                    'severity' => 'warning',
-                    'title' => $this->rosterCourseSectionLabel($roster),
-                    'summary' => collect([
-                        filled($roster->return_reason) ? 'Return note: '.$roster->return_reason : 'Returned by the Registrar for grade corrections.',
-                        $otherTermLabel,
-                    ])->filter()->implode(' · '),
-                    'action_label' => 'Fix returned grades',
-                    'action_url' => FacultyGradeRoster::getUrl(['roster' => $roster->id]),
-                    'action_color' => 'primary',
-                ];
+        foreach ($gradeWork['items'] as $work) {
+            if ($work['reason'] === FacultyGradeWork::ReasonReadyToEnter) {
+                $readyToEnter[] = $work;
 
                 continue;
             }
 
-            if ($roster->state === GradeRoster::StateLateNotSubmitted
-                && $gradeWindow->isOpen($roster, LateGradeAuthorization::PeriodFinal)) {
-                $items[] = [
-                    'badge' => 'Submission overdue',
-                    'severity' => 'warning',
-                    'title' => $this->rosterCourseSectionLabel($roster),
-                    'summary' => collect([
-                        'Grade entry is overdue and open for submission.',
-                        $otherTermLabel,
-                    ])->filter()->implode(' · '),
-                    'action_label' => 'Enter grades',
-                    'action_url' => FacultyGradeRoster::getUrl(['roster' => $roster->id]),
-                    'action_color' => 'primary',
-                ];
-            }
+            $title = collect([$work['course_code'] ?? null, $work['course_title'] ?? null, $work['section_code'] ?? null])
+                ->filter()
+                ->implode(' · ') ?: 'Class';
+
+            $items[] = [
+                'badge' => (string) $work['label'],
+                'severity' => 'warning',
+                'title' => $title,
+                'summary' => collect([
+                    $work['reason'] === FacultyGradeWork::ReasonChangesRequested && filled($returnNotes[$work['roster_id']] ?? null)
+                        ? 'Return note: '.$returnNotes[$work['roster_id']]
+                        : null,
+                    (string) $work['detail'],
+                    $work['is_earlier_term'] ? (string) $work['term_label'] : null,
+                ])->filter()->implode(' · '),
+                'action_label' => match (true) {
+                    $work['reason'] === FacultyGradeWork::ReasonChangesRequested && $work['can_enter'] => 'Fix returned grades',
+                    $work['can_enter'] => 'Enter grades',
+                    default => 'View class',
+                },
+                'action_url' => (string) $work['url'],
+                'action_color' => $work['can_enter'] ? 'primary' : 'gray',
+            ];
+        }
+
+        $window = $gradeWork['grade_window'];
+        $readyCount = count($readyToEnter);
+
+        if ($readyCount > 0) {
+            $closes = $window['closes_at'] ?? null;
+            $items[] = [
+                'badge' => 'Grade entry open',
+                'severity' => 'warning',
+                'title' => $readyCount.' '.Str::plural('class', $readyCount).' ready for final grades',
+                'summary' => $closes !== null
+                    ? 'Submit before grade entry closes on '.$closes->copy()->timezone($tz)->format('M j, Y').'.'
+                    : 'Enter and submit final grades for each class.',
+                'action_label' => 'Enter grades',
+                'action_url' => $readyCount === 1 ? (string) $readyToEnter[0]['url'] : FacultyGradeRoster::getUrl(['queue' => 'needs-action']),
+                'action_color' => 'primary',
+            ];
+        } elseif ($assignedClassCount > 0 && ($window['state'] ?? null) === 'upcoming' && ($window['opens_at'] ?? null) !== null && $termEndsSoon) {
+            $items[] = [
+                'badge' => 'Grade entry soon',
+                'severity' => 'info',
+                'title' => 'Grade entry opens '.$window['opens_at']->copy()->timezone($tz)->format('M j, Y'),
+                'summary' => 'You will be notified when you can enter final grades for your '.$assignedClassCount.' '.Str::plural('class', $assignedClassCount).'.',
+                'action_label' => 'View classes',
+                'action_url' => FacultyGradeRoster::getUrl(),
+                'action_color' => 'gray',
+            ];
+        } elseif ($assignedClassCount > 0 && ($window['state'] ?? null) === 'not_configured' && $termEndsSoon) {
+            $items[] = [
+                'badge' => 'Grade entry dates not set',
+                'severity' => 'info',
+                'title' => 'The Registrar has not set grade entry dates yet',
+                'summary' => 'The term ends soon. You will be notified when grade entry opens for your classes.',
+                'action_label' => 'View classes',
+                'action_url' => FacultyGradeRoster::getUrl(),
+                'action_color' => 'gray',
+            ];
         }
 
         if ($isAvailabilityOpen && ! $hasDeclaration) {
@@ -528,7 +573,7 @@ class FacultyOverview extends Page
                 'badge' => 'Hours changed',
                 'severity' => 'info',
                 'title' => 'Teaching hours changed after submission',
-                'summary' => 'One or more saved teaching windows fall outside the updated approved teaching grid. Contact the Registrar if your availability needs adjustment.',
+                'summary' => 'Some of your saved times fall outside the new school hours. Review your availability or ask the Registrar for a change.',
                 'action_label' => 'View availability',
                 'action_url' => MyAvailability::getUrl(),
                 'action_color' => 'gray',

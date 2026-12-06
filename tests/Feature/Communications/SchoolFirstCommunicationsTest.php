@@ -326,10 +326,10 @@ class SchoolFirstCommunicationsTest extends TestCase
         );
         $this->assertSame("{$institution} — Action required: submit your teaching availability", $facultyMail->envelope()->subject);
         $renderedFacultyMail = $facultyMail->render();
-        $this->assertStringContainsString('Specific weekly times', $renderedFacultyMail);
-        $this->assertStringContainsString('Any school teaching time', $renderedFacultyMail);
-        $this->assertStringContainsString('Unavailable this term', $renderedFacultyMail);
-        $this->assertStringContainsString('Save availability', $renderedFacultyMail);
+        $this->assertStringContainsString('Only on certain days', $renderedFacultyMail);
+        $this->assertStringContainsString('Any time during school hours', $renderedFacultyMail);
+        $this->assertStringContainsString('Not teaching this term', $renderedFacultyMail);
+        $this->assertStringContainsString('Send to Registrar', $renderedFacultyMail);
         $this->assertStringContainsString('Open My Availability', $renderedFacultyMail);
         $this->assertStringNotContainsString('times you cannot teach', $renderedFacultyMail);
         $this->assertStringNotContainsString('Submit my availability', $renderedFacultyMail);

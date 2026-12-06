@@ -29,12 +29,12 @@ class TimetablePresentation
      * @param  Collection<int, PublishedTimetableMeeting|SectionMeeting>  $meetings
      * @return array<string, mixed>
      */
-    public static function forPublished(PublishedTimetableVersion $version, Collection $meetings): array
+    public static function forPublished(PublishedTimetableVersion $version, Collection $meetings, bool $onlyPopulatedDays = false): array
     {
 
         $run = self::related($version, 'scheduleRun');
 
-        return [...self::project($run?->input_snapshot ?? [], $meetings, 'Official timetable', 'Published version '.$version->version.' · '.($version->state ?? 'State unavailable')), 'synthetic' => (bool) data_get($run?->diagnostics, 'synthetic_review', false)];
+        return [...self::project($run?->input_snapshot ?? [], $meetings, 'Official timetable', 'Published version '.$version->version.' · '.($version->state ?? 'State unavailable'), $onlyPopulatedDays), 'synthetic' => (bool) data_get($run?->diagnostics, 'synthetic_review', false)];
 
     }
 
@@ -55,7 +55,7 @@ class TimetablePresentation
      * @param  Collection<int, Model>  $records
      * @return array<string, mixed>
      */
-    private static function project(array $snapshot, Collection $records, string $title, string $source): array
+    private static function project(array $snapshot, Collection $records, string $title, string $source, bool $onlyPopulatedDays = false): array
     {
 
         $term = $snapshot['term'] ?? [];
@@ -298,6 +298,25 @@ class TimetablePresentation
 
             $filters[$field] = collect($meetings)->pluck($field)->unique()->sort()->values()->all();
 
+        }
+
+        if ($onlyPopulatedDays && $meetings !== []) {
+            $populatedDays = collect($meetings)
+                ->pluck('day')
+                ->map(fn (mixed $day): int => (int) $day)
+                ->filter(fn (int $day): bool => isset(self::Days[$day]))
+                ->unique()
+                ->sort()
+                ->values();
+
+            if ($populatedDays->isNotEmpty()) {
+                $days = $populatedDays;
+                $populatedDaySet = $populatedDays->all();
+                $blockedPeriods = array_values(array_filter(
+                    $blockedPeriods,
+                    fn (array $period): bool => in_array((int) ($period['day'] ?? 0), $populatedDaySet, true),
+                ));
+            }
         }
 
         return ['title' => $title, 'source' => $source, 'snapshotAvailable' => $snapshotAvailable,

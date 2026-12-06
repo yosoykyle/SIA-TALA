@@ -20,6 +20,7 @@ use App\Models\ScheduleGenerationRun;
 use App\Models\Section;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
+use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
@@ -262,6 +263,27 @@ class TermPlanningWorkflowComprehensionTest extends TestCase
         Livewire::withQueryParams(['termId' => $term->id])->test(TermCalendar::class)
             ->assertSee('Term calendar')
             ->assertSee('Classes run');
+
+        $activeCalendar = $term->calendarPackages()->where('state', TermCalendarPackage::StateActive)->sole();
+        TermCalendarWindow::query()->updateOrCreate(
+            [
+                'term_calendar_package_id' => $activeCalendar->id,
+                'window_type' => TermCalendarWindow::TypeExaminationPeriod,
+            ],
+            [
+                'opens_on' => '2026-10-10',
+                'closes_on' => '2026-10-15',
+                'cutoff_at' => '18:00:00',
+            ],
+        );
+        $calendarComponent = Livewire::withQueryParams(['termId' => $term->id])->test(TermCalendar::class)
+            ->assertSee('Ends 6:00 PM (Asia/Manila)')
+            ->assertSee('Upcoming');
+        $examWindowItem = collect($calendarComponent->instance()->operationalWindowItems($calendarComponent->viewData('operationalDates')))
+            ->firstWhere('label', 'Examination Period');
+        $this->assertSame('Upcoming', $examWindowItem['status'] ?? null);
+        $this->assertSame('gray', $examWindowItem['status_color'] ?? null);
+        $this->assertSame('Ends 6:00 PM (Asia/Manila)', $examWindowItem['cutoff_label'] ?? null);
         Livewire::withQueryParams(['termId' => $term->id, 'classesView' => 'classes'])->test(TermClasses::class)
             ->assertSee('24 students')->toggleAllTableColumns()->assertSee($prefix.'-MAIN-CLASS1');
         Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)

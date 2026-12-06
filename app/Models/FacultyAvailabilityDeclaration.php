@@ -72,6 +72,36 @@ class FacultyAvailabilityDeclaration extends Model
         ];
     }
 
+    /**
+     * Canonical human-facing availability mode labels shared across Faculty and Registrar UIs.
+     *
+     * @return array<string, string>
+     */
+    public static function canonicalModeLabels(): array
+    {
+        return [
+            self::ModeWindows => 'Only on certain days',
+            self::ModeAnyApproved => 'Any time during school hours',
+            self::ModeCannotTeach => 'Not teaching this term',
+        ];
+    }
+
+    public static function canonicalModeLabel(?string $mode): string
+    {
+        return match ($mode) {
+            self::ModeWindows => 'Only on certain days',
+            self::ModeAnyApproved => 'Any time during school hours',
+            self::ModeCannotTeach => 'Not teaching this term',
+            self::ModeLegacyUnavailability => 'Any time during school hours (except recorded unavailable times)',
+            default => 'Any time during school hours',
+        };
+    }
+
+    public function humanModeLabel(): string
+    {
+        return self::canonicalModeLabel($this->effectiveMode());
+    }
+
     public function effectiveMode(): string
     {
         if (is_string($this->availability_mode)

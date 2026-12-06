@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\Scheduling\FacultyAvailabilityChangeRequestService;
 use App\Actions\Scheduling\FacultyAvailabilityRequestService;
 use App\Actions\Scheduling\FacultyTermWorkloadProjection;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
@@ -17,6 +18,7 @@ use App\Models\Course;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\FacultyAvailabilityChangeRequest;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\FacultyTermLoadOverride;
@@ -282,7 +284,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             if ($row['declaration'] === null && empty($row['registrar_not_teaching'])) {
                 $counts['no_response']++;
             }
-            if (! empty($row['needs_review']) || ! empty($row['needs_grid_review']) || ! empty($row['needs_hours_review'])) {
+            if (! empty($row['needs_review']) || ! empty($row['needs_grid_review']) || ! empty($row['needs_hours_review']) || ! empty($row['change_request'])) {
                 $counts['needs_review']++;
             }
             if (! empty($row['registrar_not_teaching']) || ($row['effective_mode'] ?? null) === FacultyAvailabilityDeclaration::ModeCannotTeach) {
@@ -345,8 +347,10 @@ class TermResources extends TermPlanningWorkbench implements HasTable
     public function formatAvailabilityModeLabel(string $label): string
     {
         return match ($label) {
-            'Choose teaching times' => 'Specific hours set',
-            'Cannot teach this Term' => 'Cannot teach this term',
+            'Choose teaching times' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeWindows),
+            'Any approved teaching time' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeAnyApproved),
+            'Cannot teach this Term', 'Cannot teach this term' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeCannotTeach),
+            'Any approved teaching time (except recorded unavailable times)' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeLegacyUnavailability),
             default => $label,
         };
     }
@@ -868,6 +872,10 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->implode('; ');
 
         $cues = [];
+        $changeRequest = $row['change_request'] ?? null;
+        if ($changeRequest instanceof FacultyAvailabilityChangeRequest) {
+            $cues[] = 'Change requested';
+        }
         if (! empty($row['has_official_impact'])) {
             $affectedCount = count($affectedMeetings);
             $cues[] = $affectedCount > 0
@@ -947,6 +955,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ? trim((string) $row['hours_review_summary'])
             : null;
         $actionNeededDetail = collect([
+            $changeRequest instanceof FacultyAvailabilityChangeRequest ? 'Teacher asks: “'.$changeRequest->message.'”' : null,
             $affectedMeetingsSummary !== '' ? $affectedMeetingsSummary : null,
             $hoursReviewSummary,
         ])->filter()->implode(' · ');
@@ -1099,7 +1108,8 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     || $row['effective_mode'] === FacultyAvailabilityDeclaration::ModeCannotTeach,
                 'needs_review' => ! empty($row['needs_review'])
                     || ! empty($row['needs_grid_review'])
-                    || ! empty($row['needs_hours_review']),
+                    || ! empty($row['needs_hours_review'])
+                    || ! empty($row['change_request']),
                 default => true,
             };
 
@@ -1173,7 +1183,10 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                 ->badge()
                 ->color(fn (string $state): string => match ($state) {
                     'No response' => 'gray',
-                    'Cannot teach this Term', 'Cannot teach this term', 'Not teaching (Registrar)' => 'danger',
+                    'Cannot teach this Term',
+                    'Cannot teach this term',
+                    FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeCannotTeach),
+                    'Not teaching (Registrar)' => 'danger',
                     default => 'success',
                 }),
             TextColumn::make('cues')->label('Action needed')
@@ -1184,7 +1197,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                 ->badge()
                 ->color(fn (string $state): string => match (true) {
                     $state === 'Conflicts with live schedule' || str_contains($state, 'live class') => 'danger',
-                    in_array($state, ['Review needed', 'Hours short', 'Needs subject assignment'], true) => 'warning',
+                    in_array($state, ['Review needed', 'Hours short', 'Needs subject assignment', 'Change requested'], true) => 'warning',
                     default => 'gray',
                 })
                 ->placeholder('-')
@@ -1217,7 +1230,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     'official_impact' => 'Affects live schedule',
                     'replied' => 'Replied',
                     'no_response' => 'No response',
-                    'cannot_teach' => 'Cannot teach this term',
+                    'cannot_teach' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeCannotTeach),
                     'needs_review' => 'Review needed',
                 ])
                 ->default('all')
@@ -1232,7 +1245,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         'official_impact' => 'Affects live schedule',
                         'replied' => 'Replied',
                         'no_response' => 'No response',
-                        'cannot_teach' => 'Cannot teach this term',
+                        'cannot_teach' => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeCannotTeach),
                         'needs_review' => 'Review needed',
                     ];
 
@@ -1248,8 +1261,8 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     ->color('gray')
                     ->size('sm')
                     ->deselectRecordsAfterCompletion()
-                    ->modalHeading('Set available any approved hours')
-                    ->modalDescription('Applies Available any approved school hours to selected faculty who currently have No response. Teachers who already submitted or are marked Not teaching are skipped.')
+                    ->modalHeading('Set available any time during school hours')
+                    ->modalDescription('Applies "'.FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeAnyApproved).'" to selected faculty who currently have No response. Teachers who already submitted or are marked Not teaching are skipped.')
                     ->modalWidth(Width::Large)
                     ->stickyModalHeader()
                     ->stickyModalFooter()
@@ -1357,7 +1370,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         } elseif ($updatedCount > 0) {
                             Notification::make()
                                 ->title("Availability updated for {$updatedCount} ".str('teacher')->plural($updatedCount))
-                                ->body('Recorded as Available any approved school hours. Updated teachers were notified.')
+                                ->body('Recorded as "'.FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeAnyApproved).'". Updated teachers were notified.')
                                 ->success()
                                 ->send();
                         } else {
@@ -1617,19 +1630,33 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                 'correction_reason' => '',
                             ];
                         })
-                        ->schema(function (): array {
+                        ->schema(function (?array $record = null): array {
                             $term = $this->selectedTerm();
                             $dayOptions = $this->approvedCalendarDayOptions($term);
                             $defaultDay = array_key_first($dayOptions) ?? 1;
+                            $changeRequest = $record['change_request'] ?? null;
+                            $isRegistrarExcluded = ! empty($record['registrar_not_teaching']);
 
                             return [
+                                Placeholder::make('open_change_request_notice')
+                                    ->hiddenLabel()
+                                    ->visible($changeRequest instanceof FacultyAvailabilityChangeRequest)
+                                    ->content(fn (): HtmlString => new HtmlString(
+                                        '<div class="tala-warning-banner" role="status">'
+                                        .'<p><strong>Pending availability change request:</strong> “'.e((string) ($changeRequest?->message ?? '')).'” Saving updated availability resolves and closes this request automatically.</p>'
+                                        .'</div>'
+                                    )),
+                                Placeholder::make('registrar_excluded_notice')
+                                    ->hiddenLabel()
+                                    ->visible($isRegistrarExcluded)
+                                    ->content(new HtmlString(
+                                        '<div class="tala-warning-banner" role="status">'
+                                        .'<p><strong>Currently excluded (Not teaching, 0 units):</strong> Saving availability keeps the Registrar exclusion active until you use Actions → Restore teaching.</p>'
+                                        .'</div>'
+                                    )),
                                 Select::make('availability_mode')
                                     ->label('Availability status for this term')
-                                    ->options([
-                                        FacultyAvailabilityDeclaration::ModeWindows => 'Available on specific days & times',
-                                        FacultyAvailabilityDeclaration::ModeAnyApproved => 'Available any approved school hours',
-                                        FacultyAvailabilityDeclaration::ModeCannotTeach => 'Cannot teach this term',
-                                    ])
+                                    ->options(FacultyAvailabilityDeclaration::canonicalModeLabels())
                                     ->required()
                                     ->selectablePlaceholder(false)
                                     ->live(),
@@ -1736,10 +1763,63 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                             } else {
                                 Notification::make()
                                     ->title("Availability updated for {$faculty->name} (v{$saved->version})")
-                                    ->body("{$saved->modeLabel()} recorded. The teacher has been notified.")
+                                    ->body("{$saved->humanModeLabel()} recorded. The teacher has been notified.")
                                     ->success()
                                     ->send();
                             }
+                        }),
+                    Action::make('declineChangeRequest')
+                        ->label('Reply without changes')
+                        ->icon(Heroicon::OutlinedChatBubbleLeftEllipsis)
+                        ->modalHeading(fn (array $record): string => 'Reply to '.$record['name'])
+                        ->modalDescription(fn (array $record): string => 'They asked: “'.(($record['change_request'] ?? null)?->message ?? '').'” To change their availability instead, use Edit availability; that closes the request automatically.')
+                        ->modalWidth(Width::Large)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalSubmitActionLabel('Send reply')
+                        ->modalCancelActionLabel('Cancel')
+                        ->visible(fn (array $record): bool => ($record['change_request'] ?? null) instanceof FacultyAvailabilityChangeRequest
+                            && ! ($this->getViewData()['readOnly'] ?? false)
+                            && ! $this->isTermClosed())
+                        ->schema([
+                            Textarea::make('reply')
+                                ->label('Reply to the teacher')
+                                ->helperText('Explain why their availability stays the same. They will see this in their notifications.')
+                                ->required()
+                                ->maxLength(1000)
+                                ->rows(3),
+                        ])
+                        ->action(function (array $record, array $data): void {
+                            $actor = auth()->user();
+                            abort_unless($actor instanceof User && $actor->hasRole(User::StaffRoleRegistrar), 403);
+                            abort_if($this->isTermClosed(), 403);
+                            $faculty = User::query()->findOrFail((int) $record['faculty_user_id']);
+
+                            $closed = app(FacultyAvailabilityChangeRequestService::class)->close(
+                                $this->selectedTerm(),
+                                $faculty,
+                                $actor,
+                                FacultyAvailabilityChangeRequest::OutcomeDeclined,
+                                (string) ($data['reply'] ?? ''),
+                            );
+
+                            $this->resetResourceCaches();
+
+                            if (! $closed instanceof FacultyAvailabilityChangeRequest) {
+                                Notification::make()
+                                    ->title('Change request already closed')
+                                    ->body('This availability change request was already resolved or closed.')
+                                    ->warning()
+                                    ->send();
+
+                                return;
+                            }
+
+                            Notification::make()
+                                ->title('Reply sent to '.$faculty->name)
+                                ->body('Their availability stays the same.')
+                                ->success()
+                                ->send();
                         }),
                     Action::make('editLoadOverride')
                         ->label('Load override')

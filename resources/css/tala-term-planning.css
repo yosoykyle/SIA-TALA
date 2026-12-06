@@ -46,32 +46,36 @@
 .tala-faculty-affected-row__main { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; min-inline-size:0; }
 .tala-faculty-affected-row__detail { color:var(--tala-muted); font-size:.8125rem; }
 
-/* My schedule: 4-cell sunken metric tray + unified schedule card */
+/* My schedule: raised exam period strip + unified schedule card with inline view switcher */
 .tala-schedule-work { min-inline-size:0; }
-.tala-faculty-schedule-figures { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) minmax(13rem,1.45fr); gap:0; margin:0; border:1px solid var(--tala-edge); border-radius:var(--tala-card-radius); background:var(--tala-surface-sunken); overflow:hidden; }
-.tala-faculty-schedule-figures > div { display:grid; align-content:start; gap:.2rem; padding:var(--tala-card-pad-compact) var(--tala-card-pad); min-inline-size:0; }
-.tala-faculty-schedule-figures > div + div { border-inline-start:1px solid var(--tala-edge); }
-.tala-faculty-schedule-figures dt { color:var(--tala-muted); font-size:var(--tala-type-caption); font-weight:500; }
-.tala-faculty-schedule-figures dd { margin:0; color:var(--tala-text); font-size:var(--tala-type-value); font-weight:700; line-height:1.2; font-variant-numeric:tabular-nums; }
-.tala-faculty-schedule-figures__exam dd { font-size:1.0625rem; font-weight:600; line-height:1.35; }
-.tala-faculty-schedule-figures__caption { color:var(--tala-muted); font-size:.75rem; line-height:1.4; }
+.tala-faculty-exam-card { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem 1.25rem; padding:var(--tala-card-pad-compact) var(--tala-card-pad); box-shadow:var(--tala-material-raised); }
+.tala-faculty-exam-card__main { display:flex; align-items:center; gap:.75rem; min-inline-size:0; flex:1 1 18rem; }
+.tala-faculty-exam-card__icon-wrap { display:inline-grid; place-items:center; inline-size:2.25rem; block-size:2.25rem; flex:none; border:1px solid var(--tala-edge); border-radius:.625rem; background:var(--tala-surface-sunken); color:var(--tala-brand-foreground); }
+.tala-faculty-exam-card__copy { display:grid; gap:.125rem; min-inline-size:0; }
+.tala-faculty-exam-card__headline { display:flex; flex-wrap:wrap; align-items:baseline; gap:.25rem .625rem; }
+.tala-faculty-exam-card__label { font-size:.75rem; font-weight:600; color:var(--tala-muted); text-transform:none; }
+.tala-faculty-exam-card__dates { font-size:1rem; font-weight:700; line-height:1.3; color:var(--tala-text); }
+.tala-faculty-exam-card__caption { margin:0; font-size:.8125rem; line-height:1.4; color:var(--tala-muted); }
+@media(max-width:40rem) {
+    .tala-faculty-exam-card { align-items:stretch; }
+    .tala-faculty-exam-card > .fi-btn { inline-size:100%; justify-content:center; }
+}
 .tala-schedule-surface { overflow:hidden; box-shadow:var(--tala-material-raised); }
 .tala-schedule-surface .fi-ta-ctn { border:0; border-radius:0; box-shadow:none; background:transparent; }
-.tala-faculty-schedule-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem 1rem; padding:var(--tala-card-pad-compact) var(--tala-card-pad); border-block-end:1px solid var(--tala-edge); background:var(--tala-surface-sunken); }
-.tala-faculty-schedule-bar .tala-navigation { margin:0; }
-.tala-faculty-schedule-bar__tz { margin:0; color:var(--tala-muted); font-size:.75rem; line-height:1.4; }
-.tala-schedule-filter-notice { margin:0; padding:.625rem var(--tala-card-pad); border-block-end:1px solid var(--tala-edge); background:var(--tala-surface); color:var(--tala-muted); font-size:.875rem; line-height:1.5; }
-.tala-schedule-filter-notice button { margin-inline-start:.375rem; color:var(--tala-link); font-weight:600; text-decoration:underline; text-underline-offset:.2em; }
-.tala-schedule-filter-notice button:focus-visible { outline:2px solid var(--tala-focus-ring); outline-offset:2px; }
-@media(max-width:52rem) {
-    .tala-faculty-schedule-figures { grid-template-columns:repeat(3,minmax(0,1fr)); }
-    .tala-faculty-schedule-figures__exam { grid-column:1 / -1; border-inline-start:0 !important; border-block-start:1px solid var(--tala-edge); }
-}
-@media(max-width:36rem) {
-    .tala-faculty-schedule-figures { grid-template-columns:repeat(2,minmax(0,1fr)); }
-    .tala-faculty-schedule-figures > div:nth-child(3) { grid-column:1 / -1; border-inline-start:0; border-block-start:1px solid var(--tala-edge); }
-    .tala-faculty-schedule-figures dd { font-size:1.35rem; }
-    .tala-faculty-schedule-figures__exam dd { font-size:1rem; }
+.tala-schedule-surface .fi-ta-header-ctn,
+.tala-schedule-surface .fi-ta-header-toolbar { background:var(--tala-surface); }
+.tala-schedule-surface .fi-ta-header-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.625rem .875rem; padding:.75rem var(--tala-card-pad); border-block-end:1px solid var(--tala-edge); }
+.tala-schedule-surface .fi-ta-header-toolbar > div:has(> .fi-ta-search-field) { flex:1 1 16rem; justify-content:flex-end; }
+.tala-schedule-surface .fi-ta-header-toolbar .fi-ta-search-field { flex:0 1 18rem; min-inline-size:11rem; }
+.tala-faculty-schedule-view-toggle { display:flex; align-items:center; flex:none; }
+.tala-faculty-schedule-view-toggle .tala-navigation { margin:0; }
+@container (min-width: 32.001rem) {
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(1) { inline-size:26%; }
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(2) { inline-size:14%; }
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(3) { inline-size:18%; }
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(4) { inline-size:9%; }
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(5) { inline-size:10%; }
+    .tala-faculty-external-table-wrap .tala-data-table--records th:nth-child(6) { inline-size:23%; }
 }
 
 /* My availability: direct inline task surface + day-by-day checklist + flush sunken footer */
@@ -88,7 +92,8 @@
 .tala-availability-target-pill.is-met { border-color:var(--tala-status-success-border, var(--tala-selected-edge)); background:var(--tala-status-success-bg); color:var(--tala-status-success-fg, var(--tala-on-brand-tint)); }
 .tala-availability-target-pill.is-short { border-color:var(--tala-status-warning-border); background:var(--tala-status-warning-bg); color:var(--tala-status-warning-fg); }
 .tala-availability-target-pill.is-neutral { border-color:var(--tala-edge-strong, var(--tala-edge)); background:var(--tala-surface-sunken); color:var(--tala-muted); }
-.tala-availability-school-hours { gap:.25rem; }
+.tala-availability-school-hours { margin:0; font-size:.8125rem; line-height:1.5; color:var(--tala-muted); }
+.tala-availability-school-hours strong { font-weight:600; color:var(--tala-text); }
 .tala-availability-school-hours__row { display:flex; flex-wrap:wrap; gap:.25rem .5rem; font-size:.875rem; line-height:1.5; color:var(--tala-text); }
 .tala-availability-school-hours__row strong { font-weight:600; }
 .tala-availability-school-hours__note { margin:0; font-size:.75rem; color:var(--tala-muted); line-height:1.45; }
@@ -114,6 +119,31 @@
 .tala-availability-day-row__bounds { display:flex; flex-wrap:wrap; gap:.125rem .375rem; padding-inline-start:1.75rem; font-size:.75rem; color:var(--tala-muted); line-height:1.4; }
 .tala-availability-day-row__warning { display:flex; flex-wrap:wrap; align-items:center; gap:.375rem .5rem; padding-inline-start:1.75rem; margin-block-start:.25rem; font-size:.75rem; color:var(--tala-text); }
 .tala-availability-day-row__controls { display:grid; gap:.5rem; min-inline-size:0; justify-items:start; }
+/* One-click day presets (Off · Morning · Afternoon · All day · Custom) */
+.tala-availability-day-row__name { font-size:.875rem; font-weight:600; color:var(--tala-text); line-height:1.4; }
+.tala-availability-day-row .tala-availability-day-row__bounds,
+.tala-availability-day-row .tala-availability-day-row__warning { padding-inline-start:0; }
+.tala-availability-day-row { align-items:center; }
+.tala-availability-day-presets.tala-navigation { margin:0; }
+.tala-availability-day-presets .fi-tabs-item { min-inline-size:0; padding-inline:.5rem; }
+.tala-availability-custom,
+.tala-availability-day-row .tala-availability-day-row__warning { grid-column:1 / -1; }
+.tala-availability-custom { display:grid; gap:.5rem; justify-items:start; }
+.tala-availability-footer__status { display:flex; align-items:center; gap:.375rem; margin:0 auto 0 0; font-size:.8125rem; line-height:1.4; color:var(--tala-muted); }
+.tala-availability-footer__status.is-met { color:var(--tala-text); }
+.tala-availability-footer__status.is-met .tala-availability-footer__icon { color:var(--tala-brand); }
+.tala-availability-footer__status.is-short .tala-availability-footer__icon { color:var(--tala-status-warning-text, #a16207); }
+.tala-availability-footer__icon { inline-size:1rem; block-size:1rem; flex:none; }
+.tala-availability-header__meta--overdue { color:var(--tala-status-warning-text, #a16207); font-weight:600; }
+.tala-availability-card--locked .tala-availability-card__body { gap:.75rem; padding:var(--tala-card-pad); }
+.tala-availability-card--locked .tala-availability-header__main h2 { font-size:1.125rem; }
+.tala-availability-request { display:grid; gap:.75rem; padding-block-start:var(--tala-card-pad); border-block-start:1px solid var(--tala-edge); }
+.tala-availability-request__intro { display:flex; align-items:flex-start; gap:.5rem; }
+.tala-availability-request__intro h3 { margin:0; font-size:.9375rem; font-weight:600; color:var(--tala-text); }
+.tala-availability-request__intro p { margin:.125rem 0 0; font-size:.8125rem; line-height:1.45; color:var(--tala-muted); }
+.tala-availability-request__pending,
+.tala-availability-request__reply { display:flex; flex-wrap:wrap; align-items:baseline; gap:.375rem .5rem; margin:0; font-size:.8125rem; line-height:1.45; color:var(--tala-text); }
+.tala-availability-request__field { display:grid; gap:.375rem; min-inline-size:0; }
 .tala-availability-ranges { display:grid; gap:.5rem; inline-size:100%; }
 .tala-availability-range-row { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; }
 .tala-availability-time-field { display:inline-flex; flex:0 1 10.5rem; min-inline-size:8.25rem; }
@@ -134,7 +164,7 @@
 .tala-availability-textarea { inline-size:100%; padding:.625rem .75rem; border:1px solid var(--tala-control-border); border-radius:.5rem; background:var(--tala-surface); color:var(--tala-text); font-size:.875rem; line-height:1.5; resize:vertical; }
 .tala-availability-textarea[aria-invalid='true'] { border-color:var(--tala-status-danger-fg); }
 .tala-availability-error { margin:0; font-size:.8125rem; font-weight:500; color:var(--tala-status-danger-fg); }
-.tala-availability-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.75rem; margin-inline:calc(var(--tala-card-pad) * -1); margin-block-end:calc(var(--tala-card-pad) * -1); padding:var(--tala-card-pad-compact) var(--tala-card-pad); border-block-start:1px solid var(--tala-edge); background:var(--tala-surface-sunken); }
+.tala-availability-footer { justify-content:flex-end; }
 .tala-availability-footer__actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:.625rem; }
 .tala-availability-legacy-list,
 .tala-availability-readonly-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(12rem,1fr)); gap:.5rem; list-style:none; margin:0; padding:0; font-size:.875rem; }
@@ -147,12 +177,13 @@
     .tala-availability-day-off { line-height:1.4; padding-inline-start:1.75rem; }
 }
 @media(max-width:40rem) {
-    .tala-availability-card__body { padding:var(--tala-card-pad-compact); }
-    .tala-availability-footer { margin-inline:calc(var(--tala-card-pad-compact) * -1); margin-block-end:calc(var(--tala-card-pad-compact) * -1); padding:var(--tala-card-pad-compact); }
+    .tala-availability-card__body,
+    .tala-availability-card--locked .tala-availability-card__body { padding:var(--tala-card-pad-compact); }
+    .tala-availability-footer { padding:var(--tala-card-pad-compact); }
     .tala-availability-select { min-block-size:2.75rem; font-size:1rem; }
 }
 @media(forced-colors:active) {
-    .tala-faculty-schedule-figures,
+    .tala-faculty-exam-card,
     .tala-availability-hours-pill,
     .tala-availability-target-pill,
     .tala-availability-day-row,
@@ -1212,8 +1243,9 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 }
 
 .tala-stage-bar--compact .tala-stage-bar__list {
-    padding: 0.25rem;
-    gap: 0.25rem;
+    /* Edges align with the workspace cards below; only the gap tightens in compact mode. */
+    padding: 0;
+    gap: 0.5rem;
 }
 
 .tala-stage-bar--compact .tala-stage-bar__step {
@@ -3457,7 +3489,7 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     margin-block-start: 1rem;
 }
 
-@container (min-width: 48rem) {
+@container (min-width: 58rem) {
     .tala-calendar-grid .tala-calendar-activity-list {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -3465,13 +3497,20 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 
 .tala-calendar-grid .tala-calendar-activity {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
-    gap: 0.5rem 1rem;
+    gap: 0.5rem 0.75rem;
+    min-inline-size: 0;
     padding: 0.75rem 0.875rem;
     border: 1px solid var(--tala-edge);
     border-radius: 0.5rem;
     background: var(--tala-surface-sunken);
+}
+
+.tala-calendar-grid .tala-calendar-activity dt {
+    flex: 1 1 9.5rem;
+    min-inline-size: 0;
 }
 
 .tala-calendar-grid .tala-calendar-activity-list.is-locked .tala-calendar-activity,
@@ -3518,9 +3557,15 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
 }
 
 .tala-calendar-grid .tala-calendar-activity dd {
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
     justify-content: flex-end;
+    gap: 0.375rem 0.625rem;
+    min-inline-size: 0;
+    max-inline-size: 100%;
     text-align: end;
-    flex-shrink: 0;
 }
 
 .tala-calendar-grid .tala-calendar-unset {
@@ -5682,15 +5727,15 @@ p.tala-stage-next__copy {
     gap: 0.5rem 1rem;
     padding: var(--tala-card-pad-compact) var(--tala-card-pad);
     border-block-end: 1px solid var(--tala-edge);
-    background: var(--tala-surface-sunken);
+    background: var(--tala-surface);
 }
 
 .tala-faculty-overview-calendar > header :is(h2, h3),
 .tala-faculty-overview-calendar__header :is(h2, h3) {
     margin: 0;
-    font-size: 1rem;
+    font-size: 1.125rem;
     font-weight: var(--tala-weight-emphasis);
-    line-height: 1.35;
+    line-height: 1.3;
     color: var(--tala-text);
 }
 
@@ -5861,40 +5906,6 @@ p.tala-stage-next__copy {
     font-variant-numeric: tabular-nums;
 }
 
-.tala-faculty-calendar-windows :is(ul, ol) {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--tala-card-gap);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-}
-
-@container (min-width: 40rem) {
-    .tala-faculty-calendar-windows :is(ul, ol) {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-}
-
-.tala-faculty-calendar-windows li {
-    display: grid;
-    align-content: start;
-    gap: 0.375rem;
-    padding: var(--tala-card-pad-compact) var(--tala-card-pad);
-    border: 1px solid var(--tala-edge);
-    border-radius: var(--tala-card-radius);
-    background: var(--tala-surface-sunken);
-    min-inline-size: 0;
-}
-
-.tala-faculty-calendar-windows li > :first-child {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-}
-
 .tala-faculty-calendar-holidays {
     display: grid;
     gap: var(--tala-card-gap);
@@ -5984,7 +5995,6 @@ p.tala-stage-next__copy {
 @media (forced-colors: active) {
     .tala-faculty-overview-actions > :is(.tala-workspace-card--compact, li > .tala-workspace-card--compact),
     .tala-faculty-overview-calendar,
-    .tala-faculty-calendar-windows li,
     .tala-faculty-calendar-holidays li,
     .tala-availability-locked-notice {
         background: Canvas;

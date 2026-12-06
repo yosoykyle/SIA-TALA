@@ -1127,6 +1127,7 @@ class ImportOngoingStudentsSpreadsheet extends Page
             );
         } catch (ValidationException $exception) {
             $this->dispatch('close-modal', id: 'confirm-matrix-commit-modal');
+            $this->invalidateMatrixPreviewCache();
             Notification::make()
                 ->title('Grade workbook update failed')
                 ->body(collect($exception->errors())->flatten()->implode(' '))

@@ -21,6 +21,7 @@ use App\Support\TimetablePresentation;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
@@ -99,11 +100,19 @@ class FacultySchedule extends Page implements HasTable
         return auth()->user()?->hasRole(User::StaffRoleFaculty) ?? false;
     }
 
-    /** @return list<Action> */
+    /** @return list<Action|ActionGroup> */
     protected function getHeaderActions(): array
     {
         return [
-            $this->printFilteredScheduleAction(),
+            ActionGroup::make([
+                $this->printFilteredScheduleAction(),
+                $this->printAllScheduleAction(),
+            ])
+                ->label('Print')
+                ->icon(Heroicon::OutlinedPrinter)
+                ->color('gray')
+                ->button()
+                ->visible(fn (): bool => $this->hasFilteredPrint()),
             $this->printScheduleAction(),
         ];
     }
@@ -111,30 +120,21 @@ class FacultySchedule extends Page implements HasTable
     public function printScheduleAction(): Action
     {
         return Action::make('printSchedule')
-            ->label(fn (): string => $this->scheduleCriteria() !== [] ? 'Print all' : 'Print schedule')
+            ->label('Print schedule')
             ->icon(Heroicon::OutlinedPrinter)
             ->color('gray')
-            ->visible(fn (): bool => $this->currentVersion() instanceof PublishedTimetableVersion || $this->externallyArrangedClasses() !== [])
-            ->url(function (): ?string {
-                $version = $this->currentVersion();
+            ->visible(fn (): bool => ! $this->hasFilteredPrint()
+                && ($this->currentVersion() instanceof PublishedTimetableVersion || $this->externallyArrangedClasses() !== []))
+            ->url(fn (): ?string => $this->facultySchedulePrintUrl())
+            ->openUrlInNewTab();
+    }
 
-                if ($version instanceof PublishedTimetableVersion) {
-                    return route('faculty.schedule.print', [
-                        'timetable_version' => $version->id,
-                        'view' => $this->scheduleView,
-                        'return_filters' => $this->scheduleCriteria(),
-                    ]);
-                }
-
-                if ($this->termId !== null && $this->externallyArrangedClasses() !== []) {
-                    return route('faculty.schedule.print', [
-                        'term_id' => $this->termId,
-                        'view' => $this->scheduleView,
-                    ]);
-                }
-
-                return null;
-            })
+    public function printAllScheduleAction(): Action
+    {
+        return Action::make('printAllSchedule')
+            ->label('Print all')
+            ->icon(Heroicon::OutlinedPrinter)
+            ->url(fn (): ?string => $this->facultySchedulePrintUrl())
             ->openUrlInNewTab();
     }
 
@@ -143,10 +143,43 @@ class FacultySchedule extends Page implements HasTable
         return Action::make('printFilteredSchedule')
             ->label('Print filtered')
             ->icon(Heroicon::OutlinedPrinter)
-            ->color('gray')
-            ->visible(fn (): bool => $this->currentVersion() instanceof PublishedTimetableVersion && $this->scheduleCriteria() !== [])
-            ->url(fn (): ?string => ($version = $this->currentVersion()) ? route('faculty.schedule.print', ['timetable_version' => $version->id, 'scope' => 'filtered', 'view' => $this->scheduleView, ...$this->scheduleCriteria()]) : null)
+            ->url(fn (): ?string => ($version = $this->currentVersion())
+                ? route('faculty.schedule.print', [
+                    'timetable_version' => $version->id,
+                    'scope' => 'filtered',
+                    'view' => $this->scheduleView,
+                    ...$this->scheduleCriteria(),
+                ])
+                : null)
             ->openUrlInNewTab();
+    }
+
+    private function hasFilteredPrint(): bool
+    {
+        return $this->currentVersion() instanceof PublishedTimetableVersion
+            && $this->scheduleCriteria() !== [];
+    }
+
+    private function facultySchedulePrintUrl(): ?string
+    {
+        $version = $this->currentVersion();
+
+        if ($version instanceof PublishedTimetableVersion) {
+            return route('faculty.schedule.print', [
+                'timetable_version' => $version->id,
+                'view' => $this->scheduleView,
+                'return_filters' => $this->scheduleCriteria(),
+            ]);
+        }
+
+        if ($this->termId !== null && $this->externallyArrangedClasses() !== []) {
+            return route('faculty.schedule.print', [
+                'term_id' => $this->termId,
+                'view' => $this->scheduleView,
+            ]);
+        }
+
+        return null;
     }
 
     public function setScheduleView(string $view): void
@@ -205,12 +238,12 @@ class FacultySchedule extends Page implements HasTable
                 }
 
                 return view('filament.components.faculty-schedule-week', [
-                    'presentation' => TimetablePresentation::forPublished($version, $meetings),
+                    'presentation' => TimetablePresentation::forPublished($version, $meetings, onlyPopulatedDays: true),
                 ]);
             })
             ->toolbarActions([])
             ->searchUsing(fn (Builder $query, string $search): Builder => FacultyScheduleFilters::search($query, $search))
-            ->searchPlaceholder('Search subject, class, or room')
+            ->searchPlaceholder('Search classes or rooms')
             ->recordActions([$this->viewMeetingAction()])
             ->columns([
                 TextColumn::make('schedulingDemand.termOffering.curriculumEntry.courseSpecification.title')
@@ -250,7 +283,7 @@ class FacultySchedule extends Page implements HasTable
                     ->options(SectionMeeting::modalityOptions())
                     ->query(fn (Builder $query, array $data): Builder => FacultyScheduleFilters::apply($query, ['modality' => $data['value'] ?? null])),
             ])
-            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters'))
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->filtersResetAction(fn (Action $action): Action => $action->color('gray'))
             ->deferFilters(false)
             ->filtersFormWidth(Width::Medium)
@@ -332,6 +365,10 @@ class FacultySchedule extends Page implements HasTable
             'version' => $version,
             'presentation' => $version ? TimetablePresentation::forPublished($version, $meetings) : null,
             'assignmentCount' => $assignedMeetings->count(),
+            'isTermPublished' => $term instanceof Term && PublishedTimetableVersion::query()
+                ->where('term_id', $term->id)
+                ->where('state', PublishedTimetableVersion::StatePublished)
+                ->exists(),
             'classCount' => $scheduledClassCount,
             'totalClassCount' => $totalClassCount,
             'teachingDayCount' => $assignedMeetings->pluck('day_of_week')->filter()->unique()->count(),

@@ -409,14 +409,14 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
         Livewire::actingAs($faculty)->test(FacultySchedule::class)
             ->assertSee('No active term yet')
             ->assertDontSee('Choose a term to view your schedule')
-            ->assertDontSee('No official meetings assigned in this term')
-            ->assertDontSee('Search subject, class, or room');
+            ->assertDontSee('Your schedule is not published yet')
+            ->assertDontSee('Search classes or rooms');
 
         $emptyTerm = Term::factory()->create(['state' => Term::StateActive]);
 
         Livewire::actingAs($faculty)->test(FacultySchedule::class)
             ->assertSet('termId', $emptyTerm->id)
-            ->assertSee('No official meetings assigned in this term')
+            ->assertSee('Your schedule is not published yet')
             ->assertSee('Academic calendar')
             ->assertDontSee('Weekly meetings');
 
@@ -435,7 +435,8 @@ final class TAL96D3AMasterScheduleFunctionalHardeningTest extends TestCase
             ->assertDontSee('Weekly meetings')
             ->assertDontSee('Teaching days')
             ->assertSee('Academic calendar')
-            ->assertSee('Showing filtered classes:')
+            ->assertDontSee('Showing filtered classes:')
+            ->assertSee('Print filtered')
             ->assertSee('Tuesday');
     }
 

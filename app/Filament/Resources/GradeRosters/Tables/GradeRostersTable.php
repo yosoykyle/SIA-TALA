@@ -27,7 +27,7 @@ class GradeRostersTable
 
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
-                ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'faculty'])
+                ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'faculty', 'teachingAssignment.faculty'])
                 ->withCount([
                     'rows as current_members_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true),
                     'rows as incomplete_results_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true)->where('final_result', 'INC'),
@@ -52,8 +52,8 @@ class GradeRostersTable
                             ->description('Results recorded'),
                         TextColumn::make('incomplete_results_count')->label('Incomplete grades')
                             ->formatStateUsing(fn (int $state): string => $state > 0 ? $state.' INC' : '')->color('gray'),
-                        TextColumn::make('state')->badge()->color(fn (GradeRoster $record): string => $record->stateColor())
-                            ->formatStateUsing(fn (string $state): string => $state === GradeRoster::StateReleased ? 'Released' : str($state)->lower()->headline()->toString()),
+                        TextColumn::make('state')->badge()->color(fn (GradeRoster $record): string => self::stateColor($record->state))
+                            ->formatStateUsing(fn (string $state): string => self::stateLabel($state)),
                     ])->grow(false)->space(1),
                 ])->from('md'),
             ])
@@ -62,11 +62,7 @@ class GradeRostersTable
                     ->options(fn (): array => self::termOptions())
                     ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                         fn (Builder $scope, mixed $termId): Builder => $scope->whereHas('termOffering', fn (Builder $offering): Builder => $offering->where('term_id', $termId)))),
-                SelectFilter::make('state')->label('Show')->placeholder('All class states')->default($defaultState)->options([
-                    GradeRoster::StateDraft => 'Drafts', GradeRoster::StateSubmitted => 'Awaiting review',
-                    GradeRoster::StateReturned => 'Returned to Faculty', GradeRoster::StateReleased => 'Released grades',
-                    GradeRoster::StateLateNotSubmitted => 'Awaiting late submission',
-                ]),
+                SelectFilter::make('state')->label('Show')->placeholder('All class states')->default($defaultState)->options(self::registrarStateOptions()),
             ])
             ->recordActions([
                 ViewAction::make()->label(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'Review roster' : 'View roster')
@@ -84,15 +80,43 @@ class GradeRostersTable
             ->defaultSort('submitted_at', 'desc');
     }
 
-    public static function stateColor(string $state): string
+    /**
+     * Canonical Registrar badge definition [label, color, icon] aligned with GradeRoster::stateColor() and FacultyGradeRoster.
+     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    public static function stateBadge(string $state): array
     {
         return match ($state) {
-            GradeRoster::StateReleased => 'success',
-            GradeRoster::StateReturned => 'warning',
-            GradeRoster::StateLateNotSubmitted => 'danger',
-            GradeRoster::StateSubmitted => 'info',
-            default => 'gray',
+            GradeRoster::StateDraft => ['Draft', 'gray', 'heroicon-m-document-text'],
+            GradeRoster::StateSubmitted => ['Awaiting review', 'info', 'heroicon-m-clock'],
+            GradeRoster::StateReturned => ['Returned to Faculty', 'warning', 'heroicon-m-arrow-uturn-left'],
+            GradeRoster::StateReleased => ['Released', 'success', 'heroicon-m-check-circle'],
+            GradeRoster::StateLateNotSubmitted => ['Submission overdue', 'warning', 'heroicon-m-exclamation-triangle'],
+            default => [str($state)->lower()->headline()->toString(), 'gray', 'heroicon-m-question-mark-circle'],
         };
+    }
+
+    public static function stateLabel(string $state): string
+    {
+        return self::stateBadge($state)[0];
+    }
+
+    public static function stateColor(string $state): string
+    {
+        return (new GradeRoster(['state' => $state]))->stateColor();
+    }
+
+    /** @return array<string, string> */
+    public static function registrarStateOptions(): array
+    {
+        return [
+            GradeRoster::StateDraft => self::stateLabel(GradeRoster::StateDraft),
+            GradeRoster::StateSubmitted => self::stateLabel(GradeRoster::StateSubmitted),
+            GradeRoster::StateReturned => self::stateLabel(GradeRoster::StateReturned),
+            GradeRoster::StateReleased => self::stateLabel(GradeRoster::StateReleased),
+            GradeRoster::StateLateNotSubmitted => self::stateLabel(GradeRoster::StateLateNotSubmitted),
+        ];
     }
 
     private static function rosterUrl(GradeRoster $record, HasTable $livewire): string

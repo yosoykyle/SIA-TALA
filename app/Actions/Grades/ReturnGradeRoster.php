@@ -72,6 +72,7 @@ class ReturnGradeRoster
             $version->update(['state' => GradeRosterVersion::StateReturned, 'reviewed_by' => $actor->id, 'reviewed_at' => now()]);
             $locked->update([
                 'state' => GradeRoster::StateReturned,
+                'lock_version' => (int) $locked->lock_version + 1,
                 'reviewed_by' => $actor->id,
                 'reviewed_at' => now(),
                 'return_reason' => $reason,

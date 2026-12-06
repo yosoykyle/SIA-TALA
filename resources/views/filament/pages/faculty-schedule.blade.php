@@ -55,8 +55,10 @@
             @if ($assignmentCount === 0 && ($externallyArrangedClasses ?? []) === [])
                 <x-servitech-empty-state
                     illustrated
-                    heading="No official meetings assigned in this term"
-                    description="Meetings appear here when the Registrar publishes your timetable."
+                    :heading="($isTermPublished ?? false) ? 'No classes for you this term' : 'Your schedule is not published yet'"
+                    :description="($isTermPublished ?? false)
+                        ? 'The official timetable is published and has no classes assigned to you. If that is unexpected, contact the Registrar.'
+                        : 'Your classes appear here when the Registrar publishes the timetable for this term.'"
                 >
                     <x-filament::button tag="a" color="gray" :href="\App\Filament\Pages\MyAvailability::getUrl()">
                         My availability
@@ -66,103 +68,100 @@
                     </x-filament::button>
                 </x-servitech-empty-state>
             @else
-                {{-- #110: only the exam period stays, so faculty see the dates at a glance. --}}
-                <dl class="tala-faculty-schedule-figures tala-faculty-schedule-figures--exam-only" aria-label="Exam period">
-                    <div class="tala-faculty-schedule-figures__exam">
-                        <dt>Exam period</dt>
-                        <dd>
-                            @if ($examinationPeriod)
-                                {{ $examinationPeriod->opens_on->format('M j') }}–{{ $examinationPeriod->closes_on->format('M j, Y') }}
-                            @else
-                                Dates not configured
-                            @endif
-                        </dd>
-                        <span class="tala-faculty-schedule-figures__caption">
-                            @if ($examinationPeriod)
-                                Arrange exam times directly with your classes.
-                            @else
-                                Contact the Registrar for approved dates.
-                            @endif
-                            <a {{ \Filament\Support\generate_href_html($academicCalendarUrl) }} class="underline underline-offset-2 font-medium text-gray-700 dark:text-gray-200 hover:text-gray-950 dark:hover:text-white ms-1">Academic calendar</a>
+                {{-- #110: raised exam period strip with clear primary metadata and native action button. --}}
+                <section class="tala-task-surface tala-faculty-exam-card" aria-label="Exam period">
+                    <div class="tala-faculty-exam-card__main">
+                        <span class="tala-faculty-exam-card__icon-wrap" aria-hidden="true">
+                            <x-filament::icon icon="heroicon-o-calendar" class="size-5" />
                         </span>
+                        <div class="tala-faculty-exam-card__copy">
+                            <div class="tala-faculty-exam-card__headline">
+                                <span class="tala-faculty-exam-card__label">Exam period</span>
+                                <strong class="tala-faculty-exam-card__dates tabular-nums">
+                                    @if ($examinationPeriod)
+                                        {{ $examinationPeriod->opens_on->format('M j') }}–{{ $examinationPeriod->closes_on->format('M j, Y') }}
+                                    @else
+                                        Dates not configured
+                                    @endif
+                                </strong>
+                            </div>
+                            <p class="tala-faculty-exam-card__caption">
+                                @if ($examinationPeriod)
+                                    Arrange exam times directly with your classes.
+                                @else
+                                    Contact the Registrar for approved dates.
+                                @endif
+                            </p>
+                        </div>
                     </div>
-                </dl>
+                    <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-calendar-days" :href="$academicCalendarUrl">
+                        Academic calendar
+                    </x-filament::button>
+                </section>
 
                 @if ($assignmentCount > 0)
                     <section class="tala-task-surface tala-schedule-surface tala-schedule-work {{ $scheduleView === 'week' ? 'tala-schedule-week' : 'tala-schedule-list' }}" aria-label="Official teaching schedule">
-                        <div class="tala-faculty-schedule-bar">
-                            <x-tala-navigation label="Schedule view" compact>
-                                <x-filament::tabs.item
-                                    :active="$scheduleView === 'week'"
-                                    icon="heroicon-o-calendar-days"
-                                    wire:click="setScheduleView('week')"
-                                >
-                                    Weekly
-                                </x-filament::tabs.item>
-                                <x-filament::tabs.item
-                                    :active="$scheduleView === 'list'"
-                                    icon="heroicon-o-list-bullet"
-                                    wire:click="setScheduleView('list')"
-                                >
-                                    List
-                                </x-filament::tabs.item>
-                            </x-tala-navigation>
-                        </div>
-
-                        @if ($this->scheduleCriteria() !== [])
-                            <p class="tala-schedule-filter-notice" role="status">
-                                Showing filtered classes: {{ $this->scheduleCriteriaDescription() }}.
-                                <button type="button" wire:click="clearScheduleFilters">Clear filters</button>
-                            </p>
-                        @endif
-
                         {{ $this->table }}
                     </section>
                 @endif
 
                 @if (($externallyArrangedClasses ?? []) !== [])
-                    <section class="tala-task-surface px-4 py-3 space-y-2.5" aria-labelledby="faculty-externally-arranged-heading">
-                        <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <section class="tala-task-surface overflow-hidden" aria-labelledby="faculty-externally-arranged-heading">
+                        <header class="px-4 py-3 border-b border-[var(--tala-edge)] flex flex-wrap items-baseline justify-between gap-2">
                             <div>
-                                <h2 id="faculty-externally-arranged-heading" class="text-base font-semibold">Externally arranged classes</h2>
-                                <p class="text-sm text-gray-500 dark:text-gray-400">
+                                <h2 id="faculty-externally-arranged-heading" class="text-base font-semibold text-[var(--tala-text)]">Externally arranged classes</h2>
+                                <p class="text-sm text-[var(--tala-muted)]">
                                     Practicum, OJT, or externally arranged subjects assigned to you in this term with no fixed weekly classroom slot.
                                 </p>
                             </div>
                             <x-filament::badge color="gray" size="sm" class="tabular-nums">
                                 {{ count($externallyArrangedClasses) }} {{ count($externallyArrangedClasses) === 1 ? 'class' : 'classes' }}
                             </x-filament::badge>
-                        </div>
+                        </header>
 
-                        <div class="tala-data-table-scroll" role="region" aria-labelledby="faculty-externally-arranged-heading" tabindex="0">
-                            <table class="tala-data-table w-full text-left text-sm">
-                                <thead>
-                                    <tr>
-                                        <th scope="col">Subject</th>
-                                        <th scope="col">Class</th>
-                                        <th scope="col">Role</th>
-                                        <th scope="col">Units</th>
-                                        <th scope="col">Students</th>
-                                        <th scope="col">Arrangement</th>
+                        <x-data-table label="Externally arranged classes" class="tala-faculty-external-table-wrap" records>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Subject</th>
+                                    <th scope="col">Class</th>
+                                    <th scope="col">Role</th>
+                                    <th scope="col">Units</th>
+                                    <th scope="col">Students</th>
+                                    <th scope="col">Arrangement</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($externallyArrangedClasses as $item)
+                                    <tr wire:key="faculty-external-class-{{ $loop->index }}">
+                                        <th scope="row" class="font-medium">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Subject</span>
+                                            <div>{{ $item['course_title'] }}</div>
+                                            <div class="text-xs text-[var(--tala-muted)]">{{ $item['course_code'] }}</div>
+                                        </th>
+                                        <td role="cell">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Class</span>
+                                            {{ $item['section_code'] }}
+                                        </td>
+                                        <td role="cell">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Role</span>
+                                            {{ $item['role'] }}
+                                        </td>
+                                        <td role="cell" class="tabular-nums">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Units</span>
+                                            {{ $item['units'] }}
+                                        </td>
+                                        <td role="cell" class="tabular-nums">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Students</span>
+                                            {{ $item['enrolled_count'] }}
+                                        </td>
+                                        <td role="cell">
+                                            <span class="tala-data-table-mobile-label" aria-hidden="true">Arrangement</span>
+                                            {{ $item['note'] }}
+                                        </td>
                                     </tr>
-                                </thead>
-                                <tbody>
-                                    @foreach ($externallyArrangedClasses as $item)
-                                        <tr wire:key="faculty-external-class-{{ $loop->index }}">
-                                            <th scope="row" class="font-medium">
-                                                <div>{{ $item['course_title'] }}</div>
-                                                <div class="text-xs text-gray-500 dark:text-gray-400">{{ $item['course_code'] }}</div>
-                                            </th>
-                                            <td>{{ $item['section_code'] }}</td>
-                                            <td>{{ $item['role'] }}</td>
-                                            <td class="tabular-nums">{{ $item['units'] }}</td>
-                                            <td class="tabular-nums">{{ $item['enrolled_count'] }}</td>
-                                            <td>{{ $item['note'] }}</td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
-                        </div>
+                                @endforeach
+                            </tbody>
+                        </x-data-table>
                     </section>
                 @endif
             @endif

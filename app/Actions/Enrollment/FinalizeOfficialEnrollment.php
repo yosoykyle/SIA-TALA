@@ -165,6 +165,8 @@ class FinalizeOfficialEnrollment
                 throw ValidationException::withMessages(['readiness' => 'Official enrollment is blocked by: '.implode(', ', $readiness['blockers']).'.']);
             }
 
+            $this->rosters->assertSectionsAcceptAdditions($proposal->items->pluck('section_id')->all());
+
             $identityConfirmation = null;
             if (! ($locked->studentProfile instanceof StudentProfile)) {
                 if ($locked->admissionApplication === null) {

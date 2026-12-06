@@ -27,8 +27,14 @@ class ExportClassRosterAction extends Action
             ->modalSubmitAction(fn (Action $action): Action => $action->hidden(fn (): bool => $this->preview()['error'] !== null))
             ->modalCancelActionLabel(fn (): string => $this->preview()['error'] !== null ? 'Close' : 'Cancel')
             ->extraModalFooterActions(fn (Action $action): array => [
-                $action->makeModalSubmitAction('refreshRoster', arguments: ['refresh' => true])->label('Refresh roster')
+                $action->makeModalSubmitAction('refreshRoster', arguments: ['refresh' => true])->label('Reload preview')
                     ->visible(fn (): bool => $this->preview()['error'] !== null),
+                Action::make('downloadGradeSheet')
+                    ->label('Download grade sheet (.xlsx)')
+                    ->color('gray')
+                    ->icon('heroicon-o-document-arrow-down')
+                    ->visible(fn (): bool => $this->preview()['error'] === null)
+                    ->url(fn (): string => route('grade-rosters.grade-sheet', $this->roster())),
             ])
             ->schema([SchemaView::make('filament.pages.partials.class-roster-export')->viewData(fn (): array => $this->preview())])
             ->action(function (array $arguments): void {

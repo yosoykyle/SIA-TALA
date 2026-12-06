@@ -26,6 +26,7 @@ use App\Filament\Pages\FacultyOverview;
 use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\GovernanceAudit;
 use App\Filament\Pages\GradesAndCompletion;
+use App\Filament\Pages\ImportClassGrades;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\PaymentChannels;
 use App\Filament\Pages\SchoolResources;
@@ -275,6 +276,7 @@ class AdminPanelProvider extends PanelProvider
                 FacultyOverview::class,
                 FacultyAcademicCalendar::class,
                 FacultyGradeRoster::class,
+                ImportClassGrades::class,
                 MyAvailability::class,
                 FacultySchedule::class,
                 GradesAndCompletion::class,
@@ -1014,7 +1016,10 @@ class AdminPanelProvider extends PanelProvider
         }
 
         if (FacultyGradeRoster::canAccess()) {
-            $onClassGrades = fn (): bool => \Filament\Support\original_request()->routeIs(FacultyGradeRoster::getRouteName());
+            $onClassGrades = fn (): bool => \Filament\Support\original_request()->routeIs(
+                FacultyGradeRoster::getRouteName(),
+                ImportClassGrades::getRouteName(),
+            );
             $actionCount = fn (): int => $badgeCounts->facultyGradeRosterActionCount($user);
             $incCount = $this->facultyOpenIncCount($user);
 

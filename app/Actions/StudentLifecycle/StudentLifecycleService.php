@@ -7,6 +7,7 @@ use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
+use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
 use App\Models\AcademicDecision;
 use App\Models\CalendarEvent;
@@ -42,6 +43,7 @@ class StudentLifecycleService
         private readonly OfficialCourseResultProjection $results,
         private readonly CalendarPhaseGateService $calendar,
         private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
+        private readonly SynchronizeOfficialGradeRoster $rosters,
     ) {}
 
     /** @param array<string,mixed> $data @return array<string,mixed> */
@@ -657,6 +659,10 @@ class StudentLifecycleService
             $this->assertNoFinalReleasedOutcome($courses->first());
         }
 
+        $affectedSectionIds = $courses->pluck('section_id')
+            ->merge(EnrollmentSeatReservation::query()->whereIn('course_enrollment_id', $courses->modelKeys())->pluck('section_id'))
+            ->filter()->unique()->values()->all();
+
         foreach ($courses as $course) {
             $this->releaseCourse($course, $change, $actor);
         }
@@ -669,6 +675,11 @@ class StudentLifecycleService
                 'status_reason' => $change->reason,
             ]);
             $student->update(['lifecycle_status' => $this->profileStatusAfter($type, $student)]);
+        }
+
+        // Keep the teacher's class list current so a withdrawal or drop does not lock them out of grading.
+        if ($affectedSectionIds !== []) {
+            $this->rosters->forSections($affectedSectionIds, $actor);
         }
     }
 
@@ -691,11 +702,18 @@ class StudentLifecycleService
         ]);
         if ($row instanceof GradeRosterRow) {
             $code = $change->type === StudentLifecycleChange::TypeSubjectDrop ? 'DRP' : 'W';
+            $predecessor = $row->outcomeEvents()
+                ->whereNotNull('released_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
             $row->update(['current_outcome_code' => $code, 'current_outcome_category' => GradeRosterRow::CategoryWithdrawn, 'released_at' => now()]);
             GradeOutcomeEvent::query()->create([
                 'grade_roster_row_id' => $row->id, 'event_type' => GradeOutcomeEvent::TypeLifecycleOutcome,
                 'result_code' => $code,
-                'previous_value' => null, 'new_value' => null, 'previous_category' => null,
+                'predecessor_event_id' => $predecessor?->id,
+                'previous_value' => null, 'new_value' => null,
+                'previous_category' => $predecessor?->new_category,
                 'new_category' => GradeRosterRow::CategoryWithdrawn, 'authority' => $change->authority,
                 'reason' => $change->reason, 'evidence_reference' => $change->private_source_reference,
                 'recorded_by' => $actor->id, 'released_at' => now(),

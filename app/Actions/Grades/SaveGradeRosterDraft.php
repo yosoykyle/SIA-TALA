@@ -4,6 +4,8 @@ namespace App\Actions\Grades;
 
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\GradeRoster;
+use App\Models\GradeRosterRow;
+use App\Models\Term;
 use App\Models\User;
 use App\Support\SeparationOfDuties;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +35,7 @@ class SaveGradeRosterDraft
                         ->with('courseEnrollment.enrollment.studentProfile')
                         ->orderBy('id'),
                     'teachingAssignment',
+                    'termOffering.term',
                 ])
                 ->lockForUpdate()
                 ->findOrFail($roster->id);
@@ -42,29 +45,41 @@ class SaveGradeRosterDraft
                 || $assignment->role !== ClassOfferingTeachingAssignment::RoleDesignated
                 || $assignment->state !== ClassOfferingTeachingAssignment::StateActive
                 || (int) $assignment->faculty_user_id !== (int) $actor->id) {
-                throw new RuntimeException('Only the current designated Faculty can save this roster draft.');
+                throw new GradeRosterLockedException('Only the current designated Faculty can save this roster draft.', GradeRosterLockedException::ReasonNotDesignated);
             }
 
             SeparationOfDuties::authorizeNotSelfGradeRoster($actor, $locked);
 
             if (! in_array($locked->state, [GradeRoster::StateDraft, GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
-                throw new RuntimeException('This roster is locked against draft changes.');
+                throw new GradeRosterLockedException(
+                    'This roster is locked against draft changes.',
+                    in_array($locked->state, [GradeRoster::StateSubmitted, GradeRoster::StateReleased], true)
+                        ? GradeRosterLockedException::ReasonAlreadySubmitted
+                        : GradeRosterLockedException::ReasonNotEditable,
+                );
             }
 
             if (! $this->windows->isOpen($locked, 'final')) {
-                throw new RuntimeException('The Grade Entry window is closed and no roster late authority is active.');
+                throw new GradeRosterLockedException(
+                    'The Grade Entry window is closed and no roster late authority is active.',
+                    $locked->termOffering?->term?->state === Term::StateClosed
+                        ? GradeRosterLockedException::ReasonTermClosed
+                        : GradeRosterLockedException::ReasonWindowClosed,
+                );
             }
 
             if ((int) $locked->lock_version !== $expectedLockVersion
                 || $locked->membership_signature !== $expectedMembershipSignature) {
-                throw new RuntimeException('The roster changed while this page was open. Refresh and review the current membership before saving.');
+                throw new GradeRosterLockedException('The roster changed while this page was open. Refresh and review the current membership before saving.', GradeRosterLockedException::ReasonStale);
             }
 
             $submittedRows = collect($rows)->keyBy(fn (array $row): int => (int) $row['id']);
 
             if ($submittedRows->keys()->sort()->values()->all() !== $locked->rows->pluck('id')->sort()->values()->all()) {
-                throw new RuntimeException('The official roster membership changed. Refresh before saving.');
+                throw new GradeRosterLockedException('The official roster membership changed. Refresh before saving.', GradeRosterLockedException::ReasonStale);
             }
+
+            $onlyReturnedRows = self::limitsEditsToReturnedRows($locked);
 
             $hasChanges = false;
             foreach ($locked->rows as $row) {
@@ -79,7 +94,7 @@ class SaveGradeRosterDraft
                 $note = $result === 'INC' ? $note : null;
                 $changed = $row->final_result !== $result || $row->inc_completion_note !== $note;
 
-                if ($locked->state === GradeRoster::StateReturned && $row->returned_at === null && $changed) {
+                if ($onlyReturnedRows && $row->returned_at === null && $changed) {
                     throw new RuntimeException('Only named returned rows may be changed.');
                 }
 
@@ -99,5 +114,25 @@ class SaveGradeRosterDraft
 
             return $locked->fresh(['rows.courseEnrollment.enrollment.studentProfile', 'teachingAssignment']);
         }, attempts: 3);
+    }
+
+    /**
+     * A class the Registrar returned for changes keeps only its returned results
+     * editable, including after it becomes overdue. The rule follows the rows'
+     * return marks, which stay until the class is resubmitted.
+     */
+    public static function limitsEditsToReturnedRows(GradeRoster $roster): bool
+    {
+        if ($roster->state === GradeRoster::StateReturned) {
+            return true;
+        }
+
+        if ($roster->state !== GradeRoster::StateLateNotSubmitted) {
+            return false;
+        }
+
+        return $roster->relationLoaded('rows')
+            ? $roster->rows->contains(fn (GradeRosterRow $row): bool => (bool) $row->is_current_membership && $row->returned_at !== null)
+            : $roster->rows()->where('is_current_membership', true)->whereNotNull('returned_at')->exists();
     }
 }

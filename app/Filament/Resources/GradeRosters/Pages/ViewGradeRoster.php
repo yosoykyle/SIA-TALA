@@ -4,10 +4,13 @@ namespace App\Filament\Resources\GradeRosters\Pages;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Grades\AuthorizeLateGradeEncoding;
+use App\Actions\Grades\CurrentClassRosterOutput;
 use App\Actions\Grades\ManageTeachingAssignment;
 use App\Actions\Grades\PostAndReleaseGradeRoster;
 use App\Actions\Grades\ReturnGradeRoster;
+use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Filament\Concerns\HasAcademicOversightReturn;
+use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\Actions\ExportClassRosterAction;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
@@ -16,6 +19,7 @@ use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\OperationalEvent;
 use App\Models\Section;
+use App\Models\Term;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -32,6 +36,8 @@ use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
+use Filament\Support\Facades\FilamentView;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -42,6 +48,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 use RuntimeException;
+use Throwable;
 
 class ViewGradeRoster extends ViewRecord
 {
@@ -76,9 +83,17 @@ class ViewGradeRoster extends ViewRecord
     #[Locked]
     public int $reviewedVersion = 0;
 
+    private ?bool $cachedMembershipCurrent = null;
+
     public function mount(int|string $record): void
     {
         parent::mount($record);
+        if (! $this->isRegistrar() && ! $this->isHeadReader() && GradeRosterResource::isFacultyOnlyActor()) {
+            $url = FacultyGradeRoster::getUrl(['roster' => $this->record->getKey()]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+
+            return;
+        }
         if ($this->viewTab === 'history') {
             $this->viewTab = 'grade-review';
             $this->submissionHistoryOpen = true;
@@ -163,6 +178,7 @@ class ViewGradeRoster extends ViewRecord
                 ->url(fn (): string => $this->classRostersReturnUrl())
                 ->visible(fn (): bool => $this->isHeadReader()),
             $this->exportRosterAction(),
+            $this->refreshMembershipAction(),
             $this->classActivityAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
             $this->classDeliveryAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
             $this->reassignFacultyAction(),
@@ -211,7 +227,7 @@ class ViewGradeRoster extends ViewRecord
                         ->viewData(['actionLabel' => 'Authorized automatically by']),
                 ])
                 ->visible(fn (): bool => $this->isRegistrar()
-                    && in_array($this->gradeRoster()->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true))
+                    && app(AuthorizeLateGradeEncoding::class)->eligible($this->gradeRoster()))
                 ->authorize(fn (): bool => $this->isRegistrar())
                 ->action(function (array $data): void {
                     $actor = auth()->user();
@@ -247,6 +263,110 @@ class ViewGradeRoster extends ViewRecord
             ->visible(fn (): bool => $this->isRegistrar()
                 && $this->record->rows()->where('is_current_membership', true)->exists())
             ->authorize(fn (): bool => $this->isRegistrar());
+    }
+
+    public function refreshMembershipAction(): Action
+    {
+        return Action::make('refreshMembership')
+            ->label('Refresh class list')
+            ->icon(Heroicon::OutlinedArrowPath)
+            ->color(fn (): string => $this->isMembershipCurrent() ? 'gray' : 'warning')
+            ->badge(fn (): ?string => $this->isMembershipCurrent() ? null : 'Out of sync')
+            ->badgeColor('warning')
+            ->requiresConfirmation()
+            ->modalHeading('Refresh class list')
+            ->modalDescription(fn (): string => $this->isMembershipCurrent()
+                ? 'Sync the grade roster with current official enrollments for this section. Existing saved draft grades remain unchanged.'
+                : 'Official enrollments for this section do not match the grade roster. Sync now to update the class list while keeping existing saved draft grades intact. If this roster was submitted and membership changed, it will return to Draft for faculty review and resubmission.')
+            ->modalSubmitActionLabel('Refresh class list')
+            ->visible(fn (): bool => $this->canRefreshMembership())
+            ->authorize(fn (): bool => $this->canRefreshMembership())
+            ->action(function (): void {
+                $actor = auth()->user();
+
+                if (! $actor instanceof User) {
+                    return;
+                }
+
+                $roster = $this->gradeRoster()->loadMissing(['section', 'termOffering.term']);
+
+                if (! $this->canRefreshMembership($roster)) {
+                    Notification::make()
+                        ->title('Class list was not refreshed')
+                        ->body('Only open, unreleased class rosters can be refreshed.')
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                if (! $roster->section instanceof Section) {
+                    Notification::make()
+                        ->title('Class list was not refreshed')
+                        ->body('The class section for this roster is unavailable.')
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                $previousSignature = $roster->membership_signature;
+                $previousLockVersion = (int) $roster->lock_version;
+                $previousState = $roster->state;
+
+                try {
+                    $refreshed = app(SynchronizeOfficialGradeRoster::class)->execute($roster->section, $actor);
+                } catch (RuntimeException $exception) {
+                    Notification::make()
+                        ->title('Class list was not refreshed')
+                        ->body($exception->getMessage())
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                $this->cachedMembershipCurrent = null;
+                $this->record = $refreshed->fresh([
+                    'termOffering.term.academicYear',
+                    'termOffering.curriculumEntry.courseSpecification.course',
+                    'section',
+                    'teachingAssignment.faculty',
+                    'rows.courseEnrollment.enrollment.studentProfile',
+                ]);
+                $this->reviewedVersion = (int) $this->record->current_version_number;
+
+                $membershipChanged = $previousSignature !== $refreshed->membership_signature
+                    || $previousLockVersion !== (int) $refreshed->lock_version;
+
+                if ($membershipChanged
+                    && $previousState === GradeRoster::StateSubmitted
+                    && $refreshed->state === GradeRoster::StateDraft) {
+                    Notification::make()
+                        ->title('Class list refreshed')
+                        ->body('Official enrollments were synced. Because membership changed, the submitted roster returned to Draft for faculty review and resubmission.')
+                        ->warning()
+                        ->send();
+
+                    return;
+                }
+
+                if ($membershipChanged) {
+                    Notification::make()
+                        ->title('Class list refreshed')
+                        ->body('Official enrollments are now synced with the grade roster. Saved draft grades were kept intact.')
+                        ->success()
+                        ->send();
+
+                    return;
+                }
+
+                Notification::make()
+                    ->title('Class list is already up to date')
+                    ->body('Official enrollments already match the current grade roster.')
+                    ->success()
+                    ->send();
+            });
     }
 
     public function classActivityAction(): Action
@@ -552,6 +672,40 @@ class ViewGradeRoster extends ViewRecord
     private function retryableNotifications(): Builder
     {
         return app(AcademicRecordNotificationService::class)->retryableQuery(GradeRosterInfolist::notificationQuery($this->gradeRoster()));
+    }
+
+    private function canRefreshMembership(?GradeRoster $roster = null): bool
+    {
+        if (! $this->isRegistrar()) {
+            return false;
+        }
+
+        $roster ??= $this->gradeRoster();
+        $roster->loadMissing('termOffering.term');
+
+        return $roster->state !== GradeRoster::StateReleased
+            && $roster->termOffering?->term?->state !== Term::StateClosed;
+    }
+
+    private function isMembershipCurrent(): bool
+    {
+        if ($this->cachedMembershipCurrent !== null) {
+            return $this->cachedMembershipCurrent;
+        }
+
+        $actor = auth()->user();
+
+        if (! $actor instanceof User || ! $this->isRegistrar()) {
+            return $this->cachedMembershipCurrent = true;
+        }
+
+        try {
+            $snapshot = app(CurrentClassRosterOutput::class)->membershipSnapshot($this->gradeRoster(), $actor);
+
+            return $this->cachedMembershipCurrent = (bool) $snapshot['isCurrent'];
+        } catch (Throwable) {
+            return $this->cachedMembershipCurrent = true;
+        }
     }
 
     private function gradeRoster(): GradeRoster

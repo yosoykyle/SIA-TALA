@@ -16,82 +16,69 @@
             />
 
             @if ($registrarNotTeaching ?? false)
-                <section class="tala-warning-banner" role="status" aria-labelledby="faculty-registrar-not-teaching-heading">
-                    <h2 id="faculty-registrar-not-teaching-heading" class="flex items-center gap-2 text-sm font-semibold">
-                        <x-filament::icon icon="heroicon-o-information-circle" class="h-5 w-5" aria-hidden="true" />
-                        <span>Marked as not teaching this term by the Registrar</span>
-                    </h2>
-                    <p class="text-sm">
-                        The Registrar set your teaching load to 0 units for this term (Not teaching (Registrar)), so you will not be assigned classes.
-                    </p>
-                    @if (filled($registrarNotTeachingReason ?? null))
-                        <p class="text-sm">
-                            <strong>Recorded reason:</strong> {{ $registrarNotTeachingReason }}
-                        </p>
-                    @endif
-                    <p class="text-sm">
-                        Contact the Registrar if your teaching status for this term needs to be restored.
-                    </p>
-                </section>
-            @endif
-
-            @if ($isTermClosed ?? false)
-                <section class="tala-warning-banner" role="status" aria-labelledby="faculty-closed-term-heading">
-                    <h2 id="faculty-closed-term-heading" class="flex items-center gap-2 text-sm font-semibold">
-                        <x-filament::icon icon="heroicon-o-lock-closed" class="h-5 w-5" aria-hidden="true" />
-                        <span>This term is closed</span>
-                    </h2>
-                    <p class="text-sm">
-                        Availability for a closed term is read-only and can no longer be edited.
-                    </p>
-                </section>
-            @endif
-
-            @if ($needsGridReview)
-                <section class="tala-warning-banner" role="status" aria-labelledby="faculty-grid-review-heading">
-                    <h2 id="faculty-grid-review-heading" class="flex items-center gap-2 text-sm font-semibold">
-                        <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                        <span>School teaching hours changed</span>
-                    </h2>
-                    <p class="text-sm">
-                        @if ($canEditAvailability)
-                            Adjust the highlighted days below to match the updated school hours.
-                        @else
-                            Some of your recorded teaching windows fall outside the updated school hours. Contact the Registrar if your availability needs adjustment.
-                        @endif
-                    </p>
-                </section>
+                <x-servitech-task-state
+                    heading="Marked as not teaching this term by the Registrar"
+                    description="The Registrar set your teaching load to 0 units for this term (Not teaching (Registrar)), so you will not be assigned classes. Contact the Registrar if your teaching status for this term needs to be restored."
+                    icon="heroicon-o-information-circle"
+                    :badge="($isTermClosed ?? false) ? 'Term closed · Read-only' : 'Read-only'"
+                    badge-color="gray"
+                    :note="filled($registrarNotTeachingReason ?? null) ? $registrarNotTeachingReason : null"
+                    note-label="Recorded reason"
+                />
+            @elseif ($isTermClosed ?? false)
+                <x-servitech-task-state
+                    heading="This term is closed"
+                    description="Availability for a closed term is read-only and can no longer be edited."
+                    icon="heroicon-o-lock-closed"
+                    badge="Read-only"
+                    badge-color="gray"
+                />
             @endif
 
             @if ($hasPublishedImpact)
-                <section class="tala-warning-banner" role="status" aria-labelledby="faculty-official-impact-heading">
-                    <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div class="space-y-1">
-                            <h2 id="faculty-official-impact-heading" class="flex items-center gap-2 text-sm font-semibold">
-                                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                                <span>Some current classes conflict with your updated availability</span>
-                            </h2>
-                            <p class="text-sm">
-                                Continue teaching these classes until the Registrar publishes an updated schedule.
-                            </p>
-                        </div>
-                        <x-filament::button tag="a" color="gray" size="sm" :href="\App\Filament\Pages\FacultySchedule::getUrl(['termId' => $term->id])">
-                            View my schedule
-                        </x-filament::button>
-                    </div>
-                    @if ($lateImpactMeetings !== [])
-                        <ul class="tala-faculty-affected-list mt-1">
-                            @foreach ($lateImpactMeetings as $meeting)
-                                <li class="tala-faculty-affected-row">
-                                    <div class="tala-faculty-affected-row__main">
-                                        <strong>{{ collect([$meeting['course_code'] ?? null, $meeting['course_title'] ?? null, $meeting['section_code'] ?? null])->filter()->implode(' · ') ?: 'Official class' }}</strong>
-                                        <span class="tabular-nums">{{ $meeting['day_label'] }} · {{ $meeting['time_label'] }}</span>
-                                    </div>
-                                </li>
-                            @endforeach
-                        </ul>
+                <x-servitech-task-state
+                    attention
+                    icon="heroicon-o-exclamation-triangle"
+                    heading="Some current classes conflict with your updated availability"
+                    description="Continue teaching these classes until the Registrar publishes an updated schedule."
+                >
+                    <x-filament::button tag="a" color="gray" size="sm" :href="\App\Filament\Pages\FacultySchedule::getUrl(['termId' => $term->id])">
+                        View my schedule
+                    </x-filament::button>
+                    @if ($lateImpactMeetings !== [] || $needsGridReview)
+                        <x-slot:details>
+                            @if ($needsGridReview)
+                                <p>
+                                    <strong>School teaching hours changed:</strong>
+                                    {{ $canEditAvailability
+                                        ? 'Adjust the highlighted days below to match the updated school hours.'
+                                        : 'Some of your recorded teaching windows fall outside the updated school hours. Contact the Registrar if your availability needs adjustment.' }}
+                                </p>
+                            @endif
+                            @if ($lateImpactMeetings !== [])
+                                <ul class="tala-faculty-affected-list mt-1">
+                                    @foreach ($lateImpactMeetings as $meeting)
+                                        <li class="tala-faculty-affected-row">
+                                            <div class="tala-faculty-affected-row__main">
+                                                <strong>{{ collect([$meeting['course_code'] ?? null, $meeting['course_title'] ?? null, $meeting['section_code'] ?? null])->filter()->implode(' · ') ?: 'Official class' }}</strong>
+                                                <span class="tabular-nums">{{ $meeting['day_label'] }} · {{ $meeting['time_label'] }}</span>
+                                            </div>
+                                        </li>
+                                    @endforeach
+                                </ul>
+                            @endif
+                        </x-slot:details>
                     @endif
-                </section>
+                </x-servitech-task-state>
+            @elseif ($needsGridReview)
+                <x-servitech-task-state
+                    attention
+                    icon="heroicon-o-exclamation-triangle"
+                    heading="School teaching hours changed"
+                    :description="$canEditAvailability
+                        ? 'Adjust the highlighted days below to match the updated school hours.'
+                        : 'Some of your recorded teaching windows fall outside the updated school hours. Contact the Registrar if your availability needs adjustment.'"
+                />
             @endif
 
             @if (! ($canEditAvailability ?? $hasActiveCoreCalendar) && ! $currentDeclaration && ! ($registrarNotTeaching ?? false))
@@ -101,71 +88,63 @@
                     :description="($isTermClosed ?? false) ? 'This term is closed, so availability responses can no longer be submitted.' : 'Availability opens as soon as the Registrar activates the teaching calendar for this term.'"
                 />
             @else
-                <section class="tala-task-surface tala-availability-card" aria-labelledby="faculty-availability-status-heading">
+                @php
+                    $hasLockedChangeRequestForm = ! $canEditAvailability && ($lockedByPublication ?? false) && ($currentDeclaration || ($registrarNotTeaching ?? false));
+                    $hasAvailabilityForm = $canEditAvailability || $hasLockedChangeRequestForm;
+                    $availabilityFormAction = $canEditAvailability ? 'saveAvailability' : 'submitChangeRequest';
+                @endphp
+                <section @class([
+                    'tala-task-surface tala-availability-card',
+                    'tala-availability-card--locked' => ! $canEditAvailability,
+                ]) aria-labelledby="faculty-availability-status-heading">
+                    @if ($hasAvailabilityForm)
+                        <form wire:submit="{{ $availabilityFormAction }}" wire:key="availability-form-{{ $availabilityFormAction }}" novalidate>
+                    @endif
                     <div class="tala-availability-card__body">
                         <header class="tala-availability-header">
                             <div class="tala-availability-header__main">
                                 <h2 id="faculty-availability-status-heading">{{ $statusHeading }}</h2>
                                 @if ($currentDeclaration)
                                     <p class="tala-availability-header__meta tabular-nums">
-                                        {{ $currentDeclaration->version === 1 ? 'Submitted' : 'Updated (v'.$currentDeclaration->version.')' }}
+                                        {{ $currentDeclaration->version === 1 ? 'Sent' : 'Updated' }}
                                         {{ \App\Support\DisplayDateTime::format($currentDeclaration->declared_at) }}
                                     </p>
                                 @elseif ($registrarNotTeaching ?? false)
                                     <p class="tala-availability-header__meta">
                                         Read-only while the Registrar has you marked as not teaching this term.
                                     </p>
+                                @elseif ($isPastDeadline ?? false)
+                                    <p class="tala-availability-header__meta tala-availability-header__meta--overdue">
+                                        Your reply is overdue. Send it now so the Registrar can plan your classes.
+                                    </p>
                                 @else
                                     <p class="tala-availability-header__meta">
-                                        Choose how you can teach this term.
+                                        Tell the Registrar when you can teach so your classes fit your week.
                                     </p>
                                 @endif
                             </div>
-                            @if ($weeklyHoursSummary || ! empty($hoursTarget))
+                            @if (! $canEditAvailability && ($weeklyHoursSummary || ($lockedByPublication ?? false)))
                                 <div class="tala-availability-header__metrics">
-                                    @if ($weeklyHoursSummary)
-                                        <p class="tala-availability-hours-pill tabular-nums" role="status" aria-live="polite">
-                                            {{ $weeklyHoursSummary }}
-                                        </p>
+                                    @if ($lockedByPublication ?? false)
+                                        <x-filament::badge color="gray" size="sm" icon="heroicon-m-lock-closed">
+                                            Timetable published
+                                        </x-filament::badge>
                                     @endif
-                                    @if (! empty($hoursTarget))
-                                        @php
-                                            $hoursTargetStatus = $hoursTarget['status'] ?? 'neutral';
-                                            $hoursTargetIcon = match ($hoursTargetStatus) {
-                                                'met' => 'heroicon-m-check-circle',
-                                                'short' => 'heroicon-m-exclamation-triangle',
-                                                default => 'heroicon-m-clock',
-                                            };
-                                        @endphp
-                                        <p
-                                            @class([
-                                                'tala-availability-target-pill',
-                                                'tabular-nums',
-                                                'is-met' => $hoursTargetStatus === 'met',
-                                                'is-short' => $hoursTargetStatus === 'short',
-                                                'is-neutral' => $hoursTargetStatus === 'neutral',
-                                            ])
-                                            role="status"
-                                            aria-live="polite"
-                                        >
-                                            <x-filament::icon :icon="$hoursTargetIcon" class="tala-availability-target-pill__icon" aria-hidden="true" />
-                                            <span>{{ $hoursTarget['label'] }}</span>
-                                        </p>
+                                    @if ($weeklyHoursSummary)
+                                        <p class="tala-availability-hours-pill tabular-nums">{{ $weeklyHoursSummary }}</p>
                                     @endif
                                 </div>
                             @endif
                         </header>
 
-                        @if ($groupedApprovedHours !== [])
-                            <div class="tala-context-inset tala-availability-school-hours">
-                                <div class="tala-availability-school-hours__row">
-                                    <strong>School teaching hours:</strong>
-                                    <span class="tabular-nums">{{ implode(' · ', $groupedApprovedHours) }}</span>
-                                </div>
-                                <p class="tala-availability-school-hours__note">
-                                    Mandatory breaks are never scheduled even if your selected range spans a break.
-                                </p>
-                            </div>
+                        @if ($canEditAvailability && $groupedApprovedHours !== [])
+                            <p class="tala-availability-school-hours tabular-nums">
+                                <strong>School hours:</strong> {{ implode(' · ', $groupedApprovedHours) }}
+                            </p>
+                        @endif
+
+                        @if (filled($currentDeclaration?->correction_reason))
+                            <p class="tala-work-footnote"><strong>Your note:</strong> {{ $currentDeclaration->correction_reason }}</p>
                         @endif
 
                         @if ($effectiveMode === \App\Models\FacultyAvailabilityDeclaration::ModeLegacyUnavailability)
@@ -186,58 +165,30 @@
                             </div>
                         @endif
 
-                        @if (filled($currentDeclaration?->correction_reason))
-                            <p class="tala-work-footnote">
-                                <strong>Note:</strong> {{ $currentDeclaration->correction_reason }}
-                            </p>
-                        @endif
-
                         @if ($canEditAvailability)
-                            <form wire:submit="saveAvailability" class="tala-availability-form" novalidate>
+                            <div class="tala-availability-form">
                                 <fieldset class="tala-availability-fieldset">
-                                    <legend class="tala-availability-fieldset__legend">How can you teach this term?</legend>
+                                    <legend class="tala-availability-fieldset__legend">When can you teach this term?</legend>
                                     <div class="tala-choice-options fi-fo-radio tala-availability-modes">
-                                        <label class="fi-fo-radio-label">
-                                            <input
-                                                type="radio"
-                                                name="availability_mode"
-                                                value="{{ \App\Models\FacultyAvailabilityDeclaration::ModeWindows }}"
-                                                wire:model.live="availabilityMode"
-                                                class="fi-radio-input"
-                                            />
-                                            <span class="fi-fo-radio-label-text">
-                                                <span class="block">Specific weekly times</span>
-                                                <span class="block fi-fo-radio-label-description">Pick the days and time ranges you can teach.</span>
-                                            </span>
-                                        </label>
-
-                                        <label class="fi-fo-radio-label">
-                                            <input
-                                                type="radio"
-                                                name="availability_mode"
-                                                value="{{ \App\Models\FacultyAvailabilityDeclaration::ModeAnyApproved }}"
-                                                wire:model.live="availabilityMode"
-                                                class="fi-radio-input"
-                                            />
-                                            <span class="fi-fo-radio-label-text">
-                                                <span class="block">Any school teaching time</span>
-                                                <span class="block fi-fo-radio-label-description">Available across all approved hours; follows grid updates automatically.</span>
-                                            </span>
-                                        </label>
-
-                                        <label class="fi-fo-radio-label">
-                                            <input
-                                                type="radio"
-                                                name="availability_mode"
-                                                value="{{ \App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach }}"
-                                                wire:model.live="availabilityMode"
-                                                class="fi-radio-input"
-                                            />
-                                            <span class="fi-fo-radio-label-text">
-                                                <span class="block">Unavailable this term</span>
-                                                <span class="block fi-fo-radio-label-description">You will not be scheduled for any class this term.</span>
-                                            </span>
-                                        </label>
+                                        @foreach ([
+                                            \App\Models\FacultyAvailabilityDeclaration::ModeAnyApproved => ['Any time during school hours', 'You can be given classes on any school day and time. Changes to school hours apply automatically.'],
+                                            \App\Models\FacultyAvailabilityDeclaration::ModeWindows => ['Only on certain days', 'Pick each day you can teach. Most days take one click.'],
+                                            \App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach => ['Not teaching this term', 'You will not be given any classes this term.'],
+                                        ] as $modeValue => [$modeLabel, $modeHint])
+                                            <label class="fi-fo-radio-label">
+                                                <input
+                                                    type="radio"
+                                                    name="availability_mode"
+                                                    value="{{ $modeValue }}"
+                                                    wire:model.live="availabilityMode"
+                                                    class="fi-radio-input"
+                                                />
+                                                <span class="fi-fo-radio-label-text">
+                                                    <span class="block">{{ $modeLabel }}</span>
+                                                    <span class="block fi-fo-radio-label-description">{{ $modeHint }}</span>
+                                                </span>
+                                            </label>
+                                        @endforeach
                                     </div>
                                     @error('availabilityMode')
                                         <p class="tala-availability-error" role="alert">{{ $message }}</p>
@@ -245,14 +196,17 @@
                                 </fieldset>
 
                                 @if ($availabilityMode === \App\Models\FacultyAvailabilityDeclaration::ModeWindows)
-                                    <div class="tala-availability-days" aria-label="Weekly teaching times">
+                                    <div class="tala-availability-days" role="group" aria-labelledby="faculty-availability-days-heading">
                                         <div class="tala-availability-days__header">
-                                            <h3>Weekly teaching times</h3>
-                                            <span class="tala-availability-days__hint">Check the days you can teach and adjust hours as needed.</span>
+                                            <h3 id="faculty-availability-days-heading">Your teaching days</h3>
+                                            <span class="tala-availability-days__hint">Choose Custom only for unusual hours. Breaks are never scheduled.</span>
                                         </div>
 
                                         <ul class="tala-availability-day-list">
                                             @foreach ($editorDayRows as $row)
+                                                @php
+                                                    $selectedPreset = $row['preset_options'][$row['preset']] ?? null;
+                                                @endphp
                                                 <li
                                                     wire:key="availability-day-{{ $row['day_of_week'] }}"
                                                     @class([
@@ -262,97 +216,77 @@
                                                     ])
                                                 >
                                                     <div class="tala-availability-day-row__identity">
-                                                        <label class="tala-availability-day-toggle">
-                                                            <input
-                                                                type="checkbox"
-                                                                wire:click="toggleDay({{ $row['day_of_week'] }})"
-                                                                @checked($row['is_enabled'])
-                                                                @disabled(! $row['is_approved_day'] && ! $row['is_enabled'])
-                                                            />
-                                                            <span class="tala-availability-day-toggle__name">{{ $row['day_label'] }}</span>
-                                                        </label>
-                                                        <div class="tala-availability-day-row__bounds tabular-nums">
-                                                            <span>{{ $row['hours_label'] }}</span>
-                                                            @if ($row['breaks_label'])
-                                                                <span>· {{ $row['breaks_label'] }}</span>
+                                                        <span class="tala-availability-day-row__name">{{ $row['day_label'] }}</span>
+                                                        <span class="tala-availability-day-row__bounds tabular-nums">
+                                                            @if ($row['is_enabled'] && ! $row['show_custom'] && filled($selectedPreset['hint'] ?? null))
+                                                                {{ $selectedPreset['hint'] }}
+                                                            @elseif (! $row['is_enabled'])
+                                                                Not available
+                                                            @else
+                                                                {{ $row['hours_label'] }}
                                                             @endif
-                                                        </div>
-                                                        @if ($row['has_warning'])
-                                                            <div class="tala-availability-day-row__warning">
-                                                                <x-filament::badge color="warning" size="sm">Outside approved hours</x-filament::badge>
-                                                                <span>{{ $row['warning_reason'] }}</span>
-                                                            </div>
-                                                        @endif
+                                                            @if ($row['breaks_label'])
+                                                                · {{ $row['breaks_label'] }}
+                                                            @endif
+                                                        </span>
                                                     </div>
 
-                                                    <div class="tala-availability-day-row__controls">
-                                                        @if ($row['is_enabled'])
+                                                    <x-tala-navigation compact stretch :label="$row['day_label'].' availability'" class="tala-availability-day-presets">
+                                                        @foreach ($row['preset_options'] as $presetKey => $presetOption)
+                                                            <x-filament::tabs.item
+                                                                :active="$row['preset'] === $presetKey"
+                                                                wire:click="setDayPreset({{ $row['day_of_week'] }}, '{{ $presetKey }}')"
+                                                                :title="$presetOption['hint']"
+                                                            >
+                                                                {{ $presetOption['label'] }}
+                                                            </x-filament::tabs.item>
+                                                        @endforeach
+                                                    </x-tala-navigation>
+
+                                                    @if ($row['show_custom'])
+                                                        <div class="tala-availability-custom">
                                                             <div class="tala-availability-ranges">
                                                                 @foreach ($row['ranges'] as $range)
-                                                                    <div
-                                                                        wire:key="availability-day-{{ $row['day_of_week'] }}-range-{{ $range['index'] }}"
-                                                                        class="tala-availability-range-row"
-                                                                    >
+                                                                    <div wire:key="availability-day-{{ $row['day_of_week'] }}-range-{{ $range['index'] }}" class="tala-availability-range-row">
                                                                         <label class="tala-availability-time-field">
-                                                                            <span class="sr-only">{{ $row['day_label'] }} start time {{ $range['index'] + 1 }}</span>
-                                                                            <select
-                                                                                wire:model.live="dayWindows.{{ $row['day_of_week'] }}.{{ $range['index'] }}.start_time"
-                                                                                class="fi-select-input tala-availability-select tabular-nums"
-                                                                            >
+                                                                            <span class="sr-only">{{ $row['day_label'] }} from</span>
+                                                                            <select wire:model.live="dayWindows.{{ $row['day_of_week'] }}.{{ $range['index'] }}.start_time" class="fi-select-input tala-availability-select tabular-nums">
                                                                                 @foreach ($range['start_options'] as $value => $label)
                                                                                     <option value="{{ $value }}">{{ $label }}</option>
                                                                                 @endforeach
                                                                             </select>
                                                                         </label>
-                                                                        <span class="tala-availability-range-sep" aria-hidden="true">–</span>
+                                                                        <span class="tala-availability-range-sep" aria-hidden="true">to</span>
                                                                         <label class="tala-availability-time-field">
-                                                                            <span class="sr-only">{{ $row['day_label'] }} end time {{ $range['index'] + 1 }}</span>
-                                                                            <select
-                                                                                wire:model.live="dayWindows.{{ $row['day_of_week'] }}.{{ $range['index'] }}.end_time"
-                                                                                class="fi-select-input tala-availability-select tabular-nums"
-                                                                            >
+                                                                            <span class="sr-only">{{ $row['day_label'] }} until</span>
+                                                                            <select wire:model.live="dayWindows.{{ $row['day_of_week'] }}.{{ $range['index'] }}.end_time" class="fi-select-input tala-availability-select tabular-nums">
                                                                                 @foreach ($range['end_options'] as $value => $label)
                                                                                     <option value="{{ $value }}">{{ $label }}</option>
                                                                                 @endforeach
                                                                             </select>
                                                                         </label>
                                                                         @if (count($row['ranges']) > 1 || ! $row['is_approved_day'])
-                                                                            <button
-                                                                                type="button"
-                                                                                wire:click="removeDayRange({{ $row['day_of_week'] }}, {{ $range['index'] }})"
-                                                                                class="tala-availability-icon-btn"
-                                                                                aria-label="Remove time range for {{ $row['day_label'] }}"
-                                                                            >
+                                                                            <button type="button" wire:click="removeDayRange({{ $row['day_of_week'] }}, {{ $range['index'] }})" class="tala-availability-icon-btn" aria-label="Remove this time on {{ $row['day_label'] }}">
                                                                                 <x-filament::icon icon="heroicon-o-x-mark" class="h-4 w-4" aria-hidden="true" />
                                                                             </button>
                                                                         @endif
                                                                     </div>
                                                                 @endforeach
                                                             </div>
-                                                            <div class="tala-availability-day-actions">
-                                                                @if ($row['is_approved_day'])
-                                                                    <button
-                                                                        type="button"
-                                                                        wire:click="addDayRange({{ $row['day_of_week'] }})"
-                                                                        class="tala-availability-inline-btn"
-                                                                    >
-                                                                        + Add time range
-                                                                    </button>
-                                                                @endif
-                                                                @if ($row['is_weekday'] && $canCopyToWeekdays)
-                                                                    <button
-                                                                        type="button"
-                                                                        wire:click="copyDayToWeekdays({{ $row['day_of_week'] }})"
-                                                                        class="tala-availability-inline-btn"
-                                                                    >
-                                                                        Copy to weekdays
-                                                                    </button>
-                                                                @endif
-                                                            </div>
-                                                        @else
-                                                            <span class="tala-availability-day-off">Not available</span>
-                                                        @endif
-                                                    </div>
+                                                            @if ($row['is_approved_day'])
+                                                                <button type="button" wire:click="addDayRange({{ $row['day_of_week'] }})" class="tala-availability-inline-btn">
+                                                                    + Add another time
+                                                                </button>
+                                                            @endif
+                                                        </div>
+                                                    @endif
+
+                                                    @if ($row['has_warning'])
+                                                        <p class="tala-availability-day-row__warning">
+                                                            <x-filament::badge color="warning" size="sm">Outside school hours</x-filament::badge>
+                                                            <span>{{ $row['warning_reason'] }}</span>
+                                                        </p>
+                                                    @endif
                                                 </li>
                                             @endforeach
                                         </ul>
@@ -361,10 +295,10 @@
                                             <section class="tala-warning-banner" role="status" aria-labelledby="faculty-break-split-warning-heading">
                                                 <h4 id="faculty-break-split-warning-heading" class="flex items-center gap-2 text-sm font-semibold">
                                                     <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                                                    <span>Selected time blocks may be too short for a qualified subject</span>
+                                                    <span>Some of your subjects need a longer block</span>
                                                 </h4>
                                                 <p class="text-sm">
-                                                    After daily breaks, your longest uninterrupted block is <strong class="tabular-nums">{{ $breakSplitWarning['longest_block_label'] }}</strong>, which is shorter than <strong>{{ $breakSplitWarning['subjects_summary'] }}</strong>. Extend a range before or after the break so this class can fit, or save as-is if you do not expect to teach it.
+                                                    After breaks, your longest block is <strong class="tabular-nums">{{ $breakSplitWarning['longest_block_label'] }}</strong>, shorter than <strong>{{ $breakSplitWarning['subjects_summary'] }}</strong>. Choose a longer time on one day, or save as-is if you don't expect to teach it.
                                                 </p>
                                             </section>
                                         @endif
@@ -376,9 +310,9 @@
                                 @endif
 
                                 @if ($hasDeclaration ?? false)
-                                    <div class="tala-availability-correction space-y-1.5">
-                                        <label for="faculty-correction-reason" class="block text-sm font-medium">
-                                            Reason for update <span class="text-danger-600 dark:text-danger-400" aria-hidden="true">*</span>
+                                    <div class="tala-availability-reason">
+                                        <label for="faculty-correction-reason">
+                                            What changed? <span class="tala-availability-required" aria-hidden="true">*</span>
                                         </label>
                                         <textarea
                                             id="faculty-correction-reason"
@@ -386,34 +320,17 @@
                                             rows="2"
                                             maxlength="500"
                                             required
-                                            placeholder="Briefly explain why your availability changed..."
-                                            class="fi-input block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-950 shadow-sm focus:border-primary-500 focus:ring-1 focus:ring-primary-500 dark:border-white/10 dark:bg-white/5 dark:text-white"
+                                            aria-invalid="{{ $errors->has('correctionReason') ? 'true' : 'false' }}"
+                                            placeholder="For example: I now teach at another school on Fridays."
+                                            class="tala-availability-textarea"
                                         ></textarea>
                                         @error('correctionReason')
                                             <p class="tala-availability-error" role="alert">{{ $message }}</p>
                                         @enderror
                                     </div>
                                 @endif
-
-                                <footer class="tala-availability-footer">
-                                    <div class="tala-availability-footer__actions">
-                                        <x-filament::button type="button" color="gray" wire:click="cancelEdits">
-                                            Cancel
-                                        </x-filament::button>
-                                        <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveAvailability">
-                                            {{ ($hasDeclaration ?? false) ? 'Save update' : 'Save availability' }}
-                                        </x-filament::button>
-                                    </div>
-                                </footer>
-                            </form>
+                            </div>
                         @elseif ($currentDeclaration || ($registrarNotTeaching ?? false))
-                            @if (($hasDeclaration ?? false) && ! ($isTermClosed ?? false) && ! ($registrarNotTeaching ?? false))
-                                <div class="tala-availability-locked-notice" role="status">
-                                    <x-filament::icon icon="heroicon-o-lock-closed" class="h-5 w-5" aria-hidden="true" />
-                                    <p>Availability submitted and locked for this term. Contact the Registrar if changes are needed.</p>
-                                </div>
-                            @endif
-
                             @if ($currentDeclaration && $effectiveMode === \App\Models\FacultyAvailabilityDeclaration::ModeWindows && $teachingWindows->isNotEmpty())
                                 <ul class="tala-availability-readonly-list tabular-nums">
                                     @foreach ($teachingWindows as $window)
@@ -422,7 +339,7 @@
                                                 <strong>{{ $window['day'] }}</strong>
                                                 @if (filled($window['outside_reason'] ?? null))
                                                     <div>
-                                                        <x-filament::badge color="warning" size="sm">Outside approved hours</x-filament::badge>
+                                                        <x-filament::badge color="warning" size="sm">Outside school hours</x-filament::badge>
                                                     </div>
                                                 @endif
                                             </div>
@@ -430,31 +347,131 @@
                                         </li>
                                     @endforeach
                                 </ul>
-                            @elseif ($currentDeclaration && $effectiveMode === \App\Models\FacultyAvailabilityDeclaration::ModeAnyApproved)
-                                <p class="tala-work-footnote">
-                                    Available across all approved school teaching hours.
-                                </p>
                             @elseif ($currentDeclaration && $effectiveMode === \App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach)
-                                <p class="tala-work-footnote">
-                                    You are marked unavailable for any class this term.
-                                </p>
+                                <p class="tala-work-footnote">You are not teaching this term.</p>
                             @endif
 
-                            @if ($isTermClosed ?? false)
-                                <p class="tala-work-footnote">
-                                    This term is closed. Availability can no longer be edited.
-                                </p>
-                            @elseif ($registrarNotTeaching ?? false)
-                                <p class="tala-work-footnote">
-                                    The Registrar marked you as not teaching this term, so availability is read-only.
-                                </p>
-                            @elseif (! $hasActiveCoreCalendar && ! ($hasDeclaration ?? false))
-                                <p class="tala-work-footnote">
-                                    This term’s teaching calendar is not currently active. Updates open when the Registrar activates the teaching calendar.
-                                </p>
+                            @if ($lockedByPublication ?? false)
+                                <div class="tala-availability-request" aria-labelledby="faculty-availability-request-heading">
+                                    <div class="tala-availability-request__intro">
+                                        <div>
+                                            <h3 id="faculty-availability-request-heading">Need a change?</h3>
+                                            <p>The official timetable is published, so the Registrar makes any change. Tell them what you need here.</p>
+                                        </div>
+                                    </div>
+
+                                    @if ($openChangeRequest)
+                                        <div class="tala-availability-request__pending" role="status">
+                                            <x-filament::badge color="warning" size="sm">Waiting for the Registrar</x-filament::badge>
+                                            <span>Sent {{ \App\Support\DisplayDateTime::format($openChangeRequest->requested_at) }}: “{{ $openChangeRequest->message }}”</span>
+                                        </div>
+                                    @elseif ($answeredChangeRequest && $answeredChangeRequest->outcome === \App\Models\FacultyAvailabilityChangeRequest::OutcomeUpdated)
+                                        <div class="tala-availability-request__reply" role="status">
+                                            <x-filament::badge color="success" size="sm">Change request resolved</x-filament::badge>
+                                            <span>
+                                                Updated by the Registrar {{ \App\Support\DisplayDateTime::format($answeredChangeRequest->closed_at) }}@if (filled($answeredChangeRequest->reply)): {{ $answeredChangeRequest->reply }}@else.@endif
+                                            </span>
+                                        </div>
+                                    @elseif ($answeredChangeRequest && $answeredChangeRequest->outcome === \App\Models\FacultyAvailabilityChangeRequest::OutcomeDeclined)
+                                        <div class="tala-availability-request__reply" role="status">
+                                            <x-filament::badge color="gray" size="sm">Request declined</x-filament::badge>
+                                            <span>
+                                                <strong>Registrar replied {{ \App\Support\DisplayDateTime::format($answeredChangeRequest->closed_at) }}:</strong>
+                                                {{ $answeredChangeRequest->reply }}
+                                            </span>
+                                        </div>
+                                    @endif
+
+                                    <div class="tala-availability-request__field">
+                                        <label for="faculty-change-request" class="sr-only">What do you need to change?</label>
+                                        <textarea
+                                            id="faculty-change-request"
+                                            wire:model="changeRequestMessage"
+                                            rows="3"
+                                            maxlength="1000"
+                                            aria-invalid="{{ $errors->has('changeRequestMessage') ? 'true' : 'false' }}"
+                                            placeholder="{{ $openChangeRequest ? 'Replace or clarify your request…' : 'For example: I can no longer teach on Saturdays from January.' }}"
+                                            class="tala-availability-textarea"
+                                        ></textarea>
+                                        @error('changeRequestMessage')
+                                            <p class="tala-availability-error" role="alert">{{ $message }}</p>
+                                        @enderror
+                                    </div>
+                                </div>
+                            @elseif (! ($isTermClosed ?? false) && ! ($registrarNotTeaching ?? false) && ! $hasActiveCoreCalendar && ! ($hasDeclaration ?? false))
+                                <p class="tala-work-footnote">Availability opens when the Registrar activates this term's teaching calendar.</p>
                             @endif
                         @endif
                     </div>
+
+                    @if ($canEditAvailability)
+                        <footer class="tala-card__footer tala-availability-footer">
+                            @php
+                                $hoursTargetStatus = $hoursTarget['status'] ?? 'neutral';
+                            @endphp
+                            <p
+                                @class([
+                                    'tala-availability-footer__status',
+                                    'tabular-nums',
+                                    'is-met' => $hoursTargetStatus === 'met',
+                                    'is-short' => $hoursTargetStatus === 'short',
+                                    'is-neutral' => $hoursTargetStatus === 'neutral',
+                                ])
+                                role="status"
+                                aria-live="polite"
+                            >
+                                @if (! empty($hoursTarget))
+                                    <x-filament::icon
+                                        :icon="match ($hoursTargetStatus) { 'met' => 'heroicon-m-check-circle', 'short' => 'heroicon-m-exclamation-triangle', default => 'heroicon-m-clock' }"
+                                        class="tala-availability-footer__icon"
+                                        aria-hidden="true"
+                                    />
+                                @endif
+                                <span>
+                                    @if ($availabilityMode === \App\Models\FacultyAvailabilityDeclaration::ModeWindows)
+                                        {{ $weeklyHoursSummary ? str_replace(' (excluding breaks)', '', $weeklyHoursSummary) : 'No days chosen yet' }}@if (! empty($hoursTarget)) · {{ $hoursTarget['label'] }}@endif
+                                    @elseif ($availabilityMode === \App\Models\FacultyAvailabilityDeclaration::ModeAnyApproved)
+                                        All school hours · fits any class
+                                    @elseif ($availabilityMode === \App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach)
+                                        No classes this term
+                                    @else
+                                        Choose one option above
+                                        @if (! empty($hoursTarget)) · {{ $hoursTarget['label'] }} @endif
+                                    @endif
+                                </span>
+                            </p>
+                            <div class="tala-availability-footer__actions">
+                                <x-filament::button type="button" color="gray" wire:click="cancelEdits">
+                                    Cancel
+                                </x-filament::button>
+                                <x-filament::button type="submit" wire:loading.attr="disabled" wire:target="saveAvailability">
+                                    {{ ($hasDeclaration ?? false) ? 'Save changes' : 'Send to Registrar' }}
+                                </x-filament::button>
+                            </div>
+                        </footer>
+                    @elseif ($hasLockedChangeRequestForm)
+                        <footer class="tala-card__footer tala-availability-footer">
+                            <p class="tala-availability-footer__status">
+                                <span>{{ $openChangeRequest ? 'Sending replaces your pending request to the Registrar.' : 'The Registrar is notified as soon as you send this request.' }}</span>
+                            </p>
+                            <div class="tala-availability-footer__actions">
+                                <x-filament::button
+                                    type="submit"
+                                    size="sm"
+                                    :color="$openChangeRequest ? 'gray' : 'primary'"
+                                    icon="heroicon-o-paper-airplane"
+                                    wire:loading.attr="disabled"
+                                    wire:target="submitChangeRequest"
+                                >
+                                    {{ $openChangeRequest ? 'Update request' : 'Send request' }}
+                                </x-filament::button>
+                            </div>
+                        </footer>
+                    @endif
+
+                    @if ($hasAvailabilityForm)
+                        </form>
+                    @endif
                 </section>
             @endif
         @endif

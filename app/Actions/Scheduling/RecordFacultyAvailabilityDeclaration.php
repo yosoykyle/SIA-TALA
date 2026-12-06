@@ -2,6 +2,7 @@
 
 namespace App\Actions\Scheduling;
 
+use App\Models\FacultyAvailabilityChangeRequest;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyTermLoadOverride;
 use App\Models\ScheduleGenerationRun;
@@ -117,6 +118,15 @@ final class RecordFacultyAvailabilityDeclaration
 
             if ($auditContext !== null || $isRegistrarEdit) {
                 $this->recordRegistrarAuditLog($term, $faculty, $actor, $record, $prior, $auditContext);
+            }
+
+            if ($isRegistrarEdit) {
+                app(FacultyAvailabilityChangeRequestService::class)->close(
+                    $term,
+                    $faculty,
+                    $actor,
+                    FacultyAvailabilityChangeRequest::OutcomeUpdated,
+                );
             }
 
             if ($conflictCount > 0) {

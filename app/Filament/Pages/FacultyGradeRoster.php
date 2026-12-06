@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Grades\CurrentClassRosterOutput;
 use App\Actions\Grades\FinalResultPolicy;
+use App\Actions\Grades\GradeRosterLockedException;
 use App\Actions\Grades\GradeWindowService;
 use App\Actions\Grades\IncDeadlineService;
 use App\Actions\Grades\SaveGradeRosterDraft;
@@ -27,36 +28,54 @@ use App\Models\TermCalendarWindow;
 use App\Models\TermOffering;
 use App\Models\User;
 use App\Support\FacultyActiveTermResolver;
+use App\Support\FacultyGradeWork;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
-use Filament\Schemas\Components\Group;
-use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
+use Filament\Tables\Concerns\InteractsWithTable;
+use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Table;
+use Filament\Tables\View\TablesRenderHook;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Contracts\View\View;
+use Illuminate\Contracts\Pagination\Paginator;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Database\QueryException;
+use Illuminate\Pagination\AbstractPaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
+use Livewire\Mechanisms\ExtendBlade\ExtendBlade;
 use RuntimeException;
 
 /** @property Schema $form */
-class FacultyGradeRoster extends Page
+class FacultyGradeRoster extends Page implements HasTable
 {
+    use InteractsWithTable {
+        handleTableFilterUpdates as protected parentHandleTableFilterUpdates;
+    }
+
     private const EditableStates = [
         GradeRoster::StateDraft,
         GradeRoster::StateReturned,
@@ -106,6 +125,8 @@ class FacultyGradeRoster extends Page
 
     public bool $needsChangesOnly = false;
 
+    public bool $ungradedOnly = false;
+
     public int $studentPage = 1;
 
     #[Locked]
@@ -114,31 +135,134 @@ class FacultyGradeRoster extends Page
     #[Locked]
     public ?string $draftSaveError = null;
 
+    /**
+     * True when the last save or submit failed in a way a retry can never fix
+     * (class changed, grade entry closed, access changed); the page offers Reload.
+     */
+    #[Locked]
+    public bool $draftSaveBlocked = false;
+
     /** @var array<string, mixed>|null */
     public ?array $data = [];
 
+    private static ?int $registeredToolbarHookManagerId = null;
+
     /** @var array<int,array<string,mixed>> */
     private array $membershipSnapshots = [];
+
+    /** @var array<int, string>|null */
+    private ?array $cachedIncCompletionOptions = null;
+
+    /** @var array<int, array<string, mixed>> */
+    private array $rowPresentationCache = [];
+
+    /** @var array<string, string>|null */
+    private ?array $cachedFinalResultOptions = null;
+
+    /** @var Collection<int, Term>|null */
+    private ?Collection $cachedAssignedTerms = null;
+
+    /** @var array<int, array<string, mixed>>|null */
+    private ?array $indexRowMetaCache = null;
+
+    private ?Term $cachedActiveScopeTerm = null;
+
+    private bool $resolvedActiveScopeTerm = false;
+
+    /** @var array<int, int>|null */
+    private ?array $cachedQueueRosterIds = null;
+
+    private ?string $cachedQueueKey = null;
+
+    private ?int $cachedAccessibleRosterCount = null;
+
+    private ?bool $cachedHasCoFacultyAssignments = null;
 
     public function getTitle(): string
     {
         return $this->selectedRoster()?->termOffering?->curriculumEntry?->courseSpecification?->title ?? 'Class list & grades';
     }
 
-    public function getSubheading(): ?string
+    /** @return array<string|int, string> */
+    public function getBreadcrumbs(): array
+    {
+        $roster = $this->selectedRoster();
+
+        if (! $roster instanceof GradeRoster) {
+            return [];
+        }
+
+        $classCrumb = collect([
+            $roster->termOffering?->curriculumEntry?->courseSpecification?->course?->code,
+            $roster->section?->code,
+        ])->filter()->implode(' · ') ?: $this->getTitle();
+
+        if ($this->accessibleRosterCount() > 1) {
+            return [
+                static::getUrl(['classes' => 1]) => 'All classes',
+                $classCrumb,
+            ];
+        }
+
+        return [$classCrumb];
+    }
+
+    public function getSubheading(): string|HtmlString|null
     {
         $roster = $this->selectedRoster();
 
         if ($roster === null) {
-            return 'Choose a class to view its masterlist or enter grades.';
+            return 'Choose a class to view students or enter grades.';
         }
 
-        return collect([
-            $roster->termOffering?->curriculumEntry?->courseSpecification?->course?->code,
-            $roster->section?->code,
+        $contextLine = collect([
             $roster->termOffering?->term?->academicYear?->label,
             $roster->termOffering?->term?->label,
         ])->filter()->implode(' · ');
+
+        $statusColor = match ($roster->state) {
+            GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted => 'warning',
+            GradeRoster::StateReleased => 'success',
+            GradeRoster::StateSubmitted => 'info',
+            default => 'gray',
+        };
+
+        $statusLabel = match ($roster->state) {
+            GradeRoster::StateReturned => 'Changes requested',
+            GradeRoster::StateReleased => $roster->released_at
+                ? 'Released · '.$roster->released_at->copy()->timezone('Asia/Manila')->format('M j, Y')
+                : 'Released',
+            GradeRoster::StateSubmitted => $roster->submitted_at
+                ? 'Submitted · '.$roster->submitted_at->copy()->timezone('Asia/Manila')->format('M j, Y')
+                : 'Submitted for Registrar review',
+            GradeRoster::StateLateNotSubmitted => 'Submission overdue',
+            default => 'Draft',
+        };
+
+        $entryWindow = app(GradeWindowService::class)->entryContext($roster);
+        $isEntryOpen = (bool) ($entryWindow['is_open'] ?? false);
+        $isLateAuthorized = $isEntryOpen && ($entryWindow['basis'] ?? '') === 'Authorized late grade entry';
+        $closesAt = $entryWindow['closes_at'] ?? null;
+        $entryHeadline = $isEntryOpen
+            ? ($isLateAuthorized ? 'Authorized late grade entry open' : 'Grade entry open')
+            : ($closesAt ? 'Grade entry closed' : 'Grade entry not open');
+        $entryTimeText = $closesAt
+            ? ($isEntryOpen ? 'Closes ' : 'Closed ').$closesAt->copy()->timezone('Asia/Manila')->format('M j, Y, g:i A')
+            : 'Dates not configured';
+
+        $badgesHtml = Blade::render(
+            '<div class="faculty-class-header-badges" role="status">'
+            .'<x-filament::badge :color="$statusColor">{{ $statusLabel }}</x-filament::badge>'
+            .'<span @class([\'faculty-entry-window-pill\', \'tabular-nums\', \'is-open\' => $isEntryOpen && ! $isLateAuthorized, \'is-late\' => $isLateAuthorized, \'is-closed\' => ! $isEntryOpen])>'
+            .'<x-filament::icon :icon="$isEntryOpen ? \'heroicon-m-clock\' : \'heroicon-m-lock-closed\'" class="size-4" aria-hidden="true" />'
+            .'<strong>{{ $entryHeadline }}</strong>'
+            .'<span>· {{ $entryTimeText }}</span>'
+            .'</span>'
+            .'</div>',
+            compact('statusColor', 'statusLabel', 'isEntryOpen', 'isLateAuthorized', 'entryHeadline', 'entryTimeText'),
+        );
+
+        return new HtmlString('<span>'.e($contextLine).'</span>'.$badgesHtml);
     }
 
     /** @return array<string,mixed>|null */
@@ -160,26 +284,11 @@ class FacultyGradeRoster extends Page
         return $this->membershipSnapshots[$this->rosterId];
     }
 
-    /** @return array<string, mixed> */
-    private function masterlistSnapshotFor(int $rosterId): array
-    {
-        abort_if($rosterId <= 0, 404);
-
-        if (! array_key_exists($rosterId, $this->membershipSnapshots)) {
-            $roster = $this->accessibleRosters()->findOrFail($rosterId);
-            $this->authorize('view', $roster);
-            $this->membershipSnapshots[$rosterId] = app(CurrentClassRosterOutput::class)->membershipSnapshot($roster, $this->authenticatedUser());
-            $this->membershipSnapshots[$rosterId]['roster']->loadMissing(['teachingAssignment', 'termOffering.term.academicYear']);
-        }
-
-        return $this->membershipSnapshots[$rosterId];
-    }
-
     protected function getViewData(): array
     {
         $this->normalizeQueue();
-        $explicitTermFilter = is_numeric($this->classTerm) ? (int) $this->classTerm : 0;
-        $search = trim($this->classSearch);
+        $explicitTermFilter = $this->resolvedExplicitTermFilter();
+        $search = $this->resolvedClassSearch();
         $terms = collect();
         $classRows = collect();
         $classPaginator = null;
@@ -188,22 +297,9 @@ class FacultyGradeRoster extends Page
         $scopeMeta = null;
 
         if ($this->rosterId === null) {
-            $terms = Term::query()
-                ->whereIn('id', TermOffering::query()->select('term_id')
-                    ->whereIn('id', $this->accessibleRosters()->select('term_offering_id')))
-                ->with('academicYear')
-                ->orderByDesc('starts_on')
-                ->orderByDesc('id')
-                ->get();
-
+            $terms = $this->assignedTerms();
             $resolver = app(FacultyActiveTermResolver::class);
-            $activeScopeTerm = $this->resolveActiveScopeTerm($terms, $resolver);
-
-            $effectiveTermFilter = match (true) {
-                $explicitTermFilter > 0 => $explicitTermFilter,
-                $this->queue === 'inc' => 0,
-                default => $activeScopeTerm?->id ?? 0,
-            };
+            $activeScopeTerm = $this->resolvedActiveScopeTerm($terms, $resolver);
 
             [$scopeTitle, $scopeMeta] = $this->buildIndexScopeSummary(
                 $resolver,
@@ -212,47 +308,25 @@ class FacultyGradeRoster extends Page
                 $explicitTermFilter,
             );
 
-            $classes = $this->accessibleRosters()
-                ->select('grade_rosters.*')
-                ->join('term_offerings', 'term_offerings.id', '=', 'grade_rosters.term_offering_id')
-                ->join('terms', 'terms.id', '=', 'term_offerings.term_id')
-                ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'teachingAssignment'])
-                ->when($effectiveTermFilter > 0, fn (Builder $query): Builder => $query->where('term_offerings.term_id', $effectiveTermFilter))
-                ->when($search !== '', function (Builder $query) use ($search): void {
-                    $pattern = '%'.addcslashes($search, '\\%_').'%';
-                    $query->where(function (Builder $matches) use ($pattern): void {
-                        $matches->whereHas('section', fn (Builder $section): Builder => $section->whereLike('code', $pattern))
-                            ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $course): Builder => $course->whereLike('title', $pattern))
-                            ->orWhereHas('termOffering.curriculumEntry.courseSpecification.course', fn (Builder $course): Builder => $course->whereLike('code', $pattern))
-                            ->orWhereHas('termOffering.term', fn (Builder $term): Builder => $term->whereLike('label', $pattern))
-                            ->orWhereHas('termOffering.term.academicYear', fn (Builder $year): Builder => $year->whereLike('label', $pattern));
-                    });
-                });
-
-            if ($this->queue !== 'all') {
-                $matchingIds = $this->queueMatchingRosterIds($this->queue, $effectiveTermFilter);
-                if ($matchingIds === []) {
-                    $classes->whereRaw('1 = 0');
-                } else {
-                    $classes->whereIn('grade_rosters.id', $matchingIds);
-                }
+            $tableRecords = $this->getTableRecords();
+            if ($tableRecords instanceof AbstractPaginator) {
+                $classPaginator = $tableRecords;
+                $classPaginator
+                    ->withPath(static::getUrl())
+                    ->appends(array_filter([
+                        'classes' => 1,
+                        'queue' => $this->queue !== 'all' ? $this->queue : null,
+                        'term' => $explicitTermFilter > 0 ? $explicitTermFilter : null,
+                        'q' => $search !== '' ? $search : null,
+                    ], fn (mixed $value): bool => $value !== null));
             }
 
-            $classes
-                ->orderByDesc('terms.starts_on')
-                ->orderByDesc('terms.id')
-                ->orderBy('grade_rosters.id');
-
-            $classPaginator = $classes->paginate(8, page: $this->classPage)
-                ->withPath(static::getUrl())
-                ->appends(array_filter([
-                    'classes' => 1,
-                    'queue' => $this->queue !== 'all' ? $this->queue : null,
-                    'term' => $explicitTermFilter > 0 ? $explicitTermFilter : null,
-                    'q' => $search !== '' ? $search : null,
-                ], fn (mixed $value): bool => $value !== null));
-
-            $classRows = $this->buildClassIndexRows($classPaginator->getCollection());
+            $metaMap = $this->ensureIndexRowMetaLoaded();
+            $recordCollection = $tableRecords instanceof Paginator ? $tableRecords->getCollection() : $tableRecords;
+            $classRows = $recordCollection
+                ->map(fn (GradeRoster $roster): ?array => $metaMap[$roster->id] ?? null)
+                ->filter()
+                ->values();
         }
 
         $membership = $this->classMembership();
@@ -268,14 +342,20 @@ class FacultyGradeRoster extends Page
             'activeScopeTerm' => $activeScopeTerm,
             'scopeTitle' => $scopeTitle,
             'scopeMeta' => $scopeMeta,
-            'hasActiveClassFilters' => $explicitTermFilter > 0 || $search !== '' || $this->queue !== 'all',
-            'workspace' => $this->studentWorkspace(),
+            'hasActiveClassFilters' => $this->hasActiveClassIndexFilters(),
+            'isStudentListFiltered' => $this->rosterId !== null && $this->isStudentListFiltered(),
+            'workspace' => $this->rosterId !== null ? $this->studentWorkspace() : null,
         ];
     }
 
     public static function canAccess(): bool
     {
-        return Auth::user()?->hasRole(User::StaffRoleFaculty) ?? false;
+        return FacultyOverview::canAccess();
+    }
+
+    public function booted(): void
+    {
+        $this->registerStudentToolbarHeadingHook();
     }
 
     public function mount(): void
@@ -302,29 +382,100 @@ class FacultyGradeRoster extends Page
         $requestedRosterId = request()->integer('roster');
         $this->rosterId = $requestedRosterId > 0
             ? $this->accessibleRosters()->findOrFail($requestedRosterId)->id
-            : (! request()->boolean('classes') && $this->queue === 'all' && $this->accessibleRosters()->count() === 1
-                ? $this->accessibleRosters()->value('grade_rosters.id')
-                : null);
+            : ($this->rosterId !== null && ! request()->boolean('classes')
+                ? $this->accessibleRosters()->findOrFail($this->rosterId)->id
+                : (! request()->boolean('classes') && $this->queue === 'all' && $this->accessibleRosters()->count() === 1
+                    ? $this->accessibleRosters()->value('grade_rosters.id')
+                    : null));
+
+        if ($this->rosterId === null) {
+            $this->tableRecordsPerPage = 8;
+            if (is_numeric($this->classTerm) && (int) $this->classTerm > 0 && $this->assignedTerms()->contains('id', (int) $this->classTerm)) {
+                $this->tableFilters = array_replace_recursive($this->tableFilters ?? [], [
+                    'term' => ['value' => (string) (int) $this->classTerm],
+                ]);
+            }
+            if (trim($this->classSearch) !== '') {
+                $this->tableSearch = trim($this->classSearch);
+            }
+            if ($this->classPage > 1) {
+                $this->setLivewirePage($this->classPage, 'page');
+            }
+        }
+
         $this->fillRosterForm();
-        $this->needsChangesOnly = $this->canEditSelectedRoster() && $this->selectedRoster()?->state === GradeRoster::StateReturned;
+        $selected = $this->selectedRoster();
+        $this->needsChangesOnly = $this->canEditSelectedRoster() && $selected instanceof GradeRoster && FacultyGradeWork::hasChangesRequested($selected);
+        if ($this->rosterId !== null && $this->needsChangesOnly) {
+            $this->tableFilters = array_replace_recursive($this->tableFilters ?? [], [
+                'result_status' => ['value' => 'needs_changes'],
+            ]);
+        }
         $this->selectFirstVisibleStudent();
+    }
+
+    public function setQueue(string $queue): void
+    {
+        $this->queue = $queue;
+        $this->updatedQueue();
     }
 
     public function updatedQueue(): void
     {
         $this->normalizeQueue();
-        $this->classPage = 1;
+        $this->resetIndexTableState();
     }
 
     public function updatedClassTerm(): void
     {
-        $this->classPage = 1;
+        $this->tableFilters = array_replace_recursive($this->tableFilters ?? [], [
+            'term' => ['value' => $this->classTerm !== '' ? $this->classTerm : null],
+        ]);
+        $this->resetIndexTableState();
+    }
+
+    protected function handleTableFilterUpdates(): void
+    {
+        if ($this->rosterId !== null) {
+            $status = (string) ($this->tableFilters['result_status']['value'] ?? '');
+            $this->needsChangesOnly = $status === 'needs_changes';
+            $this->ungradedOnly = $status === 'ungraded';
+            $this->studentPage = 1;
+            $this->flushCachedTableRecords();
+
+            $this->parentHandleTableFilterUpdates();
+            $this->selectFirstVisibleStudent();
+
+            return;
+        }
+
+        $this->classTerm = (string) ($this->tableFilters['term']['value'] ?? '');
+        $this->resetIndexTableState(resetPage: false);
+
+        $this->parentHandleTableFilterUpdates();
     }
 
     public function updatedClassSearch(): void
     {
         $this->classSearch = mb_substr($this->classSearch, 0, 200);
-        $this->classPage = 1;
+        $this->tableSearch = $this->classSearch;
+        $this->resetIndexTableState();
+    }
+
+    public function updatedTableSearch(): void
+    {
+        if ($this->rosterId !== null) {
+            $this->studentSearch = mb_substr((string) ($this->tableSearch ?? ''), 0, 200);
+            $this->studentPage = 1;
+            $this->flushCachedTableRecords();
+            $this->resetPage($this->getTablePaginationPageName());
+            $this->selectFirstVisibleStudent();
+
+            return;
+        }
+
+        $this->classSearch = mb_substr((string) ($this->tableSearch ?? ''), 0, 200);
+        $this->resetIndexTableState(resetPage: false);
     }
 
     public function clearClassFilters(): void
@@ -332,7 +483,396 @@ class FacultyGradeRoster extends Page
         $this->queue = 'all';
         $this->classTerm = '';
         $this->classSearch = '';
-        $this->classPage = 1;
+        $this->tableSearch = '';
+        $this->tableFilters = null;
+        $this->resetIndexTableState();
+    }
+
+    public function table(Table $table): Table
+    {
+        if ($this->rosterId !== null) {
+            return $this->studentGradeSheetTable($table);
+        }
+
+        return $this->classIndexTable($table);
+    }
+
+    private function classIndexTable(Table $table): Table
+    {
+        return $table
+            ->extraAttributes(['class' => 'tala-data-table'])
+            ->defaultPaginationPageOption(8)
+            ->paginationPageOptions([8, 10, 25, 50])
+            ->query(fn (): Builder => $this->indexTableQuery())
+            ->searchable([fn (Builder $query, string $search): Builder => $this->applyIndexSearch($query, $search)])
+            ->searchPlaceholder('Search subject or section')
+            ->stackedOnMobile()
+            ->deferFilters(false)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray')->labeledFrom(null))
+            ->filters([
+                SelectFilter::make('term')
+                    ->label('Term')
+                    ->placeholder('All assigned terms')
+                    ->options(fn (): array => $this->assignedTerms()
+                        ->mapWithKeys(fn (Term $term): array => [
+                            (string) $term->id => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · '),
+                        ])
+                        ->all())
+                    ->visible(fn (): bool => $this->assignedTerms()->count() > 1 || in_array($this->queue, ['needs-action', 'inc'], true))
+                    ->query(fn (Builder $query): Builder => $query),
+                SelectFilter::make('grade_status')
+                    ->label('Grade status')
+                    ->placeholder('All statuses')
+                    ->options([
+                        GradeRoster::StateDraft => 'Draft',
+                        GradeRoster::StateReturned => 'Changes requested',
+                        GradeRoster::StateSubmitted => 'Submitted for review',
+                        GradeRoster::StateReleased => 'Released',
+                        GradeRoster::StateLateNotSubmitted => 'Overdue',
+                    ])
+                    ->hidden(fn (): bool => $this->queue === 'inc')
+                    ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
+                        ? $query->where('grade_rosters.state', (string) $data['value'])
+                        : $query),
+                SelectFilter::make('assignment_role')
+                    ->label('Teaching role')
+                    ->placeholder('All roles')
+                    ->options([
+                        'designated' => 'Designated faculty',
+                        'co_faculty' => 'Co-faculty (view-only)',
+                    ])
+                    ->visible(fn (): bool => $this->hasCoFacultyAssignments())
+                    ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                        'designated' => $query->whereIn(
+                            'grade_rosters.section_id',
+                            ClassOfferingTeachingAssignment::query()
+                                ->select('section_id')
+                                ->where('faculty_user_id', Auth::id())
+                                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                                ->where('role', ClassOfferingTeachingAssignment::RoleDesignated),
+                        ),
+                        'co_faculty' => $query->whereIn(
+                            'grade_rosters.section_id',
+                            ClassOfferingTeachingAssignment::query()
+                                ->select('section_id')
+                                ->where('faculty_user_id', Auth::id())
+                                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                                ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty),
+                        ),
+                        default => $query,
+                    }),
+            ])
+            ->columns([
+                TextColumn::make('subject')
+                    ->label('Subject')
+                    ->state(fn (GradeRoster $record): string => $record->termOffering?->curriculumEntry?->courseSpecification?->title ?? 'Untitled subject')
+                    ->description(fn (GradeRoster $record): ?string => $record->termOffering?->curriculumEntry?->courseSpecification?->course?->code)
+                    ->weight('semibold')
+                    ->wrap(),
+                TextColumn::make('section.code')
+                    ->label('Section')
+                    ->description(function (GradeRoster $record): ?string {
+                        if (! $this->showTermPerIndexRow()) {
+                            return null;
+                        }
+
+                        $term = $record->termOffering?->term;
+
+                        return collect([$term?->academicYear?->label, $term?->label])->filter()->implode(' · ') ?: null;
+                    })
+                    ->wrap(),
+                TextColumn::make('students')
+                    ->label('Students')
+                    ->state(function (GradeRoster $record): string {
+                        $meta = $this->indexRowMeta($record);
+                        if (! ($meta['current'] ?? false)) {
+                            return 'Update needed';
+                        }
+
+                        $count = (int) ($meta['count'] ?? 0);
+
+                        return $count > 0 ? number_format($count) : '0 students';
+                    })
+                    ->description(function (GradeRoster $record): ?string {
+                        $meta = $this->indexRowMeta($record);
+                        if (! ($meta['current'] ?? false) || (int) ($meta['count'] ?? 0) === 0) {
+                            return null;
+                        }
+
+                        return ($meta['graded'] ?? 0).' of '.($meta['count'] ?? 0).' graded';
+                    })
+                    ->extraHeaderAttributes(['class' => 'text-end'])
+                    ->extraCellAttributes(['class' => 'text-end tabular-nums'])
+                    ->alignEnd(),
+                TextColumn::make('grade_status')
+                    ->label('Grade status')
+                    ->badge()
+                    ->state(fn (GradeRoster $record): string => $this->indexRowStatus($record)['label'])
+                    ->color(fn (GradeRoster $record): string => $this->indexRowStatus($record)['color'])
+                    ->description(fn (GradeRoster $record): ?string => $this->indexRowStatus($record)['detail'])
+                    ->wrap(),
+            ])
+            ->recordUrl(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(['roster' => $record->id]) : null)
+            ->recordActions([
+                Action::make('openGrades')
+                    ->label(fn (?GradeRoster $record): string => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? 'Enter grades' : 'View class')
+                    ->button()
+                    ->size('sm')
+                    ->color(fn (?GradeRoster $record): string => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? 'primary' : 'gray')
+                    ->icon(fn (?GradeRoster $record): Heroicon => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? Heroicon::OutlinedPencilSquare : Heroicon::OutlinedEye)
+                    ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(['roster' => $record->id]) : null),
+                ActionGroup::make([
+                    Action::make('printMasterlist')
+                        ->label('Print class list')
+                        ->icon(Heroicon::OutlinedPrinter)
+                        ->visible(fn (?GradeRoster $record): bool => $record instanceof GradeRoster && $this->canOutputIndexRow($record))
+                        ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? route('grade-rosters.print', $record) : null)
+                        ->openUrlInNewTab(),
+                    Action::make('exportGradeSheet')
+                        ->label('Export grade sheet (.xlsx)')
+                        ->icon(Heroicon::OutlinedDocumentArrowDown)
+                        ->visible(fn (?GradeRoster $record): bool => $record instanceof GradeRoster && $this->canOutputIndexRow($record))
+                        ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? route('grade-rosters.grade-sheet', $record) : null),
+                    Action::make('exportMasterlistCsv')
+                        ->label('Export CSV')
+                        ->icon(Heroicon::OutlinedArrowDownTray)
+                        ->visible(fn (?GradeRoster $record): bool => $record instanceof GradeRoster && $this->canOutputIndexRow($record))
+                        ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? route('grade-rosters.csv', $record) : null),
+                ])
+                    ->button()
+                    ->size('sm')
+                    ->color('gray')
+                    ->label('More'),
+            ])
+            ->toolbarActions([])
+            ->emptyState(view('filament.partials.collection-empty-state'))
+            ->emptyStateHeading(fn (): string => $this->indexEmptyStateCopy()['heading'])
+            ->emptyStateDescription(fn (): string => $this->indexEmptyStateCopy()['description'])
+            ->emptyStateActions([
+                Action::make('refreshClasses')
+                    ->label('Refresh classes')
+                    ->color('gray')
+                    ->icon(Heroicon::OutlinedArrowPath)
+                    ->visible(fn (): bool => $this->assignedTerms()->isEmpty())
+                    ->url(static::getUrl(['classes' => 1])),
+                Action::make('showFirstClassPage')
+                    ->label('Show first page')
+                    ->color('gray')
+                    ->visible(fn (): bool => $this->isOutOfRangeClassPage())
+                    ->url(fn (): string => $this->firstClassPageUrl()),
+                Action::make('clearClassTableFilters')
+                    ->label(fn (): string => $this->queue !== 'all' && $this->resolvedExplicitTermFilter() === 0 && $this->resolvedClassSearch() === '' ? 'Show all classes' : 'Clear filters')
+                    ->color('gray')
+                    ->visible(fn (): bool => ! $this->isOutOfRangeClassPage() && $this->hasActiveClassIndexFilters() && ! $this->hasTableSearch())
+                    ->action(fn () => $this->clearClassFilters()),
+            ]);
+    }
+
+    private function studentGradeSheetTable(Table $table): Table
+    {
+        $hasStudents = $this->hasCurrentRosterLearners();
+
+        return $table
+            ->identifier('faculty-class-grade-sheet')
+            ->queryStringIdentifier('')
+            ->extraAttributes(['class' => 'tala-data-table faculty-grade-sheet-native'])
+            ->defaultPaginationPageOption(10)
+            ->paginationPageOptions([10, 25, 50])
+            ->query(fn (): Builder => $this->studentTableQuery())
+            ->searchable($hasStudents ? [fn (Builder $query, string $search): Builder => $this->applyStudentSearch($query, $search)] : false)
+            ->searchPlaceholder('Search student name or number')
+            ->stackedOnMobile()
+            ->columnManager(false)
+            ->deferFilters(false)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray')->labeledFrom(null))
+            ->filtersResetAction(fn (Action $action): Action => $action->color('gray'))
+            ->filters([
+                SelectFilter::make('result_status')
+                    ->label('Result status')
+                    ->placeholder('All students')
+                    ->visible(fn (): bool => $this->hasCurrentRosterLearners())
+                    ->options(function (): array {
+                        $roster = $this->selectedRoster();
+                        $options = [];
+
+                        if ($roster instanceof GradeRoster && FacultyGradeWork::hasChangesRequested($roster)) {
+                            $options['needs_changes'] = 'Needs changes';
+                        }
+
+                        $options['ungraded'] = 'Ungraded';
+                        $options['recorded'] = 'Recorded';
+                        $options['inc'] = 'INC';
+
+                        return $options;
+                    })
+                    ->query(function (Builder $query, array $data): Builder {
+                        $roster = $this->selectedRoster();
+                        $resultColumn = $roster?->state === GradeRoster::StateReleased
+                            ? 'grade_roster_rows.current_outcome_code'
+                            : 'grade_roster_rows.final_result';
+
+                        return match ($data['value'] ?? null) {
+                            'needs_changes' => $query->whereNotNull('grade_roster_rows.returned_at'),
+                            'ungraded' => $query->whereNull($resultColumn),
+                            'recorded' => $query->whereNotNull($resultColumn),
+                            'inc' => $query->where($resultColumn, 'INC'),
+                            default => $query,
+                        };
+                    }),
+            ])
+            ->columns([
+                TextColumn::make('row_index')
+                    ->label('#')
+                    ->rowIndex()
+                    ->color('gray')
+                    ->extraHeaderAttributes(['class' => 'faculty-grade-sheet-col--num'])
+                    ->extraCellAttributes(['class' => 'faculty-grade-sheet-col--num tabular-nums']),
+                ViewColumn::make('student')
+                    ->label('Student')
+                    ->view('filament.components.faculty-grade-sheet-student'),
+                ViewColumn::make('final_result')
+                    ->label('Final result')
+                    ->view('filament.components.faculty-grade-sheet-result')
+                    ->extraHeaderAttributes(['class' => 'faculty-grade-sheet-col--result'])
+                    ->extraCellAttributes(['class' => 'faculty-grade-sheet-col--result']),
+                ViewColumn::make('remarks')
+                    ->label('Remarks & follow-up')
+                    ->view('filament.components.faculty-grade-sheet-remarks'),
+            ])
+            ->recordClasses(fn (GradeRosterRow $record): ?string => $record->returned_at !== null ? 'faculty-grade-sheet-row--returned' : null)
+            ->recordUrl(null)
+            ->recordAction(null)
+            ->recordActions([])
+            ->toolbarActions([])
+            ->emptyState(view('filament.partials.collection-empty-state'))
+            ->emptyStateHeading(fn (): string => $this->studentEmptyStateCopy()['heading'])
+            ->emptyStateDescription(fn (): string => $this->studentEmptyStateCopy()['description'])
+            ->emptyStateActions([]);
+    }
+
+    /** @return Builder<GradeRosterRow> */
+    private function studentTableQuery(): Builder
+    {
+        if ($this->rosterId === null || ! $this->hasCurrentRosterLearners()) {
+            return GradeRosterRow::query()->whereRaw('1 = 0');
+        }
+
+        $roster = $this->selectedRoster();
+        $relations = ['courseEnrollment.enrollment.studentProfile.user'];
+
+        if ($roster?->state === GradeRoster::StateReleased) {
+            $relations = [
+                ...$relations,
+                'outcomeEvents' => fn (Relation $events): Builder => $events->getQuery()->whereNotNull('released_at')->latest('id')->limit(1),
+                'outcomeEvents.completionSubmissions',
+                'outcomeEvents.deadlineAmendments',
+                'latestReleasedOutcome.completionSubmissions',
+            ];
+        }
+
+        return GradeRosterRow::query()
+            ->select('grade_roster_rows.*')
+            ->join('course_enrollments', 'course_enrollments.id', '=', 'grade_roster_rows.course_enrollment_id')
+            ->join('enrollments', 'enrollments.id', '=', 'course_enrollments.enrollment_id')
+            ->join('student_profiles', 'student_profiles.id', '=', 'enrollments.student_profile_id')
+            ->where('grade_roster_rows.grade_roster_id', $this->rosterId)
+            ->where('grade_roster_rows.is_current_membership', true)
+            ->with($relations)
+            ->orderBy('student_profiles.last_name')
+            ->orderBy('student_profiles.first_name')
+            ->orderBy('student_profiles.middle_name')
+            ->orderBy('student_profiles.student_number')
+            ->orderBy('grade_roster_rows.id');
+    }
+
+    /** @param Builder<GradeRosterRow> $query */
+    private function applyStudentSearch(Builder $query, string $search): Builder
+    {
+        $trimmed = trim($search);
+        if ($trimmed === '') {
+            return $query;
+        }
+
+        $pattern = '%'.addcslashes($trimmed, '\\%_').'%';
+
+        return $query->where(function (Builder $scope) use ($pattern): void {
+            $scope->whereLike('student_profiles.student_number', $pattern)
+                ->orWhereLike('student_profiles.last_name', $pattern)
+                ->orWhereLike('student_profiles.first_name', $pattern)
+                ->orWhereLike('student_profiles.middle_name', $pattern)
+                ->orWhereRaw(
+                    "CONCAT_WS(', ', student_profiles.last_name, CONCAT_WS(' ', student_profiles.first_name, NULLIF(student_profiles.middle_name, ''))) LIKE ?",
+                    [$pattern],
+                );
+        });
+    }
+
+    /** @return array{heading: string, description: string} */
+    private function studentEmptyStateCopy(): array
+    {
+        if (! $this->hasCurrentRosterLearners()) {
+            return [
+                'heading' => 'No students enrolled yet',
+                'description' => 'Officially enrolled students appear after the Registrar finalizes their enrollment.',
+            ];
+        }
+
+        $status = (string) ($this->tableFilters['result_status']['value'] ?? '');
+        $search = trim((string) ($this->tableSearch ?? ''));
+
+        return match (true) {
+            ($this->needsChangesOnly || $status === 'needs_changes') && $search === '' => [
+                'heading' => 'No changes requested',
+                'description' => 'Clear filters to review the saved class results.',
+            ],
+            ($this->ungradedOnly || $status === 'ungraded') && $search === '' => [
+                'heading' => 'All students graded',
+                'description' => 'Clear filters to review all results.',
+            ],
+            default => [
+                'heading' => 'No matching students',
+                'description' => 'Try another name or student number, or clear the filter.',
+            ],
+        };
+    }
+
+    private function registerStudentToolbarHeadingHook(): void
+    {
+        $manager = FilamentView::getFacadeRoot();
+        $managerId = is_object($manager) ? spl_object_id($manager) : null;
+
+        if ($managerId !== null && self::$registeredToolbarHookManagerId === $managerId) {
+            return;
+        }
+
+        self::$registeredToolbarHookManagerId = $managerId;
+
+        FilamentView::registerRenderHook(
+            TablesRenderHook::TOOLBAR_START,
+            function (): Htmlable {
+                $current = ExtendBlade::currentRendering();
+
+                return $current instanceof self
+                    ? $current->studentToolbarHeadingHtml()
+                    : new HtmlString('');
+            },
+            scopes: static::class,
+        );
+    }
+
+    public function studentToolbarHeadingHtml(): Htmlable
+    {
+        if ($this->rosterId === null) {
+            return new HtmlString('');
+        }
+
+        $total = $this->classMembership()['count'] ?? 0;
+
+        return new HtmlString(
+            '<div class="faculty-grade-sheet-toolbar-heading">'
+            .'<h2 id="faculty-students-heading" class="fi-ta-header-heading">Students ('.e((string) $total).')</h2>'
+            .'</div>'
+        );
     }
 
     public function form(Schema $schema): Schema
@@ -341,32 +881,6 @@ class FacultyGradeRoster extends Page
             ->components([
                 Hidden::make('lock_version'),
                 Hidden::make('membership_signature'),
-                Group::make()->schema(function (): array {
-                    $selected = $this->studentWorkspace()['selected'];
-                    if ($selected === null || $selected['key'] === null) {
-                        return [];
-                    }
-                    $path = 'rows.'.$selected['key'];
-                    $editable = $this->canEditSelectedRoster() && in_array($selected['id'], $this->editableRowIds, true);
-
-                    return [
-                        Select::make($path.'.final_result')
-                            ->label('Final result')
-                            ->placeholder('Not recorded')
-                            ->options(fn (): array => app(FinalResultPolicy::class)->options())
-                            ->disabled(! $editable)
-                            ->live(),
-                        Textarea::make($path.'.inc_completion_note')
-                            ->label('INC completion note')
-                            ->helperText('Note what the student still needs to complete (e.g., final exam or lab report).')
-                            ->rows(3)
-                            ->maxLength(1000)
-                            ->live(debounce: 1000)
-                            ->required(fn (Get $get): bool => $get($path.'.final_result') === 'INC')
-                            ->visible(fn (Get $get): bool => $get($path.'.final_result') === 'INC')
-                            ->disabled(! $editable),
-                    ];
-                }),
             ])
             ->statePath('data');
     }
@@ -375,13 +889,63 @@ class FacultyGradeRoster extends Page
     {
         $this->studentSearch = mb_substr($this->studentSearch, 0, 200);
         $this->studentPage = 1;
+
+        if ($this->rosterId !== null && isset($this->table)) {
+            $this->tableSearch = $this->studentSearch;
+            $this->flushCachedTableRecords();
+            $this->resetPage($this->getTablePaginationPageName());
+        }
+
         $this->selectFirstVisibleStudent();
     }
 
     public function updatedNeedsChangesOnly(): void
     {
-        $this->studentPage = 1;
+        if ($this->needsChangesOnly) {
+            $this->ungradedOnly = false;
+        }
+
+        $this->syncStudentStatusFilterFromFlags();
         $this->selectFirstVisibleStudent();
+    }
+
+    public function updatedUngradedOnly(): void
+    {
+        if ($this->ungradedOnly) {
+            $this->needsChangesOnly = false;
+        }
+
+        $this->syncStudentStatusFilterFromFlags();
+        $this->selectFirstVisibleStudent();
+    }
+
+    private function syncStudentStatusFilterFromFlags(): void
+    {
+        $this->studentPage = 1;
+
+        if ($this->rosterId === null || ! isset($this->table)) {
+            return;
+        }
+
+        $value = match (true) {
+            $this->needsChangesOnly => 'needs_changes',
+            $this->ungradedOnly => 'ungraded',
+            default => null,
+        };
+
+        $this->tableFilters = array_replace_recursive($this->tableFilters ?? [], [
+            'result_status' => ['value' => $value],
+        ]);
+        $this->getTableFiltersForm()->fill($this->tableFilters);
+        $this->flushCachedTableRecords();
+        $this->resetPage($this->getTablePaginationPageName());
+    }
+
+    private function studentPerPage(): int
+    {
+        return $this->rosterId !== null && is_numeric($this->tableRecordsPerPage)
+            ? max(1, (int) $this->tableRecordsPerPage)
+            : 10;
     }
 
     public function selectStudent(int $rowId): void
@@ -390,19 +954,35 @@ class FacultyGradeRoster extends Page
         $position = $students->search(fn (array $student): bool => $student['id'] === $rowId);
         abort_if($position === false, 404);
 
+        $perPage = $this->studentPerPage();
         $this->selectedStudentId = $rowId;
-        $this->studentPage = intdiv($position, 10) + 1;
+        $this->studentPage = intdiv($position, $perPage) + 1;
+
+        if ($this->rosterId !== null && isset($this->table)) {
+            $this->setLivewirePage($this->studentPage, $this->getTablePaginationPageName());
+            $this->flushCachedTableRecords();
+        }
+
         $this->resetErrorBag();
+        $this->rowPresentationCache = [];
         $this->dispatch('roster-student-selected');
     }
 
     public function goToStudentPage(int $page): void
     {
+        $perPage = $this->studentPerPage();
         $students = $this->filteredStudents();
-        $lastPage = max(1, (int) ceil($students->count() / 10));
+        $lastPage = max(1, (int) ceil($students->count() / $perPage));
         $this->studentPage = max(1, min($page, $lastPage));
-        $this->selectedStudentId = $students->forPage($this->studentPage, 10)->first()['id'] ?? null;
+        $this->selectedStudentId = $students->forPage($this->studentPage, $perPage)->first()['id'] ?? null;
+
+        if ($this->rosterId !== null && isset($this->table)) {
+            $this->setLivewirePage($this->studentPage, $this->getTablePaginationPageName());
+            $this->flushCachedTableRecords();
+        }
+
         $this->resetErrorBag();
+        $this->rowPresentationCache = [];
     }
 
     private function selectFirstVisibleStudent(): void
@@ -413,7 +993,90 @@ class FacultyGradeRoster extends Page
             $this->selectedStudentId = $students->first()['id'] ?? null;
             $position = 0;
         }
-        $this->studentPage = intdiv($position, 10) + 1;
+        $this->studentPage = intdiv($position, $this->studentPerPage()) + 1;
+    }
+
+    /** @return array{key: int|string|null, final_result: mixed, inc_completion_note: mixed} */
+    private function draftRowEntryFor(GradeRosterRow $row): array
+    {
+        foreach ($this->data['rows'] ?? [] as $key => $draftRow) {
+            if ((int) ($draftRow['id'] ?? 0) === (int) $row->id) {
+                return [
+                    'key' => $key,
+                    'final_result' => $draftRow['final_result'] ?? null,
+                    'inc_completion_note' => $draftRow['inc_completion_note'] ?? null,
+                ];
+            }
+        }
+
+        $roster = $this->selectedRoster();
+
+        return [
+            'key' => null,
+            'final_result' => $roster?->state === GradeRoster::StateReleased ? $row->current_outcome_code : $row->final_result,
+            'inc_completion_note' => $row->inc_completion_note,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function studentRowPresentation(GradeRosterRow $record): array
+    {
+        if (array_key_exists($record->id, $this->rowPresentationCache)) {
+            return $this->rowPresentationCache[$record->id];
+        }
+
+        $roster = $this->selectedRoster();
+        $student = $record->courseEnrollment?->enrollment?->studentProfile;
+        $memberUser = $student?->user;
+        $legalName = collect([
+            $student?->last_name,
+            collect([$student?->first_name, $student?->middle_name])->filter()->implode(' '),
+        ])->filter()->implode(', ');
+        $initials = str($student?->first_name)->substr(0, 1).str($student?->last_name)->substr(0, 1);
+        $photoUrl = ($memberUser instanceof User && filled($memberUser->avatar_path))
+            ? route('grade-rosters.student-photo', ['roster' => $this->rosterId, 'row' => $record->id])
+            : null;
+
+        $draft = $this->draftRowEntryFor($record);
+        $rowKey = $draft['key'];
+        $finalResult = $draft['final_result'];
+        $incCompletionNote = $draft['inc_completion_note'];
+
+        $canEditRoster = $this->canEditSelectedRoster();
+        $editable = $canEditRoster && in_array($record->id, $this->editableRowIds, true);
+        $isReleased = $roster?->state === GradeRoster::StateReleased;
+        $incContext = ($isReleased && $finalResult === 'INC')
+            ? ReleasedResultsTable::followUp($record)
+            : null;
+
+        if ($isReleased && $this->cachedIncCompletionOptions === null && $roster instanceof GradeRoster) {
+            $this->cachedIncCompletionOptions = $this->incCompletionOptionsFor($roster);
+        }
+
+        $errors = $this->getErrorBag();
+        $resultError = $rowKey !== null ? $errors->first('data.rows.'.$rowKey.'.final_result') : null;
+        $noteError = $rowKey !== null ? $errors->first('data.rows.'.$rowKey.'.inc_completion_note') : null;
+        $this->cachedFinalResultOptions ??= app(FinalResultPolicy::class)->options();
+
+        return $this->rowPresentationCache[$record->id] = [
+            'key' => $rowKey,
+            'legal_name' => $legalName,
+            'student_number' => $student?->student_number,
+            'initials' => $initials,
+            'photo_url' => $photoUrl,
+            'returned' => $record->returned_at !== null,
+            'return_reason' => $record->return_reason ?? $roster?->return_reason,
+            'final_result' => $finalResult,
+            'inc_completion_note' => $incCompletionNote,
+            'editable' => $editable,
+            'can_edit_roster' => $canEditRoster,
+            'is_released' => $isReleased,
+            'inc_context' => $incContext,
+            'can_submit_inc' => $isReleased && array_key_exists($record->id, $this->cachedIncCompletionOptions ?? []),
+            'result_error' => $resultError,
+            'note_error' => $noteError,
+            'final_result_options' => $this->cachedFinalResultOptions,
+        ];
     }
 
     /** @return Collection<int, array<string, mixed>> */
@@ -451,51 +1114,53 @@ class FacultyGradeRoster extends Page
     /** @return Collection<int, array<string, mixed>> */
     private function filteredStudents(): Collection
     {
-        $search = mb_strtolower(trim($this->studentSearch));
+        $search = mb_strtolower(trim($this->studentSearch !== '' ? $this->studentSearch : (string) ($this->tableSearch ?? '')));
+        $status = (string) ($this->tableFilters['result_status']['value'] ?? '');
 
-        return $this->rosterStudents()->filter(fn (array $student): bool => (! $this->needsChangesOnly || $student['returned'])
-            && ($search === '' || str_contains(mb_strtolower($student['legal_name'].' '.$student['student_number']), $search)))
-            ->values();
+        return $this->rosterStudents()->filter(function (array $student) use ($search, $status): bool {
+            $matchesStatus = match (true) {
+                $this->needsChangesOnly || $status === 'needs_changes' => (bool) $student['returned'],
+                $this->ungradedOnly || $status === 'ungraded' => blank($student['final_result']),
+                $status === 'recorded' => filled($student['final_result']),
+                $status === 'inc' => ($student['final_result'] ?? null) === 'INC',
+                default => true,
+            };
+
+            return $matchesStatus
+                && ($search === '' || str_contains(mb_strtolower($student['legal_name'].' '.$student['student_number']), $search));
+        })->values();
+    }
+
+    public function isStudentListFiltered(): bool
+    {
+        return trim($this->studentSearch !== '' ? $this->studentSearch : (string) ($this->tableSearch ?? '')) !== ''
+            || $this->needsChangesOnly
+            || $this->ungradedOnly
+            || filled($this->tableFilters['result_status']['value'] ?? null);
+    }
+
+    public function openIncCompletionForRow(int $rowId): void
+    {
+        $this->selectStudent($rowId);
+        $this->mountAction('submitIncCompletion');
     }
 
     /** @return array<string, mixed> */
     private function studentWorkspace(): array
     {
         $all = $this->rosterStudents();
-        $students = $this->filteredStudents();
-        $position = $students->search(fn (array $student): bool => $student['id'] === $this->selectedStudentId);
-        $page = max(1, min($this->studentPage, max(1, (int) ceil($students->count() / 10))));
-
-        $selected = $position === false ? null : $students->get($position);
-        if ($selected !== null) {
-            $member = $this->selectedRoster()?->rows->firstWhere('id', $selected['id']);
-            $user = $member?->courseEnrollment?->enrollment?->studentProfile?->user;
-            $selected['photo_url'] = $user instanceof User && filled($user->avatar_path)
-                ? route('grade-rosters.student-photo', ['roster' => $this->rosterId, 'row' => $selected['id']]) : null;
-        }
-
         $missingFinalResults = $all->filter(fn (array $student): bool => blank($student['final_result']))->count();
         $missingIncNotes = $all->filter(
             fn (array $student): bool => $student['final_result'] === 'INC' && blank($student['inc_completion_note'] ?? null),
         )->count();
 
         return [
-            'students' => $students->forPage($page, 10),
             'total' => $all->count(),
             'hasUnsavedChanges' => $this->savedDraftSignature !== $this->draftSignature(),
-            'filtered' => $students->count(),
             'recorded' => $all->count() - $missingFinalResults,
             'missingFinalResults' => $missingFinalResults,
             'missingIncNotes' => $missingIncNotes,
             'returned' => $all->where('returned', true)->count(),
-            'selected' => $selected,
-            'position' => $position === false ? null : $position + 1,
-            'previous' => $position === false ? null : ($students->get($position - 1)['id'] ?? null),
-            'next' => $position === false ? null : ($students->get($position + 1)['id'] ?? null),
-            'page' => $page,
-            'lastPage' => max(1, (int) ceil($students->count() / 10)),
-            'from' => $students->isEmpty() ? 0 : ($page - 1) * 10 + 1,
-            'to' => min($page * 10, $students->count()),
         ];
     }
 
@@ -508,149 +1173,50 @@ class FacultyGradeRoster extends Page
         ])->all()));
     }
 
-    public function getHeader(): ?View
-    {
-        $roster = $this->selectedRoster();
-
-        if ($roster === null) {
-            return null;
-        }
-
-        return view('filament.components.faculty-roster-header', [
-            'heading' => $this->getHeading(),
-            'subheading' => $this->getSubheading(),
-            'roster' => $roster,
-            'actions' => $this->getCachedHeaderActions(),
-            'entryWindow' => app(GradeWindowService::class)->entryContext($roster),
-            'designated' => (int) $roster->teachingAssignment?->faculty_user_id === (int) Auth::id(),
-            'hasMultipleClasses' => $this->accessibleRosters()->count() > 1,
-        ]);
-    }
-
-    /** @return list<Action> */
+    /** @return list<Action|ActionGroup> */
     protected function getHeaderActions(): array
     {
+        if ($this->rosterId === null) {
+            return [];
+        }
+
         return [
-            Action::make('selectRoster')
-                ->label('All classes')->color('gray')->icon(Heroicon::OutlinedArrowLeft)->link()
-                ->url(static::getUrl(['classes' => 1]))
-                ->visible(fn (): bool => $this->rosterId !== null && $this->accessibleRosters()->count() > 1),
-            Action::make('printRoster')
-                ->label('Print class list')
+            Action::make('importGrades')
+                ->label('Import grades')
                 ->color('gray')
-                ->icon(Heroicon::OutlinedPrinter)
-                ->visible(fn (): bool => $this->hasCurrentRosterLearners())
-                ->url(fn (): ?string => $this->rosterId === null ? null : route('grade-rosters.print', $this->rosterId))
-                ->openUrlInNewTab(),
-            ExportClassRosterAction::make('downloadRoster')
-                ->label('Export class list')
-                ->modalHeading('Export class list')
-                ->record(fn (): GradeRoster => $this->selectedRosterOrFail())
-                ->authorize(fn (): bool => $this->selectedRoster() instanceof GradeRoster
-                    && Auth::user()?->can('view', $this->selectedRoster()) === true)
+                ->icon(Heroicon::OutlinedArrowUpTray)
+                ->visible(fn (): bool => $this->canEditSelectedRoster() && $this->editableRowIds !== [])
+                ->url(fn (): ?string => $this->rosterId === null ? null : ImportClassGrades::getUrl(['roster' => $this->rosterId])),
+            ActionGroup::make([
+                Action::make('printRoster')
+                    ->label('Print class list')
+                    ->icon(Heroicon::OutlinedPrinter)
+                    ->visible(fn (): bool => $this->hasCurrentRosterLearners())
+                    ->url(fn (): ?string => $this->rosterId === null ? null : route('grade-rosters.print', $this->rosterId))
+                    ->openUrlInNewTab(),
+                Action::make('exportGradeSheet')
+                    ->label('Export grade sheet (.xlsx)')
+                    ->icon(Heroicon::OutlinedDocumentArrowDown)
+                    ->visible(fn (): bool => $this->hasCurrentRosterLearners())
+                    ->url(fn (): ?string => $this->rosterId === null ? null : route('grade-rosters.grade-sheet', $this->rosterId)),
+                ExportClassRosterAction::make('downloadRoster')
+                    ->label('Export CSV')
+                    ->modalHeading('Export class list')
+                    ->record(fn (): GradeRoster => $this->selectedRosterOrFail())
+                    ->authorize(fn (): bool => $this->selectedRoster() instanceof GradeRoster
+                        && Auth::user()?->can('view', $this->selectedRoster()) === true)
+                    ->visible(fn (): bool => $this->hasCurrentRosterLearners()
+                        || ($this->isRestoredMountedAction('downloadRoster')
+                            && ($this->selectedRoster()?->rows()->where('is_current_membership', true)->exists() ?? false))),
+            ])
+                ->label('Class list')
+                ->button()
+                ->color('gray')
+                ->icon(Heroicon::OutlinedArrowDownTray)
                 ->visible(fn (): bool => $this->hasCurrentRosterLearners()
                     || ($this->isRestoredMountedAction('downloadRoster')
                         && ($this->selectedRoster()?->rows()->where('is_current_membership', true)->exists() ?? false))),
         ];
-    }
-
-    public function viewMasterlistAction(): Action
-    {
-        return Action::make('viewMasterlist')
-            ->label('View masterlist')
-            ->modalHeading(function (array $arguments): string {
-                $rosterId = (int) ($arguments['roster'] ?? 0);
-                if ($rosterId <= 0) {
-                    return 'Class masterlist';
-                }
-
-                $snapshot = $this->masterlistSnapshotFor($rosterId);
-                $title = $snapshot['roster']->termOffering?->curriculumEntry?->courseSpecification?->title;
-
-                return filled($title) ? "Class masterlist · {$title}" : 'Class masterlist';
-            })
-            ->modalDescription(function (array $arguments): ?string {
-                $rosterId = (int) ($arguments['roster'] ?? 0);
-                if ($rosterId <= 0) {
-                    return null;
-                }
-
-                $roster = $this->masterlistSnapshotFor($rosterId)['roster'];
-
-                return collect([
-                    $roster->termOffering?->curriculumEntry?->courseSpecification?->course?->code,
-                    $roster->section?->code,
-                    $roster->termOffering?->term?->academicYear?->label,
-                    $roster->termOffering?->term?->label,
-                ])->filter()->implode(' · ') ?: null;
-            })
-            ->modalWidth(Width::FourExtraLarge)
-            ->stickyModalHeader()
-            ->stickyModalFooter()
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel('Close')
-            ->extraModalFooterActions(function (array $arguments): array {
-                $rosterId = (int) ($arguments['roster'] ?? 0);
-                if ($rosterId <= 0) {
-                    return [];
-                }
-
-                $snapshot = $this->masterlistSnapshotFor($rosterId);
-                $roster = $snapshot['roster'];
-                $canOutput = $snapshot['isCurrent'] && $snapshot['count'] > 0;
-                $actions = [];
-
-                if ($canOutput) {
-                    $actions[] = Action::make('printMasterlist')
-                        ->label('Print masterlist')
-                        ->color('gray')
-                        ->icon(Heroicon::OutlinedPrinter)
-                        ->url(route('grade-rosters.print', $roster))
-                        ->openUrlInNewTab();
-
-                    $actions[] = Action::make('exportMasterlistCsv')
-                        ->label('Export CSV (Excel)')
-                        ->color('gray')
-                        ->icon(Heroicon::OutlinedArrowDownTray)
-                        ->url(route('grade-rosters.csv', $roster));
-                }
-
-                $actions[] = Action::make('goToGrading')
-                    ->label('Go to grading')
-                    ->color('primary')
-                    ->icon(Heroicon::OutlinedPencilSquare)
-                    ->url(static::getUrl(['roster' => $roster->id]));
-
-                return $actions;
-            })
-            ->modalContent(function (array $arguments): View {
-                $snapshot = $this->masterlistSnapshotFor((int) ($arguments['roster'] ?? 0));
-                $roster = $snapshot['roster'];
-
-                $students = $snapshot['isCurrent']
-                    ? $roster->rows->map(function (GradeRosterRow $row): array {
-                        $enrollment = $row->courseEnrollment?->enrollment;
-                        $student = $enrollment?->studentProfile;
-                        $givenNames = collect([$student?->first_name, $student?->middle_name])->filter()->implode(' ');
-
-                        return [
-                            'id' => $row->id,
-                            'student_number' => (string) ($student?->student_number ?? ''),
-                            'legal_name' => collect([$student?->last_name, $givenNames])->filter()->implode(', '),
-                            'program' => $student?->program?->code,
-                            'enrollment_state' => str($enrollment?->canonical_outcome ?? $enrollment?->status ?? 'Officially enrolled')->headline()->toString(),
-                        ];
-                    })->values()->all()
-                    : [];
-
-                return view('filament.components.faculty-class-masterlist-modal', [
-                    'roster' => $roster,
-                    'isCurrent' => $snapshot['isCurrent'],
-                    'count' => $snapshot['count'],
-                    'students' => $students,
-                    'generatedAt' => now('Asia/Manila'),
-                ]);
-            });
     }
 
     public function submitIncCompletionAction(): Action
@@ -703,28 +1269,92 @@ class FacultyGradeRoster extends Page
                 }
 
                 $this->membershipSnapshots = [];
+                $this->cachedIncCompletionOptions = null;
+                $this->rowPresentationCache = [];
+                $this->flushCachedTableRecords();
                 Notification::make()->title('INC completion submitted for Registrar review')->success()->send();
             });
+    }
+
+    public function isReadyToSubmit(): bool
+    {
+        if (! $this->canEditSelectedRoster()) {
+            return false;
+        }
+
+        $rows = collect($this->data['rows'] ?? []);
+
+        if ($rows->isEmpty()) {
+            return false;
+        }
+
+        return $rows->every(function (array $row): bool {
+            $result = $row['final_result'] ?? null;
+
+            if (blank($result)) {
+                return false;
+            }
+
+            return $result !== 'INC' || filled($row['inc_completion_note'] ?? null);
+        });
     }
 
     public function submitAction(): Action
     {
         return Action::make('submit')
             ->label('Submit class grades')
+            ->color(fn (): string => $this->isReadyToSubmit() ? 'primary' : 'gray')
             ->modalHeading('Submit class grades?')
             ->modalSubmitActionLabel('Submit class grades')
-            ->modalDescription(fn (): string => $this->submissionSummary())
+            ->modalDescription(fn (): HtmlString => $this->submissionConfirmation())
             ->requiresConfirmation()
             ->modalWidth(Width::Large)
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->visible(fn (): bool => $this->canEditSelectedRoster())
             ->action(function (): void {
+                $current = $this->rosterId === null ? null : GradeRoster::query()->find($this->rosterId);
+                if (in_array($current?->state, [GradeRoster::StateSubmitted, GradeRoster::StateReleased], true)) {
+                    $this->fillRosterForm();
+                    Notification::make()->title('This class was already submitted')->body('The Registrar is reviewing it. You’ll be notified if anything is returned.')->info()->send();
+
+                    return;
+                }
+
                 try {
                     $saved = $this->persistDraft(submitting: true);
                     app(SubmitGradeRoster::class)->execute($saved, $this->authenticatedUser(), $this->reviewedVersion);
+                } catch (GradeRosterLockedException $exception) {
+                    $this->blockSaving($exception);
+                    if ($exception->reason === GradeRosterLockedException::ReasonAlreadySubmitted) {
+                        Notification::make()->title('This class was already submitted')->body($exception->facultyMessage())->info()->send();
+
+                        return;
+                    }
+                    Notification::make()->title('Class grades were not submitted')->body($exception->facultyMessage())->danger()
+                        ->actions([Action::make('reload')->label('Reload')->url($this->reloadUrl())])
+                        ->send();
+
+                    return;
+                } catch (ValidationException $exception) {
+                    $this->setErrorBag($exception->errors());
+                    $this->rowPresentationCache = [];
+                    $this->draftSaveError = 'Check the highlighted result. Your latest changes are not saved.';
+                    $message = collect($exception->errors())->flatten()->first();
+                    Notification::make()->title('Class grades were not submitted')
+                        ->body(array_key_exists('term', $exception->errors())
+                            ? 'This term is closed, so grades can no longer be submitted.'
+                            : 'Check the highlighted result, then submit again.'.(filled($message) ? ' '.$message : ''))
+                        ->danger()->send();
+
+                    return;
+                } catch (QueryException $exception) {
+                    report($exception);
+                    Notification::make()->title('Class grades were not submitted')->body('Submitting is unavailable right now. Keep this page open and try again.')->danger()->send();
+
+                    return;
                 } catch (RuntimeException $exception) {
-                    Notification::make()->title('Class grades were not submitted')->body($exception->getMessage())->danger()->send();
+                    Notification::make()->title('Class grades were not submitted')->body($this->facultySubmitMessage($exception))->danger()->send();
 
                     return;
                 }
@@ -735,6 +1365,13 @@ class FacultyGradeRoster extends Page
 
     public function saveDraft(): void
     {
+        if ($this->draftSaveBlocked) {
+            return;
+        }
+
+        $this->rowPresentationCache = [];
+        $this->cachedIncCompletionOptions = null;
+
         try {
             $saved = $this->persistDraft();
             $this->data['lock_version'] = $saved->lock_version;
@@ -742,6 +1379,7 @@ class FacultyGradeRoster extends Page
             $this->draftSaveError = null;
             $this->membershipSnapshots = [];
             $this->resetErrorBag();
+            $this->flushCachedTableRecords();
             $this->dispatch('roster-draft-saved');
         } catch (ValidationException $exception) {
             $this->setErrorBag($exception->errors());
@@ -749,9 +1387,39 @@ class FacultyGradeRoster extends Page
         } catch (QueryException $exception) {
             report($exception);
             $this->draftSaveError = 'Saving is unavailable. Keep this page open and retry.';
+        } catch (GradeRosterLockedException $exception) {
+            $this->blockSaving($exception);
         } catch (RuntimeException $exception) {
-            $this->draftSaveError = $exception->getMessage();
+            $this->draftSaveError = $this->facultySubmitMessage($exception);
         }
+    }
+
+    /**
+     * Stop autosave after a failure no retry can fix, show why, and re-check
+     * whether this class can still be edited (grade entry may have closed).
+     */
+    private function blockSaving(GradeRosterLockedException $exception): void
+    {
+        $this->draftSaveError = $exception->facultyMessage();
+        $this->draftSaveBlocked = true;
+        $this->membershipSnapshots = [];
+        $this->refreshEditability();
+    }
+
+    public function reloadUrl(): string
+    {
+        return static::getUrl(array_filter(['roster' => $this->rosterId]));
+    }
+
+    private function facultySubmitMessage(RuntimeException $exception): string
+    {
+        return match ($exception->getMessage()) {
+            'Every current roster row requires one final result before submission.' => 'Every student needs a final result before you can submit.',
+            'Each INC result requires a safe completion note before submission.' => 'Add a completion note for each INC result before you submit.',
+            'A roster cannot be submitted without grade rows.' => 'This class has no students to submit yet.',
+            'Only named returned rows may be changed.' => 'Only results the Registrar returned can be changed. Put this result back to keep saving your other changes.',
+            default => $exception->getMessage(),
+        };
     }
 
     public function updatedData(mixed $value, ?string $key): void
@@ -807,20 +1475,38 @@ class FacultyGradeRoster extends Page
         return $this->rosterEditable && $this->hasCurrentRosterLearners();
     }
 
-    private function fillRosterForm(): void
+    /**
+     * Recompute whether the selected class and each of its results can be edited now.
+     */
+    private function refreshEditability(): void
     {
-        $this->membershipSnapshots = [];
         $roster = $this->selectedRoster();
 
-        $this->reviewedVersion = (int) ($roster?->current_version_number ?? 0);
         $this->rosterEditable = $roster instanceof GradeRoster
             && (int) $roster->teachingAssignment?->faculty_user_id === (int) Auth::id()
             && in_array($roster->state, self::EditableStates, true)
             && app(GradeWindowService::class)->isOpen($roster, 'final');
+        $onlyReturnedRows = $roster instanceof GradeRoster && SaveGradeRosterDraft::limitsEditsToReturnedRows($roster);
         $this->editableRowIds = $roster instanceof GradeRoster && $this->rosterEditable
             ? $roster->rows->filter(fn (GradeRosterRow $row): bool => (bool) $row->is_current_membership
-                && ($roster->state !== GradeRoster::StateReturned || $row->returned_at !== null))->modelKeys()
+                && (! $onlyReturnedRows || $row->returned_at !== null))->modelKeys()
             : [];
+    }
+
+    private function fillRosterForm(): void
+    {
+        $this->membershipSnapshots = [];
+        $this->cachedIncCompletionOptions = null;
+        $this->rowPresentationCache = [];
+        $this->draftSaveBlocked = false;
+        $this->draftSaveError = null;
+        $roster = $this->selectedRoster();
+
+        $this->reviewedVersion = (int) ($roster?->current_version_number ?? 0);
+        $this->refreshEditability();
+        if (! $this->canEditSelectedRoster()) {
+            $this->ungradedOnly = false;
+        }
 
         $this->form->fill($roster instanceof GradeRoster ? [
             'lock_version' => $roster->lock_version,
@@ -870,6 +1556,13 @@ class FacultyGradeRoster extends Page
             if ($this->rosterStudents()->contains('id', $rowId)) {
                 $this->studentSearch = '';
                 $this->needsChangesOnly = false;
+                $this->ungradedOnly = false;
+                if ($this->rosterId !== null && isset($this->table)) {
+                    $this->tableSearch = '';
+                    $this->tableFilters = null;
+                    $this->getTableFiltersForm()->fill();
+                    $this->flushCachedTableRecords();
+                }
                 $this->selectStudent($rowId);
             }
             throw new ValidationException($validator);
@@ -966,6 +1659,365 @@ class FacultyGradeRoster extends Page
         return $resolved;
     }
 
+    /** @return Collection<int, Term> */
+    private function assignedTerms(): Collection
+    {
+        if ($this->cachedAssignedTerms instanceof Collection) {
+            return $this->cachedAssignedTerms;
+        }
+
+        return $this->cachedAssignedTerms = Term::query()
+            ->whereIn('id', TermOffering::query()->select('term_id')
+                ->whereIn('id', $this->accessibleRosters()->select('term_offering_id')))
+            ->with('academicYear')
+            ->orderByDesc('starts_on')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    private function accessibleRosterCount(): int
+    {
+        return $this->cachedAccessibleRosterCount ??= $this->accessibleRosters()->count();
+    }
+
+    private function resolvedExplicitTermFilter(): int
+    {
+        $candidate = filled($this->tableFilters['term']['value'] ?? null)
+            ? $this->tableFilters['term']['value']
+            : $this->classTerm;
+
+        return is_numeric($candidate) && (int) $candidate > 0 ? (int) $candidate : 0;
+    }
+
+    private function hasCoFacultyAssignments(): bool
+    {
+        return $this->cachedHasCoFacultyAssignments ??= ClassOfferingTeachingAssignment::query()
+            ->where('faculty_user_id', Auth::id())
+            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+            ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty)
+            ->exists();
+    }
+
+    private function resolvedClassSearch(): string
+    {
+        $search = filled($this->tableSearch ?? null) ? (string) $this->tableSearch : $this->classSearch;
+
+        return trim($search);
+    }
+
+    /** @param Collection<int, Term> $assignedTerms */
+    private function resolvedActiveScopeTerm(Collection $assignedTerms, FacultyActiveTermResolver $resolver): ?Term
+    {
+        if ($this->resolvedActiveScopeTerm) {
+            return $this->cachedActiveScopeTerm;
+        }
+
+        $this->resolvedActiveScopeTerm = true;
+
+        return $this->cachedActiveScopeTerm = $this->resolveActiveScopeTerm($assignedTerms, $resolver);
+    }
+
+    private function hasActiveClassIndexFilters(): bool
+    {
+        return $this->resolvedExplicitTermFilter() > 0
+            || $this->resolvedClassSearch() !== ''
+            || $this->queue !== 'all'
+            || filled($this->tableFilters['grade_status']['value'] ?? null)
+            || filled($this->tableFilters['assignment_role']['value'] ?? null);
+    }
+
+    private function resetIndexTableState(bool $resetPage = true): void
+    {
+        $this->indexRowMetaCache = null;
+        $this->cachedQueueRosterIds = null;
+        $this->cachedQueueKey = null;
+        $this->classPage = 1;
+        $this->flushCachedTableRecords();
+
+        if ($resetPage) {
+            $this->resetPage($this->getTablePaginationPageName());
+        }
+    }
+
+    public function updatedPaginators(): void
+    {
+        if ($this->rosterId !== null) {
+            $this->studentPage = max(1, (int) $this->getTablePage());
+            $this->rowPresentationCache = [];
+            $this->flushCachedTableRecords();
+
+            return;
+        }
+
+        $this->indexRowMetaCache = null;
+        $this->flushCachedTableRecords();
+    }
+
+    /** @return Builder<GradeRoster> */
+    private function indexTableQuery(): Builder
+    {
+        if ($this->rosterId !== null) {
+            return GradeRoster::query()->whereRaw('1 = 0');
+        }
+
+        $this->normalizeQueue();
+        $explicitTermFilter = $this->resolvedExplicitTermFilter();
+        $terms = $this->assignedTerms();
+        $activeScopeTerm = $this->resolvedActiveScopeTerm($terms, app(FacultyActiveTermResolver::class));
+
+        $effectiveTermFilter = match (true) {
+            $explicitTermFilter > 0 => $explicitTermFilter,
+            in_array($this->queue, ['inc', 'needs-action'], true) => 0,
+            default => $activeScopeTerm?->id ?? 0,
+        };
+
+        $classes = $this->accessibleRosters()
+            ->select('grade_rosters.*')
+            ->join('term_offerings', 'term_offerings.id', '=', 'grade_rosters.term_offering_id')
+            ->join('terms', 'terms.id', '=', 'term_offerings.term_id')
+            ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'teachingAssignment'])
+            ->when($effectiveTermFilter > 0, fn (Builder $query): Builder => $query->where('term_offerings.term_id', $effectiveTermFilter));
+
+        if ($this->queue !== 'all') {
+            $queueKey = $this->queue.':'.$effectiveTermFilter;
+            if ($this->cachedQueueKey !== $queueKey) {
+                $this->cachedQueueKey = $queueKey;
+                $this->cachedQueueRosterIds = $this->queueMatchingRosterIds($this->queue, $effectiveTermFilter);
+            }
+
+            $matchingIds = $this->cachedQueueRosterIds ?? [];
+            if ($matchingIds === []) {
+                $classes->whereRaw('1 = 0');
+            } else {
+                $classes->whereIn('grade_rosters.id', $matchingIds);
+            }
+        }
+
+        return $classes
+            ->orderByDesc('terms.starts_on')
+            ->orderByDesc('terms.id')
+            ->orderBy('grade_rosters.id');
+    }
+
+    /** @param Builder<GradeRoster> $query */
+    private function applyIndexSearch(Builder $query, string $search): Builder
+    {
+        $trimmed = trim($search);
+        if ($trimmed === '') {
+            return $query;
+        }
+
+        $pattern = '%'.addcslashes($trimmed, '\\%_').'%';
+
+        return $query->where(function (Builder $matches) use ($pattern): void {
+            $matches->whereHas('section', fn (Builder $section): Builder => $section->whereLike('code', $pattern))
+                ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $course): Builder => $course->whereLike('title', $pattern))
+                ->orWhereHas('termOffering.curriculumEntry.courseSpecification.course', fn (Builder $course): Builder => $course->whereLike('code', $pattern))
+                ->orWhereHas('termOffering.term', fn (Builder $term): Builder => $term->whereLike('label', $pattern))
+                ->orWhereHas('termOffering.term.academicYear', fn (Builder $year): Builder => $year->whereLike('label', $pattern));
+        });
+    }
+
+    /** @return array<int, array<string, mixed>> */
+    private function ensureIndexRowMetaLoaded(): array
+    {
+        if ($this->indexRowMetaCache !== null) {
+            return $this->indexRowMetaCache;
+        }
+
+        $records = $this->getTableRecords();
+        $collection = $records instanceof Paginator ? $records->getCollection() : $records;
+
+        return $this->indexRowMetaCache = $this->buildClassIndexRows($collection)
+            ->mapWithKeys(fn (array $item): array => [(int) $item['roster']->id => $item])
+            ->all();
+    }
+
+    /** @return array<string, mixed> */
+    private function indexRowMeta(GradeRoster $record): array
+    {
+        return $this->ensureIndexRowMetaLoaded()[$record->id] ?? [
+            'roster' => $record,
+            'current' => false,
+            'count' => null,
+            'graded' => null,
+            'openIncCount' => 0,
+            'changesRequested' => false,
+            'entryWindow' => [
+                'is_open' => false,
+                'basis' => 'Grade Entry dates not configured',
+                'opens_at' => null,
+                'closes_at' => null,
+                'reference' => null,
+            ],
+        ];
+    }
+
+    private function showTermPerIndexRow(): bool
+    {
+        if (in_array($this->queue, ['inc', 'needs-action'], true)) {
+            return true;
+        }
+
+        $meta = $this->ensureIndexRowMetaLoaded();
+
+        return collect($meta)->pluck('roster.termOffering.term_id')->filter()->unique()->count() > 1;
+    }
+
+    /** @return array{label: string, color: string, detail: ?string} */
+    private function indexRowStatus(GradeRoster $record): array
+    {
+        $meta = $this->indexRowMeta($record);
+        $current = (bool) ($meta['current'] ?? false);
+        $changesRequested = (bool) ($meta['changesRequested'] ?? false);
+        $cardWindow = $meta['entryWindow'] ?? null;
+        $rowTerm = $record->termOffering?->term;
+        $activeScopeTerm = $this->resolvedActiveScopeTerm($this->assignedTerms(), app(FacultyActiveTermResolver::class));
+
+        $waitingOnRegistrar = $current
+            && (int) $record->teachingAssignment?->faculty_user_id === (int) Auth::id()
+            && ($changesRequested || $record->state === GradeRoster::StateLateNotSubmitted)
+            && ! ($cardWindow['is_open'] ?? false)
+            && ($cardWindow['basis'] ?? null) !== 'Term is closed';
+
+        $label = $current ? match (true) {
+            $changesRequested => 'Changes requested',
+            $record->state === GradeRoster::StateReleased => 'Released',
+            $record->state === GradeRoster::StateSubmitted => 'Submitted for Registrar review',
+            $record->state === GradeRoster::StateLateNotSubmitted => 'Overdue',
+            default => 'Draft',
+        } : 'Class list needs update';
+
+        $color = $current ? match ($record->state) {
+            GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted => 'warning',
+            GradeRoster::StateReleased => 'success',
+            GradeRoster::StateSubmitted => 'info',
+            default => 'gray',
+        } : 'warning';
+
+        $dateCue = null;
+        if ($cardWindow && $cardWindow['is_open'] && $cardWindow['closes_at']) {
+            $dateCue = 'Closes '.$cardWindow['closes_at']->copy()->timezone('Asia/Manila')->format('M j');
+        } elseif ($record->state === GradeRoster::StateReleased && $record->released_at) {
+            $dateCue = 'Released '.$record->released_at->copy()->timezone('Asia/Manila')->format('M j');
+        } elseif ($record->state === GradeRoster::StateSubmitted && $record->submitted_at) {
+            $dateCue = 'Submitted '.$record->submitted_at->copy()->timezone('Asia/Manila')->format('M j');
+        } elseif ($cardWindow && $cardWindow['closes_at']) {
+            $dateCue = 'Closed '.$cardWindow['closes_at']->copy()->timezone('Asia/Manila')->format('M j');
+        }
+
+        $earlierTermCue = $activeScopeTerm instanceof Term
+            && $rowTerm?->starts_on !== null
+            && $activeScopeTerm->starts_on !== null
+            && $rowTerm->starts_on->lt($activeScopeTerm->starts_on)
+            && ! in_array($record->state, [GradeRoster::StateReleased, GradeRoster::StateSubmitted], true);
+
+        $detail = $current ? collect([
+            $waitingOnRegistrar ? 'Waiting on Registrar to reopen grade entry' : null,
+            $earlierTermCue ? 'Earlier term' : null,
+            ($meta['openIncCount'] ?? 0) > 0 ? ($meta['openIncCount'].' open INC') : null,
+            $dateCue,
+        ])->filter()->implode(' · ') : null;
+
+        return [
+            'label' => $label,
+            'color' => $color,
+            'detail' => filled($detail) ? $detail : null,
+        ];
+    }
+
+    private function isIndexRowPrimary(GradeRoster $record): bool
+    {
+        $meta = $this->indexRowMeta($record);
+        $isDesignated = (int) $record->teachingAssignment?->faculty_user_id === (int) Auth::id();
+
+        return (bool) ($meta['current'] ?? false)
+            && (int) ($meta['count'] ?? 0) > 0
+            && $isDesignated
+            && in_array($record->state, self::EditableStates, true)
+            && (bool) ($meta['entryWindow']['is_open'] ?? false);
+    }
+
+    private function canOutputIndexRow(GradeRoster $record): bool
+    {
+        $meta = $this->indexRowMeta($record);
+
+        return (bool) ($meta['current'] ?? false) && (int) ($meta['count'] ?? 0) > 0;
+    }
+
+    private function isOutOfRangeClassPage(): bool
+    {
+        if ($this->rosterId !== null) {
+            return false;
+        }
+
+        $records = $this->getTableRecords();
+
+        return $records instanceof AbstractPaginator
+            && method_exists($records, 'total')
+            && $records->total() > 0
+            && $records->isEmpty();
+    }
+
+    private function firstClassPageUrl(): string
+    {
+        $records = $this->getTableRecords();
+        if ($records instanceof AbstractPaginator) {
+            return $records->url(1);
+        }
+
+        return static::getUrl(['classes' => 1]);
+    }
+
+    /** @return array{heading: string, description: string} */
+    private function indexEmptyStateCopy(): array
+    {
+        $terms = $this->assignedTerms();
+        $explicitTermFilter = $this->resolvedExplicitTermFilter();
+        $search = $this->resolvedClassSearch();
+        $activeScopeTerm = $this->resolvedActiveScopeTerm($terms, app(FacultyActiveTermResolver::class));
+
+        if ($terms->isEmpty()) {
+            return [
+                'heading' => 'No assigned classes yet',
+                'description' => 'Your classes will appear here after the Registrar sets up the term and teaching assignments. Expecting a class? Ask the Registrar to check your teaching assignment.',
+            ];
+        }
+
+        if ($this->isOutOfRangeClassPage()) {
+            return [
+                'heading' => 'No classes on this page',
+                'description' => 'The class list has changed. Return to the first page to continue.',
+            ];
+        }
+
+        if ($this->queue === 'inc' && $explicitTermFilter === 0 && $search === '') {
+            return [
+                'heading' => 'No open INC follow-ups',
+                'description' => 'None of your released classes currently have open Faculty INC completions.',
+            ];
+        }
+
+        if ($this->queue === 'needs-action' && $explicitTermFilter === 0 && $search === '') {
+            return [
+                'heading' => 'No classes need action',
+                'description' => 'Nothing needs your attention right now. Classes show up here when grade entry opens, a class is overdue, or the Registrar asks for changes.',
+            ];
+        }
+
+        if ($explicitTermFilter === 0 && $search === '' && $this->queue === 'all' && $activeScopeTerm !== null) {
+            return [
+                'heading' => 'No assigned classes in this term',
+                'description' => 'You have no classes assigned in the active term. Switch to INC follow-up if you need to submit a prior-term INC completion.',
+            ];
+        }
+
+        return [
+            'heading' => 'No classes match your filters',
+            'description' => 'Try another subject title, section code, or queue.',
+        ];
+    }
+
     /**
      * @param  Collection<int, Term>  $assignedTerms
      * @return array{0: string, 1: string}
@@ -988,9 +2040,11 @@ class FacultyGradeRoster extends Page
 
             return [
                 $resolver->scopeTitle($scopedTerm),
-                $this->queue === 'inc'
-                    ? 'Showing classes with open INC completions in this term.'
-                    : 'Filtered term view.',
+                match ($this->queue) {
+                    'inc' => 'Showing classes with open INC completions in this term.',
+                    'needs-action' => 'Showing classes that need your attention in this term.',
+                    default => 'Showing your classes in this term.',
+                },
             ];
         }
 
@@ -998,6 +2052,13 @@ class FacultyGradeRoster extends Page
             return [
                 'All assigned terms',
                 'Showing classes with open INC completions across terms.',
+            ];
+        }
+
+        if ($this->queue === 'needs-action') {
+            return [
+                'All assigned terms',
+                'Showing classes that need your attention, including earlier terms.',
             ];
         }
 
@@ -1032,7 +2093,7 @@ class FacultyGradeRoster extends Page
         $pageRosters->load([
             'rows' => fn (HasMany $query): HasMany => $query
                 ->where('is_current_membership', true)
-                ->select(['id', 'grade_roster_id', 'course_enrollment_id', 'final_result', 'current_outcome_code', 'is_current_membership'])
+                ->select(['id', 'grade_roster_id', 'course_enrollment_id', 'final_result', 'current_outcome_code', 'is_current_membership', 'returned_at'])
                 ->with([
                     'latestReleasedOutcome' => fn ($outcome) => $outcome->with([
                         'completionSubmissions:id,grade_outcome_event_id,state',
@@ -1075,6 +2136,7 @@ class FacultyGradeRoster extends Page
                 'count' => $count,
                 'graded' => $gradedCount,
                 'openIncCount' => $openIncCount,
+                'changesRequested' => FacultyGradeWork::hasChangesRequested($roster),
                 'entryWindow' => $entryContexts[$roster->id] ?? [
                     'is_open' => false,
                     'basis' => 'Grade Entry dates not configured',
@@ -1382,34 +2444,7 @@ class FacultyGradeRoster extends Page
         }
 
         if ($queue === 'needs-action') {
-            $userId = (int) Auth::id();
-
-            $rosters = $this->accessibleRosters()
-                ->whereIn('state', [
-                    GradeRoster::StateReturned,
-                    GradeRoster::StateDraft,
-                    GradeRoster::StateLateNotSubmitted,
-                ])
-                ->when($termFilter > 0, fn (Builder $query): Builder => $query->whereHas(
-                    'termOffering',
-                    fn (Builder $offering): Builder => $offering->where('term_id', $termFilter),
-                ))
-                ->with(['termOffering.term', 'teachingAssignment'])
-                ->get()
-                ->filter(fn (GradeRoster $roster): bool => (int) $roster->teachingAssignment?->faculty_user_id === $userId)
-                ->values();
-
-            $draftRosters = $rosters->where('state', GradeRoster::StateDraft)->values();
-            $entryContexts = $draftRosters->isEmpty() ? [] : $this->batchedEntryContexts($draftRosters);
-
-            return $rosters
-                ->filter(fn (GradeRoster $roster): bool => match ($roster->state) {
-                    GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted => true,
-                    GradeRoster::StateDraft => (bool) ($entryContexts[$roster->id]['is_open'] ?? false),
-                    default => false,
-                })
-                ->pluck('id')
-                ->all();
+            return app(FacultyGradeWork::class)->rosterIdsFor($this->authenticatedUser(), $termFilter);
         }
 
         return [];
@@ -1443,6 +2478,18 @@ class FacultyGradeRoster extends Page
         }
 
         return "All {$rows->count()} current results will be saved and submitted to the Registrar for review.";
+    }
+
+    /**
+     * Submit confirmation: readiness, the consequence of submitting, and what happens next.
+     */
+    private function submissionConfirmation(): HtmlString
+    {
+        return new HtmlString(
+            '<p>'.e($this->submissionSummary()).'</p>'
+            .'<p><strong>'.e('After you submit, you can’t change these results unless the Registrar returns the class.').'</strong></p>'
+            .'<p>'.e('What happens next: the Registrar reviews your results, then students see them once they’re released. You’ll be notified if anything is returned.').'</p>'
+        );
     }
 
     private function authenticatedUser(): User

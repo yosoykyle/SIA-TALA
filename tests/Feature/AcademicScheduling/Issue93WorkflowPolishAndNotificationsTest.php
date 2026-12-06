@@ -377,7 +377,7 @@ final class Issue93WorkflowPolishAndNotificationsTest extends TestCase
 
         app(AcademicRecordNotificationService::class)->recordRosterReturnedAfterCommit($submittedRoster->fresh());
         $this->assertTrue($faculty->notifications()->get()->contains(
-            fn ($n): bool => (string) data_get($n->data, 'title') === 'Grade roster returned for correction',
+            fn ($n): bool => (string) data_get($n->data, 'title') === 'Class returned for changes',
         ));
 
         // 3) Applicant resubmitted requested corrections -> active Registrar DB notification.

@@ -13,6 +13,8 @@ use RuntimeException;
 
 class ManageTeachingAssignment
 {
+    public function __construct(private readonly FacultyGradeNotifications $facultyNotifications) {}
+
     public function designate(Section $section, User $faculty, User $actor, string $authorityReference): ClassOfferingTeachingAssignment
     {
         return $this->record($section, $faculty, $actor, $authorityReference, ClassOfferingTeachingAssignment::RoleDesignated);
@@ -117,6 +119,11 @@ class ManageTeachingAssignment
                         'invalidation_reason' => $roster->state === GradeRoster::StateReleased ? null : 'Designated Faculty changed; review and resubmit.',
                         'lock_version' => $roster->lock_version + 1,
                     ]);
+                }
+
+                if ($current->isNotEmpty()) {
+                    $outgoing = User::query()->find($current->first()->faculty_user_id);
+                    $this->facultyNotifications->classReassigned($section, $faculty, $outgoing instanceof User ? $outgoing : null);
                 }
             }
 

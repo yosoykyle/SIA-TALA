@@ -9,6 +9,7 @@ use App\Actions\Integrations\SchedulingSolver\GoogleServiceAccountCloudRunIdToke
 use App\Actions\Integrations\SchedulingSolver\LocalHttpSchedulingSolverClient;
 use App\Actions\Integrations\SchedulingSolver\LocalStubSchedulingSolverClient;
 use App\Actions\Integrations\SchedulingSolver\SchedulingSolverClient;
+use App\Filament\Pages\FacultySchedule;
 use App\Http\Responses\ContextualFilamentLoginResponse;
 use App\Listeners\LogAuthenticationActivity;
 use App\Models\AcademicYear;
@@ -178,6 +179,11 @@ class AppServiceProvider extends ServiceProvider
         FilamentView::registerRenderHook(
             TablesRenderHook::CONTENT_BEFORE,
             fn () => view('filament.components.table-loading'),
+        );
+        FilamentView::registerRenderHook(
+            TablesRenderHook::TOOLBAR_START,
+            fn () => view('filament.components.faculty-schedule-view-toggle'),
+            scopes: FacultySchedule::class,
         );
         FilamentIcon::register([
             PanelsIconAlias::SIDEBAR_COLLAPSE_BUTTON => view('filament.components.icons.sidebar-collapse'),

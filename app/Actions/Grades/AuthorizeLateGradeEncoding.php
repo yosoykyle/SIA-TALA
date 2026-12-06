@@ -14,6 +14,21 @@ use RuntimeException;
 
 class AuthorizeLateGradeEncoding
 {
+    public function __construct(
+        private readonly GradeWindowService $windows,
+        private readonly FacultyGradeNotifications $facultyNotifications,
+    ) {}
+
+    /**
+     * Late entry covers returned and overdue classes, and a draft class whose
+     * Grade Entry window already closed (for example a class reassigned late).
+     */
+    public function eligible(GradeRoster $roster): bool
+    {
+        return in_array($roster->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)
+            || ($roster->state === GradeRoster::StateDraft && $this->windows->finalizationClosed($roster));
+    }
+
     public function execute(
         GradeRoster $roster,
         string $period,
@@ -34,8 +49,8 @@ class AuthorizeLateGradeEncoding
             throw new RuntimeException('Late authority is roster-scoped and applies only to final Grade Entry.');
         }
 
-        if (! in_array($roster->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
-            throw new RuntimeException('Late grade authorization is only available for returned or late-not-submitted rosters.');
+        if (! $this->eligible($roster)) {
+            throw new RuntimeException('Late grade authorization is only available for returned, late-not-submitted, or closed-window draft rosters.');
         }
 
         $reason = trim($reason);
@@ -52,10 +67,10 @@ class AuthorizeLateGradeEncoding
         }
 
         return DB::transaction(function () use ($roster, $period, $opensAt, $closesAt, $reason, $approver): LateGradeAuthorization {
-            $roster = GradeRoster::query()->lockForUpdate()->findOrFail($roster->id);
+            $roster = GradeRoster::query()->with('termOffering.term')->lockForUpdate()->findOrFail($roster->id);
             SeparationOfDuties::authorizeNotSelfGradeRoster($approver, $roster);
 
-            if (! in_array($roster->state, [GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
+            if (! $this->eligible($roster)) {
                 throw new RuntimeException('The roster has changed. Reload it before recording late Grade Entry authority.');
             }
 
@@ -74,7 +89,7 @@ class AuthorizeLateGradeEncoding
                 throw new RuntimeException('An active overlapping late grade authorization already exists.');
             }
 
-            return LateGradeAuthorization::query()->create([
+            $authorization = LateGradeAuthorization::query()->create([
                 'grade_roster_id' => $roster->id,
                 'term_offering_id' => $roster->term_offering_id,
                 'faculty_user_id' => $roster->faculty_user_id,
@@ -85,6 +100,10 @@ class AuthorizeLateGradeEncoding
                 'closes_at' => $closesAt,
                 'state' => LateGradeAuthorization::StateActive,
             ]);
+
+            $this->facultyNotifications->lateEntryApproved($authorization);
+
+            return $authorization;
         });
     }
 }

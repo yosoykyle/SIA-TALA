@@ -88,7 +88,7 @@ function isTargetVisible(selector) {
     return el;
 }
 
-const ROLE_STEP_DEFINITIONS = {
+export const ROLE_STEP_DEFINITIONS = {
     student: [
         {
             selector: '[data-tala-workspace="student"] [data-tala-brand-person]',
@@ -326,7 +326,7 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "Overview",
                 description:
-                    "See your active term summary, upcoming classes, and grade roster items that need attention.",
+                    "Start on Overview for priority Needs your action items, active term status, and your Weekly schedule.",
                 side: "right",
                 align: "start",
             },
@@ -337,7 +337,18 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "My schedule",
                 description:
-                    "Review your weekly teaching schedule, assigned sections, and room locations.",
+                    "Review your official teaching schedule in Week or List view, use Filters, and check room assignments and exam dates.",
+                side: "right",
+                align: "start",
+            },
+        },
+        {
+            selector: '.fi-sidebar-nav a[href*="/admin/faculty-academic-calendar"]',
+            desktopOnly: true,
+            popover: {
+                title: "Academic calendar",
+                description:
+                    "Check active enrollment, adjustment, exam, and grade entry windows alongside your approved teaching hours.",
                 side: "right",
                 align: "start",
             },
@@ -348,7 +359,7 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "My availability",
                 description:
-                    "Keep your preferred teaching hours and availability windows up to date for term scheduling.",
+                    "Submit your preferred teaching hours for term scheduling, or send a change request to the Registrar after publication.",
                 side: "right",
                 align: "start",
             },
@@ -359,7 +370,7 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "Class list & grades",
                 description:
-                    "Open your class rosters, encode term grades, and manage INC completion follow-ups.",
+                    "Filter your assigned classes, enter student grades, print or export class lists, import spreadsheets, and manage INC follow-ups.",
                 side: "right",
                 align: "start",
             },
@@ -377,11 +388,91 @@ const ROLE_STEP_DEFINITIONS = {
             },
         },
         {
+            selector: '[aria-labelledby="faculty-needs-action-heading"]',
+            popover: {
+                title: "Needs your action",
+                description:
+                    "Priority items that need your attention—such as availability submissions, overdue class grades, or open INC follow-ups—appear here first.",
+                side: "bottom",
+                align: "start",
+            },
+        },
+        {
+            selector: ".tala-faculty-overview-calendar",
+            popover: {
+                title: "Weekly schedule",
+                description:
+                    "Preview your weekly teaching timetable here, or jump to Academic calendar and your full schedule.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
+            selector: ".tala-schedule-work",
+            popover: {
+                title: "Official teaching schedule",
+                description:
+                    "Switch between Week and List views or open Filters to narrow your classes by day, subject, or room.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
+            selector: ".tala-faculty-calendar-windows",
+            popover: {
+                title: "Academic windows",
+                description:
+                    "Track active and upcoming Registrar windows—including grade entry deadlines—alongside your approved teaching hours.",
+                side: "left",
+                align: "start",
+            },
+        },
+        {
+            selector: ".tala-availability-card",
+            popover: {
+                title: "Availability & change requests",
+                description:
+                    "Choose when you can teach and save your availability, or request a change from the Registrar once the timetable is published.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
+            selector: ".faculty-class-worklist .fi-ta",
+            popover: {
+                title: "Your classes",
+                description:
+                    "Use Search and Filters to find a class, click Enter grades to encode results, or open More to print or export the class list.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
+            selector: ".faculty-roster-detail-shell .fi-ta, .faculty-roster-detail-shell .faculty-grade-sheet-card",
+            popover: {
+                title: "Class grade sheet",
+                description:
+                    "Enter student grades inline (auto-saved as a draft), search or filter students, use Class list to print or export, or open Import grades.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
+            selector: ".tala-import-workspace",
+            popover: {
+                title: "Import grades wizard",
+                description:
+                    "Upload your Excel or CSV grade sheet, map columns to student numbers and final results, and review before applying to your draft.",
+                side: "top",
+                align: "center",
+            },
+        },
+        {
             selector: "#fi-main-content",
             popover: {
-                title: "Teaching actions",
+                title: "Teaching workspace",
                 description:
-                    "Class rosters, schedule details, and grade submission controls appear in the main workspace.",
+                    "Your current term status, schedules, availability, and class grading tools appear in the main workspace.",
                 side: "top",
                 align: "center",
             },
@@ -438,7 +529,7 @@ const ROLE_STEP_DEFINITIONS = {
             popover: {
                 title: "Students Record",
                 description:
-                    "Verify submitted grade rosters, INC corrections, lifecycle changes, and transcript requests.",
+                    "Verify submitted class grades, INC corrections, lifecycle changes, and transcript requests.",
                 side: "right",
                 align: "start",
             },
@@ -716,7 +807,7 @@ const ROLE_STEP_DEFINITIONS = {
     ],
 };
 
-function buildSteps(role) {
+export function buildSteps(role) {
     const isDesktop = window.innerWidth >= 1024;
     const candidates = ROLE_STEP_DEFINITIONS[role] || ROLE_STEP_DEFINITIONS.student;
     const resolved = [];
@@ -964,8 +1055,10 @@ function bindEvents() {
     syncInviteVisibility();
 }
 
-if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", bindEvents, { once: true });
-} else {
-    bindEvents();
+if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bindEvents, { once: true });
+    } else {
+        bindEvents();
+    }
 }

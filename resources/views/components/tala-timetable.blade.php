@@ -8,6 +8,7 @@
     'interactive' => false,
     'editable' => false,
     'isOfficial' => false,
+    'hideFaculty' => false,
     'scheduleContext' => [],
     'initialView' => 'whole',
     'initialFormat' => 'week',
@@ -1918,7 +1919,12 @@
                                             if ($tileSectionLabel === '' && $shortSection !== '') {
                                                 $tileSectionLabel = \App\Filament\Pages\TermTimetable::formatSectionDisplayLabel($shortSection);
                                             }
-                                            $tileMetaSummary = collect([$tileSectionLabel !== '' ? $tileSectionLabel : null, $meeting['time'], $rawRoom !== '' ? $rawRoom : null, $teacherLabel])->filter()->implode(' · ');
+                                            $tileMetaSummary = collect([
+                                                $tileSectionLabel !== '' ? $tileSectionLabel : null,
+                                                $meeting['time'],
+                                                $rawRoom !== '' ? $rawRoom : null,
+                                                $hideFaculty ? null : $teacherLabel,
+                                            ])->filter()->implode(' · ');
                                         @endphp
                                         <span class="tala-timetable-tile-header">
                                             <span class="tala-timetable-tile-identity">
@@ -1967,7 +1973,7 @@
                                                         @if ($interactive) x-show="viewMode !== 'room'" @endif
                                                     >{{ $roomLabel }}</span>
                                                 @endif
-                                                @if ($teacherLabel !== null)
+                                                @if (! $hideFaculty && $teacherLabel !== null)
                                                     <span
                                                         class="tala-timetable-tile-teacher"
                                                         @if ($interactive) x-show="viewMode !== 'faculty'" @endif
@@ -2079,7 +2085,7 @@
                 @endphp
                 @if ($nativeDetails)
                     <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
-                        <button type="button" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
+                        <button type="button" aria-haspopup="dialog" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
                             <span class="tala-timetable-list-time">
                                 <strong class="tala-timetable-list-day">{{ $meeting['dayLabel'] }}</strong>
                                 <span class="tala-timetable-list-clock">{{ $meeting['time'] }}</span>
@@ -2101,7 +2107,9 @@
                             </span>
                             <span class="tala-timetable-meeting-room">
                                 <span class="tala-timetable-list-room" @if ($interactive) x-show="viewMode !== 'room'" @endif>{{ $meeting['room'] }}</span>
-                                <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
+                                @if (! $hideFaculty)
+                                    <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
+                                @endif
                             </span>
                         </button>
                     </div>
@@ -2140,7 +2148,9 @@
                         </span>
                         <span class="tala-timetable-meeting-room">
                             <span class="tala-timetable-list-room" @if ($interactive) x-show="viewMode !== 'room'" @endif>{{ $meeting['room'] }}</span>
-                            <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
+                            @if (! $hideFaculty)
+                                <span class="tala-timetable-list-teacher" @if ($interactive) x-show="viewMode !== 'faculty'" @endif>{{ $meeting['faculty'] ?? 'View details' }}</span>
+                            @endif
                         </span>
                     </button>
                 </div>

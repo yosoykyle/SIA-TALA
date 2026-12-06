@@ -201,7 +201,7 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
             ->assertSee('OJT 401')
             ->assertSee('BSIT-4B')
             ->assertSee('Designated instructor')
-            ->assertDontSee('No official meetings assigned in this term');
+            ->assertDontSee('Your schedule is not published yet');
 
         Livewire::actingAs($adviser)
             ->test(FacultyOverview::class, ['termId' => $term->id])
@@ -301,6 +301,7 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
             'window_type' => TermCalendarWindow::TypeExaminationPeriod,
             'opens_on' => '2026-12-14',
             'closes_on' => '2026-12-18',
+            'cutoff_at' => '18:00:00',
         ]);
         TermDatedException::query()->create([
             'term_calendar_package_id' => $package->id,
@@ -337,6 +338,15 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
             ->assertSee('12:00 PM–1:00 PM')
             ->assertSee('Academic windows')
             ->assertSee('Examination Period')
+            ->assertSee('Ends 6:00 PM (Philippine time)')
+            ->assertViewHas('academicWindows', function (array $windows): bool {
+                $exam = collect($windows)->firstWhere('type', TermCalendarWindow::TypeExaminationPeriod);
+
+                return is_array($exam)
+                    && ($exam['status'] ?? null) === 'Upcoming'
+                    && ($exam['status_color'] ?? null) === 'gray'
+                    && ($exam['cutoff_label'] ?? null) === 'Ends 6:00 PM (Philippine time)';
+            })
             ->assertSee('No-class holidays & dated exceptions')
             ->assertSee('Founders Day Holiday')
             ->assertDontSee('Asia/Manila');
@@ -377,13 +387,13 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
             ->test(MyAvailability::class, ['termId' => $closedTerm->id])
             ->assertSee('This term is closed')
             ->assertSee('Availability for a closed term is read-only and can no longer be edited.')
-            ->assertDontSee('Save availability');
+            ->assertDontSee('Send to Registrar');
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $closedTerm->id])
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeAnyApproved)
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
 
         try {
             app(RecordFacultyAvailabilityDeclaration::class)->execute(

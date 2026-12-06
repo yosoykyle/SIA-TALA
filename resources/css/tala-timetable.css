@@ -2955,7 +2955,26 @@
     .tala-timetable-mobile-meeting,
     .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting {
         grid-template-columns: minmax(0, 1fr);
+        align-items: start;
         gap: 0.25rem;
+    }
+    /* One stacked column on phones for every role: day/time, course, then room never share a track. */
+    .tala-timetable-mobile-meeting > span,
+    .tala-timetable-mobile-meeting > span:last-of-type {
+        grid-column: 1;
+        grid-row: auto;
+        min-inline-size: 0;
+    }
+    .tala-timetable-mobile-meeting .tala-timetable-list-time {
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.15rem 0.5rem;
+    }
+    .tala-timetable-mobile-meeting .tala-timetable-list-course-name,
+    .tala-timetable-mobile-meeting .tala-timetable-list-section {
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
     .tala-timetable-mobile-meeting .tala-timetable-meeting-room {
         justify-content: flex-start;

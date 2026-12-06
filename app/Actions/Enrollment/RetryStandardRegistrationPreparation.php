@@ -5,6 +5,7 @@ namespace App\Actions\Enrollment;
 use App\Models\Assessment;
 use App\Models\Enrollment;
 use App\Models\FeePlan;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalVersion;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -79,14 +80,43 @@ class RetryStandardRegistrationPreparation
         }
 
         try {
-            $this->prepare->sectionIds($enrollment);
+            $this->prepare->assertReadyForAutomaticPreparation($enrollment);
         } catch (ValidationException $exception) {
+            if (array_key_exists('assessment', $exception->errors())) {
+                return ['reason' => self::MissingFeePlanReason, 'resolved' => false];
+            }
+
             return ['reason' => (string) collect($exception->errors())->flatten()->first(), 'resolved' => false];
         } catch (Throwable) {
             return ['reason' => $this->recordedReason($enrollment) ?? 'The standard subjects for this term could not be worked out.', 'resolved' => false];
         }
 
         return ['reason' => $this->recordedReason($enrollment) ?? 'The last automatic attempt did not finish.', 'resolved' => true];
+    }
+
+    /**
+     * True when the term's timetable and Fee Plan are published yet standard block
+     * preparation is still blocked (for example by an unmet prerequisite or full block),
+     * so the Registrar can switch to advised subject selection under PRD 04 §4.4.
+     */
+    public function canSwitchToAdvised(Enrollment $enrollment): bool
+    {
+        if (! $this->isWaiting($enrollment) || $enrollment->current_proposal_version_id !== null) {
+            return false;
+        }
+
+        $hasPublishedTimetable = PublishedTimetableVersion::query()
+            ->where('term_id', $enrollment->term_id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->exists();
+
+        if (! $hasPublishedTimetable || ! $this->prepare->hasPublishedFeePlan($enrollment)) {
+            return false;
+        }
+
+        $blocker = $this->blocker($enrollment);
+
+        return $blocker !== null && ! $blocker['resolved'];
     }
 
     /** True when a waiting regular case has reserved subjects but its program has no published Fee Plan for the term. */

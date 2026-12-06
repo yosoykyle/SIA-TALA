@@ -83,9 +83,19 @@ class TAL72GradesFilamentTest extends TestCase
 
         $this->assertSame('success', GradeRostersTable::stateColor(GradeRoster::StateReleased));
         $this->assertSame('warning', GradeRostersTable::stateColor(GradeRoster::StateReturned));
-        $this->assertSame('danger', GradeRostersTable::stateColor(GradeRoster::StateLateNotSubmitted));
+        $this->assertSame('warning', GradeRostersTable::stateColor(GradeRoster::StateLateNotSubmitted));
         $this->assertSame('info', GradeRostersTable::stateColor(GradeRoster::StateSubmitted));
         $this->assertSame('gray', GradeRostersTable::stateColor(GradeRoster::StateDraft));
+
+        $this->assertSame('Draft', GradeRostersTable::stateLabel(GradeRoster::StateDraft));
+        $this->assertSame('Awaiting review', GradeRostersTable::stateLabel(GradeRoster::StateSubmitted));
+        $this->assertSame('Returned to Faculty', GradeRostersTable::stateLabel(GradeRoster::StateReturned));
+        $this->assertSame('Released', GradeRostersTable::stateLabel(GradeRoster::StateReleased));
+        $this->assertSame('Submission overdue', GradeRostersTable::stateLabel(GradeRoster::StateLateNotSubmitted));
+
+        $roster->update(['state' => GradeRoster::StateLateNotSubmitted]);
+        Livewire::withQueryParams(['viewTab' => 'grade-review'])->test(GradesAndCompletion::class)
+            ->assertSee('Submission overdue');
     }
 
     #[Test]

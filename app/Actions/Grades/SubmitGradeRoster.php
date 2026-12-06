@@ -41,7 +41,7 @@ class SubmitGradeRoster
             $this->sources->assertCurrent($locked, $actor, submitting: true);
 
             if (! in_array($locked->state, [GradeRoster::StateDraft, GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
-                throw new RuntimeException('This roster cannot be submitted from its current state.');
+                throw new GradeRosterLockedException('This roster cannot be submitted from its current state.', in_array($locked->state, [GradeRoster::StateSubmitted, GradeRoster::StateReleased], true) ? GradeRosterLockedException::ReasonAlreadySubmitted : GradeRosterLockedException::ReasonNotEditable);
             }
 
             if ($locked->rows->isEmpty()) {
@@ -49,7 +49,7 @@ class SubmitGradeRoster
             }
 
             if (! $this->windows->isOpen($locked, 'final')) {
-                throw new RuntimeException('The Grade Entry window is closed and no roster late authority is active.');
+                throw new GradeRosterLockedException('The Grade Entry window is closed and no roster late authority is active.', GradeRosterLockedException::ReasonWindowClosed);
             }
 
             foreach ($locked->rows as $row) {
@@ -92,6 +92,7 @@ class SubmitGradeRoster
             $locked->update([
                 'state' => GradeRoster::StateSubmitted,
                 'current_version_number' => $versionNumber,
+                'lock_version' => (int) $locked->lock_version + 1,
                 'submitted_by' => $actor->id,
                 'submitted_at' => now(),
                 'return_reason' => null,

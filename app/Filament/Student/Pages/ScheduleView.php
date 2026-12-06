@@ -240,11 +240,8 @@ class ScheduleView extends Page
     {
         return array_map(fn (array $window): array => [
             ...$window,
-            'status_color' => match ($window['status']) {
-                'Open' => 'success',
-                'Upcoming' => 'warning',
-                default => 'gray',
-            },
+            'status_color' => $window['status'] === 'Open' ? 'success' : 'gray',
+            'cutoff_label' => $window['cutoff_label'] !== null ? $window['cutoff_label'].' (Philippine time)' : null,
             'is_highlighted' => $window['type'] === TermCalendarWindow::TypeExaminationPeriod,
             'note' => match ($window['type']) {
                 TermCalendarWindow::TypeExaminationPeriod => 'Scheduled examination week for the term.',

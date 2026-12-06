@@ -12,11 +12,48 @@ use App\Models\GradeRosterVersion;
 use App\Models\Section;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 
 class SynchronizeOfficialGradeRoster
 {
     public function __construct(private readonly AcademicRecordNotificationService $notifications) {}
+
+    /**
+     * Ensure none of the target sections already have a released grade roster
+     * before adding new enrollments into them.
+     *
+     * @param  list<int|null>  $sectionIds
+     */
+    public function assertSectionsAcceptAdditions(array $sectionIds): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $sectionIds))));
+
+        if ($ids === []) {
+            return;
+        }
+
+        sort($ids);
+
+        // Lock sections before grade_rosters in deterministic ID order to match execute().
+        Section::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+
+        $released = GradeRoster::query()
+            ->with('section')
+            ->whereIn('section_id', $ids)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->first(fn (GradeRoster $roster): bool => $roster->state === GradeRoster::StateReleased);
+
+        if ($released instanceof GradeRoster) {
+            $label = $released->section?->displayReference() ?: 'this class';
+
+            throw ValidationException::withMessages([
+                'section' => "Official grades for {$label} have already been released, so new students cannot be added to it.",
+            ]);
+        }
+    }
 
     /** @param list<int|null> $sectionIds */
     public function forSections(array $sectionIds, ?User $actor = null): void
@@ -73,8 +110,20 @@ class SynchronizeOfficialGradeRoster
                     'membership_signature' => $signature,
                 ],
             );
+            $wasRecentlyCreated = $roster->wasRecentlyCreated;
             $roster = GradeRoster::query()->lockForUpdate()->findOrFail($roster->id);
-            $changed = $roster->membership_signature !== null && $roster->membership_signature !== $signature;
+            $previousMembershipIds = GradeRosterRow::query()
+                ->where('grade_roster_id', $roster->id)
+                ->where('is_current_membership', true)
+                ->orderBy('course_enrollment_id')
+                ->pluck('course_enrollment_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->all();
+            $nextMembershipIds = $membershipIds->map(fn (mixed $id): int => (int) $id)->all();
+            $changed = ! $wasRecentlyCreated && (
+                $roster->membership_signature !== $signature
+                || $previousMembershipIds !== $nextMembershipIds
+            );
 
             GradeRosterRow::query()->where('grade_roster_id', $roster->id)->update(['is_current_membership' => false]);
 

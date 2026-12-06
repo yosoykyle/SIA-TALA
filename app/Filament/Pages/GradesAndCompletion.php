@@ -400,7 +400,7 @@ class GradesAndCompletion extends Page implements HasTable
             'queue' => self::classQueueParameters([
                 'filters' => $this->tableFilters,
                 'search' => $this->getTableSearch(),
-                'page' => $this->getPage(),
+                'page' => $this->getTablePage(),
             ], 'inc-corrections'),
         ]);
     }
@@ -414,7 +414,7 @@ class GradesAndCompletion extends Page implements HasTable
                 'filters' => $this->tableFilters,
                 'search' => $this->getTableSearch(),
                 'sort' => $this->tableSort,
-                'page' => $this->getPage(),
+                'page' => $this->getTablePage(),
             ]),
         ]);
     }
@@ -459,7 +459,7 @@ class GradesAndCompletion extends Page implements HasTable
             'grade-review' => [
                 'title' => 'Grade Review',
                 'description' => 'Review submitted class grades, return named rows with one consolidated explanation, or release the complete class grades.',
-                'action' => 'Open official grade rosters',
+                'action' => 'Open class grades',
                 'url' => GradeRosterResource::getUrl('index'),
                 'icon' => 'heroicon-o-document-check',
             ],

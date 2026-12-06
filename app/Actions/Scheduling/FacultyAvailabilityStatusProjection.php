@@ -4,6 +4,7 @@ namespace App\Actions\Scheduling;
 
 use App\Models\CandidateScheduleRow;
 use App\Models\CourseSpecification;
+use App\Models\FacultyAvailabilityChangeRequest;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\FacultyTermLoadOverride;
@@ -121,6 +122,14 @@ final class FacultyAvailabilityStatusProjection
         $declarations = FacultyAvailabilityDeclaration::query()
             ->where('term_id', $term->id)
             ->orderByDesc('version')
+            ->get()
+            ->unique('faculty_user_id')
+            ->keyBy('faculty_user_id');
+
+        $openChangeRequests = FacultyAvailabilityChangeRequest::query()
+            ->where('term_id', $term->id)
+            ->open()
+            ->orderByDesc('id')
             ->get()
             ->unique('faculty_user_id')
             ->keyBy('faculty_user_id');
@@ -439,6 +448,7 @@ final class FacultyAvailabilityStatusProjection
                 'outside_grid_windows' => $outsideGridWindows,
                 'has_official_impact' => $affectedMeetings !== [],
                 'affected_meetings' => $affectedMeetings,
+                'change_request' => $openChangeRequests->get($facultyId),
             ]);
         }
 
@@ -580,6 +590,7 @@ final class FacultyAvailabilityStatusProjection
                 ? trim($registrarNotTeachingReason)
                 : null,
             'status_label' => $statusLabel,
+            'change_request' => $row['change_request'] ?? null,
             'teaching_windows' => $latestDeclaration?->normalizedTeachingWindows() ?? [],
             'hard_unavailability' => is_array($latestDeclaration?->hard_unavailability) ? $latestDeclaration->hard_unavailability : [],
             'needs_grid_review' => $outsideGridWindows !== [],

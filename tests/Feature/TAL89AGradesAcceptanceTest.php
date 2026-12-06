@@ -190,7 +190,10 @@ class TAL89AGradesAcceptanceTest extends TestCase
 
         $first->set('data.rows.'.$key.'.final_result', '2.00')->assertSet('draftSaveError', null);
         $stale->set('data.rows.'.$key.'.final_result', '1.75')
-            ->assertSet('draftSaveError', 'The roster changed while this page was open. Refresh and review the current membership before saving.')
+            ->assertSet('draftSaveError', 'This class changed while you had it open, so your latest change wasn’t saved. Reload to see the current class list and results.')
+            ->assertSet('draftSaveBlocked', true)
+            ->assertSee('Reload class')
+            ->assertDontSee('Retry save')
             ->assertSet('data.rows.'.$key.'.final_result', '1.75');
         $this->assertSame('2.00', $row->fresh()->final_result);
         $stale->call('saveDraft')->assertSet('data.rows.'.$key.'.final_result', '1.75');

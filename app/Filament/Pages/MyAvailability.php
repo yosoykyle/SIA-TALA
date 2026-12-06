@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\Scheduling\FacultyAvailabilityChangeRequestService;
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
 use App\Actions\Scheduling\FacultyTermWorkloadProjection;
 use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
@@ -71,6 +72,11 @@ class MyAvailability extends Page
 
     public string $correctionReason = '';
 
+    /** @var array<int, bool> Days whose time dropdowns stay open even when they match a preset. */
+    public array $customDays = [];
+
+    public string $changeRequestMessage = '';
+
     private const ShortDayNames = [
         1 => 'Mon',
         2 => 'Tue',
@@ -95,7 +101,7 @@ class MyAvailability extends Page
 
     public static function canAccess(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleFaculty) ?? false;
+        return FacultyOverview::canAccess();
     }
 
     /** @return list<Action> */
@@ -135,7 +141,83 @@ class MyAvailability extends Page
     {
         return $this->isSelectedTermClosed()
             || $this->isRegistrarMarkedNotTeaching()
-            || ($this->hasExistingDeclaration() && $this->hasPublishedTimetable());
+            || $this->isLockedByPublication();
+    }
+
+    /**
+     * After publication the official timetable depends on the sent availability, so changes go
+     * through a change request to the Registrar.
+     */
+    public function isLockedByPublication(?Term $term = null): bool
+    {
+        return $this->hasExistingDeclaration() && $this->hasPublishedTimetable($term);
+    }
+
+    /**
+     * One-click day choice: off, morning, afternoon, all day, or custom times.
+     */
+    public function setDayPreset(int $day, string $preset): void
+    {
+        if ($this->isAvailabilityLocked()) {
+            return;
+        }
+
+        $row = $this->gridRowForDay($day);
+
+        if ($preset === 'off') {
+            unset($this->enabledDays[$day], $this->dayWindows[$day], $this->customDays[$day]);
+            $this->resetErrorBag('teachingWindows');
+
+            return;
+        }
+
+        if (! $row instanceof TermTeachingGridRow) {
+            return;
+        }
+
+        if ($preset === 'custom') {
+            $this->customDays[$day] = true;
+            if (empty($this->enabledDays[$day])) {
+                $this->applyDayRange($day, $this->presetBounds($row, 'all'));
+            }
+
+            return;
+        }
+
+        $bounds = $this->presetBounds($row, $preset);
+        if ($bounds === null) {
+            return;
+        }
+
+        unset($this->customDays[$day]);
+        $this->applyDayRange($day, $bounds);
+    }
+
+    public function submitChangeRequest(): void
+    {
+        $faculty = auth()->user();
+        abort_unless($faculty instanceof User, 403);
+
+        try {
+            app(FacultyAvailabilityChangeRequestService::class)->submit($this->selectedTerm(), $faculty, $this->changeRequestMessage);
+        } catch (ValidationException $exception) {
+            foreach ($exception->errors() as $messages) {
+                foreach ($messages as $message) {
+                    $this->addError('changeRequestMessage', $message);
+                }
+            }
+
+            return;
+        }
+
+        $this->changeRequestMessage = '';
+        $this->resetErrorBag('changeRequestMessage');
+
+        Notification::make()
+            ->title('Request sent to the Registrar')
+            ->body('You will get a notification when they update your availability or reply.')
+            ->success()
+            ->send();
     }
 
     public function cancelEdits(): void
@@ -334,15 +416,28 @@ class MyAvailability extends Page
         }
 
         $selectedTerm = $this->selectedTerm();
-        abort_unless($selectedTerm->state !== Term::StateClosed, 409);
-        abort_unless(! $this->isRegistrarMarkedNotTeaching(), 409);
-        abort_unless($this->hasActiveCoreCalendar(), 409);
+        $blockedReason = match (true) {
+            $selectedTerm->state === Term::StateClosed => 'This term is closed, so availability can no longer change.',
+            $this->isRegistrarMarkedNotTeaching() => 'The Registrar marked you as not teaching this term.',
+            ! $this->hasActiveCoreCalendar() => 'The teaching calendar for this term is not active right now.',
+            $this->isLockedByPublication($selectedTerm) => 'The official timetable was just published. Send the Registrar a change request instead.',
+            default => null,
+        };
+
+        if ($blockedReason !== null) {
+            $this->syncEditorState();
+
+            Notification::make()
+                ->title('Your availability was not saved')
+                ->body($blockedReason)
+                ->warning()
+                ->persistent()
+                ->send();
+
+            return;
+        }
+
         $hasExistingDeclaration = $this->hasExistingDeclaration();
-        abort_if(
-            $hasExistingDeclaration && $this->hasPublishedTimetable($selectedTerm),
-            409,
-            'Availability is locked for this term because an official timetable has already been published. Contact the Registrar for changes.',
-        );
         $this->resetValidation();
 
         if (! in_array($this->availabilityMode, [
@@ -356,7 +451,7 @@ class MyAvailability extends Page
         }
 
         if ($hasExistingDeclaration && blank(trim($this->correctionReason))) {
-            $this->addError('correctionReason', 'Enter a brief reason for updating your availability.');
+            $this->addError('correctionReason', 'Say briefly what changed, for example “I now teach elsewhere on Fridays.”');
 
             return;
         }
@@ -427,9 +522,9 @@ class MyAvailability extends Page
     public function stateHeading(?string $effectiveMode): string
     {
         return match ($effectiveMode) {
-            FacultyAvailabilityDeclaration::ModeWindows => 'Available on selected times',
-            FacultyAvailabilityDeclaration::ModeAnyApproved => 'Available during all teaching hours',
-            FacultyAvailabilityDeclaration::ModeCannotTeach => 'Unavailable this term',
+            FacultyAvailabilityDeclaration::ModeWindows => 'Only on certain days',
+            FacultyAvailabilityDeclaration::ModeAnyApproved => 'Any time during school hours',
+            FacultyAvailabilityDeclaration::ModeCannotTeach => 'Not teaching this term',
             FacultyAvailabilityDeclaration::ModeLegacyUnavailability => 'Available except recorded unavailable times',
             default => 'Not submitted yet',
         };
@@ -487,10 +582,19 @@ class MyAvailability extends Page
         $registrarNotTeachingReason = $status['registrar_not_teaching_reason'] ?? null;
         $hasDeclaration = (bool) ($status['has_declaration'] ?? false);
         $hasPublishedTimetable = $term instanceof Term && $this->hasPublishedTimetable($term);
+        $lockedByPublication = $hasDeclaration && $hasPublishedTimetable;
         $canEditAvailability = $hasActiveCoreCalendar
             && ! $isTermClosed
             && ! $registrarNotTeaching
-            && (! $hasDeclaration || ! $hasPublishedTimetable);
+            && ! $lockedByPublication;
+        $changeRequestService = app(FacultyAvailabilityChangeRequestService::class);
+        $openChangeRequest = $status['change_request'] ?? null;
+        $latestChangeRequest = ($term instanceof Term && $faculty instanceof User)
+            ? $changeRequestService->latestRequest($term, $faculty)
+            : null;
+        $answeredChangeRequest = $latestChangeRequest !== null && ! $latestChangeRequest->isOpen()
+            ? $latestChangeRequest
+            : null;
 
         $draftWindows = $canEditAvailability && $this->availabilityMode === FacultyAvailabilityDeclaration::ModeWindows
             ? $this->compiledDraftWindows()
@@ -520,9 +624,13 @@ class MyAvailability extends Page
             ? $package->teachingGridRows->filter(fn (TermTeachingGridRow $row): bool => $row->day_of_week >= 1 && $row->day_of_week <= 5)->count()
             : 0;
 
-        $scopePill = $deadlineSource?->due_at !== null && ! $isTermClosed && ! $registrarNotTeaching
-            ? 'Reply by '.$deadlineSource->due_at->timezone((string) config('app.display_timezone', 'Asia/Manila'))->format('M j, Y · g:i A')
-            : null;
+        $deadlineLabel = $deadlineSource?->due_at?->timezone((string) config('app.display_timezone', 'Asia/Manila'))->format('M j, Y · g:i A');
+        $isPastDeadline = $deadlineSource?->due_at !== null && $deadlineSource->due_at->isPast();
+        $scopePill = match (true) {
+            $deadlineLabel === null || $isTermClosed || $registrarNotTeaching || $hasDeclaration => null,
+            $isPastDeadline => 'Reply was due '.$deadlineLabel,
+            default => 'Reply by '.$deadlineLabel,
+        };
 
         $activeTermResolver = app(FacultyActiveTermResolver::class);
         $scopeTitle = $term instanceof Term ? $activeTermResolver->scopeTitle($term) : null;
@@ -559,6 +667,10 @@ class MyAvailability extends Page
             'editorDayRows' => $this->editorDayRows($package, $outsideGridKeys),
             'canCopyToWeekdays' => $approvedWeekdayCount > 1,
             'scopePill' => $scopePill,
+            'isPastDeadline' => $isPastDeadline && ! $hasDeclaration,
+            'lockedByPublication' => $lockedByPublication,
+            'openChangeRequest' => $openChangeRequest,
+            'answeredChangeRequest' => $answeredChangeRequest,
         ];
     }
 
@@ -569,6 +681,7 @@ class MyAvailability extends Page
         $this->resetValidation();
         $this->enabledDays = [];
         $this->dayWindows = [];
+        $this->customDays = [];
 
         if ($this->termId === null) {
             $this->availabilityMode = null;
@@ -779,6 +892,76 @@ class MyAvailability extends Page
      * @param  Collection<string, string>  $outsideGridKeys
      * @return list<array<string, mixed>>
      */
+    /**
+     * @return array{start: int, end: int}|null
+     */
+    private function presetBounds(TermTeachingGridRow $row, string $preset): ?array
+    {
+        $gridStart = FacultyAvailabilityDeclaration::clockToMinutes((string) $row->starts_at);
+        $gridEnd = FacultyAvailabilityDeclaration::clockToMinutes((string) $row->ends_at);
+
+        if ($gridStart === null || $gridEnd === null || $gridStart >= $gridEnd) {
+            return null;
+        }
+
+        $noon = 12 * 60;
+        $splitsAtNoon = $gridStart < $noon && $gridEnd > $noon;
+
+        return match ($preset) {
+            'all' => ['start' => $gridStart, 'end' => $gridEnd],
+            'morning' => $splitsAtNoon ? ['start' => $gridStart, 'end' => $noon] : null,
+            'afternoon' => $splitsAtNoon ? ['start' => $noon, 'end' => $gridEnd] : null,
+            default => null,
+        };
+    }
+
+    /**
+     * @param  array{start: int, end: int}|null  $bounds
+     */
+    private function applyDayRange(int $day, ?array $bounds): void
+    {
+        if ($bounds === null) {
+            return;
+        }
+
+        $this->enabledDays[$day] = true;
+        $this->dayWindows[$day] = [[
+            'start_time' => FacultyAvailabilityDeclaration::minutesToHourMinute($bounds['start']),
+            'end_time' => FacultyAvailabilityDeclaration::minutesToHourMinute($bounds['end']),
+        ]];
+        ksort($this->enabledDays);
+        ksort($this->dayWindows);
+        $this->resetErrorBag('teachingWindows');
+    }
+
+    private function detectDayPreset(int $day, ?TermTeachingGridRow $row): string
+    {
+        if (empty($this->enabledDays[$day])) {
+            return 'off';
+        }
+
+        if (! empty($this->customDays[$day]) || ! $row instanceof TermTeachingGridRow) {
+            return 'custom';
+        }
+
+        $ranges = array_values($this->dayWindows[$day] ?? []);
+        if (count($ranges) !== 1) {
+            return 'custom';
+        }
+
+        $start = FacultyAvailabilityDeclaration::clockToMinutes(substr((string) ($ranges[0]['start_time'] ?? ''), 0, 5));
+        $end = FacultyAvailabilityDeclaration::clockToMinutes(substr((string) ($ranges[0]['end_time'] ?? ''), 0, 5));
+
+        foreach (['all', 'morning', 'afternoon'] as $preset) {
+            $bounds = $this->presetBounds($row, $preset);
+            if ($bounds !== null && $bounds['start'] === $start && $bounds['end'] === $end) {
+                return $preset;
+            }
+        }
+
+        return 'custom';
+    }
+
     private function editorDayRows(?TermCalendarPackage $package, Collection $outsideGridKeys): array
     {
         $daysMap = SectionMeeting::dayOptions();
@@ -845,9 +1028,28 @@ class MyAvailability extends Page
                 ];
             }
 
+            $preset = $this->detectDayPreset($day, $row);
+            $presetOptions = ['off' => ['label' => 'Off', 'hint' => null]];
+            if ($isApprovedDay) {
+                foreach (['morning' => 'Morning', 'afternoon' => 'Afternoon', 'all' => 'All day'] as $key => $label) {
+                    $bounds = $this->presetBounds($row, $key);
+                    if ($bounds !== null) {
+                        $presetOptions[$key] = [
+                            'label' => $label,
+                            'hint' => $this->displayIntervalTime(FacultyAvailabilityDeclaration::minutesToHourMinute($bounds['start']))
+                                .'–'.$this->displayIntervalTime(FacultyAvailabilityDeclaration::minutesToHourMinute($bounds['end'])),
+                        ];
+                    }
+                }
+            }
+            $presetOptions['custom'] = ['label' => 'Custom', 'hint' => null];
+
             return [
                 'day_of_week' => $day,
                 'day_label' => $daysMap[$day],
+                'preset' => $preset,
+                'preset_options' => $presetOptions,
+                'show_custom' => $preset === 'custom',
                 'is_approved_day' => $isApprovedDay,
                 'is_weekday' => $day >= 1 && $day <= 5,
                 'hours_label' => $isApprovedDay

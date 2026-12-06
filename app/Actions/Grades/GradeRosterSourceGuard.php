@@ -7,7 +7,6 @@ use App\Models\GradeRoster;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 class GradeRosterSourceGuard
 {
@@ -16,7 +15,7 @@ class GradeRosterSourceGuard
     public function assertExpectedVersion(GradeRoster $roster, ?int $expectedVersion): void
     {
         if ($expectedVersion !== null && (int) $roster->current_version_number !== $expectedVersion) {
-            throw new RuntimeException('The roster version changed. Reload and review the current submission before continuing.');
+            throw new GradeRosterLockedException('The roster version changed. Reload and review the current submission before continuing.', GradeRosterLockedException::ReasonStale);
         }
     }
 
@@ -42,12 +41,12 @@ class GradeRosterSourceGuard
             || (int) $assignment->term_offering_id !== (int) $roster->term_offering_id
             || (int) $assignment->faculty_user_id !== (int) $roster->faculty_user_id
             || ($submitting && (int) $assignment->faculty_user_id !== (int) $actor->id)) {
-            throw new RuntimeException('The designated Faculty assignment changed. Refresh the roster before continuing.');
+            throw new GradeRosterLockedException('The designated Faculty assignment changed. Refresh the roster before continuing.', GradeRosterLockedException::ReasonNotDesignated);
         }
 
         $snapshot = $this->membership->membershipSnapshot($roster, $actor);
         if (! $snapshot['isCurrent']) {
-            throw new RuntimeException('Official class membership changed. Refresh and resubmit the complete roster before continuing.');
+            throw new GradeRosterLockedException('Official class membership changed. Refresh and resubmit the complete roster before continuing.', GradeRosterLockedException::ReasonStale);
         }
     }
 }

@@ -1265,7 +1265,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $page = Livewire::actingAs($coFaculty)->test(FacultyGradeRoster::class)
             ->assertSet('rosterId', $roster->id)
             ->assertSet('rosterEditable', false)
-            ->assertActionHidden('selectRoster');
+            ->assertActionDoesNotExist('selectRoster')
+            ->assertDontSee($siblingSection->section_code);
         $this->assertSame([$fixture['student']->student_number], array_column($page->get('data.rows'), 'student_number'));
 
         Livewire::actingAs($fixture['faculty'])->test(FacultyGradeRoster::class)
@@ -1276,14 +1277,13 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             $faculty->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
             $faculty->saveAppAuthenticationRecoveryCodes(['stored-code']);
             Livewire::actingAs($faculty)->test(ListGradeRosters::class)
-                ->assertCanSeeTableRecords([$roster])
-                ->assertCanNotSeeTableRecords([$siblingRoster]);
+                ->assertRedirect(FacultyGradeRoster::getUrl(['classes' => 1]));
             $this->actingAs($faculty)->get(GradeRosterResource::getUrl('view', ['record' => $siblingRoster]))->assertNotFound();
         }
 
         $unrelatedFaculty = $this->staff(User::StaffRoleFaculty);
         Livewire::actingAs($unrelatedFaculty)->test(ListGradeRosters::class)
-            ->assertCanNotSeeTableRecords([$roster, $siblingRoster]);
+            ->assertRedirect(FacultyGradeRoster::getUrl(['classes' => 1]));
         Livewire::actingAs($unrelatedFaculty)->test(FacultyGradeRoster::class)
             ->assertSet('rosterId', null)
             ->assertSet('data.rows', []);
@@ -1990,9 +1990,17 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->set('data.rows.'.$firstKey.'.final_result', 'INC')
             ->set('data.rows.'.$firstKey.'.inc_completion_note', 'Complete the remaining laboratory project.')
             ->call('goToStudentPage', 10)->assertSet('studentPage', 10)
-            ->assertSee('Student 91 of 100')
+            ->assertSee('Showing 91 to 100 of 100 results')
+            ->set('tableRecordsPerPage', 25)
+            ->assertSee('Showing 1 to 25 of 100 results')
+            ->set('tableRecordsPerPage', 10)
+            ->filterTable('result_status', 'inc')
+            ->assertSee('Showing 1 result')
+            ->assertSee($first['student_number'])
+            ->filterTable('result_status', null)
             ->set('studentSearch', $last['student_number'])
-            ->assertSee('1 of 100 students shown')
+            ->assertSee('Showing 1 result')
+            ->assertSee($last['student_number'])
             ->set('studentSearch', 'no-matching-student-number')->assertSee('No matching students')
             ->assertSet('selectedStudentId', null)
             ->set('studentSearch', '')->call('selectStudent', $first['id'])
@@ -2031,7 +2039,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $page = Livewire::withQueryParams(['roster' => $roster->id])->actingAs($fixture['faculty'])->test(FacultyGradeRoster::class)
             ->assertSet('needsChangesOnly', true)->assertSet('selectedStudentId', $returnedId)
-            ->assertSee('1 of 2 students shown');
+            ->assertSet('tableFilters.result_status.value', 'needs_changes')
+            ->assertSee('Showing 1 result');
         $returnedKey = collect($page->get('data.rows'))->search(fn (array $row): bool => $row['id'] === $returnedId);
         $unchanged = collect($page->get('data.rows'))->first(fn (array $row): bool => $row['id'] !== $returnedId);
         $unchangedKey = collect($page->get('data.rows'))->search(fn (array $row): bool => $row['id'] === $unchanged['id']);
@@ -2043,9 +2052,9 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->assertSet('draftSaveError', null)
             ->set('data.rows.'.$returnedKey.'.final_result', '2.25')
             ->set('needsChangesOnly', false)->call('selectStudent', $unchanged['id'])
-            ->assertSee('Only results returned by the Registrar can be edited.')
+            ->assertSee('Locked · Unchanged')
             ->set('data.rows.'.$unchangedKey.'.final_result', '1.00')
-            ->assertSet('draftSaveError', 'Only named returned rows may be changed.')
+            ->assertSet('draftSaveError', 'Only results the Registrar returned can be changed. Put this result back to keep saving your other changes.')
             ->assertSet('data.rows.'.$unchangedKey.'.final_result', '1.00')
             ->set('data.rows.'.$unchangedKey.'.final_result', '2.00')
             ->assertSet('draftSaveError', null)

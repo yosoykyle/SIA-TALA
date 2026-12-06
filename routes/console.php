@@ -20,3 +20,7 @@ Schedule::command('enrollment:dispatch-window-notifications')
 Schedule::command('grades:mark-late-rosters')
     ->everyFifteenMinutes()
     ->withoutOverlapping();
+
+Schedule::command('grades:notify-grade-entry-open')
+    ->hourly()
+    ->withoutOverlapping();

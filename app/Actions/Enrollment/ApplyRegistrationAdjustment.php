@@ -143,6 +143,15 @@ class ApplyRegistrationAdjustment
                 throw ValidationException::withMessages(['section' => 'The adjustment must use a current exact-Term Class Offering from the Student’s active curriculum.']);
             }
 
+            $this->rosters->assertSectionsAcceptAdditions([$replacement->id]);
+
+            if ($beforeCourse instanceof CourseEnrollment
+                && $beforeCourse->gradeRosterRow()->whereNotNull('released_at')->lockForUpdate()->exists()) {
+                throw ValidationException::withMessages([
+                    'adjustment' => 'A course with released official grades cannot be replaced through registration adjustment.',
+                ]);
+            }
+
             /** @var EloquentCollection<int, TermOffering> $offerings */
             $offerings = $proposal->items->pluck('termOffering')->filter()->values();
             $this->eligibility->assertEligible($locked, $locked->studentProfile->curriculumVersion, $offerings);

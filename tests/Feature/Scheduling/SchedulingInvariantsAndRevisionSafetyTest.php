@@ -777,8 +777,8 @@ final class SchedulingInvariantsAndRevisionSafetyTest extends TestCase
         // Pre-publish revision requires non-blank correctionReason and succeeds when provided.
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $term->id])
-            ->assertSee('Reason for update')
-            ->assertSee('Save update')
+            ->assertSee('What changed?')
+            ->assertSee('Save changes')
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeWindows)
             ->call('toggleDay', 1)
             ->set('dayWindows.1.0', ['start_time' => '08:00', 'end_time' => '12:00'])
@@ -814,10 +814,10 @@ final class SchedulingInvariantsAndRevisionSafetyTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $term->id])
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
-            ->assertDontSee('Reason for update')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
+            ->assertDontSee('What changed?')
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
     }
 
     public function test_generate_scheduling_demand_updates_obsolete_demands_with_candidate_rows_even_when_offerings_cancelled(): void

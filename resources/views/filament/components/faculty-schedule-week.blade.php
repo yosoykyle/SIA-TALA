@@ -5,6 +5,7 @@
         controlled
         embedded
         native-details
+        hide-faculty
         :show-window="false"
         wire:key="faculty-week-{{ md5(json_encode([$this->termId, $this->tableFilters, $this->tableSearch])) }}"
     />

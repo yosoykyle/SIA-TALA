@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
+use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\GradeRosters\Pages\ListGradeRosters;
@@ -571,7 +572,7 @@ class HistoryNavigationTest extends TestCase
 
         } catch (ValidationException $exception) {
 
-            $this->assertSame('This class no longer needs this submission reminder. Open its current roster instead.', $exception->errors()['notification'][0]);
+            $this->assertSame('This class no longer needs this submission reminder. Open its Class list & grades page instead.', $exception->errors()['notification'][0]);
 
         }
 
@@ -640,7 +641,7 @@ class HistoryNavigationTest extends TestCase
 
         Livewire::actingAs($faculty)->withQueryParams(['viewTab' => 'history'])
 
-            ->test(ListGradeRosters::class)->assertCanNotSeeTableRecords($fixture['rosters']);
+            ->test(ListGradeRosters::class)->assertRedirect(FacultyGradeRoster::getUrl(['classes' => 1]));
 
         Livewire::actingAs($faculty)->withQueryParams(['viewTab' => 'history'])
 

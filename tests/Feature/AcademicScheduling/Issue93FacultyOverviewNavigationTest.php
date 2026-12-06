@@ -139,7 +139,7 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
             ->assertSee('My availability')
             ->assertSee('Not submitted yet')
             ->assertSee('Class list & grades')
-            ->assertSee('0 assigned classes');
+            ->assertSee('0 classes');
 
         // Explicit ?termId= deep links still load that term, and unknown IDs return 404.
         Livewire::actingAs($faculty)
@@ -198,12 +198,12 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
             ->assertSee('Open full schedule')
             ->assertSee('Academic calendar')
             ->assertSee('My availability')
-            ->assertSee('Available on selected times')
+            ->assertSee('Only on certain days')
             ->assertDontSee('Reply by Aug 15, 2026')
             ->assertDontSee('Update availability')
             ->assertDontSee('Update times')
             ->assertSee('Class list & grades')
-            ->assertSee('0 assigned classes');
+            ->assertSee('0 classes');
 
         // Verify zero occurrences of "roster" in visible UI text (excluding URL slugs like faculty-grade-roster).
         $visibleText = preg_replace('/href="[^"]*"/i', '', $component->html());
@@ -218,7 +218,7 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
             availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
         );
         Livewire::actingAs($faculty)->test(FacultyOverview::class, ['termId' => $term->id])
-            ->assertSee('Available during all teaching hours')
+            ->assertSee('Any time during school hours')
             ->assertDontSee('Update availability');
 
         app(RecordFacultyAvailabilityDeclaration::class)->execute(
@@ -229,7 +229,7 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
             availabilityMode: FacultyAvailabilityDeclaration::ModeCannotTeach,
         );
         Livewire::actingAs($faculty)->test(FacultyOverview::class, ['termId' => $term->id])
-            ->assertSee('Unavailable this term')
+            ->assertSee('Not teaching this term')
             ->assertDontSee('Update availability');
     }
 
@@ -294,7 +294,7 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
         Livewire::actingAs($faculty)
             ->test(FacultyOverview::class, ['termId' => $term->id])
             ->assertSee('Teaching hours changed after submission')
-            ->assertSee('Contact the Registrar')
+            ->assertSee('ask the Registrar for a change')
             ->assertSee('View availability')
             ->assertDontSee('Update times')
             ->assertDontSee('Update availability');
@@ -314,9 +314,9 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(FacultyOverview::class, ['termId' => $term->id])
-            ->assertSeeInOrder(['Fix returned grades', 'Submit INC completion'])
+            ->assertSeeInOrder(['Changes requested', 'Submit INC completion'])
             ->assertSee('Verify student 2026-001 final grade.')
-            ->assertSee('2 assigned classes · 1 needing action')
+            ->assertSee('2 classes · 1 need your grades')
             ->assertSee('1 open INC completion')
             ->assertSeeHtml('href="'.e(FacultyGradeRoster::getUrl(['roster' => $returnedRoster->id])).'"')
             ->assertSeeHtml('href="'.e(FacultyGradeRoster::getUrl(['roster' => $incRoster->id])).'"')
@@ -388,6 +388,32 @@ class Issue93FacultyOverviewNavigationTest extends TestCase
         $this->assertSame(['Academic calendar'], $search->getResults('Academic calendar')->getCategories()->flatten()->pluck('title')->all());
         $this->assertSame(['My availability'], $search->getResults('My availability')->getCategories()->flatten()->pluck('title')->all());
         $this->assertSame(['Class list & grades'], $search->getResults('Class list & grades')->getCategories()->flatten()->pluck('title')->all());
+    }
+
+    #[Test]
+    public function overview_leads_with_grades_while_grade_entry_is_open(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $faculty = $this->staff(User::StaffRoleFaculty);
+        $fixture = $this->scheduleFixture($registrar, $faculty);
+        $roster = $this->createRosterForSection($faculty, $fixture['offering'], $fixture['section'], GradeRoster::StateDraft);
+        GradeRosterRow::factory()->for($roster, 'roster')->for(CourseEnrollment::factory())->create(['is_current_membership' => true]);
+
+        $page = Livewire::actingAs($faculty)->test(FacultyOverview::class, ['termId' => $fixture['term']->id]);
+        $page->assertDontSee('Grade entry open')
+            ->assertSeeInOrder(['faculty-overview-schedule-heading', 'Class list &amp; grades'], false);
+
+        TermCalendarWindow::factory()->for($fixture['package'], 'package')->create([
+            'window_type' => TermCalendarWindow::TypeGradeEntry,
+            'opens_on' => Carbon::today('Asia/Manila')->subDay()->toDateString(),
+            'closes_on' => Carbon::today('Asia/Manila')->addWeek()->toDateString(),
+        ]);
+
+        Livewire::actingAs($faculty)
+            ->test(FacultyOverview::class, ['termId' => $fixture['term']->id])
+            ->assertSee('Grade entry open')
+            ->assertSee('1 class ready for final grades')
+            ->assertSeeInOrder(['Class list &amp; grades', 'faculty-overview-schedule-heading'], false);
     }
 
     private function staff(string $role): User

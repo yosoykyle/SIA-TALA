@@ -146,7 +146,6 @@ class FacultyAcademicCalendar extends Page
             ...$window,
             'status_color' => match ($window['status']) {
                 'Open' => 'success',
-                'Upcoming' => 'info',
                 default => 'gray',
             },
             'cutoff_label' => $window['cutoff_label'] !== null ? $window['cutoff_label'].' (Asia/Manila)' : null,

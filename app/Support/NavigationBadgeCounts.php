@@ -7,20 +7,17 @@ use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\TermAccountProjection;
-use App\Actions\Grades\GradeWindowService;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\SystemAdministration\SystemHealthPresenter;
 use App\Filament\Resources\Enrollments\Tables\EnrollmentsTable;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Models\AdmissionApplication;
 use App\Models\Assessment;
-use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseDropRecord;
 use App\Models\Enrollment;
 use App\Models\FaqEntry;
 use App\Models\GradeRoster;
 use App\Models\IncCompletionSubmission;
-use App\Models\LateGradeAuthorization;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\PublicNotice;
 use App\Models\RegistrationProposalVersion;
@@ -286,33 +283,7 @@ class NavigationBadgeCounts
             return $this->facultyRosterMemo[$user->id];
         }
 
-        $rosters = GradeRoster::query()
-            ->whereIn('section_id', ClassOfferingTeachingAssignment::query()
-                ->select('section_id')
-                ->where('faculty_user_id', $user->id)
-                ->where('state', ClassOfferingTeachingAssignment::StateActive))
-            ->whereIn('state', [
-                GradeRoster::StateReturned,
-                GradeRoster::StateDraft,
-                GradeRoster::StateLateNotSubmitted,
-            ])
-            ->with('termOffering:id,term_id')
-            ->get(['id', 'term_offering_id', 'section_id', 'state']);
-
-        if ($rosters->isEmpty()) {
-            return $this->facultyRosterMemo[$user->id] = 0;
-        }
-
-        $gradeWindow = app(GradeWindowService::class);
-        $count = 0;
-
-        foreach ($rosters as $roster) {
-            if ($roster->state === GradeRoster::StateReturned || $gradeWindow->isOpen($roster, LateGradeAuthorization::PeriodFinal)) {
-                $count++;
-            }
-        }
-
-        return $this->facultyRosterMemo[$user->id] = $count;
+        return $this->facultyRosterMemo[$user->id] = app(FacultyGradeWork::class)->needsActionCount($user);
     }
 
     public function studentEnrollmentActionCount(?User $user): int

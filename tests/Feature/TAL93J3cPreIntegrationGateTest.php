@@ -122,7 +122,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
             ]],
             'faculty' => ['role' => User::StaffRoleFaculty, 'allowed' => [
                 'CalendarEventResource', 'StaffEntry', 'FacultyAcademicCalendar', 'FacultyOverview', 'FacultyGradeRoster', 'FacultyQualificationResource',
-                'FacultySchedule', 'GradeRosterResource', 'MyAvailability',
+                'FacultySchedule', 'GradeRosterResource', 'ImportClassGrades', 'MyAvailability',
             ]],
             'academic head' => ['role' => User::StaffRoleAcademicHead, 'allowed' => [
                 'AcademicApprovals', 'AcademicYearResource',
@@ -150,7 +150,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
         $manifest = self::roleAccessManifest();
         $manifest['faculty']['allowed'] = array_values(array_diff(
             $manifest['faculty']['allowed'],
-            ['CalendarEventResource', 'FacultyAcademicCalendar', 'FacultyOverview', 'GradeRosterResource', 'FacultyQualificationResource', 'MyAvailability'],
+            ['CalendarEventResource', 'FacultyAcademicCalendar', 'FacultyOverview', 'GradeRosterResource', 'FacultyQualificationResource', 'ImportClassGrades', 'MyAvailability'],
         ));
         $manifest['registrar']['allowed'] = array_values(array_diff(
             $manifest['registrar']['allowed'],
@@ -231,6 +231,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
             'FacultyOverview',
             'FacultyAcademicCalendar',
             'FacultyGradeRoster',
+            'ImportClassGrades',
             'MyAvailability',
             'FacultySchedule',
             'GradesAndCompletion',

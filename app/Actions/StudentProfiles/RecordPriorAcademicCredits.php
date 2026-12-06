@@ -7,13 +7,16 @@ use App\Actions\AcademicSetup\CurriculumSpreadsheetParser;
 use App\Actions\Completion\CompletionReadinessProjection;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\AcademicYear;
+use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
+use App\Models\Enrollment;
 use App\Models\PriorAcademicCredit;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -125,6 +128,8 @@ class RecordPriorAcademicCredits
                     fieldPrefix: "prior_credits.{$index}",
                 );
 
+                $this->assertNoActiveEnrollmentCollision($profile, $spec, "prior_credits.{$index}.course_specification_id", lock: true);
+
                 PriorAcademicCredit::query()->create([
                     'student_profile_id' => $profile->id,
                     'course_specification_id' => $specId,
@@ -224,6 +229,7 @@ class RecordPriorAcademicCredits
             }
 
             $this->assertAllowedSpecification($spec, 'course_specification_id');
+            $this->assertNoActiveEnrollmentCollision($profile, $spec, 'course_specification_id', lock: true);
 
             if (! $entry instanceof CurriculumEntry && $profile->curriculum_version_id !== null) {
                 $entry = CurriculumEntry::query()
@@ -865,6 +871,8 @@ class RecordPriorAcademicCredits
                     continue;
                 }
 
+                $this->assertNoActiveEnrollmentCollision($profile, $spec, 'completed_through_term_type', lock: true);
+
                 PriorAcademicCredit::query()->create([
                     'student_profile_id' => $profile->id,
                     'course_specification_id' => (int) $spec->id,
@@ -1069,6 +1077,8 @@ class RecordPriorAcademicCredits
                         ->contains(fn (PriorAcademicCredit $credit): bool => (int) $credit->curriculum_entry_id !== $entryId);
 
                     if (! $existingPassing instanceof PriorAcademicCredit && ! $hasOtherPassingBySpec) {
+                        $this->assertNoActiveEnrollmentCollision($profile, $spec, "entry_outcomes.e{$entryId}.passed_grade", lock: true);
+
                         // Only revoke a non-passing row on the same entry if the Registrar flipped it from deficient -> passed with no other passing record.
                         foreach ($entryCredits as $credit) {
                             if (! $credit->isPassing()) {
@@ -1117,6 +1127,8 @@ class RecordPriorAcademicCredits
                         $shouldUpgradeAy = $nextAy !== $existingPassing->academic_year_label;
 
                         if ($shouldUpdateGrade || $shouldUpgradeAy) {
+                            $this->assertNoActiveEnrollmentCollision($profile, $spec, "entry_outcomes.e{$entryId}.passed_grade", lock: true);
+
                             $updates = ['academic_year_label' => $nextAy];
                             if ($shouldUpdateGrade) {
                                 $updates['result_status'] = $targetStatus;
@@ -1180,6 +1192,8 @@ class RecordPriorAcademicCredits
                             || (int) ($existingDeficient->year_level ?? 0) !== (int) ($targetYear ?? 0);
 
                         if ($changed) {
+                            $this->assertNoActiveEnrollmentCollision($profile, $spec, "entry_outcomes.e{$entryId}.final_grade", lock: true);
+
                             $existingDeficient->forceFill([
                                 'academic_year_label' => $targetAy,
                                 'term_label' => $targetTerm,
@@ -1190,6 +1204,8 @@ class RecordPriorAcademicCredits
                             $updated++;
                         }
                     } else {
+                        $this->assertNoActiveEnrollmentCollision($profile, $spec, "entry_outcomes.e{$entryId}.final_grade", lock: true);
+
                         PriorAcademicCredit::query()->create([
                             'student_profile_id' => $profile->id,
                             'course_specification_id' => (int) $spec->id,
@@ -1313,6 +1329,8 @@ class RecordPriorAcademicCredits
                 if ($alreadyPassingBySpec) {
                     continue;
                 }
+
+                $this->assertNoActiveEnrollmentCollision($profile, $entry->courseSpecification, 'selected_entry_ids', lock: true);
 
                 $entryYear = $this->parseYearLevel($entry->year_level);
 
@@ -1537,6 +1555,8 @@ class RecordPriorAcademicCredits
             fieldPrefix: 'prior_exceptions',
         );
 
+        $this->assertNoActiveEnrollmentCollision($profile, $spec, 'prior_exceptions', lock: true);
+
         PriorAcademicCredit::query()->create([
             'student_profile_id' => $profile->id,
             'course_specification_id' => (int) $spec->id,
@@ -1574,6 +1594,220 @@ class RecordPriorAcademicCredits
                 $field => 'Draft course specifications cannot be used for prior academic credits. Use an Active or Retired course specification.',
             ]);
         }
+    }
+
+    /**
+     * Find active open-term or unreleased-roster CourseEnrollment collisions indexed by `[student_profile_id][course_specification_id]`.
+     *
+     * @param  list<int>  $studentProfileIds
+     * @param  list<int>  $courseSpecificationIds
+     * @return array<int, array<int, array{
+     *     course_enrollment_id: int,
+     *     course_specification_id: int,
+     *     course_id: int|null,
+     *     course_code: string,
+     *     term_label: string,
+     *     is_closed_term_unreleased_row: bool
+     * }>>
+     */
+    public function activeEnrollmentCollisionsByProfileAndCourse(
+        array $studentProfileIds,
+        array $courseSpecificationIds = [],
+        bool $lock = false,
+    ): array {
+        $profileIds = array_values(array_unique(array_filter(array_map('intval', $studentProfileIds), fn (int $id): bool => $id > 0)));
+        $specIds = array_values(array_unique(array_filter(array_map('intval', $courseSpecificationIds), fn (int $id): bool => $id > 0)));
+
+        if ($profileIds === [] || $specIds === []) {
+            return [];
+        }
+
+        $targetSpecs = CourseSpecification::query()
+            ->with('course:id,code')
+            ->whereIn('id', $specIds)
+            ->get(['id', 'course_id']);
+
+        if ($targetSpecs->isEmpty()) {
+            return [];
+        }
+
+        $courseIds = $targetSpecs
+            ->pluck('course_id')
+            ->filter()
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+
+        $enrollments = $this->activeCourseEnrollmentCollisionsQuery($profileIds, $specIds, $courseIds)
+            ->with([
+                'enrollment:id,student_profile_id,term_id',
+                'enrollment.term.academicYear:id,label',
+                'termOffering:id,term_id,curriculum_entry_id',
+                'termOffering.term.academicYear:id,label',
+                'termOffering.curriculumEntry:id,course_specification_id',
+                'termOffering.curriculumEntry.courseSpecification:id,course_id',
+                'termOffering.curriculumEntry.courseSpecification.course:id,code',
+            ])
+            ->when($lock, fn (Builder $query): Builder => $query->lockForUpdate())
+            ->orderByDesc('id')
+            ->get();
+
+        if ($enrollments->isEmpty()) {
+            return [];
+        }
+
+        $collisions = [];
+
+        foreach ($enrollments as $courseEnrollment) {
+            $sid = (int) ($courseEnrollment->enrollment?->student_profile_id ?? 0);
+            if ($sid <= 0) {
+                continue;
+            }
+
+            $matchedSpec = $courseEnrollment->termOffering?->curriculumEntry?->courseSpecification;
+            $ceSpecId = (int) ($matchedSpec?->id ?? 0);
+            $ceCourseId = $matchedSpec?->course_id !== null ? (int) $matchedSpec->course_id : null;
+            $term = $courseEnrollment->termOffering?->term ?? $courseEnrollment->enrollment?->term;
+            $termLabel = trim((string) ($term?->label ?? 'current term'));
+            $ayLabel = trim((string) ($term?->academicYear?->label ?? ''));
+            $termDescription = $ayLabel !== '' ? "{$termLabel} ({$ayLabel})" : $termLabel;
+            $isClosedTerm = $term instanceof Term && $term->state === Term::StateClosed;
+
+            foreach ($targetSpecs as $targetSpec) {
+                $targetSpecId = (int) $targetSpec->id;
+                $targetCourseId = $targetSpec->course_id !== null ? (int) $targetSpec->course_id : null;
+
+                $matchesSpec = $ceSpecId > 0 && $targetSpecId === $ceSpecId;
+                $matchesCourse = $ceCourseId !== null && $targetCourseId !== null && $ceCourseId === $targetCourseId;
+
+                if (! $matchesSpec && ! $matchesCourse) {
+                    continue;
+                }
+
+                if (isset($collisions[$sid][$targetSpecId])) {
+                    continue;
+                }
+
+                $courseCode = (string) ($matchedSpec?->course?->code ?? $targetSpec->course?->code ?? 'this course');
+
+                $collisions[$sid][$targetSpecId] = [
+                    'course_enrollment_id' => (int) $courseEnrollment->id,
+                    'course_specification_id' => $ceSpecId > 0 ? $ceSpecId : $targetSpecId,
+                    'course_id' => $ceCourseId ?? $targetCourseId,
+                    'course_code' => $courseCode,
+                    'term_label' => $termDescription,
+                    'is_closed_term_unreleased_row' => $isClosedTerm,
+                ];
+            }
+        }
+
+        return $collisions;
+    }
+
+    /**
+     * Format a plain-language error explaining why a prior-credit import collides with an active enrollment.
+     *
+     * @param  array{
+     *     course_code?: string,
+     *     term_label?: string,
+     *     is_closed_term_unreleased_row?: bool
+     * }  $collision
+     */
+    public function formatActiveEnrollmentCollisionMessage(
+        StudentProfile $profile,
+        string $courseCode,
+        array $collision,
+    ): string {
+        $studentLabel = filled($profile->student_number)
+            ? "Student {$profile->student_number}"
+            : 'This student';
+        $resolvedCode = trim($courseCode) !== '' ? trim($courseCode) : (string) ($collision['course_code'] ?? 'this course');
+        $termLabel = trim((string) ($collision['term_label'] ?? 'the current term'));
+
+        if (! empty($collision['is_closed_term_unreleased_row'])) {
+            return "{$studentLabel} still has an unreleased grade sheet entry for {$resolvedCode} ({$termLabel}). Grade or release it through the class grade sheet instead of prior-credit import.";
+        }
+
+        return "{$studentLabel} is currently enrolled in {$resolvedCode} for {$termLabel} (active term). Grade this subject through the class grade sheet instead of prior-credit import.";
+    }
+
+    private function assertNoActiveEnrollmentCollision(
+        StudentProfile $profile,
+        CourseSpecification $spec,
+        string $field,
+        bool $lock = false,
+    ): void {
+        $spec->loadMissing('course:id,code');
+        $collisions = $this->activeEnrollmentCollisionsByProfileAndCourse(
+            studentProfileIds: [(int) $profile->id],
+            courseSpecificationIds: [(int) $spec->id],
+            lock: $lock,
+        );
+
+        $collision = $collisions[(int) $profile->id][(int) $spec->id] ?? null;
+        if ($collision === null) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            $field => $this->formatActiveEnrollmentCollisionMessage(
+                profile: $profile,
+                courseCode: (string) ($spec->course?->code ?? $collision['course_code']),
+                collision: $collision,
+            ),
+        ]);
+    }
+
+    /**
+     * @param  list<int>  $studentProfileIds
+     * @param  list<int>  $courseSpecificationIds
+     * @param  list<int>  $courseIds
+     * @return Builder<CourseEnrollment>
+     */
+    private function activeCourseEnrollmentCollisionsQuery(
+        array $studentProfileIds,
+        array $courseSpecificationIds,
+        array $courseIds,
+    ): Builder {
+        return CourseEnrollment::query()
+            ->where('status', CourseEnrollment::StatusActive)
+            ->whereNotExists(function ($query): void {
+                $query->selectRaw('1')
+                    ->from('course_enrollments as successor')
+                    ->whereColumn('successor.supersedes_course_enrollment_id', 'course_enrollments.id');
+            })
+            ->whereHas('enrollment', function (Builder $enrollmentQuery) use ($studentProfileIds): void {
+                $enrollmentQuery
+                    ->whereIn('student_profile_id', $studentProfileIds)
+                    ->whereNotIn('canonical_outcome', Enrollment::reopenableOutcomes())
+                    ->whereNull('dropped_at')
+                    ->whereNull('withdrawn_at');
+            })
+            ->whereHas('termOffering.curriculumEntry.courseSpecification', function (Builder $specQuery) use ($courseSpecificationIds, $courseIds): void {
+                $specQuery->where(function (Builder $courseMatch) use ($courseSpecificationIds, $courseIds): void {
+                    $courseMatch->whereIn('id', $courseSpecificationIds);
+                    if ($courseIds !== []) {
+                        $courseMatch->orWhereIn('course_id', $courseIds);
+                    }
+                });
+            })
+            ->where(function (Builder $activeScope): void {
+                $activeScope
+                    ->whereHas('termOffering.term', fn (Builder $termQuery): Builder => $termQuery
+                        ->where('state', '!=', Term::StateClosed))
+                    ->orWhere(function (Builder $fallbackTermScope): void {
+                        $fallbackTermScope
+                            ->whereDoesntHave('termOffering.term')
+                            ->whereHas('enrollment.term', fn (Builder $termQuery): Builder => $termQuery
+                                ->where('state', '!=', Term::StateClosed));
+                    })
+                    ->orWhereHas('gradeRosterRow', fn (Builder $rowQuery): Builder => $rowQuery
+                        ->where('is_current_membership', true)
+                        ->whereNull('released_at')
+                        ->whereDoesntHave('outcomeEvents', fn (Builder $eventQuery): Builder => $eventQuery
+                            ->whereNotNull('released_at')));
+            });
     }
 
     /**

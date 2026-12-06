@@ -2995,6 +2995,55 @@ class TermPlanningWorkbench extends Page
 
     }
 
+    /**
+     * Teachers who never replied are treated as unavailable, so they get no classes. Say so before publishing
+     * instead of letting half the faculty drop out silently.
+     */
+    /**
+     * Teachers in this term's pool who have not replied and are not marked Not teaching.
+     *
+     * @param  array<int, array{name?: string, in_term?: bool, declaration?: mixed, registrar_not_teaching?: bool}>  $facultyRows
+     * @return list<string>
+     */
+    public static function unresponsiveFacultyNames(array $facultyRows): array
+    {
+        return collect($facultyRows)
+            ->filter(fn (array $row): bool => ! empty($row['in_term'])
+                && ($row['declaration'] ?? null) === null
+                && empty($row['registrar_not_teaching']))
+            ->map(fn (array $row): string => (string) ($row['name'] ?? ''))
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    protected function unresponsiveFacultyPublicationWarning(): ?HtmlString
+    {
+        return once(fn (): ?HtmlString => $this->buildUnresponsiveFacultyPublicationWarning());
+    }
+
+    private function buildUnresponsiveFacultyPublicationWarning(): ?HtmlString
+    {
+        $projection = app(FacultyAvailabilityStatusProjection::class)->forTerm($this->selectedTerm());
+        $names = collect(self::unresponsiveFacultyNames($projection['all_faculty_rows'] ?? []));
+
+        if ($names->isEmpty()) {
+            return null;
+        }
+
+        $count = $names->count();
+        $shown = $names->take(6)->map(fn (string $name): string => e($name))->implode(', ');
+        $more = $count > 6 ? ' and '.($count - 6).' more' : '';
+        $url = route('filament.admin.term-planning.pages.resources', ['termId' => (int) $this->selectedTerm()->id]);
+
+        return new HtmlString(
+            '<div class="tala-warning-banner" role="status"><p class="text-sm font-semibold">'
+            .$count.' '.Str::plural('teacher', $count).' never sent availability, so '.($count === 1 ? 'they have' : 'they all have').' no classes in this timetable.</p>'
+            .'<p class="text-sm">'.$shown.$more.'. You can still publish, or first remind them or set their hours in '
+            .'<a class="fi-link" href="'.e($url).'">Faculty &amp; rooms</a> and generate again.</p></div>'
+        );
+    }
+
     public function publishOfficialTimetableAction(): Action
     {
 
@@ -3018,6 +3067,10 @@ class TermPlanningWorkbench extends Page
             ->modalSubmitActionLabel('Publish official timetable')
 
             ->schema([
+                Placeholder::make('unresponsive_faculty_warning')
+                    ->hiddenLabel()
+                    ->content(fn (): ?HtmlString => $this->unresponsiveFacultyPublicationWarning())
+                    ->visible(fn (): bool => $this->unresponsiveFacultyPublicationWarning() !== null),
                 Textarea::make('publication_note')
                     ->label('Publication note')
                     ->maxLength(2000)

@@ -260,7 +260,7 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
         $availabilityPage = Livewire::actingAs($shortFaculty)
             ->test(MyAvailability::class, ['termId' => $term->id])
             ->assertSee('Hours target: 6 hrs/week min (longest class 3 hrs)')
-            ->assertSeeHtml('tala-availability-target-pill tabular-nums is-neutral');
+            ->assertSeeHtml('tala-availability-footer__status tabular-nums is-neutral');
 
         // Short on total hours (Mon 08:00-10:00 => 2 hrs/week, short 4 hrs).
         $availabilityPage
@@ -269,7 +269,7 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             ->set('dayWindows.1.0.start_time', '08:00')
             ->set('dayWindows.1.0.end_time', '10:00')
             ->assertSee('Hours target: 6 hrs/week min (longest class 3 hrs) — short 4 hrs/week; Registrar will review')
-            ->assertSeeHtml('tala-availability-target-pill tabular-nums is-short');
+            ->assertSeeHtml('tala-availability-footer__status tabular-nums is-short');
 
         // Enough total hours (6 hrs across three 2-hour blocks), BUT longest uninterrupted block is 2 hrs < 3 hrs lab!
         $availabilityPage
@@ -280,14 +280,14 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             ->set('dayWindows.3.0.start_time', '08:00')
             ->set('dayWindows.3.0.end_time', '10:00')
             ->assertSee('Hours target: 6 hrs/week min (longest class 3 hrs) — longest open block is 2 hrs; Registrar will review')
-            ->assertSeeHtml('tala-availability-target-pill tabular-nums is-short');
+            ->assertSeeHtml('tala-availability-footer__status tabular-nums is-short');
 
         // Meets both total hours (6 hrs/week) and longest uninterrupted block (4 hrs >= 3 hrs) => green.
         $availabilityPage
             ->set('dayWindows.1', [['start_time' => '08:00', 'end_time' => '12:00']])
             ->set('dayWindows.3', [['start_time' => '08:00', 'end_time' => '10:00']])
             ->assertSee('Hours target met: 6 hrs/week min (longest class 3 hrs)')
-            ->assertSeeHtml('tala-availability-target-pill tabular-nums is-met');
+            ->assertSeeHtml('tala-availability-footer__status tabular-nums is-met');
 
         // Honest short submission (Mon 08:00-11:00 = 3 hrs/week) is NOT hard-blocked.
         $availabilityPage

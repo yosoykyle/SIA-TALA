@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\GradeRosters;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Resources\GradeRosters\Pages\ListGradeRosters;
 use App\Filament\Resources\GradeRosters\Pages\ViewGradeRoster;
 use App\Filament\Resources\GradeRosters\RelationManagers\RowsRelationManager;
@@ -54,6 +55,24 @@ class GradeRosterResource extends Resource
         }
 
         return $query;
+    }
+
+    /**
+     * Faculty without a Registrar or Academic Head workspace use Class list & grades instead.
+     */
+    public static function isFacultyOnlyActor(): bool
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User || ! $user->hasRole(User::StaffRoleFaculty)) {
+            return false;
+        }
+
+        if (! $user->hasAnyRole([User::StaffRoleRegistrar, User::StaffRoleAcademicHead])) {
+            return true;
+        }
+
+        return app(WorkspaceContextResolver::class)->selected($user) === User::StaffRoleFaculty;
     }
 
     public static function shouldRegisterNavigation(): bool

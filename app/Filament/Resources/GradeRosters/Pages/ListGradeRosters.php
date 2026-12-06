@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\GradeRosters\Pages;
 
 use App\Filament\Concerns\HasAcademicOversightReturn;
+use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Models\GradeRoster;
@@ -28,6 +29,13 @@ class ListGradeRosters extends ListRecords
                 'viewTab' => 'grade-review',
                 ...GradesAndCompletion::classQueueParameters(request()->query()),
             ]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+
+            return;
+        }
+
+        if (GradeRosterResource::isFacultyOnlyActor()) {
+            $url = FacultyGradeRoster::getUrl(['classes' => 1]);
             $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }

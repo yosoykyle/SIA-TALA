@@ -16,18 +16,9 @@
         ])->filter()->implode(' · ')
         : ($student->student_number ?? '');
 @endphp
-<div class="tala-student-label">
-    <span class="tala-student-label__avatar" aria-hidden="true">
-        @if (filled($photoUrl))
-            <img src="{{ $photoUrl }}" alt="" loading="lazy" decoding="async" style="inline-size:100%;block-size:100%;object-fit:cover;border-radius:inherit;">
-        @else
-            {{ $initials }}
-        @endif
-    </span>
-    <div>
-        <strong>{{ $name }}</strong>
-        @if (filled($subtitle))
-            <span>{{ $subtitle }}</span>
-        @endif
-    </div>
-</div>
+<x-tala-student-label
+    :name="$name"
+    :subtitle="$subtitle"
+    :initials="$initials"
+    :photo-url="$photoUrl"
+/>

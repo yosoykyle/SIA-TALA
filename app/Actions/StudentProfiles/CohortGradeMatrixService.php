@@ -21,8 +21,10 @@ use DateTimeInterface;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use OpenSpout\Common\Entity\Cell;
 use OpenSpout\Common\Entity\Row;
@@ -698,6 +700,10 @@ class CohortGradeMatrixService
         $matchedSpecIds = array_keys($allMatchedSpecIds);
 
         $indexedCredits = $this->loadPeriodIndexedCredits($involvedSameProgramProfileIds, $matchedSpecIds);
+        $activeEnrollmentCollisions = $this->priorCredits->activeEnrollmentCollisionsByProfileAndCourse(
+            studentProfileIds: $involvedSameProgramProfileIds,
+            courseSpecificationIds: $matchedSpecIds,
+        );
 
         $changes = [];
         $errors = [];
@@ -840,34 +846,67 @@ class CohortGradeMatrixService
                     $sid = (int) $profile->id;
 
                     // Period-keyed lookup: match same (student, spec, year_level|term_type) OR consume an unperiodized CREDIT placeholder.
+                    $usedPlaceholder = false;
                     $existing = $indexedCredits['by_period'][$sid][$specId][$periodKey] ?? null;
                     if (! $existing instanceof PriorAcademicCredit && isset($indexedCredits['unperiodized_placeholders'][$sid][$specId])) {
                         $existing = $indexedCredits['unperiodized_placeholders'][$sid][$specId];
-                        unset($indexedCredits['unperiodized_placeholders'][$sid][$specId]);
+                        $usedPlaceholder = true;
                     }
 
                     $newGrade = $parsedGrade['final_grade'];
                     $newStatus = $parsedGrade['result_status'];
                     $isExternalTransfer = $parsedGrade['is_external_transfer'];
 
+                    $currentCode = null;
+                    $isUnchanged = false;
                     if ($existing instanceof PriorAcademicCredit) {
                         $currentCode = $existing->effectiveResultCode();
                         $ayUnchanged = $resolvedSheetAy === null || $existing->academic_year_label === $resolvedSheetAy;
 
-                        if ($currentCode === $newGrade
+                        $isUnchanged = $currentCode === $newGrade
                             && $existing->result_status === $newStatus
                             && $existing->isExternalTransfer() === $isExternalTransfer
-                            && $ayUnchanged) {
-                            $unchangedCount++;
+                            && $ayUnchanged;
+                    }
 
-                            continue;
+                    if ($isUnchanged) {
+                        if ($usedPlaceholder) {
+                            unset($indexedCredits['unperiodized_placeholders'][$sid][$specId]);
                         }
+                        $unchangedCount++;
 
+                        continue;
+                    }
+
+                    $collision = $activeEnrollmentCollisions[$sid][$specId] ?? null;
+                    if ($collision !== null) {
+                        $errors[] = [
+                            'sheet_name' => $sheetName,
+                            'source_row' => $sourceRow,
+                            'student_number' => $studentNumber,
+                            'student_name' => $studentName,
+                            'subject_code' => $colMeta['course_code'],
+                            'raw_value' => $rawCell,
+                            'message' => $this->priorCredits->formatActiveEnrollmentCollisionMessage(
+                                profile: $profile,
+                                courseCode: $colMeta['course_code'],
+                                collision: $collision,
+                            ),
+                        ];
+                        $sheetErrorsCount++;
+
+                        continue;
+                    }
+
+                    if ($usedPlaceholder) {
+                        unset($indexedCredits['unperiodized_placeholders'][$sid][$specId]);
+                    }
+
+                    if ($existing instanceof PriorAcademicCredit) {
                         $changeType = 'upgrade';
                         $upgradesCount++;
                         $sheetUpgradesCount++;
                     } else {
-                        $currentCode = null;
                         $changeType = 'create';
                         $newCreditsCount++;
                         $sheetNewCreditsCount++;
@@ -972,73 +1011,125 @@ class CohortGradeMatrixService
             ];
         }
 
-        $profileIds = array_values(array_unique(array_map(
-            fn (array $change): int => (int) ($change['student_profile_id'] ?? 0),
-            $changes,
-        )));
+        return DB::transaction(function () use ($actor, $changes, $program): array {
+            $profileIds = array_values(array_unique(array_filter(array_map(
+                fn (array $change): int => (int) ($change['student_profile_id'] ?? 0),
+                $changes,
+            ), fn (int $id): bool => $id > 0)));
 
-        $profiles = StudentProfile::query()
-            ->whereIn('id', $profileIds)
-            ->get()
-            ->keyBy('id');
+            $profiles = StudentProfile::query()
+                ->whereIn('id', $profileIds)
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
 
-        $updatedCells = 0;
-        $createdCells = 0;
-        $studentsAffected = [];
+            $involvedProfileIds = [];
+            $involvedSpecIds = [];
+            foreach ($changes as $change) {
+                $profileId = (int) ($change['student_profile_id'] ?? 0);
+                $profile = $profiles->get($profileId);
+                if (! $profile instanceof StudentProfile) {
+                    continue;
+                }
+                if ($program instanceof Program && (int) $profile->program_id !== (int) $program->id) {
+                    continue;
+                }
 
-        foreach ($changes as $change) {
-            $profileId = (int) ($change['student_profile_id'] ?? 0);
-            $profile = $profiles->get($profileId);
-            if (! $profile instanceof StudentProfile) {
-                continue;
+                $specId = (int) ($change['course_specification_id'] ?? 0);
+                if ($specId > 0) {
+                    $involvedProfileIds[$profileId] = true;
+                    $involvedSpecIds[$specId] = true;
+                }
             }
-            if ($program instanceof Program && (int) $profile->program_id !== (int) $program->id) {
-                continue;
+
+            $collisions = $this->priorCredits->activeEnrollmentCollisionsByProfileAndCourse(
+                studentProfileIds: array_keys($involvedProfileIds),
+                courseSpecificationIds: array_keys($involvedSpecIds),
+                lock: true,
+            );
+
+            foreach ($changes as $change) {
+                $profileId = (int) ($change['student_profile_id'] ?? 0);
+                $specId = (int) ($change['course_specification_id'] ?? 0);
+                $profile = $profiles->get($profileId);
+
+                if (! $profile instanceof StudentProfile) {
+                    continue;
+                }
+                if ($program instanceof Program && (int) $profile->program_id !== (int) $program->id) {
+                    continue;
+                }
+
+                $collision = $collisions[$profileId][$specId] ?? null;
+                if ($collision !== null) {
+                    throw ValidationException::withMessages([
+                        'matrix' => $this->priorCredits->formatActiveEnrollmentCollisionMessage(
+                            profile: $profile,
+                            courseCode: (string) ($change['subject_code'] ?? ''),
+                            collision: $collision,
+                        ),
+                    ]);
+                }
             }
 
-            $payload = [
-                'id' => $change['existing_credit_id'] ?? null,
-                'course_specification_id' => (int) $change['course_specification_id'],
-                'curriculum_entry_id' => $change['curriculum_entry_id'] ?? null,
-                'academic_year_label' => $change['academic_year_label'] ?? 'Prior Institutional Record',
-                'term_label' => $change['term_label'] ?? null,
-                'year_level' => $change['year_level'] ?? null,
-                'final_grade' => (string) $change['final_grade'],
-                'result_status' => (string) $change['result_status'],
-                'is_external_transfer' => (bool) ($change['is_external_transfer'] ?? false),
-                'source_school' => $change['source_school'] ?? null,
+            $updatedCells = 0;
+            $createdCells = 0;
+            $studentsAffected = [];
+
+            foreach ($changes as $change) {
+                $profileId = (int) ($change['student_profile_id'] ?? 0);
+                $profile = $profiles->get($profileId);
+                if (! $profile instanceof StudentProfile) {
+                    continue;
+                }
+                if ($program instanceof Program && (int) $profile->program_id !== (int) $program->id) {
+                    continue;
+                }
+
+                $payload = [
+                    'id' => $change['existing_credit_id'] ?? null,
+                    'course_specification_id' => (int) $change['course_specification_id'],
+                    'curriculum_entry_id' => $change['curriculum_entry_id'] ?? null,
+                    'academic_year_label' => $change['academic_year_label'] ?? 'Prior Institutional Record',
+                    'term_label' => $change['term_label'] ?? null,
+                    'year_level' => $change['year_level'] ?? null,
+                    'final_grade' => (string) $change['final_grade'],
+                    'result_status' => (string) $change['result_status'],
+                    'is_external_transfer' => (bool) ($change['is_external_transfer'] ?? false),
+                    'source_school' => $change['source_school'] ?? null,
+                ];
+
+                $this->priorCredits->upsertPriorCredit($profile, $payload, $actor);
+
+                $studentsAffected[$profileId] = true;
+                if (($change['change_type'] ?? 'create') === 'upgrade' || filled($change['existing_credit_id'] ?? null)) {
+                    $updatedCells++;
+                } else {
+                    $createdCells++;
+                }
+            }
+
+            $totalApplied = $updatedCells + $createdCells;
+
+            if ($totalApplied > 0) {
+                activity('academic_records')
+                    ->causedBy($actor)
+                    ->event('cohort_grade_matrix_committed')
+                    ->withProperties([
+                        'updated_cells' => $updatedCells,
+                        'created_cells' => $createdCells,
+                        'students_affected' => count($studentsAffected),
+                    ])
+                    ->log("Applied {$totalApplied} prior grade matrix cell(s) across ".count($studentsAffected).' student(s)');
+            }
+
+            return [
+                'updated_cells' => $updatedCells,
+                'created_cells' => $createdCells,
+                'students_affected' => count($studentsAffected),
+                'total_applied' => $totalApplied,
             ];
-
-            $this->priorCredits->upsertPriorCredit($profile, $payload, $actor);
-
-            $studentsAffected[$profileId] = true;
-            if (($change['change_type'] ?? 'create') === 'upgrade' || filled($change['existing_credit_id'] ?? null)) {
-                $updatedCells++;
-            } else {
-                $createdCells++;
-            }
-        }
-
-        $totalApplied = $updatedCells + $createdCells;
-
-        if ($totalApplied > 0) {
-            activity('academic_records')
-                ->causedBy($actor)
-                ->event('cohort_grade_matrix_committed')
-                ->withProperties([
-                    'updated_cells' => $updatedCells,
-                    'created_cells' => $createdCells,
-                    'students_affected' => count($studentsAffected),
-                ])
-                ->log("Applied {$totalApplied} prior grade matrix cell(s) across ".count($studentsAffected).' student(s)');
-        }
-
-        return [
-            'updated_cells' => $updatedCells,
-            'created_cells' => $createdCells,
-            'students_affected' => count($studentsAffected),
-            'total_applied' => $totalApplied,
-        ];
+        }, attempts: 3);
     }
 
     public function downloadAndDelete(string $path, ?string $downloadName = null): BinaryFileResponse

@@ -2,6 +2,8 @@
 
 namespace App\Actions\Academics;
 
+use App\Actions\Grades\FacultyGradeNotifications;
+use App\Actions\Grades\GradeWindowService;
 use App\Filament\Student\Pages\Academics;
 use App\Filament\Student\Pages\Enrollment;
 use App\Filament\Student\Pages\Profile;
@@ -14,14 +16,11 @@ use App\Models\IncDeadlineAmendment;
 use App\Models\OperationalEvent;
 use App\Models\StudentLifecycleChange;
 use App\Models\User;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -51,21 +50,46 @@ class AcademicRecordNotificationService
             $faculty = is_numeric($facultyId) ? User::query()->find((int) $facultyId) : null;
 
             if ($faculty instanceof User) {
-                $this->recordForRecipientAfterCommit($faculty, OperationalEvent::TypeIncReleasedEmail, $resultEvent, 'An INC result requiring Faculty follow-up', route('filament.admin.pages.faculty-grade-roster', ['roster' => $resultEvent->row->grade_roster_id], false));
+                $this->recordForRecipientAfterCommit($faculty, OperationalEvent::TypeIncReleasedEmail, $resultEvent, 'A student in your class has an INC result to follow up', route('filament.admin.pages.faculty-grade-roster', ['roster' => $resultEvent->row->grade_roster_id], false), audience: AcademicRecordChangedMail::AudienceFaculty);
             }
         }
 
         return $event;
     }
 
+    /**
+     * Email the designated faculty member that a class needs final grades.
+     *
+     * Sent at most once per class and teacher for the class's term (the dedupe
+     * key ignores membership changes), and only once the faculty member can act:
+     * grade entry is open for the class or the class is already overdue.
+     */
     public function recordSubmissionRequiredAfterCommit(GradeRoster $roster): ?OperationalEvent
     {
-        $roster->loadMissing('teachingAssignment');
+        $roster->loadMissing(['teachingAssignment', 'termOffering']);
         $faculty = User::query()->find($roster->teachingAssignment?->faculty_user_id);
 
-        return $faculty instanceof User
-            ? $this->recordForRecipientAfterCommit($faculty, OperationalEvent::TypeGradeSubmissionRequiredEmail, $roster, 'A current official roster requires final-result submission', route('filament.admin.pages.faculty-grade-roster', ['roster' => $roster->id], false), "lock:{$roster->lock_version}")
-            : null;
+        if (! $faculty instanceof User
+            || ! in_array($roster->state, [GradeRoster::StateDraft, GradeRoster::StateReturned, GradeRoster::StateLateNotSubmitted], true)) {
+            return null;
+        }
+
+        $actionable = $roster->state === GradeRoster::StateLateNotSubmitted
+            || app(GradeWindowService::class)->isOpen($roster, 'final');
+
+        if (! $actionable) {
+            return null;
+        }
+
+        return $this->recordForRecipientAfterCommit(
+            $faculty,
+            OperationalEvent::TypeGradeSubmissionRequiredEmail,
+            $roster,
+            'A class needs your final grades',
+            route('filament.admin.pages.faculty-grade-roster', ['roster' => $roster->id], false),
+            'term:'.($roster->termOffering?->term_id ?? 'none'),
+            AcademicRecordChangedMail::AudienceFaculty,
+        );
     }
 
     public function recordRosterReturnedAfterCommit(GradeRoster $roster): ?OperationalEvent
@@ -81,36 +105,13 @@ class AcademicRecordNotificationService
             $faculty,
             OperationalEvent::TypeGradeRosterReturnedEmail,
             $roster,
-            'Named roster rows were returned for correction',
+            'The Registrar returned your class for changes',
             route('filament.admin.pages.faculty-grade-roster', ['roster' => $roster->id], false),
             "version:{$roster->current_version_number}",
+            AcademicRecordChangedMail::AudienceFaculty,
         );
 
-        DB::afterCommit(function () use ($faculty, $roster): void {
-            $courseCode = trim((string) ($roster->section?->courseRevision?->course?->code ?? ''));
-            $sectionCode = trim((string) ($roster->section?->code ?? ''));
-            $subjectLabel = trim(implode(' · ', array_filter([$courseCode, $sectionCode])));
-            $url = Route::has('filament.admin.pages.faculty-grade-roster')
-                ? route('filament.admin.pages.faculty-grade-roster', ['roster' => $roster->id])
-                : null;
-
-            $notification = Notification::make()
-                ->title('Grade roster returned for correction')
-                ->body($subjectLabel !== ''
-                    ? "{$subjectLabel} was returned by the Registrar. Review the return notes and resubmit the updated roster."
-                    : 'Review the Registrar’s return notes and resubmit the updated grade roster.')
-                ->warning();
-
-            if ($url !== null) {
-                $notification->actions([
-                    Action::make('openRoster')
-                        ->label('Open grade roster')
-                        ->url($url),
-                ]);
-            }
-
-            $notification->sendToDatabase($faculty);
-        });
+        app(FacultyGradeNotifications::class)->classReturned($roster, $faculty);
 
         return $event;
     }
@@ -123,7 +124,15 @@ class AcademicRecordNotificationService
 
         foreach ([$student, $faculty] as $recipient) {
             if ($recipient instanceof User) {
-                $this->recordForRecipientAfterCommit($recipient, OperationalEvent::TypeIncDeadlineAmendedEmail, $amendment, 'An authorized INC deadline amendment', $recipient->hasRole('student') ? '/student/academics?view=record#course-result-'.$amendment->incompleteEvent->row->course_enrollment_id : route('filament.admin.pages.faculty-grade-roster', ['roster' => $amendment->incompleteEvent->row->grade_roster_id], false));
+                $isStudent = $recipient->hasRole('student');
+                $this->recordForRecipientAfterCommit(
+                    $recipient,
+                    OperationalEvent::TypeIncDeadlineAmendedEmail,
+                    $amendment,
+                    $isStudent ? 'An authorized INC deadline amendment' : 'The deadline for a student’s INC result changed',
+                    $isStudent ? '/student/academics?view=record#course-result-'.$amendment->incompleteEvent->row->course_enrollment_id : route('filament.admin.pages.faculty-grade-roster', ['roster' => $amendment->incompleteEvent->row->grade_roster_id], false),
+                    audience: $isStudent ? AcademicRecordChangedMail::AudienceStudent : AcademicRecordChangedMail::AudienceFaculty,
+                );
             }
         }
     }
@@ -143,7 +152,7 @@ class AcademicRecordNotificationService
             }
 
             if (! $this->retryableQuery(OperationalEvent::query())->whereKey($event->id)->exists()) {
-                throw ValidationException::withMessages(['notification' => 'This class no longer needs this submission reminder. Open its current roster instead.']);
+                throw ValidationException::withMessages(['notification' => 'This class no longer needs this submission reminder. Open its Class list & grades page instead.']);
             }
 
             $event->update([
@@ -222,6 +231,7 @@ class AcademicRecordNotificationService
         string $changeLabel,
         string $actionPath,
         ?string $scope = null,
+        string $audience = AcademicRecordChangedMail::AudienceStudent,
     ): OperationalEvent {
         $externalId = implode(':', array_filter([
             'academic-notification',
@@ -247,7 +257,7 @@ class AcademicRecordNotificationService
                 'occurred_at' => now(),
                 'related_record_type' => $related->getMorphClass(),
                 'related_record_id' => $related->getKey(),
-                'payload' => ['change_label' => $changeLabel, 'action_path' => $actionPath, 'delivery_attempts' => []],
+                'payload' => ['change_label' => $changeLabel, 'action_path' => $actionPath, 'audience' => $audience, 'delivery_attempts' => []],
             ],
         );
 
@@ -256,6 +266,23 @@ class AcademicRecordNotificationService
         }
 
         return $event;
+    }
+
+    /**
+     * Faculty get faculty wording; events recorded before the audience was stored
+     * are recognised by their Class list & grades link.
+     */
+    private function audienceFor(OperationalEvent $event): string
+    {
+        $audience = data_get($event->payload, 'audience');
+
+        if (in_array($audience, [AcademicRecordChangedMail::AudienceStudent, AcademicRecordChangedMail::AudienceFaculty], true)) {
+            return $audience;
+        }
+
+        return str_contains((string) data_get($event->payload, 'action_path', ''), 'faculty-grade-roster')
+            ? AcademicRecordChangedMail::AudienceFaculty
+            : AcademicRecordChangedMail::AudienceStudent;
     }
 
     private function queue(int $eventId): void
@@ -283,6 +310,7 @@ class AcademicRecordNotificationService
                 recipientName: $recipient->getFilamentName(),
                 changeLabel: (string) data_get($event->payload, 'change_label', 'An academic record update'),
                 actionUrl: url((string) data_get($event->payload, 'action_path', '/student/academics')),
+                audience: $this->audienceFor($event),
             ));
         } catch (Throwable $exception) {
             $payload = is_array($event->fresh()->payload) ? $event->fresh()->payload : [];

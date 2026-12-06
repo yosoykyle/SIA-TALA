@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Calendar\ActivateTermCalendarPackage;
+use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Models\AcademicYear;
@@ -71,6 +72,81 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
     public function teachingWeekRows(TermCalendarPackage $package): array
     {
         return app(TeachingWeekSummary::class)->rows($package);
+    }
+
+    /**
+     * Build shared window rows for the Term Calendar partial with consistent status colors and cutoff labels.
+     *
+     * @param  iterable<int, array{type: string, label: string, window: ?TermCalendarWindow, status: string}>  $operationalDates
+     * @return list<array{
+     *     icon: string,
+     *     label: string,
+     *     note: ?string,
+     *     inline_tag: ?string,
+     *     hint: ?string,
+     *     opens_on_iso: ?string,
+     *     opens_on_label: ?string,
+     *     closes_on_iso: ?string,
+     *     closes_on_label: ?string,
+     *     closes_at_iso: ?string,
+     *     cutoff_label: ?string,
+     *     status: string,
+     *     status_color: string
+     * }>
+     */
+    public function operationalWindowItems(iterable $operationalDates): array
+    {
+        $gates = app(CalendarPhaseGateService::class);
+
+        return collect($operationalDates)->map(function (array $item) use ($gates): array {
+            /** @var TermCalendarWindow|null $window */
+            $window = $item['window'] ?? null;
+            $type = (string) ($item['type'] ?? '');
+            $bounds = $window instanceof TermCalendarWindow ? $gates->windowBounds($window) : null;
+
+            $icon = match ($type) {
+                TermCalendarWindow::TypeEnrollment => 'heroicon-o-clipboard-document-check',
+                TermCalendarWindow::TypeLateEnrollment => 'heroicon-o-clock',
+                TermCalendarWindow::TypeEnrollmentAdjustment => 'heroicon-o-arrows-right-left',
+                TermCalendarWindow::TypeCourseDrop => 'heroicon-o-minus-circle',
+                TermCalendarWindow::TypeExaminationPeriod => 'heroicon-o-academic-cap',
+                default => 'heroicon-o-pencil-square',
+            };
+
+            $hint = match (true) {
+                $type === TermCalendarWindow::TypeExaminationPeriod => 'Shown on student & faculty calendars · Does not pause classes or lock grades.',
+                $type === TermCalendarWindow::TypeEnrollment && ! $window => 'Required before opening student enrollment',
+                $type === TermCalendarWindow::TypeGradeEntry && ! $window => 'Required before faculty can submit grades',
+                default => null,
+            };
+
+            $cutoffVerb = $type === TermCalendarWindow::TypeExaminationPeriod ? 'Ends' : 'Closes';
+            $cutoffLabel = ($window instanceof TermCalendarWindow && $window->cutoff_at)
+                ? $cutoffVerb.' '.($bounds !== null
+                    ? $bounds['closes_at']->format('g:i A')
+                    : CarbonImmutable::parse($window->cutoff_at)->format('g:i A')).' (Asia/Manila)'
+                : null;
+
+            return [
+                'icon' => $icon,
+                'label' => (string) ($item['label'] ?? ''),
+                'note' => null,
+                'inline_tag' => $type === TermCalendarWindow::TypeExaminationPeriod ? 'Calendar notice' : null,
+                'hint' => $hint,
+                'opens_on_iso' => $window?->opens_on?->toDateString(),
+                'opens_on_label' => ($window?->opens_on && $window?->closes_on)
+                    ? ($window->opens_on->year === $window->closes_on->year
+                        ? $window->opens_on->format('M j')
+                        : $window->opens_on->format('M j, Y'))
+                    : null,
+                'closes_on_iso' => $window?->closes_on?->toDateString(),
+                'closes_on_label' => $window?->closes_on?->format('M j, Y'),
+                'closes_at_iso' => $bounds !== null ? $bounds['closes_at']->toIso8601String() : null,
+                'cutoff_label' => $cutoffLabel,
+                'status' => (string) ($item['status'] ?? 'Not set'),
+                'status_color' => ($item['status'] ?? null) === 'Open' ? 'success' : 'gray',
+            ];
+        })->values()->all();
     }
 
     public function datedExceptionTypeLabel(?string $type): ?string

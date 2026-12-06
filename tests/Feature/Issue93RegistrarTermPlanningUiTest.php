@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Scheduling\ConfirmClassOffering;
+use App\Actions\Scheduling\FacultyAvailabilityChangeRequestService;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
 use App\Actions\Scheduling\PrepareClassOffering;
 use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
@@ -21,6 +22,7 @@ use App\Models\CourseComponent;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
+use App\Models\FacultyAvailabilityChangeRequest;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\OperationalEvent;
@@ -349,10 +351,10 @@ final class Issue93RegistrarTermPlanningUiTest extends TestCase
             ->assertSee('Reply by:')
             ->assertSee('No due date set')
             ->assertSee('Load limit:')
-            ->assertSee('Specific hours set')
+            ->assertSee('Only on certain days')
             ->assertSee('Mon 8:00 AM–12:00 PM')
-            ->assertSee('Any approved teaching time')
-            ->assertSee('Cannot teach this term')
+            ->assertSee('Any time during school hours')
+            ->assertSee('Not teaching this term')
             ->assertSee('Review needed')
             ->assertSee('No response')
             ->assertSee('Reminder sent')
@@ -522,5 +524,94 @@ final class Issue93RegistrarTermPlanningUiTest extends TestCase
         app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
 
         return $section->fresh();
+    }
+
+    public function test_post_publication_change_request_shows_context_in_edit_availability_and_guards_concurrent_close(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $calendar = $this->activeCalendar($term);
+        [$course, $offering] = $this->courseAndCohort($term, 'CS 301', 'Algorithms', 'BSCS 3-A');
+        Section::factory()->for($offering, 'termOffering')->create([
+            'term_calendar_package_id' => $calendar->id,
+            'confirmed_at' => now(),
+        ]);
+
+        $faculty = $this->faculty('Marta Request');
+        FacultyQualification::factory()->create(['faculty_user_id' => $faculty->id, 'course_id' => $course->id]);
+
+        app(RecordFacultyAvailabilityDeclaration::class)->execute(
+            term: $term,
+            faculty: $faculty,
+            actor: $faculty,
+            availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
+        );
+
+        $request = app(FacultyAvailabilityChangeRequestService::class)->submit(
+            $term,
+            $faculty,
+            'Need Tuesday morning off for thesis defense.',
+        );
+
+        $rowKey = 'faculty-'.$faculty->id;
+        $page = Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)
+            ->assertSee('Change requested')
+            ->assertSee('Need Tuesday morning off for thesis defense.')
+            ->mountTableAction('editAvailability', $rowKey)
+            ->assertMountedActionModalSee('Pending availability change request:')
+            ->assertMountedActionModalSee('Need Tuesday morning off for thesis defense.')
+            ->setActionData([
+                'availability_mode' => FacultyAvailabilityDeclaration::ModeWindows,
+                'teaching_windows' => [
+                    ['day_of_week' => 1, 'start_time' => '08:00', 'end_time' => '12:00'],
+                ],
+                'correction_reason' => 'Approved Tuesday morning adjustment.',
+            ])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Availability updated for Marta Request (v2)');
+
+        $this->assertSame(FacultyAvailabilityChangeRequest::OutcomeUpdated, $request->fresh()->outcome);
+        $this->assertNotNull($request->fresh()->closed_at);
+
+        // Declining a pending request sends the reply and records OutcomeDeclined.
+        $declinedRequest = app(FacultyAvailabilityChangeRequestService::class)->submit(
+            $term,
+            $faculty,
+            'Could we also shift Thursday?',
+        );
+
+        Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)
+            ->mountTableAction('declineChangeRequest', $rowKey)
+            ->setActionData(['reply' => 'Schedule is already finalized for Thursday.'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertNotified('Reply sent to Marta Request');
+
+        $this->assertSame(FacultyAvailabilityChangeRequest::OutcomeDeclined, $declinedRequest->fresh()->outcome);
+        $this->assertSame('Schedule is already finalized for Thursday.', $declinedRequest->fresh()->reply);
+
+        // If a decline modal was open while the request closed concurrently, callMountedAction cannot overwrite OutcomeUpdated.
+        $concurrentRequest = app(FacultyAvailabilityChangeRequestService::class)->submit(
+            $term,
+            $faculty,
+            'One more Friday tweak?',
+        );
+
+        $declinePage = Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)
+            ->mountTableAction('declineChangeRequest', $rowKey);
+
+        app(FacultyAvailabilityChangeRequestService::class)->close(
+            $term,
+            $faculty,
+            $registrar,
+            FacultyAvailabilityChangeRequest::OutcomeUpdated,
+        );
+
+        $declinePage
+            ->setActionData(['reply' => 'Late concurrent reply'])
+            ->callMountedAction();
+
+        $this->assertSame(FacultyAvailabilityChangeRequest::OutcomeUpdated, $concurrentRequest->fresh()->outcome);
     }
 }

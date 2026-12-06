@@ -265,45 +265,7 @@
                                 Official enrollment, adjustment, examination, and grade release periods set by the Registrar.
                             </p>
 
-                            <dl class="tala-calendar-activity-list">
-                                @foreach ($academicWindows as $window)
-                                    <div @class([
-                                        'tala-calendar-activity',
-                                        'is-recorded' => $window['opens_on_iso'] !== null,
-                                        'is-unset' => $window['opens_on_iso'] === null,
-                                        'is-highlighted' => $window['is_highlighted'] ?? false,
-                                    ])>
-                                        <dt>
-                                            <x-filament::icon :icon="$window['icon']" aria-hidden="true" />
-                                            <span class="tala-calendar-activity__label">
-                                                <span>{{ $window['label'] }}</span>
-                                                @if ($window['note'])
-                                                    <small>{{ $window['note'] }}</small>
-                                                @endif
-                                            </span>
-                                        </dt>
-                                        <dd>
-                                            @if ($window['opens_on_iso'] && $window['closes_on_iso'])
-                                                <div class="tala-calendar-activity-period">
-                                                    <strong class="tabular-nums">
-                                                        <time datetime="{{ $window['opens_on_iso'] }}">{{ $window['opens_on_label'] }}</time>
-                                                        –
-                                                        <time datetime="{{ $window['closes_on_iso'] }}">{{ $window['closes_on_label'] }}</time>
-                                                    </strong>
-                                                    @if ($window['cutoff_label'])
-                                                        <small class="tabular-nums">
-                                                            <time datetime="{{ $window['closes_at_iso'] }}">{{ $window['cutoff_label'] }}</time>
-                                                        </small>
-                                                    @endif
-                                                </div>
-                                                <x-filament::badge :color="$window['status_color']" size="sm">{{ $window['status'] }}</x-filament::badge>
-                                            @else
-                                                <span class="tala-calendar-unset">Not set</span>
-                                            @endif
-                                        </dd>
-                                    </div>
-                                @endforeach
-                            </dl>
+                            @include('filament.pages.partials.term-calendar-windows', ['windows' => $academicWindows, 'locked' => false])
                         </section>
                     </div>
 

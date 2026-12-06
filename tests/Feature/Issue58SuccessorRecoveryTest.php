@@ -165,7 +165,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
         $this->assertSame([$event->id], $retained->modelKeys());
         $this->assertSame(1, OperationalEvent::query()->where('user_id', $faculty->id)->where('event_type', OperationalEvent::TypeFacultyAvailabilityRequestedEmail)->count());
         Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 1);
-        Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $package->term_id])->assertSee('Save availability');
+        Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $package->term_id])->assertSee('Send to Registrar');
     }
 
     public function test_deadline_modal_displays_manila_time_and_round_trips_the_stored_instant(): void
@@ -265,9 +265,9 @@ class Issue58SuccessorRecoveryTest extends TestCase
             ->assertSet('enabledDays.1', true)
             ->assertSet('dayWindows.1.0', ['start_time' => '08:00', 'end_time' => '11:00'])
             ->assertSet('correctionReason', '')
-            ->assertDontSee('Save availability')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
+            ->assertDontSee('Send to Registrar')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
             ->set('availabilityMode', FacultyAvailabilityDeclaration::ModeCannotTeach)
             ->set('correctionReason', '')
             ->call('saveAvailability')
@@ -286,7 +286,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Unavailable this term')
+            ->assertSee('Not teaching this term')
             ->assertSee('Cannot teach this term');
     }
 
@@ -323,7 +323,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         $page = Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $term->id]);
         $page
-            ->assertSee('Unavailable this term')
+            ->assertSee('Not teaching this term')
             ->assertSee('Changed teaching commitment')
             ->assertDontSee('Availability history')
             ->assertDontSee('Version 1')
@@ -399,8 +399,8 @@ class Issue58SuccessorRecoveryTest extends TestCase
         // Pre-publish: submitted availability can be revised directly with a mandatory reason.
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Reason for update')
-            ->assertSee('Save update')
+            ->assertSee('What changed?')
+            ->assertSee('Save changes')
             ->set('correctionReason', '')
             ->call('saveAvailability')
             ->assertHasErrors(['correctionReason'])
@@ -444,7 +444,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
     }
 
     public function test_initial_response_accepts_optional_weekly_times_and_requires_valid_added_intervals(): void
@@ -475,8 +475,8 @@ class Issue58SuccessorRecoveryTest extends TestCase
         // Pre-publish: Faculty can self-revise directly with a required reason.
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Reason for update')
-            ->assertSee('Save update')
+            ->assertSee('What changed?')
+            ->assertSee('Save changes')
             ->call('saveAvailability')
             ->assertHasErrors(['correctionReason']);
 
@@ -507,11 +507,11 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $package->term_id])
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
-            ->assertDontSee('Reason for update')
-            ->assertDontSee('Save update')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
+            ->assertDontSee('What changed?')
+            ->assertDontSee('Save changes')
             ->call('saveAvailability')
-            ->assertStatus(409);
+            ->assertNotified('Your availability was not saved');
     }
 
     public function test_availability_view_distinguishes_no_request_from_a_recorded_response(): void
@@ -522,14 +522,14 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $inactiveTerm->id])
             ->assertSee('Teaching calendar is not active yet')
-            ->assertDontSee('Save availability')
+            ->assertDontSee('Send to Registrar')
             ->assertDontSee('Availability history');
 
         $package = $this->activePackage($registrar);
 
         Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $package->term_id])
             ->assertSee('Not submitted yet')
-            ->assertSee('Save availability')
+            ->assertSee('Send to Registrar')
             ->assertDontSee('Availability history');
 
         FacultyAvailabilityDeclaration::factory()->create([
@@ -544,9 +544,9 @@ class Issue58SuccessorRecoveryTest extends TestCase
             ->assertSee('Available except recorded unavailable times')
             ->assertSee('Recorded unavailable times')
             ->assertSee('Monday')
-            ->assertSee('Save update')
-            ->assertSee('Reason for update')
-            ->assertDontSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
+            ->assertSee('Save changes')
+            ->assertSee('What changed?')
+            ->assertDontSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
             ->assertDontSee('Availability history');
 
         $publishedRun = ScheduleGenerationRun::query()->create([
@@ -578,8 +578,8 @@ class Issue58SuccessorRecoveryTest extends TestCase
             ->assertSee('Available except recorded unavailable times')
             ->assertSee('Recorded unavailable times')
             ->assertSee('Monday')
-            ->assertSee('Availability submitted and locked for this term. Contact the Registrar if changes are needed.')
-            ->assertDontSee('Save update')
+            ->assertSee('The official timetable is published, so the Registrar makes any change. Tell them what you need here.')
+            ->assertDontSee('Save changes')
             ->assertDontSee('Availability history');
     }
 

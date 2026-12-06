@@ -9,6 +9,7 @@ use App\Actions\Grades\SaveGradeRosterDraft;
 use App\Actions\Grades\SubmitGradeRoster;
 use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Filament\Pages\FacultyGradeRoster;
+use App\Filament\Pages\ImportClassGrades;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
@@ -124,12 +125,13 @@ class Issue93FacultyClassGradesTest extends TestCase
             ->assertSet('rosterId', null)
             ->assertSet('queue', 'all')
             ->assertSee('Class list & grades')
-            ->assertSee('Choose a class to view its masterlist or enter grades.')
+            ->assertSee('Choose a class to view students or enter grades.')
             ->assertSee('First Semester 2026')
-            ->assertSeeHtml('role="table"')
-            ->assertSeeHtml('<th scope="col" role="columnheader">Subject</th>')
-            ->assertSeeHtml('<th scope="row" role="rowheader">')
-            ->assertDontSeeHtml('id="faculty-class-term"')
+            ->assertSeeHtml('fi-ta-table')
+            ->assertSee('Subject')
+            ->assertSee('Section')
+            ->assertSee('Students')
+            ->assertSee('Grade status')
             ->assertSee('CLS-DRAFT-OPEN')
             ->assertSee('1 of 2 graded')
             ->assertSee('CLS-RETURNED')
@@ -138,7 +140,11 @@ class Issue93FacultyClassGradesTest extends TestCase
             ->assertSee('Submitted for Registrar review')
             ->assertSee('CLS-INC-OPEN')
             ->assertSee('1 open INC')
-            ->assertSee('View masterlist')
+            ->assertSee('Enter grades')
+            ->assertSee('View class')
+            ->assertSee('Print class list')
+            ->assertDontSee('View masterlist')
+            ->assertDontSeeHtml('id="faculty-class-term"')
             ->assertSeeHtml('href="'.e(route('grade-rosters.print', $draftOpen)).'"')
             ->assertSeeHtml('href="'.e(route('grade-rosters.csv', $draftOpen)).'"')
             ->assertSeeHtml('href="'.e(FacultyGradeRoster::getUrl(['roster' => $draftOpen->id])).'"')
@@ -203,7 +209,7 @@ class Issue93FacultyClassGradesTest extends TestCase
     }
 
     #[Test]
-    public function masterlist_modal_shows_official_students_and_direct_export_and_print_controls(): void
+    public function class_index_exposes_direct_class_list_exports_and_enforces_route_authorization_without_masterlist_modal(): void
     {
         $registrar = $this->staff(User::StaffRoleRegistrar);
         $faculty = $this->staff(User::StaffRoleFaculty);
@@ -221,20 +227,15 @@ class Issue93FacultyClassGradesTest extends TestCase
             ->actingAs($faculty)
             ->test(FacultyGradeRoster::class)
             ->assertSet('rosterId', null)
-            ->mountAction('viewMasterlist', ['roster' => $roster->id])
-            ->assertActionMounted('viewMasterlist')
-            ->assertMountedActionModalSee('Class masterlist · Data Structures')
-            ->assertMountedActionModalSee($firstStudent->last_name)
-            ->assertMountedActionModalSee($firstStudent->student_number)
-            ->assertMountedActionModalSee($secondStudent->last_name)
-            ->assertMountedActionModalSee($secondStudent->student_number)
-            ->assertMountedActionModalSee('Officially Enrolled')
-            ->assertMountedActionModalSee('Print masterlist')
-            ->assertMountedActionModalSee('Export CSV (Excel)')
-            ->assertMountedActionModalSee('Go to grading')
-            ->assertMountedActionModalSeeHtml('href="'.e(route('grade-rosters.print', $roster)).'"')
-            ->assertMountedActionModalSeeHtml('href="'.e(route('grade-rosters.csv', $roster)).'"')
-            ->assertMountedActionModalSeeHtml('href="'.e(FacultyGradeRoster::getUrl(['roster' => $roster->id])).'"');
+            ->assertActionDoesNotExist('viewMasterlist')
+            ->assertDontSee('View masterlist')
+            ->assertSee('Print class list')
+            ->assertSee('Export grade sheet (.xlsx)')
+            ->assertSee('Export CSV')
+            ->assertSeeHtml('href="'.e(route('grade-rosters.print', $roster)).'"')
+            ->assertSeeHtml('href="'.e(route('grade-rosters.grade-sheet', $roster)).'"')
+            ->assertSeeHtml('href="'.e(route('grade-rosters.csv', $roster)).'"')
+            ->assertSeeHtml('href="'.e(FacultyGradeRoster::getUrl(['roster' => $roster->id])).'"');
 
         $csvResponse = $this->actingAs($faculty)->get(route('grade-rosters.csv', $roster));
         $csvResponse->assertOk();
@@ -247,11 +248,8 @@ class Issue93FacultyClassGradesTest extends TestCase
             ->assertOk()
             ->assertSee($firstStudent->student_number);
 
-        Livewire::withQueryParams(['classes' => 1])
-            ->actingAs($otherFaculty)
-            ->test(FacultyGradeRoster::class)
-            ->mountAction('viewMasterlist', ['roster' => $roster->id])
-            ->assertStatus(404);
+        $this->actingAs($otherFaculty)->get(route('grade-rosters.csv', $roster))->assertForbidden();
+        $this->actingAs($otherFaculty)->get(route('grade-rosters.print', $roster))->assertForbidden();
 
         Livewire::withQueryParams([]);
     }
@@ -333,19 +331,29 @@ class Issue93FacultyClassGradesTest extends TestCase
         $draftRoster = $this->classRosterFixture($registrar, $faculty, $term, 'SEC-SINGLE', 'Software Engineering', 2);
         app(ManageTeachingAssignment::class)->addCoFaculty($draftRoster->section, $coFaculty, $registrar, 'MEMO-CO-99');
 
+        $firstStudentNumber = (string) $draftRoster->rows->first()->courseEnrollment->enrollment->studentProfile->student_number;
+
         Livewire::actingAs($faculty)
             ->test(FacultyGradeRoster::class)
             ->assertSet('rosterId', $draftRoster->id)
+            ->assertSeeHtml('fi-ta-table')
+            ->assertSee('Filters')
+            ->assertSee('Import grades')
+            ->assertSeeHtml('href="'.e(ImportClassGrades::getUrl(['roster' => $draftRoster->id])).'"')
+            ->assertSee('Class list')
             ->assertSee('Print class list')
-            ->assertSee('Export class list')
+            ->assertSee('Export grade sheet (.xlsx)')
+            ->assertSee('Export CSV')
             ->assertSee('Submit class grades')
             ->assertSee('Grade entry open')
-            ->set('studentSearch', $draftRoster->rows->first()->courseEnrollment->enrollment->studentProfile->student_number)
-            ->assertSee('1 of 2 students shown');
+            ->set('studentSearch', $firstStudentNumber)
+            ->assertSee('Showing 1 result')
+            ->assertSee($firstStudentNumber);
 
         Livewire::actingAs($coFaculty)
             ->test(FacultyGradeRoster::class)
             ->assertSet('rosterId', $draftRoster->id)
+            ->assertActionHidden('importGrades')
             ->assertSee('View-only · Designated faculty: '.$faculty->name);
 
         $rows = $draftRoster->rows()->orderBy('id')->get();

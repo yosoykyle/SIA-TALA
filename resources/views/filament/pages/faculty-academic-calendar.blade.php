@@ -96,40 +96,7 @@
                             Official enrollment, adjustment, examination, and grade entry periods set by the Registrar.
                         </p>
 
-                        <dl class="tala-calendar-activity-list">
-                            @foreach ($academicWindows as $window)
-                                <div @class(['tala-calendar-activity', 'is-recorded' => $window['opens_on_iso'] !== null, 'is-unset' => $window['opens_on_iso'] === null])>
-                                    <dt>
-                                        <x-filament::icon :icon="$window['icon']" aria-hidden="true" />
-                                        <span class="tala-calendar-activity__label">
-                                            <span>{{ $window['label'] }}</span>
-                                            @if ($window['note'])
-                                                <small>{{ $window['note'] }}</small>
-                                            @endif
-                                        </span>
-                                    </dt>
-                                    <dd>
-                                        @if ($window['opens_on_iso'] && $window['closes_on_iso'])
-                                            <div class="tala-calendar-activity-period">
-                                                <strong class="tabular-nums">
-                                                    <time datetime="{{ $window['opens_on_iso'] }}">{{ $window['opens_on_label'] }}</time>
-                                                    –
-                                                    <time datetime="{{ $window['closes_on_iso'] }}">{{ $window['closes_on_label'] }}</time>
-                                                </strong>
-                                                @if ($window['cutoff_label'])
-                                                    <small class="tabular-nums">
-                                                        <time datetime="{{ $window['closes_at_iso'] }}">{{ $window['cutoff_label'] }}</time>
-                                                    </small>
-                                                @endif
-                                            </div>
-                                            <x-filament::badge :color="$window['status_color']" size="sm">{{ $window['status'] }}</x-filament::badge>
-                                        @else
-                                            <span class="tala-calendar-unset">Not set</span>
-                                        @endif
-                                    </dd>
-                                </div>
-                            @endforeach
-                        </dl>
+                        @include('filament.pages.partials.term-calendar-windows', ['windows' => $academicWindows, 'locked' => false])
                     </section>
                 </div>
 
@@ -151,15 +118,15 @@
                                 <h3>Upcoming dates</h3>
                                 <ul>
                                     @foreach ($datedExceptions['upcoming'] as $exception)
-                                        <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 border-b border-gray-200 dark:border-gray-800 last:border-b-0">
+                                        <li>
                                             <div class="min-w-0 space-y-0.5">
                                                 <div class="flex flex-wrap items-center gap-2">
-                                                    <strong class="font-medium">{{ $exception['label'] }}</strong>
+                                                    <strong class="font-medium text-[var(--tala-text)]">{{ $exception['label'] }}</strong>
                                                     @if ($exception['type_label'])
-                                                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ $exception['type_label'] }}</span>
+                                                        <span class="text-xs text-[var(--tala-muted)]">{{ $exception['type_label'] }}</span>
                                                     @endif
                                                 </div>
-                                                <p class="text-sm text-gray-600 dark:text-gray-300 tabular-nums">
+                                                <p class="text-sm text-[var(--tala-muted)] tabular-nums">
                                                     @if ($exception['is_same_day'] && $exception['starts_on_iso'])
                                                         <time datetime="{{ $exception['starts_on_iso'] }}">{{ $exception['starts_on_label'] }}</time>
                                                     @elseif ($exception['starts_on_iso'] && $exception['ends_on_iso'])
@@ -190,15 +157,15 @@
                                 <h3>{{ $datedExceptions['upcoming'] !== [] ? 'Earlier this term' : 'Recorded dates' }}</h3>
                                 <ul>
                                     @foreach ($datedExceptions['past'] as $exception)
-                                        <li class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 border-b border-gray-200 dark:border-gray-800 last:border-b-0">
+                                        <li>
                                             <div class="min-w-0 space-y-0.5">
                                                 <div class="flex flex-wrap items-center gap-2">
-                                                    <strong class="font-medium">{{ $exception['label'] }}</strong>
+                                                    <strong class="font-medium text-[var(--tala-text)]">{{ $exception['label'] }}</strong>
                                                     @if ($exception['type_label'])
-                                                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ $exception['type_label'] }}</span>
+                                                        <span class="text-xs text-[var(--tala-muted)]">{{ $exception['type_label'] }}</span>
                                                     @endif
                                                 </div>
-                                                <p class="text-sm text-gray-600 dark:text-gray-300 tabular-nums">
+                                                <p class="text-sm text-[var(--tala-muted)] tabular-nums">
                                                     @if ($exception['is_same_day'] && $exception['starts_on_iso'])
                                                         <time datetime="{{ $exception['starts_on_iso'] }}">{{ $exception['starts_on_label'] }}</time>
                                                     @elseif ($exception['starts_on_iso'] && $exception['ends_on_iso'])

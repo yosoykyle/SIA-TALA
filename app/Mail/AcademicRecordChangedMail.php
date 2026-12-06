@@ -16,6 +16,10 @@ class AcademicRecordChangedMail extends Mailable implements ShouldQueue
 {
     use Queueable, SerializesModels;
 
+    public const AudienceStudent = 'student';
+
+    public const AudienceFaculty = 'faculty';
+
     /**
      * Create a new message instance.
      */
@@ -26,6 +30,7 @@ class AcademicRecordChangedMail extends Mailable implements ShouldQueue
         public string $recipientName,
         public string $changeLabel,
         public string $actionUrl,
+        public string $audience = self::AudienceStudent,
     ) {
         $this->afterCommit();
     }
@@ -36,6 +41,18 @@ class AcademicRecordChangedMail extends Mailable implements ShouldQueue
     public function envelope(): Envelope
     {
         $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
+
+        if ($this->audience === self::AudienceFaculty) {
+            return new Envelope(
+                subject: match ($this->operationalEventType) {
+                    OperationalEvent::TypeGradeSubmissionRequiredEmail => "{$institution} — Class grades needed",
+                    OperationalEvent::TypeGradeRosterReturnedEmail => "{$institution} — Class returned for changes",
+                    OperationalEvent::TypeIncReleasedEmail => "{$institution} — INC follow-up needed",
+                    OperationalEvent::TypeIncDeadlineAmendedEmail => "{$institution} — INC deadline changed",
+                    default => "{$institution} — Class grades update",
+                },
+            );
+        }
 
         return new Envelope(
             subject: match ($this->operationalEventType) {

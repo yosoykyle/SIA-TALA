@@ -56,6 +56,20 @@ class AmendIncDeadline
                 SeparationOfDuties::authorizeNotSelfGradeRosterRow($registrar, $incomplete->row);
             }
 
+            $latestReleasedEvent = GradeOutcomeEvent::query()
+                ->where('grade_roster_row_id', $incomplete->grade_roster_row_id)
+                ->whereNotNull('released_at')
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
+
+            if (! $latestReleasedEvent instanceof GradeOutcomeEvent
+                || (int) $latestReleasedEvent->id !== (int) $incomplete->id
+                || $incomplete->result_code !== 'INC'
+                || $this->deadlines->state($incomplete) === IncDeadlineService::StateResolved) {
+                throw new RuntimeException('A resolved INC deadline cannot be amended.');
+            }
+
             $currentAmendmentId = IncDeadlineAmendment::query()
                 ->where('grade_outcome_event_id', $incomplete->id)
                 ->latest('recorded_at')->latest('id')->value('id');
@@ -77,10 +91,6 @@ class AmendIncDeadline
             if ($expectedIncEventId !== null && ($incomplete->id !== $expectedIncEventId
                 || $currentAmendmentId !== $expectedAmendmentId)) {
                 throw new RuntimeException('The INC deadline source changed. Reload and review the current result and deadline before recording an amendment.');
-            }
-
-            if ($this->deadlines->state($incomplete) === IncDeadlineService::StateResolved) {
-                throw new RuntimeException('A resolved INC deadline cannot be amended.');
             }
 
             $current = $this->deadlines->currentDeadline($incomplete);

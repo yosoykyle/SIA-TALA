@@ -145,6 +145,8 @@ Route::middleware([...$protectedRouteMiddleware, 'throttle:60,1'])->group(functi
         ->name('grade-rosters.print');
     Route::get('/outputs/grade-rosters/{roster}/csv', [GradeRosterOutputController::class, 'csv'])
         ->name('grade-rosters.csv');
+    Route::get('/outputs/grade-rosters/{roster}/grade-sheet', [GradeRosterOutputController::class, 'gradeSheet'])
+        ->name('grade-rosters.grade-sheet');
     Route::get('/outputs/academics/unofficial-record/{student}', UnofficialStudentRecordController::class)
         ->name('student-academics.unofficial-record');
     Route::get('/outputs/academics/transcript/{transcriptRequest}', TranscriptPreviewController::class)

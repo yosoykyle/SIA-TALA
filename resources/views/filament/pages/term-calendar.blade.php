@@ -266,45 +266,7 @@
                     @endif
                 </section>
 
-                <dl @class(['tala-calendar-activity-list', 'is-locked' => $keyDatesLocked])>
-                    @foreach ($operationalDates as $item)
-                        @php($activityIcon = match ($item['type']) {
-                            \App\Models\TermCalendarWindow::TypeEnrollment => 'heroicon-o-clipboard-document-check',
-                            \App\Models\TermCalendarWindow::TypeLateEnrollment => 'heroicon-o-clock',
-                            \App\Models\TermCalendarWindow::TypeEnrollmentAdjustment => 'heroicon-o-arrows-right-left',
-                            \App\Models\TermCalendarWindow::TypeCourseDrop => 'heroicon-o-minus-circle',
-                            \App\Models\TermCalendarWindow::TypeExaminationPeriod => 'heroicon-o-academic-cap',
-                            default => 'heroicon-o-pencil-square',
-                        })
-                        <div @class(['tala-calendar-activity', 'is-recorded' => (bool) $item['window'], 'is-unset' => ! $item['window'], 'is-locked' => $keyDatesLocked])>
-                            <dt>
-                                <x-filament::icon :icon="$activityIcon" aria-hidden="true" />
-                                <span class="tala-calendar-activity__label">
-                                    <span>{{ $item['label'] }}</span>
-                                    @if ($item['type'] === \App\Models\TermCalendarWindow::TypeExaminationPeriod)
-                                        <span class="tala-calendar-inline-tag">Calendar notice</span>
-                                        <span class="tala-calendar-activity__hint">Shown on student &amp; faculty calendars · Does not pause classes or lock grades.</span>
-                                    @elseif ($item['type'] === \App\Models\TermCalendarWindow::TypeEnrollment && ! $item['window'])
-                                        <span class="tala-calendar-activity__hint">Required before opening student enrollment</span>
-                                    @elseif ($item['type'] === \App\Models\TermCalendarWindow::TypeGradeEntry && ! $item['window'])
-                                        <span class="tala-calendar-activity__hint">Required before faculty can submit grades</span>
-                                    @endif
-                                </span>
-                            </dt>
-                            <dd>
-                                @if ($item['window'])
-                                    <div class="tala-calendar-activity-period">
-                                        <strong class="tabular-nums"><time datetime="{{ $item['window']->opens_on->toDateString() }}">{{ $item['window']->opens_on->format('M j') }}</time> – <time datetime="{{ $item['window']->closes_on->toDateString() }}">{{ $item['window']->closes_on->format('M j, Y') }}</time></strong>
-                                        @if ($item['window']->cutoff_at)<small class="tabular-nums">{{ $item['type'] === \App\Models\TermCalendarWindow::TypeExaminationPeriod ? 'Ends' : 'Closes' }} {{ \Carbon\CarbonImmutable::parse($item['window']->cutoff_at)->format('g:i A') }}</small>@endif
-                                    </div>
-                                    <x-filament::badge :color="$item['status'] === 'Open' ? 'success' : 'gray'" size="sm">{{ $item['status'] }}</x-filament::badge>
-                                @else
-                                    <span class="tala-calendar-unset">Not set</span>
-                                @endif
-                            </dd>
-                        </div>
-                    @endforeach
-                </dl>
+                @include('filament.pages.partials.term-calendar-windows', ['windows' => $this->operationalWindowItems($operationalDates), 'locked' => $keyDatesLocked])
 
                 <p class="tala-work-footnote tala-calendar-footnote">Activity dates do not block class planning.</p>
             </section>
