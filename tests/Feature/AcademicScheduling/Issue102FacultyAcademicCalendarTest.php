@@ -144,100 +144,106 @@ class Issue102FacultyAcademicCalendarTest extends TestCase
     #[Test]
     public function academic_calendar_renders_active_term_dates_windows_breaks_and_exceptions_read_only(): void
     {
-        $registrar = $this->staff(User::StaffRoleRegistrar);
-        $faculty = $this->staff(User::StaffRoleFaculty);
-        $ay = AcademicYear::factory()->create(['label' => 'AY 2026-2027']);
-        $term = Term::factory()->for($ay)->create([
-            'label' => 'First Semester',
-            'state' => Term::StateActive,
-            'starts_on' => '2026-08-01',
-            'ends_on' => '2026-12-15',
-        ]);
+        $this->travelTo(CarbonImmutable::parse('2026-10-15 10:00:00', 'Asia/Manila'));
 
-        $package = TermCalendarPackage::factory()->for($term)->create([
-            'administrative_starts_on' => '2026-08-01',
-            'administrative_ends_on' => '2026-12-15',
-            'classes_start_on' => '2026-08-10',
-            'classes_end_on' => '2026-12-05',
-            'recorded_by' => $registrar->id,
-        ]);
-        $package->teachingGridRows()->create([
-            'day_of_week' => 1,
-            'starts_at' => '07:30:00',
-            'ends_at' => '18:00:00',
-            'breaks' => [['starts_at' => '12:00:00', 'ends_at' => '13:00:00']],
-        ]);
+        try {
+            $registrar = $this->staff(User::StaffRoleRegistrar);
+            $faculty = $this->staff(User::StaffRoleFaculty);
+            $ay = AcademicYear::factory()->create(['label' => 'AY 2026-2027']);
+            $term = Term::factory()->for($ay)->create([
+                'label' => 'First Semester',
+                'state' => Term::StateActive,
+                'starts_on' => '2026-08-01',
+                'ends_on' => '2026-12-15',
+            ]);
 
-        $nowManila = CarbonImmutable::now('Asia/Manila');
+            $package = TermCalendarPackage::factory()->for($term)->create([
+                'administrative_starts_on' => '2026-08-01',
+                'administrative_ends_on' => '2026-12-15',
+                'classes_start_on' => '2026-08-10',
+                'classes_end_on' => '2026-12-05',
+                'recorded_by' => $registrar->id,
+            ]);
+            $package->teachingGridRows()->create([
+                'day_of_week' => 1,
+                'starts_at' => '07:30:00',
+                'ends_at' => '18:00:00',
+                'breaks' => [['starts_at' => '12:00:00', 'ends_at' => '13:00:00']],
+            ]);
 
-        TermCalendarWindow::query()->create([
-            'term_calendar_package_id' => $package->id,
-            'window_type' => TermCalendarWindow::TypeEnrollment,
-            'opens_on' => $nowManila->subDays(10)->toDateString(),
-            'closes_on' => $nowManila->subDays(3)->toDateString(),
-            'cutoff_at' => '17:00:00',
-        ]);
-        TermCalendarWindow::query()->create([
-            'term_calendar_package_id' => $package->id,
-            'window_type' => TermCalendarWindow::TypeExaminationPeriod,
-            'opens_on' => $nowManila->subDay()->toDateString(),
-            'closes_on' => $nowManila->addDays(4)->toDateString(),
-            'cutoff_at' => '18:00:00',
-        ]);
-        TermCalendarWindow::query()->create([
-            'term_calendar_package_id' => $package->id,
-            'window_type' => TermCalendarWindow::TypeGradeEntry,
-            'opens_on' => $nowManila->addDays(5)->toDateString(),
-            'closes_on' => $nowManila->addDays(12)->toDateString(),
-            'cutoff_at' => '23:59:00',
-        ]);
+            $nowManila = CarbonImmutable::now('Asia/Manila');
 
-        TermDatedException::query()->create([
-            'term_calendar_package_id' => $package->id,
-            'starts_on' => $nowManila->addDays(3)->toDateString(),
-            'ends_on' => $nowManila->addDays(3)->toDateString(),
-            'exception_type' => 'Holiday',
-            'label' => 'Foundation Day',
-            'blocks_teaching' => true,
-        ]);
-        TermDatedException::query()->create([
-            'term_calendar_package_id' => $package->id,
-            'starts_on' => $nowManila->addDays(7)->toDateString(),
-            'ends_on' => $nowManila->addDays(7)->toDateString(),
-            'exception_type' => 'School Event',
-            'label' => 'Research Colloquium',
-            'blocks_teaching' => false,
-        ]);
+            TermCalendarWindow::query()->create([
+                'term_calendar_package_id' => $package->id,
+                'window_type' => TermCalendarWindow::TypeEnrollment,
+                'opens_on' => $nowManila->subDays(10)->toDateString(),
+                'closes_on' => $nowManila->subDays(3)->toDateString(),
+                'cutoff_at' => '17:00:00',
+            ]);
+            TermCalendarWindow::query()->create([
+                'term_calendar_package_id' => $package->id,
+                'window_type' => TermCalendarWindow::TypeExaminationPeriod,
+                'opens_on' => $nowManila->subDay()->toDateString(),
+                'closes_on' => $nowManila->addDays(4)->toDateString(),
+                'cutoff_at' => '18:00:00',
+            ]);
+            TermCalendarWindow::query()->create([
+                'term_calendar_package_id' => $package->id,
+                'window_type' => TermCalendarWindow::TypeGradeEntry,
+                'opens_on' => $nowManila->addDays(5)->toDateString(),
+                'closes_on' => $nowManila->addDays(12)->toDateString(),
+                'cutoff_at' => '23:59:00',
+            ]);
 
-        app(ActivateTermCalendarPackage::class)->execute($package, $registrar);
+            TermDatedException::query()->create([
+                'term_calendar_package_id' => $package->id,
+                'starts_on' => $nowManila->addDays(3)->toDateString(),
+                'ends_on' => $nowManila->addDays(3)->toDateString(),
+                'exception_type' => 'Holiday',
+                'label' => 'Foundation Day',
+                'blocks_teaching' => true,
+            ]);
+            TermDatedException::query()->create([
+                'term_calendar_package_id' => $package->id,
+                'starts_on' => $nowManila->addDays(7)->toDateString(),
+                'ends_on' => $nowManila->addDays(7)->toDateString(),
+                'exception_type' => 'School Event',
+                'label' => 'Research Colloquium',
+                'blocks_teaching' => false,
+            ]);
 
-        $component = Livewire::actingAs($faculty)
-            ->test(FacultyAcademicCalendar::class)
-            ->assertSet('termId', $term->id)
-            ->assertSee('AY 2026-2027 · First Semester')
-            ->assertSee('Aug 10 – Dec 5, 2026 · Term calendar active')
-            ->assertSee('Teaching period & weekly hours')
-            ->assertSee('Term dates:')
-            ->assertSee('Mon · 7:30 AM–6:00 PM')
-            ->assertSee('12:00 PM–1:00 PM')
-            ->assertSee('Academic windows')
-            ->assertDontSee('Official grades are released by the Registrar after review.')
-            ->assertDontSee('Does not pause classes or lock grades.')
-            ->assertSee('Closed')
-            ->assertSee('Open')
-            ->assertSee('Upcoming')
-            ->assertSee('Not set')
-            ->assertSee('Asia/Manila')
-            ->assertSee('Foundation Day')
-            ->assertSee('No classes')
-            ->assertSee('Research Colloquium')
-            ->assertSee('Classes continue')
-            ->assertSeeHtml('<time datetime="2026-08-10">')
-            ->assertSeeHtml('tabular-nums')
-            ->assertDontSee('Choose a term');
+            app(ActivateTermCalendarPackage::class)->execute($package, $registrar);
 
-        $visibleText = preg_replace('/href="[^"]*"/i', '', $component->html());
-        $this->assertStringNotContainsStringIgnoringCase('roster', strip_tags((string) $visibleText));
+            $component = Livewire::actingAs($faculty)
+                ->test(FacultyAcademicCalendar::class)
+                ->assertSet('termId', $term->id)
+                ->assertSee('AY 2026-2027 · First Semester')
+                ->assertSee('Aug 10 – Dec 5, 2026 · Term calendar active')
+                ->assertSee('Teaching period & weekly hours')
+                ->assertSee('Term dates:')
+                ->assertSee('Mon · 7:30 AM–6:00 PM')
+                ->assertSee('12:00 PM–1:00 PM')
+                ->assertSee('Academic windows')
+                ->assertDontSee('Official grades are released by the Registrar after review.')
+                ->assertDontSee('Does not pause classes or lock grades.')
+                ->assertSee('Closed')
+                ->assertSee('Open')
+                ->assertSee('Upcoming')
+                ->assertSee('Not set')
+                ->assertSee('Asia/Manila')
+                ->assertSee('Foundation Day')
+                ->assertSee('No classes')
+                ->assertSee('Research Colloquium')
+                ->assertSee('Classes continue')
+                ->assertSeeHtml('<time datetime="2026-08-10">')
+                ->assertSeeHtml('tabular-nums')
+                ->assertDontSee('Choose a term');
+
+            $visibleText = preg_replace('/href="[^"]*"/i', '', $component->html());
+            $this->assertStringNotContainsStringIgnoringCase('roster', strip_tags((string) $visibleText));
+        } finally {
+            $this->travelBack();
+        }
     }
 
     #[Test]

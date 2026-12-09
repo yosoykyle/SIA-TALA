@@ -98,8 +98,27 @@
         @if ($profile['releasedCount'] > 1 || trim($this->academicSearch) !== '')
             <label class="tala-profile-control"><span>Find a subject</span><x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass"><x-filament::input type="search" wire:model.live.debounce.350ms="academicSearch" placeholder="Subject or code" /></x-filament::input.wrapper></label>
         @endif
-        @if ($isRegistrar && ($this->upsertPriorCreditAction->isVisible() || ($profile['activePriorIncCount'] ?? 0) > 0))
+        @php
+            $unofficialRecordUrl = $isRegistrar && ($profile['releasedCount'] ?? 0) > 0
+                ? route('student-academics.unofficial-record', ['student' => $student])
+                : null;
+        @endphp
+        @if ($isRegistrar && ($unofficialRecordUrl !== null || $this->upsertPriorCreditAction->isVisible() || ($profile['activePriorIncCount'] ?? 0) > 0))
             <div class="tala-profile-toolbar-actions">
+                @if ($unofficialRecordUrl !== null)
+                    <x-filament::button
+                        tag="a"
+                        :href="$unofficialRecordUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        color="gray"
+                        outlined
+                        size="sm"
+                        icon="heroicon-o-printer"
+                    >
+                        Print unofficial record
+                    </x-filament::button>
+                @endif
                 @if (($profile['activePriorIncCount'] ?? 0) > 0 && $this->settlePriorIncAction->isVisible())
                     {{ $this->settlePriorIncAction }}
                 @endif

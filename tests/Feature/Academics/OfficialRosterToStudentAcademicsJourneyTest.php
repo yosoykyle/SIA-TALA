@@ -1378,11 +1378,13 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->assertForbidden();
         $this->actingAs($fixture['registrar'])
             ->get(route('student-academics.unofficial-record', $fixture['student']))
-            ->assertForbidden();
+            ->assertOk()
+            ->assertSee('UNOFFICIAL STUDENT RECORD')
+            ->assertSee('Back to student record');
         $this->actingAs($academicHead)
             ->get(route('student-academics.unofficial-record', $fixture['student']))
             ->assertForbidden();
-        $this->assertSame(1, OutputAccessLog::query()
+        $this->assertSame(2, OutputAccessLog::query()
             ->where('output_type', 'Unofficial Student Record')
             ->where('source_record_id', $fixture['student']->id)
             ->where('status', 'generated')
