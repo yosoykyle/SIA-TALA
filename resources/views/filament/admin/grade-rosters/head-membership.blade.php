@@ -5,7 +5,7 @@
     <div class="faculty-membership-context">
         @if ($isCurrent)<strong>{{ number_format($count) }} {{ str('enrolled student')->plural($count) }}</strong>@else<strong>Membership needs an update</strong>@endif
         <span>{{ $roster->teachingAssignment?->faculty?->getFilamentName() ?? $roster->faculty?->getFilamentName() ?? 'Faculty not recorded' }} · Designated faculty</span>
-        <span class="academic-roster-state">{{ match ($roster->state) { \App\Models\GradeRoster::StateDraft => 'Draft', \App\Models\GradeRoster::StateSubmitted => 'Submitted', \App\Models\GradeRoster::StateReturned => 'Returned', \App\Models\GradeRoster::StateReleased => 'Posted and released', default => 'Late / not submitted' } }}</span>
+        <span class="academic-roster-state">{{ \App\Filament\Resources\GradeRosters\Tables\GradeRostersTable::stateLabel($roster->state) }}</span>
     </div>
     <x-supporting-details summary="Current class members" inset :open="$roster->state !== \App\Models\GradeRoster::StateReleased || ! $isCurrent">
         @if (! $isCurrent)

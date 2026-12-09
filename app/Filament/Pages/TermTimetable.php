@@ -2396,8 +2396,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     ->all();
 
                 $declaredSummary = match ($mode) {
-                    FacultyAvailabilityDeclaration::ModeCannotTeach => 'Cannot teach this term',
-                    FacultyAvailabilityDeclaration::ModeAnyApproved => 'Available any approved school hours',
+                    FacultyAvailabilityDeclaration::ModeCannotTeach => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeCannotTeach),
+                    FacultyAvailabilityDeclaration::ModeAnyApproved => FacultyAvailabilityDeclaration::canonicalModeLabel(FacultyAvailabilityDeclaration::ModeAnyApproved),
                     FacultyAvailabilityDeclaration::ModeWindows => collect($windows)
                         ->map(fn (array $w): string => ($dayShort[$w['day']] ?? "Day {$w['day']}").' '.$w['label'])
                         ->implode(', ') ?: 'No teaching windows declared',

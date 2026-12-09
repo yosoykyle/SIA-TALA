@@ -28,8 +28,8 @@
     page-margin="12mm"
     context="UNOFFICIAL"
     :generated-at="$asOf->format('F j, Y g:i A')"
-    :back-url="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')"
-    back-label="Back to grades"
+    :back-url="$backUrl ?? \App\Filament\Student\Pages\Academics::getUrl(panel: 'student')"
+    :back-label="$backLabel ?? 'Back to grades'"
     :logo-src="asset('images/brand/servitech-crest.webp')"
 >
     <section aria-labelledby="student-record-identity">

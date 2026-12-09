@@ -6,6 +6,8 @@ use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Academics\TermWeightedAverageProjection;
+use App\Filament\Resources\StudentProfiles\StudentProfileResource;
+use App\Filament\Student\Pages\Academics;
 use App\Models\CourseEnrollment;
 use App\Models\OutputAccessLog;
 use App\Models\StudentProfile;
@@ -26,10 +28,9 @@ class UnofficialStudentRecordController extends Controller
     {
         $user = auth()->user();
         abort_unless($user instanceof User, 403);
-        abort_unless(
-            $user->hasRole('student') && (int) $user->studentProfile?->id === (int) $student->id,
-            403,
-        );
+        $isOwningStudent = $user->hasRole('student') && (int) $user->studentProfile?->id === (int) $student->id;
+        $isRegistrar = $user->hasRole(User::StaffRoleRegistrar);
+        abort_unless($isOwningStudent || $isRegistrar, 403);
 
         $results = $this->results->forStudent($student)->filter(fn (array $result): bool => $result['outcome_source'] !== null);
         abort_if($results->isEmpty(), 409, 'No released academic results are available for an unofficial record.');
@@ -78,6 +79,7 @@ class UnofficialStudentRecordController extends Controller
             })
             ->values();
         $asOf = now('Asia/Manila');
+        $openedByRegistrar = $isRegistrar && ! $isOwningStudent;
         $html = view('outputs.unofficial-student-record', [
             'student' => $student,
             'results' => $results,
@@ -87,6 +89,10 @@ class UnofficialStudentRecordController extends Controller
             'cumulative' => $this->cumulativeGwa->forStudent($student),
             'curriculum' => $this->curriculumEvaluation->forStudent($student),
             'asOf' => $asOf,
+            'backUrl' => $openedByRegistrar
+                ? StudentProfileResource::getUrl('view', ['record' => $student, 'recordTab' => 'academic'], panel: 'admin')
+                : Academics::getUrl(panel: 'student'),
+            'backLabel' => $openedByRegistrar ? 'Back to student record' : 'Back to grades',
         ])->render();
 
         OutputAccessLog::query()->create([
@@ -95,7 +101,7 @@ class UnofficialStudentRecordController extends Controller
             'source_record_id' => $student->id,
             'student_profile_id' => $student->id,
             'actor_user_id' => $user->id,
-            'actor_role' => $user->getRoleNames()->first(),
+            'actor_role' => $openedByRegistrar ? User::StaffRoleRegistrar : ($user->getRoleNames()->first() ?? 'student'),
             'action' => 'print',
             'copy_context' => 'released facts as of '.$asOf->toIso8601String(),
             'row_count' => $results->count(),

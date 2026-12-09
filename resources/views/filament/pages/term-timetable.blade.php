@@ -356,8 +356,9 @@
                         @foreach ($unresolvedLateImpacts as $impact)
                             @php
                                 $impactModeLabel = match ((string) ($impact['mode_label'] ?? '')) {
-                                    'Choose teaching times' => 'Specific hours set',
-                                    'Cannot teach this Term' => 'Cannot teach this term',
+                                    'Choose teaching times' => \App\Models\FacultyAvailabilityDeclaration::canonicalModeLabel(\App\Models\FacultyAvailabilityDeclaration::ModeWindows),
+                                    'Cannot teach this Term', 'Cannot teach this term' => \App\Models\FacultyAvailabilityDeclaration::canonicalModeLabel(\App\Models\FacultyAvailabilityDeclaration::ModeCannotTeach),
+                                    'Available any approved school hours' => \App\Models\FacultyAvailabilityDeclaration::canonicalModeLabel(\App\Models\FacultyAvailabilityDeclaration::ModeAnyApproved),
                                     default => (string) ($impact['mode_label'] ?? ''),
                                 };
                                 $impactMeetingIds = array_values(array_map('intval', $impact['affected_meeting_ids'] ?? []));

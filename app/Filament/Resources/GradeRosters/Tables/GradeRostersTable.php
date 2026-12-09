@@ -162,11 +162,7 @@ class GradeRostersTable
                     ->default(fn (HasTable $livewire): ?int => $livewire->oversightTermId ?? null)
                     ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                         fn (Builder $scope, mixed $termId): Builder => $scope->whereHas('termOffering', fn (Builder $offering): Builder => $offering->where('term_id', $termId)))),
-                SelectFilter::make('state')->options([
-                    GradeRoster::StateDraft => 'Draft', GradeRoster::StateSubmitted => 'Submitted',
-                    GradeRoster::StateReturned => 'Returned', GradeRoster::StateReleased => 'Posted and released',
-                    GradeRoster::StateLateNotSubmitted => 'Late / not submitted',
-                ]),
+                SelectFilter::make('state')->options(self::registrarStateOptions()),
             ])
             ->recordUrl(null)->recordAction(null)->recordActions([])
             ->emptyState(view('filament.partials.collection-empty-state'))
