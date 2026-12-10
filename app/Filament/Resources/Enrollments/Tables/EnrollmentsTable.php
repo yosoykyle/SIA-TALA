@@ -251,8 +251,7 @@ class EnrollmentsTable
             ])
             ->toolbarActions([
                 BulkAction::make('finalizeSelected')->label('Finalize selected cases')->icon('heroicon-o-check-badge')
-                    ->visible(fn ($livewire): bool => (auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false)
-                        && (! $livewire instanceof ListEnrollments || in_array($livewire->activeTab, ['ready_to_finalize', 'placement_shortages'], true)))
+                    ->visible(fn (): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false)
                     ->requiresConfirmation()->modalHeading('Make selected enrollments official')
                     ->modalWidth(Width::TwoExtraLarge)
                     ->stickyModalHeader()

@@ -46,6 +46,12 @@
                 <dt>Selection basis</dt>
                 <dd>{{ $selectionLabel }}</dd>
             </div>
+            @if ($readOnlyHead)
+                <div>
+                    <dt>Curriculum</dt>
+                    <dd>{{ $case->currentCorVersion?->proposalVersion?->curriculumVersion?->name ?? $case->studentProfile?->curriculumVersion?->name ?? 'Curriculum unavailable' }}</dd>
+                </div>
+            @endif
         </dl>
     </x-slot:aside>
 

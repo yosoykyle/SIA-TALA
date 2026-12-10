@@ -358,7 +358,7 @@ class Issue93Checkpoint3OversightTest extends TestCase
         $this->assertSame((string) $term->id, $studentQuery['oversightTermId'] ?? null);
         $this->assertSame('academic-progress', $studentQuery['viewTab'] ?? null);
         $this->assertSame('Elena', $studentQuery['queue']['search'] ?? null);
-        $this->assertSame((string) $program->id, (string) ($studentQuery['queue']['filters']['program']['value'] ?? ''));
+        $this->assertSame((string) $program->id, (string) ($studentQuery['queue']['filters']['enrollment_scope']['program_id'] ?? ''));
 
         $studentView = Livewire::actingAs($head)
             ->withQueryParams([

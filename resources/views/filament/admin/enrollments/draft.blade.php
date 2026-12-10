@@ -60,7 +60,7 @@
                 <dt>{{ $assessment === null ? 'Accounting status' : 'Enrollment payment' }}</dt>
                 <dd>
                     @if ($waitingForFeePlan)
-                        Fee Plan missing
+                        Fee Plan not published
                         <span class="accounting-kpi-sub">Accounting publishes Fee Plan first</span>
                     @elseif ($requirement['state'] === 'Unavailable')
                         Assessment needed

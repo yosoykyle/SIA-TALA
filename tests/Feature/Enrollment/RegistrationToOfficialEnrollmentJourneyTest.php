@@ -3978,10 +3978,10 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
     public static function registrarQueueContexts(): array
     {
         return [
-            'expired seats' => ['expired', 'placement_shortages', 'Temporary seats expired'],
-            'remaining payment' => ['payment', 'finance_pending', 'PHP 1,000.00 enrollment requirement remaining'],
-            'unavailable fee source' => ['unavailable', 'finance_pending', 'Accounting needs to review the fee source.'],
-            'ready subject context' => ['ready', 'ready_to_finalize', '1 confirmed subject · 3 units'],
+            'expired seats' => ['expired', 'placement_shortages', 'Placement required'],
+            'remaining payment' => ['payment', 'finance_pending', 'Payment or fee review'],
+            'unavailable fee source' => ['unavailable', 'finance_pending', 'Payment or fee review'],
+            'ready subject context' => ['ready', 'ready_to_finalize', 'Ready to finalize'],
         ];
     }
 

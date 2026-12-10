@@ -821,7 +821,7 @@ final class PaymentChannelsAndOnsitePaymentTest extends TestCase
 
         Livewire::actingAs($studentFixture['learner'])
             ->test(StudentEnrollment::class)
-            ->assertSee('Submit receipt')
+            ->assertSee('Pay Online')
             ->assertSee('Onsite · No upload')
             ->assertSee('Open now')
             ->assertSee('Weekly hours')
@@ -833,7 +833,7 @@ final class PaymentChannelsAndOnsitePaymentTest extends TestCase
 
         Livewire::actingAs($applicantFixture['learner'])
             ->test(ApplicantEnrollment::class)
-            ->assertSee('Submit receipt')
+            ->assertSee('Pay Online')
             ->assertSee('Onsite · No upload')
             ->assertSee('Open now')
             ->assertSee('Weekly hours')

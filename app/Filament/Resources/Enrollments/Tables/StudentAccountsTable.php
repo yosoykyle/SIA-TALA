@@ -772,7 +772,8 @@ class StudentAccountsTable
 
     private static function hasActiveFilters(ListEnrollments $livewire): bool
     {
-        return collect(Arr::dot($livewire->tableFilters ?? []))->contains(fn ($value): bool => filled($value));
+        return collect(Arr::dot($livewire->tableFilters ?? []))
+            ->contains(fn (mixed $value): bool => is_bool($value) ? $value : filled($value));
     }
 
     private static function hasSearchOrFilters(ListEnrollments $livewire): bool

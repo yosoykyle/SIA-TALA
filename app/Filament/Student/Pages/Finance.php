@@ -219,6 +219,18 @@ class Finance extends Page
         return is_string($outcome) && in_array($outcome, Enrollment::cancelledOutcomes(), true);
     }
 
+    protected function isCompletedStudentAccount(): bool
+    {
+        $actor = auth()->user();
+        $enrollmentProfile = data_get($this->finance, 'account.enrollment.studentProfile');
+        $profile = $enrollmentProfile instanceof StudentProfile
+            ? $enrollmentProfile
+            : ($actor instanceof User ? $actor->studentProfile : null);
+
+        return $profile instanceof StudentProfile
+            && $profile->lifecycle_status === StudentProfile::LifecycleCompleted;
+    }
+
     protected function hasPayableObligations(?TermAccount $targetAccount = null): bool
     {
         $account = $targetAccount ?? ($this->showHistory && $this->pastAccountId !== null
@@ -362,11 +374,13 @@ class Finance extends Page
                     ? 'Upload corrected receipt' : 'Pay Online')
                 ->icon('heroicon-o-credit-card')
                 ->color('primary')
-                ->visible(fn (): bool => app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels()
+                ->visible(fn (): bool => ! $this->isCompletedStudentAccount()
+                    && app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels()
                     && ($this->hasPayableObligations()
                         || (auth()->user()?->studentProfile instanceof StudentProfile
                             && app(PriorTermBalanceService::class)->forStudent(auth()->user()->studentProfile)['has_unpaid_balance'])))
-                ->authorize(fn (): bool => app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())
+                ->authorize(fn (): bool => ! $this->isCompletedStudentAccount()
+                    && app(SchoolPaymentChannels::class)->hasEnabledDigitalChannels())
                 ->action(function (array $data, array $arguments): void {
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
