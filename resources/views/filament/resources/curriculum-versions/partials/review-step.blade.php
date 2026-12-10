@@ -30,24 +30,16 @@
                 @endif
 
                 @if ($warnings !== [])
-                    <section class="tala-advisory-card" aria-label="Advisory notices">
-                        <header class="tala-advisory-card__header">
-                            <div class="tala-advisory-card__title">
-                                <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-4 w-4 shrink-0" aria-hidden="true" />
-                                <span>Advisory notices</span>
-                                <x-filament::badge color="warning" size="sm" class="tabular-nums">{{ count($warnings) }}</x-filament::badge>
-                            </div>
-                            <span class="tala-advisory-card__note">Does not block publishing</span>
-                        </header>
-                        <ul class="tala-advisory-card__list">
+                    <x-tala-access-alert variant="warning" title="Advisory notices ({{ count($warnings) }}) · Does not block publishing" aria-label="Advisory notices">
+                        <ul class="space-y-2 mt-1">
                             @foreach ($warnings as $warning)
                                 @php
                                     $scope = is_array($warning) ? ($warning['scope'] ?? null) : null;
                                     $message = is_array($warning) ? ($warning['message'] ?? '') : (string) $warning;
                                     $targetYear = is_array($warning) ? ($warning['year'] ?? null) : null;
                                 @endphp
-                                <li class="tala-advisory-card__row">
-                                    <div class="tala-advisory-card__copy">
+                                <li class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="flex flex-wrap items-center gap-2">
                                         @if ($scope)
                                             <x-filament::badge color="warning" size="sm">{{ $scope }}</x-filament::badge>
                                         @endif
@@ -68,7 +60,7 @@
                                 </li>
                             @endforeach
                         </ul>
-                    </section>
+                    </x-tala-access-alert>
                 @endif
 
                 @if ($blockers === [] && $warnings === [])

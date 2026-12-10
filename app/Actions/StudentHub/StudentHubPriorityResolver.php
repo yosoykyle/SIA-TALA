@@ -6,6 +6,7 @@ use App\Actions\Academics\AcademicEnrollmentGuidance;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Cor\BuildCorOutput;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
+use App\Actions\Finance\PriorTermBalanceService;
 use App\Actions\Finance\StudentTermAccountPresenter;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Filament\Student\Pages\GradesView;
@@ -58,6 +59,7 @@ class StudentHubPriorityResolver
         private readonly BuildCorOutput $corOutput,
         private readonly AcademicEnrollmentGuidance $academicEnrollmentEffect,
         private readonly IrregularStudentReasons $irregularReasons,
+        private readonly PriorTermBalanceService $priorTermBalances,
     ) {}
 
     /**
@@ -68,12 +70,6 @@ class StudentHubPriorityResolver
         $user = $studentProfile->user;
         $currentEnrollment = $this->currentEnrollment($studentProfile);
 
-        $unreadNotification = $user !== null ? $this->latestNotification($user, unreadOnly: true) : null;
-
-        if ($unreadNotification instanceof DatabaseNotification) {
-            return $this->securityNoticeTier($unreadNotification);
-        }
-
         $enrollmentBlockingHold = $this->holds->mostRestrictiveActiveHold(
             $studentProfile,
             [Hold::BlockingEnrollment],
@@ -82,6 +78,16 @@ class StudentHubPriorityResolver
 
         if ($enrollmentBlockingHold instanceof Hold) {
             return $this->holdTier('Enrollment Blocked', $enrollmentBlockingHold);
+        }
+
+        $priorBalanceSummary = $this->priorTermBalances->forStudent($studentProfile, $currentEnrollment?->term_id);
+        if (($priorBalanceSummary['is_blocked'] ?? false) === true) {
+            return [
+                'tier' => 'Enrollment Blocked',
+                'student_reason' => (string) ($priorBalanceSummary['blocking_message'] ?? 'You have an unpaid prior-term balance. Settle it or request a promissory note to unlock next-term enrollment.'),
+                'required_action' => 'Open Fees and payments to pay online or request a promissory note.',
+                'office_to_contact' => 'Accounting Office',
+            ];
         }
 
         $paymentTier = $this->paymentTier($studentProfile);

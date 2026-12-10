@@ -229,7 +229,10 @@ class StudentDashboardService
         $currentBalance = $this->sumAmounts(
             LedgerEntry::query()
                 ->where('student_profile_id', $studentProfile->id)
-                ->pluck('amount')
+                ->get(['amount', 'direction'])
+                ->map(fn (LedgerEntry $entry): string => in_array($entry->direction, [LedgerEntry::DirectionPayment, LedgerEntry::DirectionCredit], true)
+                    ? $this->money->fromCents(-abs($this->money->toCents((string) $entry->amount)))
+                    : (string) $entry->amount)
         );
         $ledgerEntries = LedgerEntry::query()
             ->with('term')

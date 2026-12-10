@@ -4,24 +4,44 @@ namespace App\Actions\Grades;
 
 use App\Models\GradeOutcomeEvent;
 use App\Models\IncDeadlineAmendment;
+use App\Models\SystemSetting;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 
 class IncDeadlineService
 {
+    public const DefaultGraceDays = 21;
+
+    public const SettingKeyGraceDays = 'inc_completion_grace_days';
+
     public const StateCompletionOpen = 'CompletionOpen';
 
     public const StateCompletionOverdue = 'CompletionOverdue';
 
     public const StateResolved = 'Resolved';
 
-    public function originalDeadline(Carbon $termEndsOn): Carbon
+    public function graceDays(): int
     {
-        if ($termEndsOn->month === 2 && $termEndsOn->day === 29) {
-            return $termEndsOn->copy()->addYear()->setDate($termEndsOn->year + 1, 2, 28);
+        $raw = SystemSetting::query()
+            ->where('key', self::SettingKeyGraceDays)
+            ->where('status', 'Active')
+            ->where('effective_from', '<=', now())
+            ->orderByDesc('version')
+            ->value('value');
+
+        if (is_numeric($raw)) {
+            $days = (int) $raw;
+            if ($days >= 1 && $days <= 365) {
+                return $days;
+            }
         }
 
-        return $termEndsOn->copy()->addYear();
+        return self::DefaultGraceDays;
+    }
+
+    public function originalDeadline(Carbon $termEndsOn): Carbon
+    {
+        return $termEndsOn->copy()->addDays($this->graceDays());
     }
 
     public function currentDeadline(GradeOutcomeEvent $incomplete): Carbon

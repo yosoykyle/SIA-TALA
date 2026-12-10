@@ -54,34 +54,7 @@
                     </div>
                     <p class="tala-irregular-reasons__details">{{ $reason['details'] }}</p>
                     @if (! empty($reason['origins']))
-                        @php
-                            $origins = $reason['origins'];
-                            $visibleOrigins = array_slice($origins, 0, 3);
-                            $hiddenOrigins = array_slice($origins, 3);
-                        @endphp
-                        <div class="mt-1.5" x-data="{ showAllOrigins: false }">
-                            <ul class="tala-irregular-reasons__origins flex flex-wrap gap-1.5 list-none p-0 m-0">
-                                @foreach ($visibleOrigins as $origin)
-                                    <li class="tala-irregular-reasons__origin tala-irregular-origin-chip">
-                                        <strong>{{ $origin['course_code'] }}</strong> &middot; {{ $origin['label'] }}
-                                    </li>
-                                @endforeach
-                                @foreach ($hiddenOrigins as $origin)
-                                    <li class="tala-irregular-reasons__origin tala-irregular-origin-chip" x-show="showAllOrigins" x-cloak>
-                                        <strong>{{ $origin['course_code'] }}</strong> &middot; {{ $origin['label'] }}
-                                    </li>
-                                @endforeach
-                            </ul>
-                            @if ($hiddenOrigins !== [])
-                                <button
-                                    type="button"
-                                    class="mt-1.5 text-xs font-medium underline underline-offset-2 text-[var(--tala-muted)] hover:text-[var(--tala-text)]"
-                                    x-on:click="showAllOrigins = !showAllOrigins"
-                                    x-bind:aria-expanded="showAllOrigins.toString()"
-                                    x-text="showAllOrigins ? 'Show fewer origins' : '+{{ count($hiddenOrigins) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenOrigins)) }}'"
-                                >+{{ count($hiddenOrigins) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenOrigins)) }}</button>
-                            @endif
-                        </div>
+                        <x-irregular-origin-chips :origins="$reason['origins']" :limit="3" />
                     @endif
                 </li>
             @endforeach

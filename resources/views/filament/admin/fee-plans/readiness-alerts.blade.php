@@ -14,7 +14,7 @@
         : "Enrollment opens on {$alert['opens_at']->format('M j, Y')} for {$termTitle}";
 @endphp
 @if ($readinessAlerts !== [])
-    <section class="tala-warning-banner accounting-readiness-banner" role="status" aria-label="Fee plan readiness">
+    <section class="tala-access-alert tala-access-alert--warning accounting-readiness-banner" role="status" aria-label="Fee plan readiness">
         <div class="accounting-readiness">
             @if ($readinessSingleTerm !== null && $readinessSingleProgram !== null)
                 @php

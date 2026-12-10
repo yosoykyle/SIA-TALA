@@ -33,7 +33,6 @@ use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Enums\FiltersResetActionPosition;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
-use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
@@ -133,7 +132,7 @@ class GradesAndCompletion extends Page implements HasTable
     public function getTitle(): string
     {
         return match ($this->viewTab) {
-            'overview' => 'Students Record',
+            'overview' => 'Grades & Records',
             'grade-review' => 'Class grades',
             'inc-corrections' => 'INC & corrections',
             default => static::tabs()[$this->viewTab],
@@ -153,7 +152,7 @@ class GradesAndCompletion extends Page implements HasTable
 
     public function getBreadcrumbs(): array
     {
-        return $this->viewTab === 'overview' ? [] : [self::getUrl() => 'Students Record', $this->getTitle()];
+        return $this->viewTab === 'overview' ? [] : [self::getUrl() => 'Grades & Records', $this->getTitle()];
     }
 
     /** @return list<Action> */
@@ -194,12 +193,7 @@ class GradesAndCompletion extends Page implements HasTable
         if ($this->viewTab === 'academic-progress') {
             return StudentProfileResource::table($table->query(StudentProfileResource::getEloquentQuery()))
                 ->heading(null)
-                ->header(fn (): View => view('filament.admin.student-profiles.directory-header', [
-                    'heading' => $this->studentDirectoryHeading(),
-                    'scope' => $this->studentSectionScopeDescription(),
-                ]))
                 ->extraAttributes([
-                    'class' => 'tala-scoped-directory__table',
                     'x-on:keydown.escape.window' => 'if (areFiltersOpen) { toggleFiltersDropdown(); $refs.filtersTriggerActionContainer?.firstElementChild?.focus() }',
                 ])
                 ->modifyQueryUsing(fn (Builder $query): Builder => $query->withOnly([
@@ -216,7 +210,7 @@ class GradesAndCompletion extends Page implements HasTable
                         ->description(fn (StudentProfile $record): ?string => $record->program?->name)
                         ->tooltip(fn (StudentProfile $record): ?string => $record->program?->name)
                         ->extraCellAttributes(['class' => 'tala-directory-program'])
-                        ->visible(fn (): bool => blank($this->tableFilters['program']['value'] ?? null)),
+                        ->visible(fn (): bool => blank($this->tableFilters['enrollment_scope']['program_id'] ?? $this->tableFilters['program']['value'] ?? null)),
                     TextColumn::make('student_section')->label('Student section')->wrap()
                         ->state(fn (StudentProfile $record): string => $record->enrollments->first()?->studentSection?->reference ?? 'Not assigned')
                         ->visible(fn (): bool => filled($this->tableFilters['enrollment_scope']['term_id'] ?? null)),
@@ -250,22 +244,12 @@ class GradesAndCompletion extends Page implements HasTable
                         ->badge()
                         ->color(fn (?string $state): string => StudentProfile::lifecycleStatusColor($state))
                         ->formatStateUsing(fn (?string $state): string => StudentProfile::lifecycleStatusLabel((string) $state))
-                        ->description(function (StudentProfile $record): ?string {
-                            $parts = [];
-                            if (StudentAccountActivation::canResendActivation($record)) {
-                                $parts[] = 'Pending setup';
-                            }
-                            if ($record->academic_standing === StudentProfile::StandingIrregular) {
-                                $parts[] = 'Irregular';
-                            }
-
-                            return $parts !== [] ? implode(' · ', $parts) : null;
-                        }),
+                        ->description(fn (StudentProfile $record): ?string => StudentAccountActivation::canResendActivation($record) ? 'Pending setup' : null),
                 ])
                 ->defaultGroup(null)
                 ->groupingSettingsHidden()
                 ->defaultSort('last_name')
-                ->filters([
+                ->filters(StudentProfileResource::academicBrowsingFilters(
                     SelectFilter::make('standing_queue')
                         ->label('Standing / Queue')
                         ->placeholder('All students')
@@ -278,11 +262,11 @@ class GradesAndCompletion extends Page implements HasTable
                         ->query(fn (Builder $query, array $data): Builder => filled($data['value'] ?? null)
                             ? app(IrregularStudentReasons::class)->applyStandingQueueFilter($query, (string) $data['value'])
                             : $query),
-                    ...StudentProfileResource::academicBrowsingFilters(),
-                ])
-                ->filtersLayout(FiltersLayout::BeforeContent)
-                ->filtersFormWidth(Width::ExtraSmall)
-                ->filtersFormColumns(1)->deferFilters(false)
+                ))
+                ->filtersLayout(FiltersLayout::Dropdown)
+                ->filtersFormWidth(Width::TwoExtraLarge)
+                ->filtersFormColumns(2)
+                ->deferFilters(false)
                 ->filtersResetAction(fn (Action $action): Action => $action->label('Clear filters')->button()->outlined()->color('gray')->size('xs'))
                 ->filtersResetActionPosition(FiltersResetActionPosition::Header)
                 ->recordUrl(fn (StudentProfile $record): string => StudentProfileResource::academicRecordUrl($record, $this))
@@ -303,8 +287,7 @@ class GradesAndCompletion extends Page implements HasTable
         if ($this->viewTab === 'inc-corrections') {
             return ReleasedResultsTable::configure($table->query(GradeRosterRow::query()
                 ->whereNotNull('released_at')->whereHas('roster', fn (Builder $rosters): Builder => $rosters->where('state', GradeRoster::StateReleased))), includeClass: true, recordUrl: fn (GradeRosterRow $record): string => $this->resultReviewUrl($record))
-                ->heading('Course results')
-                ->view('filament.admin.grade-rosters.inc-table')
+                ->heading(null)
                 ->defaultSort('id')
                 ->filters([
                     SelectFilter::make('result_scope')->label('Work')->selectablePlaceholder(false)->default('inc')
@@ -315,8 +298,9 @@ class GradesAndCompletion extends Page implements HasTable
                         ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                             fn (Builder $results, mixed $termId): Builder => $results->whereHas('roster.termOffering', fn (Builder $offerings): Builder => $offerings->where('term_id', $termId)))),
                 ])
-                ->filtersLayout(FiltersLayout::AboveContent)
-                ->filtersFormColumns(1)
+                ->filtersLayout(FiltersLayout::Dropdown)
+                ->filtersFormColumns(2)
+                ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
                 ->deferFilters(false)
                 ->emptyState(view('filament.partials.collection-empty-state'))
                 ->emptyStateHeading('No released course results match')
@@ -329,8 +313,9 @@ class GradesAndCompletion extends Page implements HasTable
         $table->getFilter('state')->label('Status')->placeholder('All statuses');
 
         return $table
-            ->filtersLayout(FiltersLayout::AboveContent)
-            ->filtersFormColumns(1)
+            ->filtersLayout(FiltersLayout::Dropdown)
+            ->filtersFormColumns(2)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->filtersFormSchema(fn (array $filters): array => [
                 $filters['state'],
                 $filters['term'],
@@ -368,7 +353,7 @@ class GradesAndCompletion extends Page implements HasTable
 
     public function studentDirectoryHeading(): string
     {
-        $programId = $this->tableFilters['program']['value'] ?? null;
+        $programId = $this->tableFilters['enrollment_scope']['program_id'] ?? $this->tableFilters['program']['value'] ?? null;
         if (blank($programId)) {
             return 'All programs';
         }

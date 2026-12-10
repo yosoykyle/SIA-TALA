@@ -4,8 +4,9 @@ namespace App\Filament\Student\Pages;
 
 use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\OfficialCourseResultProjection;
-use App\Actions\Academics\YearLevelStanding;
+use App\Actions\Academics\StudentYearLevelResolver;
 use App\Actions\Completion\OfficialOutputRestrictionService;
 use App\Actions\Enrollment\CurrentOfficialEnrollmentResolver;
 use App\Actions\Enrollment\RegistrationEntryContext;
@@ -105,16 +106,25 @@ class Dashboard extends BaseDashboard
                 if (! $isCompleted
                     && ! $isLifecycleBlocked
                     && $latestEvidence?->state === PaymentEvidenceVersion::StateRejected
-                    && ($urgentNotice === null || (
-                        ($urgentNotice['tier'] ?? null) === 'Security / Account Notice'
-                        && str_contains(strtolower((string) ($urgentNotice['student_reason'] ?? '')), 'payment receipt')
-                    ))) {
+                    && $urgentNotice === null) {
                     $urgentNotice = [
                         'tier' => 'Payment Pending or Rejected',
                         'student_reason' => 'Your last submitted receipt was rejected.',
                         'required_action' => 'Submit a replacement receipt for review.',
                         'office_to_contact' => 'Accounting Office',
                     ];
+                }
+                if (! $isCompleted && ! $isLifecycleBlocked && $urgentNotice === null && $student !== null) {
+                    $incWarnings = app(IrregularStudentReasons::class)->forStudent($student)['inc_warnings'] ?? [];
+                    if ($incWarnings !== []) {
+                        $urgentNotice = [
+                            'tier' => 'INC Grace Warning',
+                            'student_reason' => $incWarnings[0]['message'],
+                            'required_action' => 'Coordinate with your instructor to complete the missing requirement before the deadline.',
+                            'office_to_contact' => 'Faculty / Registrar Office',
+                            'inc_warnings' => $incWarnings,
+                        ];
+                    }
                 }
                 $infoNotice = in_array($noticeTier, ['Grades Released', 'Informational Notice'], true)
                     ? $notice
@@ -201,9 +211,10 @@ class Dashboard extends BaseDashboard
         $proposalItems = ($activeCase?->canonical_outcome === EnrollmentRecord::OutcomeInProgress && $activeCase->status !== 'withdrawn')
             ? ($activeCase->currentProposalVersion?->items ?? collect())
             : collect();
-        $proposedLevelLabel = YearLevelStanding::describe(
-            $proposalItems->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level)->filter(),
-        );
+        $proposedLevels = $proposalItems->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level)->filter();
+        $proposedLevelLabel = $proposedLevels->isNotEmpty()
+            ? app(StudentYearLevelResolver::class)->forStudent($student, $proposedLevels)['display_label']
+            : null;
         $proposedUnits = (float) $proposalItems->sum(
             fn ($item): float => (float) ($item->termOffering?->curriculumEntry?->courseSpecification?->credit_units ?? 0),
         );

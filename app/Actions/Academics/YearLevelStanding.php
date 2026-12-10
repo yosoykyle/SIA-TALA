@@ -13,6 +13,8 @@ class YearLevelStanding
 {
     public const MixedNote = ' (mixed levels)';
 
+    public const MixedLoadNote = ' (mixed load)';
+
     /**
      * @param  iterable<mixed>  $rawLevels  Curriculum year levels as recorded ("1", "First Year", "2nd Year", ...).
      */
@@ -64,5 +66,23 @@ class YearLevelStanding
         $highest = max(array_keys($levels));
 
         return self::label($highest).(count($levels) > 1 ? self::MixedNote : '');
+    }
+
+    /**
+     * Format a resolved year standing with a "(mixed load)" note when active subjects span multiple years.
+     *
+     * @param  iterable<mixed>  $takenLevels
+     */
+    public static function describeWithStanding(int $standingYear, iterable $takenLevels = []): string
+    {
+        $levels = [];
+        foreach ($takenLevels as $raw) {
+            $level = TermCohort::parseYearLevelValue($raw);
+            if ($level !== null) {
+                $levels[$level] = true;
+            }
+        }
+
+        return self::label(max(1, $standingYear)).(count($levels) > 1 ? self::MixedLoadNote : '');
     }
 }

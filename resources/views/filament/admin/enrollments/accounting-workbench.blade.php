@@ -76,6 +76,39 @@
             <span class="accounting-summary-bar__term">{{ $activeTermsSummary }}</span>
         </div>
 
+        @php
+            $pendingPromissoryNoteCount = app(\App\Support\NavigationBadgeCounts::class)->accounting()['promissory_notes'] ?? 0;
+        @endphp
+        @if ($pendingPromissoryNoteCount > 0)
+            <div class="accounting-readiness" role="status" aria-label="Pending promissory note requests">
+                <div class="accounting-readiness__single">
+                    <div class="accounting-readiness__lead">
+                        <span class="accounting-readiness__icon" aria-hidden="true">
+                            <x-filament::icon icon="heroicon-o-document-text" />
+                        </span>
+                        <div class="accounting-readiness__copy">
+                            <p class="accounting-readiness__title">
+                                {{ $pendingPromissoryNoteCount }} {{ \Illuminate\Support\Str::plural('promissory note request', $pendingPromissoryNoteCount) }} awaiting review
+                            </p>
+                            <p class="accounting-readiness__desc">Students with unpaid prior-term balances have requested promissory notes to unlock next-term enrollment.</p>
+                        </div>
+                    </div>
+                    <div class="accounting-readiness__actions">
+                        <x-filament::button
+                            tag="a"
+                            :href="\App\Filament\Resources\Enrollments\EnrollmentResource::getUrl('index', ['activeTab' => 'all_cases', 'term' => 'all', 'tableFilters' => ['pending_promissory_notes' => ['isActive' => true]]])"
+                            color="warning"
+                            size="sm"
+                            icon="heroicon-m-arrow-right"
+                            icon-position="after"
+                        >
+                            Review promissory notes
+                        </x-filament::button>
+                    </div>
+                </div>
+            </div>
+        @endif
+
         @if ($hasReadinessAlerts)
             <div class="accounting-readiness" role="status" aria-label="Fee plan readiness">
                 @if ($readinessSingleTerm !== null && $readinessSingleProgram !== null)

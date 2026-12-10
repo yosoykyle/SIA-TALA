@@ -23,6 +23,7 @@
             @isset($supporting){{ $supporting }}@endisset
         </div>
     </div>
+    @isset($aside)<div class="tala-record-identity-aside">{{ $aside }}</div>@endisset
     @isset($details){{ $details }}@endisset
     @isset($actions)<div class="tala-record-actions">{{ $actions }}</div>@endisset
 </header>

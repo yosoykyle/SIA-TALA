@@ -1642,17 +1642,17 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                     ->hiddenLabel()
                                     ->visible($changeRequest instanceof FacultyAvailabilityChangeRequest)
                                     ->content(fn (): HtmlString => new HtmlString(
-                                        '<div class="tala-warning-banner" role="status">'
+                                        '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body">'
                                         .'<p><strong>Pending availability change request:</strong> “'.e((string) ($changeRequest?->message ?? '')).'” Saving updated availability resolves and closes this request automatically.</p>'
-                                        .'</div>'
+                                        .'</div></div></div>'
                                     )),
                                 Placeholder::make('registrar_excluded_notice')
                                     ->hiddenLabel()
                                     ->visible($isRegistrarExcluded)
                                     ->content(new HtmlString(
-                                        '<div class="tala-warning-banner" role="status">'
+                                        '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body">'
                                         .'<p><strong>Currently excluded (Not teaching, 0 units):</strong> Saving availability keeps the Registrar exclusion active until you use Actions → Restore teaching.</p>'
-                                        .'</div>'
+                                        .'</div></div></div>'
                                     )),
                                 Select::make('availability_mode')
                                     ->label('Availability status for this term')

@@ -8,9 +8,6 @@ use App\Models\GradeRoster;
 use App\Models\Term;
 use App\Models\User;
 use Filament\Actions\ViewAction;
-use Filament\Tables\Columns\Layout\Split;
-use Filament\Tables\Columns\Layout\Stack;
-use Filament\Tables\Columns\Layout\View as RecordView;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Contracts\HasTable;
 use Filament\Tables\Filters\SelectFilter;
@@ -34,28 +31,36 @@ class GradeRostersTable
                     'rows as recorded_results_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true)->whereNotNull('final_result'),
                 ]))
             ->columns([
-                Split::make([
-                    Stack::make([
-                        TextColumn::make('termOffering.curriculumEntry.courseSpecification.title')->label('Course')->weight('semibold')->size('lg')
-                            ->icon('heroicon-o-book-open')->searchable(query: fn (Builder $query, string $search): Builder => $query
-                            ->whereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $specification): Builder => $specification
-                                ->where('title', 'like', '%'.$search.'%')
-                                ->orWhereHas('course', fn (Builder $course): Builder => $course->where('code', 'like', '%'.$search.'%'))))->wrap()
-                            ->description(fn (GradeRoster $record): string => collect([$record->termOffering?->curriculumEntry?->courseSpecification?->course?->code, $record->section?->code])->filter()->implode(' · ')),
-                        TextColumn::make('section.code')->label('Term and class')->searchable()
-                            ->formatStateUsing(fn (GradeRoster $record): string => collect([$record->termOffering?->term?->label, $record->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))->color('gray')->wrap(),
-                        TextColumn::make('faculty.name')->label('Faculty')->icon('heroicon-o-user')->searchable()->color('gray')->wrap(),
-                    ])->space(2),
-                    Stack::make([
-                        TextColumn::make('completion')->label('Results recorded')
-                            ->state(fn (GradeRoster $record): string => sprintf('%d of %d', $record->recorded_results_count, $record->current_members_count))
-                            ->description('Results recorded'),
-                        TextColumn::make('incomplete_results_count')->label('Incomplete grades')
-                            ->formatStateUsing(fn (int $state): string => $state > 0 ? $state.' INC' : '')->color('gray'),
-                        TextColumn::make('state')->badge()->color(fn (GradeRoster $record): string => self::stateColor($record->state))
-                            ->formatStateUsing(fn (string $state): string => self::stateLabel($state)),
-                    ])->grow(false)->space(1),
-                ])->from('md'),
+                TextColumn::make('termOffering.curriculumEntry.courseSpecification.title')
+                    ->label('Subject & class')
+                    ->weight('semibold')
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query
+                        ->whereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $specification): Builder => $specification
+                            ->where('title', 'like', '%'.$search.'%')
+                            ->orWhereHas('course', fn (Builder $course): Builder => $course->where('code', 'like', '%'.$search.'%'))))
+                    ->wrap()
+                    ->description(fn (GradeRoster $record): string => collect([$record->termOffering?->curriculumEntry?->courseSpecification?->course?->code, $record->section?->code])->filter()->implode(' · ')),
+                TextColumn::make('section.code')
+                    ->label('Term')
+                    ->searchable()
+                    ->formatStateUsing(fn (GradeRoster $record): string => collect([$record->termOffering?->term?->label, $record->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))
+                    ->color('gray')
+                    ->wrap(),
+                TextColumn::make('faculty.name')
+                    ->label('Faculty')
+                    ->searchable()
+                    ->placeholder('Unassigned')
+                    ->wrap(),
+                TextColumn::make('completion')
+                    ->label('Results')
+                    ->state(fn (GradeRoster $record): string => sprintf('%d of %d', $record->recorded_results_count, $record->current_members_count))
+                    ->description(fn (GradeRoster $record): ?string => $record->incomplete_results_count > 0 ? $record->incomplete_results_count.' INC' : null)
+                    ->extraCellAttributes(['class' => 'tabular-nums']),
+                TextColumn::make('state')
+                    ->label('Status')
+                    ->badge()
+                    ->color(fn (GradeRoster $record): string => self::stateColor($record->state))
+                    ->formatStateUsing(fn (string $state): string => self::stateLabel($state)),
             ])
             ->filters([
                 SelectFilter::make('term')->label('Term')->searchable()
@@ -65,8 +70,12 @@ class GradeRostersTable
                 SelectFilter::make('state')->label('Show')->placeholder('All class states')->default($defaultState)->options(self::registrarStateOptions()),
             ])
             ->recordActions([
-                ViewAction::make()->label(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'Review roster' : 'View roster')
-                    ->button()->color(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'primary' : 'gray')
+                ViewAction::make()
+                    ->label(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'Review roster' : 'View roster')
+                    ->button()
+                    ->size('sm')
+                    ->outlined(fn (GradeRoster $record): bool => $record->state !== GradeRoster::StateSubmitted)
+                    ->color(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'primary' : 'gray')
                     ->url(fn (GradeRoster $record, HasTable $livewire): string => self::rosterUrl($record, $livewire)),
             ])
             ->recordUrl(fn (GradeRoster $record, HasTable $livewire): string => self::rosterUrl($record, $livewire))
@@ -147,7 +156,30 @@ class GradeRostersTable
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'teachingAssignment.faculty', 'faculty'])
                 ->withCount(['rows as current_members_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true)]))
-            ->columns([RecordView::make('filament.admin.grade-rosters.head-record-row')])
+            ->columns([
+                TextColumn::make('termOffering.curriculumEntry.courseSpecification.title')
+                    ->label('Subject & class')
+                    ->weight('semibold')
+                    ->wrap()
+                    ->description(fn (GradeRoster $record): string => collect([$record->termOffering?->curriculumEntry?->courseSpecification?->course?->code, $record->section?->code])->filter()->implode(' · ')),
+                TextColumn::make('term')
+                    ->label('Term')
+                    ->state(fn (GradeRoster $record): string => collect([$record->termOffering?->term?->label, $record->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))
+                    ->color('gray')
+                    ->wrap(),
+                TextColumn::make('faculty.name')
+                    ->label('Faculty')
+                    ->placeholder('Unassigned')
+                    ->wrap(),
+                TextColumn::make('current_members_count')
+                    ->label('Students')
+                    ->extraCellAttributes(['class' => 'tabular-nums']),
+                TextColumn::make('state')
+                    ->label('Status')
+                    ->badge()
+                    ->color(fn (GradeRoster $record): string => self::stateColor($record->state))
+                    ->formatStateUsing(fn (string $state): string => self::stateLabel($state)),
+            ])
             ->searchable([fn (Builder $query, string $search): Builder => $query->where(fn (Builder $scope): Builder => $scope
                 ->whereHas('termOffering.term', fn (Builder $term): Builder => $term->where('label', 'like', "%{$search}%"))
                 ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $course): Builder => $course

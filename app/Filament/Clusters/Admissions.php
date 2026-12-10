@@ -2,6 +2,7 @@
 
 namespace App\Filament\Clusters;
 
+use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Models\AdmissionCycle;
 use App\Queries\Admissions\AdmissionQueueCounts;
@@ -33,7 +34,7 @@ class Admissions extends Cluster
 
     public static function canAccess(): bool
     {
-        return static::canAccessClusteredComponents();
+        return AdmissionApplicationResource::canViewAny();
     }
 
     /** The Student type tab chosen on the Admissions page; null shows every type. */

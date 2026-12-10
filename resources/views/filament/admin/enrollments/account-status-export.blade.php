@@ -9,7 +9,9 @@
     </dl>
 
     @if ($count > 10000)
-        <p role="status" class="tala-warning-banner accounting-export-notice">More than 10,000 accounts match. Close this dialog and narrow the term, program or search before downloading.</p>
+        <x-tala-access-alert variant="warning" class="accounting-export-notice">
+            <p>More than 10,000 accounts match. Close this dialog and narrow the term, program or search before downloading.</p>
+        </x-tala-access-alert>
     @endif
 
     @if ($rows === [])

@@ -8,6 +8,6 @@
     />
 
     <div class="mt-4">
-        <x-tala-kpi-strip :items="$metrics" aria-label="Content summary" />
+        <x-tala-metric-bar :items="$metrics" aria-label="Content summary" />
     </div>
 </div>

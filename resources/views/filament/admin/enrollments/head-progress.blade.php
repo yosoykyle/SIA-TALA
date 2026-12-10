@@ -1,9 +1,6 @@
 @assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
 <div class="head-enrollment-detail">
-    <div class="head-enrollment-context">
-        <div><p>{{ $proposal?->curriculumVersion?->program?->name ?? $case->studentProfile?->program?->name ?? $case->admissionApplication?->program?->name ?? 'Program unavailable' }}</p>@if ($proposal)<p>{{ $proposal->curriculumVersion?->name ?? 'Curriculum unavailable' }}</p>@endif</div>
-        <div><x-filament::badge color="gray">In progress</x-filament::badge><p>Read-only · Registrar manages enrollment</p></div>
-    </div>
+    @include('filament.admin.enrollments.record-header', ['readOnlyHead' => true, 'stageLabelOverride' => 'In progress'])
     <div class="head-enrollment-board">
         <section class="head-enrollment-panel head-enrollment-subjects tala-task-surface" aria-labelledby="head-proposed-subjects">
             @if ($proposal && $proposal->items->isNotEmpty())

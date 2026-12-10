@@ -8,6 +8,7 @@ use App\Models\AssessmentEffectRevalidation;
 use App\Models\AssessmentObligation;
 use App\Models\Enrollment;
 use App\Models\Payment;
+use App\Models\Term;
 use App\Models\TermAccount;
 use App\Support\DecimalMoney;
 use App\Support\DisplayDate;
@@ -51,6 +52,13 @@ class TermAccountProjection
         $enrollment = ($useLoadedRelations && $account->relationLoaded('enrollment'))
             ? $account->enrollment
             : $account->enrollment()->first();
+        $term = match (true) {
+            $account->relationLoaded('term') => $account->term,
+            $enrollment instanceof Enrollment && $enrollment->relationLoaded('term') => $enrollment->term,
+            $useLoadedRelations => null,
+            default => $account->term()->first(),
+        };
+        $termClosed = $term?->state === Term::StateClosed;
         if ($enrollment?->canonical_outcome === Enrollment::OutcomeInProgress
             && (int) $assessment->source_proposal_version_id !== (int) $enrollment->current_proposal_version_id) {
             $invalid = true;
@@ -80,7 +88,8 @@ class TermAccountProjection
                 $invalid = true;
             }
             $balance = max(0, $this->money->toCents($obligation->amount) - $paymentEffect - $coverageEffect);
-            $due = ($obligation->due_at !== null && $obligation->due_at->lessThanOrEqualTo($asOf))
+            $due = $termClosed
+                || ($obligation->due_at !== null && $obligation->due_at->lessThanOrEqualTo($asOf))
                 || ($enrollment?->canonical_outcome === Enrollment::OutcomeInProgress && $obligation->required_for_enrollment);
             $remainingCents += $balance;
             $currentDueCents += $due ? $balance : 0;

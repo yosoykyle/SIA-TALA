@@ -5,10 +5,8 @@ namespace App\Actions\Completion;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
-use App\Models\AcademicYear;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
-use App\Models\CurriculumVersion;
 use App\Models\DegreeConferral;
 use App\Models\Enrollment;
 use App\Models\Hold;
@@ -98,7 +96,9 @@ class TranscriptPreview
                     'course_title' => $specification->title,
                     'units' => $result['units'],
                     'result' => $result['result'] ?? 'Not released',
-                    'remarks' => $result['course_enrollment']->status,
+                    'remarks' => $result['course_enrollment'] instanceof CourseEnrollment
+                        ? $result['course_enrollment']->status
+                        : 'Recorded',
                     'attempt_or_credit' => 'Attempt '.$attemptNumbers[$specification->id],
                     'earned_units' => $earnedUnits,
                     'attempt_event_id' => $event->id,
@@ -312,20 +312,10 @@ class TranscriptPreview
 
     private function termSortKey(Term $term): string
     {
-        $startYear = $term->academicYear instanceof AcademicYear
-            ? (CurriculumVersion::extractAcademicYearStart($term->academicYear) ?? (int) ($term->starts_on?->year ?? 9999))
-            : (int) ($term->starts_on?->year ?? 9999);
-        $termOrder = match ($term->type) {
-            Term::TypeFirstSemester => 1,
-            Term::TypeSecondSemester => 2,
-            Term::TypeSpecialTerm => 3,
-            default => 4,
-        };
-
         return sprintf(
-            '%04d|%d|%s|%010d',
-            $startYear,
-            $termOrder,
+            '%s|%d|%s|%010d',
+            $term->ends_on?->toDateString() ?? '9999-12-31',
+            CurriculumEntry::termOrderRank($term->type, $term->label),
             $term->starts_on?->toDateString() ?? '9999-12-31',
             (int) $term->id,
         );

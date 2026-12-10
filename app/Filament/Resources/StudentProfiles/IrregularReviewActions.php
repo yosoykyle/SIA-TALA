@@ -5,6 +5,7 @@ namespace App\Filament\Resources\StudentProfiles;
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\RecordAcademicDecision;
+use App\Actions\Navigation\WorkspaceContextResolver;
 use App\Models\AcademicDecision;
 use App\Models\StudentProfile;
 use App\Models\User;
@@ -88,13 +89,51 @@ class IrregularReviewActions
                 self::resolve($student, $record),
                 AcademicDecision::EffectAllowed,
                 'Kept regular: '.trim((string) $data['reason']),
-                null,
+                StudentProfile::StandingRegular,
                 null,
             ));
     }
 
-    private static function record(StudentProfile $student, string $effect, string $reason, ?string $standing, ?string $statusLabel): void
+    /** @param Closure(): StudentProfile|StudentProfile|null $student */
+    public static function restoreRegular(Closure|StudentProfile|null $student = null): Action
     {
+        return Action::make('restoreRegular')
+            ->label('Restore regular')
+            ->icon('heroicon-o-arrow-uturn-left')
+            ->color('primary')
+            ->visible(fn (?StudentProfile $record = null): bool => self::canRestoreRegular(self::resolve($student, $record)))
+            ->authorize(fn (): bool => self::isRegistrar())
+            ->modalHeading('Restore regular standing')
+            ->modalDescription('Clears the student’s Irregular standing and records an Allowed enrollment decision.')
+            ->modalWidth(Width::Large)
+            ->schema([
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->helperText('Recorded in the student’s academic decision history.')
+                    ->default('All deficient or incomplete grades have been resolved; restoring Regular standing.')
+                    ->required()
+                    ->rows(2)
+                    ->maxLength(500),
+            ])
+            ->modalSubmitActionLabel('Restore regular')
+            ->action(fn (array $data, ?StudentProfile $record = null) => self::record(
+                self::resolve($student, $record),
+                AcademicDecision::EffectAllowed,
+                'Restored regular standing: '.trim((string) $data['reason']),
+                StudentProfile::StandingRegular,
+                null,
+                'Regular standing restored',
+            ));
+    }
+
+    private static function record(
+        StudentProfile $student,
+        string $effect,
+        string $reason,
+        ?string $standing,
+        ?string $statusLabel,
+        ?string $successTitle = null,
+    ): void {
         $actor = auth()->user();
         abort_unless($actor instanceof User && self::isRegistrar(), 403);
 
@@ -122,7 +161,7 @@ class IrregularReviewActions
         }
 
         Notification::make()
-            ->title($statusLabel !== null ? 'Irregular status confirmed' : 'Student kept regular')
+            ->title($successTitle ?? ($statusLabel !== null ? 'Irregular status confirmed' : 'Student kept regular'))
             ->success()
             ->send();
     }
@@ -132,11 +171,36 @@ class IrregularReviewActions
         return self::isRegistrar() && app(IrregularStudentReasons::class)->needsReview($student);
     }
 
+    private static function canRestoreRegular(StudentProfile $student): bool
+    {
+        if (! self::isRegistrar() || $student->lifecycle_status !== StudentProfile::LifecycleActive) {
+            return false;
+        }
+
+        $reasons = app(IrregularStudentReasons::class);
+        if ($reasons->needsReview($student)) {
+            return false;
+        }
+
+        $review = $reasons->forStudent($student);
+
+        return $student->academic_standing === StudentProfile::StandingIrregular
+            || (bool) ($review['is_irregular'] ?? false);
+    }
+
     private static function isRegistrar(): bool
     {
         $user = auth()->user();
+        if (! $user instanceof User || $user->status !== User::StatusActive || ! $user->hasRole(User::StaffRoleRegistrar)) {
+            return false;
+        }
 
-        return $user instanceof User && $user->status === User::StatusActive && $user->hasRole(User::StaffRoleRegistrar);
+        if ($user->hasRole(User::StaffRoleAcademicHead)
+            && app(WorkspaceContextResolver::class)->selected($user) === User::StaffRoleAcademicHead) {
+            return false;
+        }
+
+        return true;
     }
 
     /** @param Closure(): StudentProfile|StudentProfile|null $student */

@@ -8,7 +8,6 @@ use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
 use App\Models\EnrollmentSeatReservation;
-use App\Models\Hold;
 use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Section;
@@ -55,16 +54,14 @@ class PlaceRegistrationProposal
 
             $enrollment->loadMissing(['studentProfile', 'term']);
             if ($enrollment->studentProfile instanceof StudentProfile) {
-                $holdService = app(HoldEvaluationService::class);
-                $blockingHold = $holdService->mostRestrictiveActiveHold(
+                $blockingMessage = app(HoldEvaluationService::class)->blockingEnrollmentMessage(
                     $enrollment->studentProfile,
-                    [Hold::BlockingEnrollment],
                     $enrollment,
                     $enrollment->term,
                 );
-                if ($blockingHold instanceof Hold) {
+                if ($blockingMessage !== null) {
                     throw ValidationException::withMessages([
-                        'hold' => $holdService->formatBlockingMessage($blockingHold),
+                        'hold' => $blockingMessage,
                     ]);
                 }
             }

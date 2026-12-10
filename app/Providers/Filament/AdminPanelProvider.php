@@ -29,6 +29,7 @@ use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Pages\ImportClassGrades;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\PaymentChannels;
+use App\Filament\Pages\RegistrarOverview;
 use App\Filament\Pages\SchoolResources;
 use App\Filament\Pages\StaffEntry;
 use App\Filament\Pages\SystemHealth;
@@ -263,6 +264,7 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->pages([
                 StaffEntry::class,
+                RegistrarOverview::class,
                 AssistedAdmissionApplication::class,
                 CatalogCurriculaWorkbench::class,
                 SchoolResources::class,
@@ -441,16 +443,18 @@ class AdminPanelProvider extends PanelProvider
         $badgeCounts = new NavigationBadgeCounts;
         $termPlanningContext = $this->focusedTermPlanningContext();
         if ($selectedContext === User::StaffRoleRegistrar) {
-            return $builder->group('Learner work', [
-                ...$this->admissionsWithQueues($this->labeledNavigationItems(['Admissions' => Admissions::class]), $badgeCounts),
-                ...$this->enrollmentsWithChildren($this->labeledNavigationItems(['Students & Enrollment' => EnrollmentResource::class]), $badgeCounts),
-                ...$this->gradesWithChildren($this->labeledNavigationItems(['Students Record' => GradesAndCompletion::class]), $badgeCounts),
-            ])->group('Academic setup', $this->catalogWithChildren($this->planningWithChildren($this->labeledNavigationItems([
-                'Programs & Curricula' => CatalogCurriculaWorkbench::class,
-                'School Resources' => SchoolResources::class,
-                'Term Planning' => TermPlanningCluster::class,
-                'Admission cycles' => AdmissionCycleResource::class,
-            ]), $termPlanningContext)));
+            return $builder
+                ->items($this->labeledNavigationItems(['Overview' => RegistrarOverview::class]))
+                ->group('Learner work', [
+                    ...$this->admissionsWithQueues($this->labeledNavigationItems(['Admissions' => AdmissionApplicationResource::class]), $badgeCounts),
+                    ...$this->enrollmentsWithChildren($this->labeledNavigationItems(['Enrollment' => EnrollmentResource::class]), $badgeCounts),
+                    ...$this->gradesWithChildren($this->labeledNavigationItems(['Grades & Records' => GradesAndCompletion::class]), $badgeCounts),
+                ])->group('Academic setup', $this->catalogWithChildren($this->planningWithChildren($this->labeledNavigationItems([
+                    'Programs & Curricula' => CatalogCurriculaWorkbench::class,
+                    'School Resources' => SchoolResources::class,
+                    'Term Planning' => TermPlanningCluster::class,
+                    'Admission Cycles' => AdmissionCycleResource::class,
+                ]), $termPlanningContext)));
         }
 
         if ($selectedContext === User::StaffRoleAccounting) {
@@ -464,6 +468,7 @@ class AdminPanelProvider extends PanelProvider
         $components = match ($selectedContext) {
             User::StaffRoleAcademicHead => [
                 'Academic Oversight' => AcademicApprovals::class,
+                'School Resources' => SchoolResources::class,
             ],
             User::StaffRoleSystemSuperAdmin => [
                 'Users & Access' => UserResource::class,
@@ -1064,6 +1069,12 @@ class AdminPanelProvider extends PanelProvider
 
     private function facultyOpenIncCount(User $user): int
     {
+        static $memo = [];
+
+        if (array_key_exists($user->id, $memo)) {
+            return $memo[$user->id];
+        }
+
         $rosters = GradeRoster::query()
             ->whereIn('section_id', ClassOfferingTeachingAssignment::query()
                 ->select('section_id')
@@ -1078,11 +1089,11 @@ class AdminPanelProvider extends PanelProvider
             ->whereHas('rows', fn ($query) => $query->where('current_outcome_code', 'INC'))
             ->with(['rows' => fn ($query) => $query
                 ->where('current_outcome_code', 'INC')
-                ->with('latestReleasedOutcome.completionSubmissions')])
+                ->with(['latestReleasedOutcome.completionSubmissions', 'latestReleasedOutcome.deadlineAmendments'])])
             ->get();
 
         if ($rosters->isEmpty()) {
-            return 0;
+            return $memo[$user->id] = 0;
         }
 
         $incDeadlines = app(IncDeadlineService::class);
@@ -1098,7 +1109,7 @@ class AdminPanelProvider extends PanelProvider
             }
         }
 
-        return $count;
+        return $memo[$user->id] = $count;
     }
 
     private function labeledNavigationItems(array $components): array
@@ -1354,6 +1365,11 @@ class AdminPanelProvider extends PanelProvider
                     fn (): ?string => ($count = $badgeCounts->registrarGrades()[$metric]) > 0 ? (string) $count : null,
                     'warning',
                 );
+            } elseif ($key === 'academic-progress') {
+                $child->badge(
+                    fn (): ?string => StudentProfileResource::getNavigationBadge(),
+                    'warning',
+                );
             }
 
             return $child;
@@ -1393,13 +1409,8 @@ class AdminPanelProvider extends PanelProvider
         $queues = [
             'ready_applicants' => ['Ready applicants', Heroicon::OutlinedUserPlus, null],
             'ready_to_prepare' => ['Prepare subjects', Heroicon::OutlinedClipboardDocumentList, 'prepare'],
-            'waiting_for_learner' => ['Waiting for confirmation', Heroicon::OutlinedClock, null],
-            'placement_shortages' => ['Resolve enrollment issues', Heroicon::OutlinedExclamationTriangle, 'issues'],
-            'finance_pending' => ['Waiting for payment or fee review', Heroicon::OutlinedBanknotes, null],
-            'ready_to_finalize' => ['Make enrollment official', Heroicon::OutlinedCheckBadge, 'ready'],
-            'adjustments_drops' => ['Changes and drops history', Heroicon::OutlinedArrowsRightLeft, null],
-            'official_history' => ['Official and closed enrollments', Heroicon::OutlinedArchiveBox, null],
-            'all_cases' => ['Enrollment records', Heroicon::OutlinedFolderOpen, null],
+            'placement_shortages' => ['Issues & exceptions', Heroicon::OutlinedExclamationTriangle, 'issues'],
+            'all_cases' => ['All enrollments', Heroicon::OutlinedFolderOpen, null],
         ];
 
         $selected = match (true) {
@@ -1408,6 +1419,12 @@ class AdminPanelProvider extends PanelProvider
             $request->routeIs('filament.admin.resources.enrollments.view') => (string) $request->query('queue', ''),
             default => null,
         };
+
+        if ($selected === 'ready_to_finalize') {
+            $selected = 'placement_shortages';
+        } elseif (in_array($selected, ['waiting_for_learner', 'finance_pending', 'adjustments_drops', 'official_history'], true)) {
+            $selected = 'all_cases';
+        }
 
         if ($selected !== null && ! array_key_exists($selected, $queues)) {
             $selected = null;
@@ -1422,7 +1439,14 @@ class AdminPanelProvider extends PanelProvider
             if ($area[2] !== null) {
                 $metric = $area[2];
                 $child->badge(
-                    fn (): ?string => ($count = $badgeCounts->registrarEnrollment()[$metric]) > 0 ? (string) $count : null,
+                    function () use ($badgeCounts, $metric): ?string {
+                        $counts = $badgeCounts->registrarEnrollment();
+                        $count = $metric === 'issues'
+                            ? ((int) ($counts['issues'] ?? 0) + (int) ($counts['ready'] ?? 0))
+                            : (int) ($counts[$metric] ?? 0);
+
+                        return $count > 0 ? (string) $count : null;
+                    },
                     'warning',
                 );
             }
@@ -1457,6 +1481,8 @@ class AdminPanelProvider extends PanelProvider
 
         $request = \Filament\Support\original_request();
         $inside = $request->routeIs(
+            ListAdmissionApplications::getRouteName(),
+            ViewAdmissionApplication::getRouteName(),
             'filament.admin.admissions',
             'filament.admin.admissions.*',
             AssistedAdmissionApplication::getRouteName(),
@@ -1470,33 +1496,54 @@ class AdminPanelProvider extends PanelProvider
             default => null,
         };
 
-        $children = collect(AdmissionQueueCounts::labels())->except([AdmissionQueueCounts::Expired, AdmissionQueueCounts::Closed])->map(function (string $label, string $queue) use ($badgeCounts, $selectedQueue): NavigationItem {
-            $child = NavigationItem::make($label)
-                ->icon(match ($queue) {
-                    AdmissionQueueCounts::NeedsReview => Heroicon::OutlinedDocumentMagnifyingGlass,
-                    AdmissionQueueCounts::WaitingForApplicant => Heroicon::OutlinedClock,
-                    AdmissionQueueCounts::RegistrarClearance => Heroicon::OutlinedClipboardDocumentCheck,
-                    AdmissionQueueCounts::ReadyForEnrollment => Heroicon::OutlinedCheckCircle,
-                    default => Heroicon::OutlinedQueueList,
-                })
-                ->url(ListAdmissionApplications::getUrl(['tab' => $queue]))
-                ->isActiveWhen(fn (): bool => $selectedQueue === $queue);
-
-            return $child->badge(
-                fn (): ?string => ($count = $badgeCounts->admissions()[$queue]) > 0 ? (string) $count : null,
-                match ($queue) {
-                    AdmissionQueueCounts::NeedsReview => AdmissionApplication::stateColor(AdmissionApplication::StateSubmitted),
-                    AdmissionQueueCounts::WaitingForApplicant => AdmissionApplication::stateColor(AdmissionApplication::StateActionNeeded),
-                    AdmissionQueueCounts::RegistrarClearance => 'warning',
-                    AdmissionQueueCounts::ReadyForEnrollment => AdmissionApplication::stateColor(AdmissionApplication::StateAdmitted),
-                    default => 'gray',
-                },
-            );
-        })->values()->all();
+        $children = [
+            NavigationItem::make('Needs review')
+                ->icon(Heroicon::OutlinedDocumentMagnifyingGlass)
+                ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview]))
+                ->isActiveWhen(fn (): bool => $selectedQueue === AdmissionQueueCounts::NeedsReview)
+                ->badge(
+                    fn (): ?string => ($count = $badgeCounts->admissions()[AdmissionQueueCounts::NeedsReview]) > 0 ? (string) $count : null,
+                    'warning',
+                ),
+            NavigationItem::make('Waiting for applicant')
+                ->icon(Heroicon::OutlinedClock)
+                ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::WaitingForApplicant]))
+                ->isActiveWhen(fn (): bool => $selectedQueue === AdmissionQueueCounts::WaitingForApplicant)
+                ->badge(
+                    fn (): ?string => ($count = $badgeCounts->admissions()[AdmissionQueueCounts::WaitingForApplicant]) > 0 ? (string) $count : null,
+                    'gray',
+                ),
+            NavigationItem::make('Registrar clearance')
+                ->icon(Heroicon::OutlinedClipboardDocumentCheck)
+                ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::RegistrarClearance]))
+                ->isActiveWhen(fn (): bool => $selectedQueue === AdmissionQueueCounts::RegistrarClearance)
+                ->badge(
+                    fn (): ?string => ($count = $badgeCounts->admissions()[AdmissionQueueCounts::RegistrarClearance]) > 0 ? (string) $count : null,
+                    'warning',
+                ),
+            NavigationItem::make('Ready for enrollment')
+                ->icon(Heroicon::OutlinedCheckBadge)
+                ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::ReadyForEnrollment]))
+                ->isActiveWhen(fn (): bool => $selectedQueue === AdmissionQueueCounts::ReadyForEnrollment)
+                ->badge(
+                    fn (): ?string => ($count = $badgeCounts->admissions()[AdmissionQueueCounts::ReadyForEnrollment]) > 0 ? (string) $count : null,
+                    'success',
+                ),
+            NavigationItem::make('Closed & expired')
+                ->icon(Heroicon::OutlinedArchiveBox)
+                ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::ClosedArchive]))
+                ->isActiveWhen(fn (): bool => in_array($selectedQueue, [
+                    AdmissionQueueCounts::ClosedArchive,
+                    AdmissionQueueCounts::Expired,
+                    AdmissionQueueCounts::Closed,
+                ], true)),
+        ];
 
         return array_map(
             fn (NavigationItem $item): NavigationItem => $this->expandableNavigationItem(
-                $item->badge(fn (): ?string => ($count = $badgeCounts->admissions()['action']) > 0 ? (string) $count : null, 'warning'),
+                $item
+                    ->url(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview]))
+                    ->badge(fn (): ?string => ($count = $badgeCounts->admissions()['action']) > 0 ? (string) $count : null, 'warning'),
                 $children,
                 fn (): bool => $inside,
             ),

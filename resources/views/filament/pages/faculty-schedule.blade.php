@@ -15,20 +15,14 @@
             />
 
             @if ($affectedMeetings !== [])
-                <section class="tala-warning-banner" role="status" aria-labelledby="faculty-affected-changes-heading">
+                <x-tala-access-alert variant="warning" title="Affected by recent change">
                     <div class="flex flex-wrap items-start justify-between gap-3">
-                        <div class="space-y-1">
-                            <h2 id="faculty-affected-changes-heading" class="flex items-center gap-2 text-sm font-semibold">
-                                <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                                <span>Affected by recent change</span>
-                            </h2>
-                            <p class="text-sm">
-                                {{ count($affectedMeetings) === 1 ? '1 of your classes is affected by a recent change.' : count($affectedMeetings).' of your classes are affected by recent changes.' }}
-                                @if ($hasLateAvailabilityImpact)
-                                    Current classes stay as scheduled until the Registrar publishes an update.
-                                @endif
-                            </p>
-                        </div>
+                        <p class="text-sm">
+                            {{ count($affectedMeetings) === 1 ? '1 of your classes is affected by a recent change.' : count($affectedMeetings).' of your classes are affected by recent changes.' }}
+                            @if ($hasLateAvailabilityImpact)
+                                Current classes stay as scheduled until the Registrar publishes an update.
+                            @endif
+                        </p>
                         @if ($hasLateAvailabilityImpact)
                             <x-filament::button tag="a" color="gray" size="sm" :href="\App\Filament\Pages\MyAvailability::getUrl()">
                                 View availability
@@ -49,7 +43,7 @@
                             </li>
                         @endforeach
                     </ul>
-                </section>
+                </x-tala-access-alert>
             @endif
 
             @if ($assignmentCount === 0 && ($externallyArrangedClasses ?? []) === [])
@@ -167,5 +161,4 @@
             @endif
         @endif
     </div>
-    <x-filament-actions::modals />
 </x-filament-panels::page>

@@ -32,7 +32,7 @@
             <p class="faculty-grade-sheet-inc-requirement"><strong>INC requirement:</strong> {{ $context['inc_completion_note'] }}</p>
         @endif
 
-        <x-inc-follow-up :context="$context['inc_context']" :compact="true" :show-deadline="false" />
+        <x-inc-follow-up :context="$context['inc_context']" :compact="true" :show-deadline="true" />
 
         @if ($context['can_submit_inc'])
             <x-filament::button

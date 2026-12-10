@@ -29,6 +29,10 @@
                                         ?? $record->assessments->sortByDesc('version')->first();
                                     $recordHasStatement = $recordStatement !== null
                                         && ((float) $recordStatement->total > 0 || $recordStatement->lines->isNotEmpty());
+                                    $recordPosition = ($pastAccountPositions ?? collect())->get($record->id);
+                                    $recordRemaining = is_array($recordPosition) && ($recordPosition['state'] ?? 'Unavailable') !== 'Unavailable'
+                                        ? (float) ($recordPosition['remaining_balance'] ?? 0)
+                                        : 0.0;
                                 @endphp
                                 <tr>
                                     <th scope="row">
@@ -39,7 +43,11 @@
                                     </th>
                                     <td>
                                         <span>{{ $verifiedCount > 0 ? $verifiedCount.' verified '.str('payment')->plural($verifiedCount) : 'No verified payments' }}</span>
-                                        <span class="student-academic-secondary">{{ $recordHasStatement ? 'Statement available' : 'No statement' }}</span>
+                                        @if ($recordRemaining > 0)
+                                            <x-filament::badge color="warning" size="sm">{{ $money($recordPosition['remaining_balance']) }} unpaid</x-filament::badge>
+                                        @else
+                                            <span class="student-academic-secondary">{{ $recordHasStatement ? 'Statement available' : 'No statement' }}</span>
+                                        @endif
                                     </td>
                                     <td class="tala-data-table-number">
                                         <x-filament::button tag="a" size="sm" color="gray" outlined :href="static::getUrl(['view' => 'history', 'account' => $record->id])">View records<span class="sr-only">: {{ $record->term?->label }}</span></x-filament::button>
@@ -60,7 +68,59 @@
             $earlierAssessments = $pastAccount->assessments->reject(fn ($assessment) => $assessment->is($statementAssessment));
             $sortedPastPayments = $pastAccount->payments
                 ->sortByDesc(fn ($payment): int => ($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at)?->getTimestamp() ?? 0);
+            $pastRemaining = is_array($pastPosition ?? null) && ($pastPosition['state'] ?? 'Unavailable') !== 'Unavailable'
+                ? (float) ($pastPosition['remaining_balance'] ?? 0)
+                : 0.0;
+            $pastHasPayable = $pastRemaining > 0
+                && collect($pastPosition['obligations'] ?? [])->contains(fn (array $obligation): bool => ($obligation['is_due'] ?? false) && (float) ($obligation['available_balance'] ?? 0) > 0);
+            $pastPn = $pastAccountPromissoryNote ?? null;
         @endphp
+        @if ($pastRemaining > 0)
+            @php
+                $pastPnActive = $pastPn?->status === \App\Models\FinancialAccommodation::StatusActive;
+                $pastPnPending = $pastPn?->status === \App\Models\FinancialAccommodation::StatusPending;
+            @endphp
+            <x-servitech-task-state
+                :attention="$pastPnActive"
+                :blocked="! $pastPnActive"
+                :heading="'Remaining balance: '.$money($pastPosition['remaining_balance'])"
+                :badge="$pastPnActive ? 'Promissory note active' : ($pastPnPending ? 'Promissory note pending review' : 'Balance due')"
+                :badge-color="$pastPnActive ? 'warning' : 'danger'"
+                :description="$pastPnActive
+                    ? 'Promissory note approved through '.($pastPn->expires_on?->format('M j, Y') ?? 'the agreed date').'. You may submit an online receipt or pay at the Campus Cashier.'
+                    : ($pastPnPending
+                        ? 'Your promissory note request is awaiting Accounting review. You may also pay this balance online or at the Campus Cashier.'
+                        : 'You can settle this past-term balance online via approved digital channels or at the Campus Cashier, or request a promissory note for Accounting review.')"
+                office="Accounting Office"
+            >
+                <x-slot:footer>
+                    @if (($hasEnabledDigitalPaymentChannels ?? false) && $pastHasPayable)
+                        <x-filament::button
+                            color="primary"
+                            icon="heroicon-o-credit-card"
+                            wire:click="mountAction('submitEvidence', { account_id: {{ (int) $pastAccount->id }} })"
+                        >
+                            Pay Online
+                        </x-filament::button>
+                    @endif
+                    @if (! ($isCompletedStudent ?? false) && ! $pastPn)
+                        <x-filament::button
+                            color="gray"
+                            outlined
+                            icon="heroicon-o-document-text"
+                            wire:click="mountAction('requestPromissoryNote', { account_id: {{ (int) $pastAccount->id }} })"
+                        >
+                            Request promissory note
+                        </x-filament::button>
+                    @endif
+                </x-slot:footer>
+            </x-servitech-task-state>
+            @if (is_array($howToPayDisplay ?? null))
+                <x-supporting-details summary="How to pay" description="View enabled bank transfer &amp; e-wallet accounts and Campus Cashier hours">
+                    @include('filament.student.pages.how-to-pay', ['display' => $howToPayDisplay])
+                </x-supporting-details>
+            @endif
+        @endif
         <section class="tala-task-surface student-card--two-tone" aria-labelledby="past-term-heading">
             <div class="student-card__body">
                 <header class="student-finance-history-heading">
@@ -86,7 +146,7 @@
                                     </div>
                                     <p>{{ $payment->channelDetailLabel() }} · {{ $date($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at) }}</p>
                                     @if ($payment->state === \App\Models\Payment::StatePosted)
-                                        <x-filament::link :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::link>
+                                        <x-filament::button tag="a" size="xs" color="gray" outlined :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::button>
                                     @endif
                                 </article>
                             @empty

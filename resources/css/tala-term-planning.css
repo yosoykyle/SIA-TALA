@@ -1165,6 +1165,22 @@ html.dark .fi-body .fi-section.tala-term-settings-identity.tala-term-settings-id
     box-shadow: none;
 }
 
+.tala-stage-bar--five .tala-stage-bar__list {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+@media (max-width: 72rem) {
+    .tala-stage-bar--five .tala-stage-bar__list {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 44rem) {
+    .tala-stage-bar--five .tala-stage-bar__list {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
 .tala-stage-bar__item {
     min-inline-size: 0;
 }

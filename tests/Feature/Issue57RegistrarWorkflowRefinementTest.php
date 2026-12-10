@@ -5,8 +5,8 @@ namespace Tests\Feature;
 use App\Actions\Admissions\SaveAdmissionApplication;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Applicant\Pages\Application as ApplicantApplication;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AssistedAdmissionApplication;
+use App\Filament\Pages\RegistrarOverview;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionCycles\Pages\ViewAdmissionCycle;
@@ -167,7 +167,7 @@ class Issue57RegistrarWorkflowRefinementTest extends TestCase
 
         $response = $this->actingAs($registrar)->get('/admin');
 
-        $response->assertRedirect(Admissions::getUrl());
+        $response->assertRedirect(RegistrarOverview::getUrl());
     }
 
     public function test_staff_entry_redirects_registrar_with_application_param_to_record_view(): void
@@ -467,7 +467,7 @@ class Issue57RegistrarWorkflowRefinementTest extends TestCase
     {
         $registrar = $this->createStaffUser(User::StaffRoleRegistrar);
         $response = $this->actingAs($registrar)->get('/admin?application=99999999');
-        $response->assertRedirect(Admissions::getUrl());
+        $response->assertRedirect(RegistrarOverview::getUrl());
     }
 
     public function test_staff_entry_noncanonical_application_deep_link_falls_back_to_dashboard(): void
@@ -477,7 +477,7 @@ class Issue57RegistrarWorkflowRefinementTest extends TestCase
         $application->update(['application_state' => null]);
 
         $this->actingAs($registrar)->get('/admin?application='.$application->id)
-            ->assertRedirect(Admissions::getUrl());
+            ->assertRedirect(RegistrarOverview::getUrl());
     }
 
     public function test_application_record_deep_link_rejects_unauthorized_staff_through_middleware(): void

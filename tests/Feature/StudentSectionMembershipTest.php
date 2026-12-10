@@ -385,7 +385,7 @@ class StudentSectionMembershipTest extends TestCase
         $this->assertNull($page->instance()->getTable()->getGrouping());
         $this->assertSame('All programs', $page->instance()->studentDirectoryHeading());
         $this->assertTrue($page->instance()->getTable()->getColumn('program.code')->isVisible());
-        $page->filterTable('program', $first->program_id)
+        $page->filterTable('enrollment_scope', ['program_id' => $first->program_id])
             ->assertCanSeeTableRecords([$first])->assertCanNotSeeTableRecords([$other]);
         $this->assertSame(StudentProfileResource::academicProgramLabel($first->program), $page->instance()->studentDirectoryHeading());
         $this->assertFalse($page->instance()->getTable()->getColumn('program.code')->isVisible());

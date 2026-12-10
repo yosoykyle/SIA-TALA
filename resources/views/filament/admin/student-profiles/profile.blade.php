@@ -22,13 +22,24 @@
             <x-filament::badge :color="$student->lifecycle_status === \App\Models\StudentProfile::LifecycleActive ? 'success' : 'gray'">{{ \App\Models\StudentProfile::lifecycleStatusLabel($student->lifecycle_status) }} student</x-filament::badge>
         </x-slot:status>
         <x-slot:supporting>
-            <p class="tala-profile-muted">{{ \App\Filament\Resources\StudentProfiles\StudentProfileResource::curriculumAndBatchLabel($student) ?? 'No curriculum recorded' }}</p>
             @if ($activationStatus !== null && \App\Actions\StudentProfiles\StudentAccountActivation::canResendActivation($student))
                 <p class="tala-profile-muted">Account status: {{ $activationStatus }}</p>
             @endif
         </x-slot:supporting>
+        <x-slot:aside>
+            <dl class="tala-identity-facts" aria-label="Student record summary">
+                <div>
+                    <dt>Standing</dt>
+                    <dd>{{ app(\App\Actions\Academics\IrregularStudentReasons::class)->standingBadgeLabel($student) }}</dd>
+                </div>
+                <div>
+                    <dt>Curriculum</dt>
+                    <dd>{{ \App\Filament\Resources\StudentProfiles\StudentProfileResource::curriculumAndBatchLabel($student) ?? 'Not assigned' }}</dd>
+                </div>
+            </dl>
+        </x-slot:aside>
         <x-slot:actions>
-            @if ($this->recordPriorSubjectsAction->isVisible())
+            @if ($this->recordPriorSubjectsAction->isVisible() && ! $showPriorRecordGuidance)
                 {{ $this->recordPriorSubjectsAction }}
             @endif
             @if ($hasSecondaryActions)
@@ -80,45 +91,15 @@
             @endif
         </x-slot:actions>
     </x-record-identity>
-    <x-filament::tabs label="Student record views" class="tala-profile-tabs">
+    <x-tala-navigation label="Student record views" stretch>
         @foreach (['overview' => 'Summary', 'academic' => 'Academic record', 'enrollment' => 'Enrollment', 'requirements' => 'Requirements', 'history' => 'History'] as $key => $label)
             <x-filament::tabs.item :active="$tab === $key" :icon="['overview' => 'heroicon-o-document-text', 'academic' => 'heroicon-o-book-open', 'enrollment' => 'heroicon-o-user-group', 'requirements' => 'heroicon-o-clipboard-document-check', 'history' => 'heroicon-o-clock'][$key]" wire:click="selectRecordTab('{{ $key }}')" wire:loading.attr="disabled" wire:target="selectRecordTab">{{ $label }}</x-filament::tabs.item>
         @endforeach
-    </x-filament::tabs>
+    </x-tala-navigation>
     <div class="tala-content-region" wire:loading.attr="aria-busy" wire:target="selectRecordTab">
     <x-content-progress label="Loading student record" wire:loading.delay.short.block wire:target="selectRecordTab" />
     @if ($tab === 'overview')
-        @if ($showPriorRecordGuidance)
-            <x-tala-access-alert variant="warning" title="Prior academic record needed">
-                <p>Prior academic record not yet recorded. Encode prior subjects before starting next-term enrollment so TALA places this student accurately.</p>
-                @if ($this->recordPriorSubjectsAction->isVisible())
-                    <div class="mt-2">
-                        <x-filament::button
-                            size="sm"
-                            color="warning"
-                            icon="heroicon-o-clipboard-document-check"
-                            wire:click="mountAction('recordPriorSubjects')"
-                        >
-                            Manage prior subjects
-                        </x-filament::button>
-                    </div>
-                @endif
-            </x-tala-access-alert>
-        @elseif ($showMissingIrregularOriginGuidance)
-            <x-tala-access-alert variant="warning" title="Irregular failure origin needed">
-                <p>This student is tagged <strong>Irregular</strong>, but no Failed (5.00), INC, or DRP origin has been recorded yet. Record the failed or incomplete subject so TALA displays accurate origin and prerequisite guidance.</p>
-                <div class="mt-2">
-                    <x-filament::button
-                        size="sm"
-                        color="warning"
-                        icon="heroicon-o-exclamation-triangle"
-                        wire:click="mountAction('recordPriorSubjects', { focus_irregular_origin: true })"
-                    >
-                        Record irregular origin (Failed / INC / DRP)
-                    </x-filament::button>
-                </div>
-            </x-tala-access-alert>
-        @endif
+        @include('filament.admin.student-profiles.prior-record-guidance-alert')
         @if ($profile['handoff'])
             <div class="tala-profile-handoff">
                 <p class="tala-profile-muted">Current enrollment · {{ $profile['termLabel'] }}</p>
@@ -148,50 +129,9 @@
                         <strong>{{ $profile['guidance'] }}</strong>
                         @if ($profile['effect']['needs_attention'])<p class="tala-profile-muted">{{ $profile['effect']['student_reason'] }}</p>@endif
                         @if (! empty($irregularOverview['failure_origins']))
-                            @php
-                                $profileOrigins = $irregularOverview['failure_origins'];
-                                $visibleProfileOrigins = array_slice($profileOrigins, 0, 3);
-                                $hiddenProfileOrigins = array_slice($profileOrigins, 3);
-                            @endphp
-                            <div class="mt-1" x-data="{ showAllProfileOrigins: false }">
-                                <ul class="flex flex-wrap gap-1.5 list-none p-0 m-0">
-                                    @foreach ($visibleProfileOrigins as $origin)
-                                        <li class="tala-import-preview__term-chip">
-                                            <strong>{{ $origin['course_code'] }}</strong>&nbsp;&middot;&nbsp;{{ $origin['label'] }}
-                                        </li>
-                                    @endforeach
-                                    @foreach ($hiddenProfileOrigins as $origin)
-                                        <li class="tala-import-preview__term-chip" x-show="showAllProfileOrigins" x-cloak>
-                                            <strong>{{ $origin['course_code'] }}</strong>&nbsp;&middot;&nbsp;{{ $origin['label'] }}
-                                        </li>
-                                    @endforeach
-                                </ul>
-                                @if ($hiddenProfileOrigins !== [])
-                                    <button
-                                        type="button"
-                                        class="mt-1.5 text-xs font-medium underline underline-offset-2 text-[var(--tala-muted)] hover:text-[var(--tala-text)]"
-                                        x-on:click="showAllProfileOrigins = !showAllProfileOrigins"
-                                        x-bind:aria-expanded="showAllProfileOrigins.toString()"
-                                        x-text="showAllProfileOrigins ? 'Show fewer origins' : '+{{ count($hiddenProfileOrigins) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenProfileOrigins)) }}'"
-                                    >+{{ count($hiddenProfileOrigins) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenProfileOrigins)) }}</button>
-                                @endif
-                            </div>
+                            <x-irregular-origin-chips :origins="$irregularOverview['failure_origins']" :limit="3" />
                         @elseif (($irregularOverview['has_missing_prior_history'] ?? false) && ! $showPriorRecordGuidance)
                             <p class="tala-profile-muted">Prior academic history from earlier academic years has not been encoded yet.</p>
-                        @endif
-                        @if ($showMissingIrregularOriginGuidance)
-                            <p class="tala-profile-muted">Irregular failure origin not yet recorded. Encode the Failed (5.00), INC, or DRP subject origin below.</p>
-                            <div class="mt-2">
-                                <x-filament::button
-                                    size="sm"
-                                    color="warning"
-                                    outlined
-                                    icon="heroicon-o-exclamation-triangle"
-                                    wire:click="mountAction('recordPriorSubjects', { focus_irregular_origin: true })"
-                                >
-                                    Record irregular origin (Failed / INC / DRP)
-                                </x-filament::button>
-                            </div>
                         @endif
                         <p class="tala-profile-muted">Payment clearance is separate.</p>
                     </div>

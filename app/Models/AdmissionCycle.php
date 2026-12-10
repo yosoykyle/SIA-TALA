@@ -74,11 +74,7 @@ class AdmissionCycle extends Model
      */
     public static function studentTypeColor(?string $path): string|array
     {
-        return match ($path) {
-            self::PathFirstYear => Color::Emerald,
-            self::PathTransferee => Color::Amber,
-            default => 'gray',
-        };
+        return 'gray';
     }
 
     /** Badge icon matching the Admissions Student type tabs. */

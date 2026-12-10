@@ -67,4 +67,4 @@
     ];
 @endphp
 
-<x-tala-kpi-strip :items="$items" aria-label="Accounts summary" />
+<x-tala-metric-bar :items="$items" aria-label="Accounts summary" />

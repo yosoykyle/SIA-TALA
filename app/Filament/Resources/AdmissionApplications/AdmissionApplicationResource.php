@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\AdmissionApplications;
 
-use App\Filament\Clusters\Admissions;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionApplications\Pages\ViewAdmissionApplication;
 use App\Filament\Resources\AdmissionApplications\Schemas\AdmissionApplicationInfolist;
@@ -20,7 +19,7 @@ class AdmissionApplicationResource extends Resource
 {
     protected static ?string $model = AdmissionApplication::class;
 
-    protected static ?string $cluster = Admissions::class;
+    protected static ?string $slug = 'admissions/admission-applications';
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedInboxStack;
 

@@ -77,6 +77,8 @@
         @endif
         <p>{{ $planHasPerUnit ? 'This records the computed tuition and fixed charges for this student’s current units. Ready initial subjects will be sent to the learner for confirmation.' : 'This records the plan exactly. Ready initial subjects will be sent to the learner for confirmation.' }}</p>
     @else
-        <p class="tala-warning-banner" role="status">The selected plan is unavailable. Close this dialog and review the current Fee Plan.</p>
+        <x-tala-access-alert variant="warning">
+            <p>The selected plan is unavailable. Close this dialog and review the current Fee Plan.</p>
+        </x-tala-access-alert>
     @endif
 </div>

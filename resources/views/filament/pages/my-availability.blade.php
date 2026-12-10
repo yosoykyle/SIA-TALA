@@ -292,15 +292,11 @@
                                         </ul>
 
                                         @if (! empty($breakSplitWarning))
-                                            <section class="tala-warning-banner" role="status" aria-labelledby="faculty-break-split-warning-heading">
-                                                <h4 id="faculty-break-split-warning-heading" class="flex items-center gap-2 text-sm font-semibold">
-                                                    <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                                                    <span>Some of your subjects need a longer block</span>
-                                                </h4>
+                                            <x-tala-access-alert variant="warning" title="Some of your subjects need a longer block">
                                                 <p class="text-sm">
                                                     After breaks, your longest block is <strong class="tabular-nums">{{ $breakSplitWarning['longest_block_label'] }}</strong>, shorter than <strong>{{ $breakSplitWarning['subjects_summary'] }}</strong>. Choose a longer time on one day, or save as-is if you don't expect to teach it.
                                                 </p>
-                                            </section>
+                                            </x-tala-access-alert>
                                         @endif
 
                                         @error('teachingWindows')

@@ -8,6 +8,7 @@ use App\Http\Controllers\AdmissionApplicationAcknowledgmentController;
 use App\Http\Controllers\AdmissionEvidenceDownloadController;
 use App\Http\Controllers\ApplicantEmailVerificationController;
 use App\Http\Controllers\CampusPhotoController;
+use App\Http\Controllers\CertificateOfGradesController;
 use App\Http\Controllers\CorPrintController;
 use App\Http\Controllers\FacultySchedulePrintController;
 use App\Http\Controllers\FinanceExportDownloadController;
@@ -149,6 +150,8 @@ Route::middleware([...$protectedRouteMiddleware, 'throttle:60,1'])->group(functi
         ->name('grade-rosters.grade-sheet');
     Route::get('/outputs/academics/unofficial-record/{student}', UnofficialStudentRecordController::class)
         ->name('student-academics.unofficial-record');
+    Route::get('/outputs/academics/certificate-of-grades/{student}/{term}', CertificateOfGradesController::class)
+        ->name('student-academics.certificate-of-grades');
     Route::get('/outputs/academics/transcript/{transcriptRequest}', TranscriptPreviewController::class)
         ->name('transcripts.preview');
     Route::get('/outputs/academics/transcript-snapshots/{snapshot}', TranscriptSnapshotController::class)

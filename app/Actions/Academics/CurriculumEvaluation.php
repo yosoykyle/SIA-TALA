@@ -38,11 +38,12 @@ class CurriculumEvaluation
         // The TOR source of each transfer credit, for a clear "credited" indicator (#99).
         $transferLines = RegistrationCreditEvaluation::effectiveForStudent($student)?->creditLines()->get()->keyBy('curriculum_entry_id') ?? collect();
         $acceptedCredits->loadMissing('sourceCourse');
-        $entries = CurriculumEntry::query()
-            ->where('curriculum_version_id', $student->curriculum_version_id)
-            ->with(['courseSpecification.course', 'courseSpecification.requirements.relatedCourse'])
-            ->orderBy('sequence')
-            ->get();
+        $entries = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()
+                ->where('curriculum_version_id', $student->curriculum_version_id)
+                ->with(['courseSpecification.course', 'courseSpecification.requirements.relatedCourse'])
+                ->get()
+        );
         $equivalentCourseIdsByCourseId = $this->equivalentCourseIdsByCourseId($entries);
 
         $rows = $entries
@@ -150,21 +151,22 @@ class CurriculumEvaluation
 
         $rows = $this->withPrerequisiteLocks($rows, $satisfiedCourseIds);
 
-        $highestProgressedYear = $rows
-            ->reject(fn (array $row): bool => in_array($row['checklist_state'], ['not_taken', 'locked'], true))
-            ->map(fn (array $row): int => TermCohort::parseYearLevelValue($row['curriculum_entry']->year_level) ?? 0)
-            ->filter(fn (int $year): bool => $year > 0)
-            ->max() ?? 0;
+        $hasAnyProgress = $rows->contains(
+            fn (array $row): bool => ! in_array($row['checklist_state'], ['not_taken', 'locked'], true),
+        );
+        $resolvedStandingYear = $hasAnyProgress
+            ? app(StudentYearLevelResolver::class)->resolveYearNumber($student)
+            : 0;
 
-        $deficiencyCount = $rows->filter(function (array $row) use ($highestProgressedYear): bool {
+        $deficiencyCount = $rows->filter(function (array $row) use ($resolvedStandingYear): bool {
             if (in_array($row['checklist_state'], ['failed', 'incomplete', 'dropped'], true)) {
                 return true;
             }
 
-            if (in_array($row['checklist_state'], ['not_taken', 'locked'], true) && $highestProgressedYear > 0) {
+            if (in_array($row['checklist_state'], ['not_taken', 'locked'], true) && $resolvedStandingYear > 0) {
                 $entryYear = TermCohort::parseYearLevelValue($row['curriculum_entry']->year_level);
 
-                return $entryYear !== null && $entryYear < $highestProgressedYear;
+                return $entryYear !== null && $entryYear < $resolvedStandingYear;
             }
 
             return false;

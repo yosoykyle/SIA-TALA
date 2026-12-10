@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\StudentProfiles\Pages;
 
 use App\Actions\Academics\AcademicEnrollmentGuidance;
+use App\Actions\Academics\CertificateOfGradesProjection;
 use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
 use App\Actions\Academics\IrregularStudentReasons;
@@ -303,6 +304,7 @@ class ViewStudentProfile extends ViewRecord
                 return [
                     'same_curriculum' => TransferCreditingForm::sameCurriculumState($current),
                     'rows' => TransferCreditingForm::rowsState($current?->curriculum_version_id, $current, $current?->same_curriculum === true),
+                    'assessed_year_level' => $current?->assessed_year_level,
                     'authority_reference' => null,
                     'approved_on' => null,
                 ];
@@ -318,7 +320,8 @@ class ViewStudentProfile extends ViewRecord
                 try {
                     app(CorrectRegistrationCreditEvaluation::class)->execute($this->studentProfile(), $actor, $lines,
                         TransferCreditingForm::sameCurriculum($data), (string) $data['authority_reference'],
-                        CarbonImmutable::parse($data['approved_on']), (int) $this->reviewedCreditEvaluationId);
+                        CarbonImmutable::parse($data['approved_on']), (int) $this->reviewedCreditEvaluationId,
+                        TransferCreditingForm::assessedYearLevel($data));
                 } catch (ValidationException $exception) {
                     Notification::make()->danger()->title('Crediting was not saved')->body(collect($exception->errors())->flatten()->first())->send();
                     $action->halt();
@@ -346,12 +349,29 @@ class ViewStudentProfile extends ViewRecord
 
     public function confirmIrregularAction(): Action
     {
-        return IrregularReviewActions::confirm(fn (): StudentProfile => $this->studentProfile());
+        return IrregularReviewActions::confirm(fn (): StudentProfile => $this->studentProfile())
+            ->after(function (): void {
+                $this->record->refresh();
+                unset($this->irregularReview, $this->academicProfile);
+            });
     }
 
     public function keepRegularAction(): Action
     {
-        return IrregularReviewActions::keepRegular(fn (): StudentProfile => $this->studentProfile());
+        return IrregularReviewActions::keepRegular(fn (): StudentProfile => $this->studentProfile())
+            ->after(function (): void {
+                $this->record->refresh();
+                unset($this->irregularReview, $this->academicProfile);
+            });
+    }
+
+    public function restoreRegularAction(): Action
+    {
+        return IrregularReviewActions::restoreRegular(fn (): StudentProfile => $this->studentProfile())
+            ->after(function (): void {
+                $this->record->refresh();
+                unset($this->irregularReview, $this->academicProfile);
+            });
     }
 
     /**
@@ -1777,7 +1797,13 @@ class ViewStudentProfile extends ViewRecord
                 'label' => $this->termLabel($term),
                 'short_label' => (string) $term->label,
                 'term' => $term,
-                'sort_key' => '1|'.($term->starts_on?->toDateString() ?? '0000-00-00').'|'.sprintf('%010d', (int) $term->id),
+                'sort_key' => sprintf(
+                    '%s|%d|%s|%010d',
+                    $term->ends_on?->toDateString() ?? '9999-12-31',
+                    CurriculumEntry::termOrderRank($term->type, $term->label),
+                    $term->starts_on?->toDateString() ?? '9999-12-31',
+                    (int) $term->id,
+                ),
             ]);
         }
 
@@ -1794,7 +1820,13 @@ class ViewStudentProfile extends ViewRecord
                     'label' => $this->termLabel($term),
                     'short_label' => (string) $term->label,
                     'term' => $term,
-                    'sort_key' => '1|'.($term->starts_on?->toDateString() ?? '0000-00-00').'|'.sprintf('%010d', (int) $term->id),
+                    'sort_key' => sprintf(
+                        '%s|%d|%s|%010d',
+                        $term->ends_on?->toDateString() ?? '9999-12-31',
+                        CurriculumEntry::termOrderRank($term->type, $term->label),
+                        $term->starts_on?->toDateString() ?? '9999-12-31',
+                        (int) $term->id,
+                    ),
                 ]);
 
                 continue;
@@ -1877,6 +1909,9 @@ class ViewStudentProfile extends ViewRecord
             'selectedPeriodLabel' => $selectedPeriod['label'] ?? null,
             'selectedPeriodShortLabel' => $selectedPeriod['short_label'] ?? 'No enrolled term',
             'selectedTerm' => $selectedTerm,
+            'selectedTermCog' => $selectedTerm instanceof Term && $this->activeRecordTab() === 'academic'
+                ? app(CertificateOfGradesProjection::class)->forStudentAndTerm($student, $selectedTerm)
+                : null,
             'results' => $pagedResults,
             'selectedResult' => $selectedResult,
             'activePriorIncCount' => $activePriorIncCount,
@@ -2037,14 +2072,13 @@ class ViewStudentProfile extends ViewRecord
         $options = [];
 
         if ($student->curriculum_version_id !== null) {
-            $entries = CurriculumEntry::query()
-                ->where('curriculum_version_id', $student->curriculum_version_id)
-                ->with('courseSpecification.course')
-                ->whereHas('courseSpecification', fn ($query) => $query->where('state', '!=', CourseSpecification::StateDraft))
-                ->orderBy('year_level')
-                ->orderBy('sequence')
-                ->orderBy('id')
-                ->get();
+            $entries = CurriculumEntry::sortCollection(
+                CurriculumEntry::query()
+                    ->where('curriculum_version_id', $student->curriculum_version_id)
+                    ->with('courseSpecification.course')
+                    ->whereHas('courseSpecification', fn ($query) => $query->where('state', '!=', CourseSpecification::StateDraft))
+                    ->get()
+            );
 
             foreach ($entries as $entry) {
                 $spec = $entry->courseSpecification;

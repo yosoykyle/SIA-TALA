@@ -11,7 +11,6 @@ use App\Models\GradeRosterVersion;
 use App\Models\User;
 use App\Support\SeparationOfDuties;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
@@ -20,6 +19,7 @@ class PostAndReleaseGradeRoster
 {
     public function __construct(
         private readonly FinalResultPolicy $policy,
+        private readonly IncDeadlineService $deadlines,
         private readonly OpenRegistrationImpactReviewsForGradeOutcome $impactReviews,
         private readonly AcademicRecordNotificationService $notifications,
         private readonly CompletionReadinessProjection $completionReadiness,
@@ -75,7 +75,7 @@ class PostAndReleaseGradeRoster
                 $category = $this->policy->category($code);
                 $value = $this->policy->numericValue($code);
                 $termEndsOn = $locked->termOffering->term->ends_on;
-                $deadline = $code === 'INC' ? $this->inclusiveYearDeadline($termEndsOn)->toDateString() : null;
+                $deadline = $code === 'INC' ? $this->deadlines->originalDeadline($termEndsOn)->toDateString() : null;
                 $sourceKey = "roster-version:{$version->id}:row:{$row->id}";
 
                 $outcomeEvent = $row->outcomeEvents()->create([
@@ -134,14 +134,5 @@ class PostAndReleaseGradeRoster
         Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
 
         return $released;
-    }
-
-    private function inclusiveYearDeadline(Carbon $termEndsOn): Carbon
-    {
-        if ($termEndsOn->month === 2 && $termEndsOn->day === 29) {
-            return $termEndsOn->copy()->addYear()->setDate($termEndsOn->year + 1, 2, 28);
-        }
-
-        return $termEndsOn->copy()->addYear();
     }
 }

@@ -24,14 +24,14 @@ class RecordRegistrationCreditEvaluation
      */
     public function execute(Enrollment $enrollment, User $actor, array $creditedCurriculumEntryIds, string $authorityReference,
         CarbonImmutable $approvedOn, int $expectedSubmissionVersionId, int $expectedCurriculumVersionId, int $expectedLockVersion,
-        ?int $expectedEvaluationId = null, array $creditLines = [], ?bool $sameCurriculum = null): RegistrationCreditEvaluation
+        ?int $expectedEvaluationId = null, array $creditLines = [], ?bool $sameCurriculum = null, ?int $assessedYearLevel = null): RegistrationCreditEvaluation
     {
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only active Registrar staff may record an approved evaluation.');
         }
 
         return DB::transaction(function () use ($enrollment, $actor, $creditedCurriculumEntryIds, $authorityReference, $approvedOn,
-            $expectedSubmissionVersionId, $expectedCurriculumVersionId, $expectedLockVersion, $expectedEvaluationId, $creditLines, $sameCurriculum): RegistrationCreditEvaluation {
+            $expectedSubmissionVersionId, $expectedCurriculumVersionId, $expectedLockVersion, $expectedEvaluationId, $creditLines, $sameCurriculum, $assessedYearLevel): RegistrationCreditEvaluation {
             $case = Enrollment::query()->lockForUpdate()->findOrFail($enrollment->id);
             $application = $case->admissionApplication()->lockForUpdate()->first();
             $curriculum = CurriculumVersion::query()->find($expectedCurriculumVersionId);
@@ -57,7 +57,7 @@ class RecordRegistrationCreditEvaluation
 
             return $this->store->store(
                 ['enrollment_id' => $case->id, 'application_submission_version_id' => $expectedSubmissionVersionId],
-                $curriculum, $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $actor,
+                $curriculum, $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $actor, $assessedYearLevel,
             );
         }, attempts: 3);
     }

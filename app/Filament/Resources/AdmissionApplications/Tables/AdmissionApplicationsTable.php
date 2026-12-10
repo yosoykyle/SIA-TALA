@@ -208,7 +208,7 @@ class AdmissionApplicationsTable
             ->filtersLayout(FiltersLayout::Dropdown)
             ->filtersFormColumns(2)
             ->deferFilters(false)
-            ->filtersTriggerAction(fn (Action $action): Action => $action->iconButton()->label('Filter applications')->tooltip('Filter applications'))
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filter applications')->color('gray'))
             ->columnManagerTriggerAction(fn (Action $action): Action => $action->iconButton()->label('Columns')->tooltip('Columns'))
             ->filters([
                 SelectFilter::make('admission_cycle_id')
@@ -329,7 +329,6 @@ class AdmissionApplicationsTable
             ])
             ->recordUrl(fn (AdmissionApplication $record, ListAdmissionApplications $livewire): string => ViewAdmissionApplication::getUrl(['record' => $record, 'queue' => $livewire->activeTab]))
             ->persistSearchInSession()
-            ->persistFiltersInSession()
             ->persistSortInSession()
             ->defaultSort(function (Builder $query): Builder {
                 $id = $query->getModel()->qualifyColumn('id');
@@ -340,9 +339,8 @@ class AdmissionApplicationsTable
                     ->orderByRaw(self::activityExpression($query).' ASC')->orderBy('id');
             })
             ->emptyState(view('filament.partials.collection-empty-state'))
-            ->emptyStateHeading('No applications in this queue')
-            ->emptyStateDescription('Choose another queue, clear search and filters, or wait for an Applicant submission.')
-            ->searchPlaceholder('Find an application')
+            ->emptyStateHeading(fn ($livewire): string => filled($livewire->getTableSearch()) ? 'No applications match' : 'No applications in this queue')
+            ->emptyStateDescription(fn ($livewire): string => filled($livewire->getTableSearch()) ? 'Try a different name, reference, or filter.' : 'Choose another queue or wait for an Applicant submission.')
             ->poll('30s');
     }
 
@@ -433,7 +431,7 @@ class AdmissionApplicationsTable
         $projection = app(ReadyApplicantProjectionQuery::class);
 
         if ($projection->registrationHasStarted($record)) {
-            return ['label' => 'Registration Case started', 'color' => 'info'];
+            return ['label' => 'Enrollment started', 'color' => 'gray'];
         }
 
         $terminalCase = Enrollment::query()
@@ -457,7 +455,7 @@ class AdmissionApplicationsTable
             'open' => ['label' => 'Not started', 'color' => 'gray'],
             'upcoming', 'not_configured' => ['label' => 'Enrollment not yet open', 'color' => 'gray'],
             'closed' => ['label' => 'Enrollment closed', 'color' => 'warning'],
-            'existing_case' => ['label' => 'Other Registration Case', 'color' => 'warning'],
+            'existing_case' => ['label' => 'Another enrollment', 'color' => 'warning'],
             default => ['label' => 'Term unavailable', 'color' => 'danger'],
         };
     }

@@ -1150,6 +1150,22 @@ class ListEnrollments extends ListRecords
             ];
         }
 
+        if ($this->isRegistrar()) {
+            return [
+                $this->enrollmentApplicabilityAction(),
+                ActionGroup::make([
+                    $this->startContinuingEnrollmentAction(),
+                    $this->shiftProgramAndEnrollAction(),
+                    $this->startLateContinuingEnrollmentAction(),
+                ])
+                    ->label('Start enrollment')
+                    ->icon(Heroicon::OutlinedPlus)
+                    ->color('primary')
+                    ->button()
+                    ->visible(fn (): bool => $this->activeTab !== 'overview'),
+            ];
+        }
+
         return [];
     }
 
@@ -1430,9 +1446,9 @@ class ListEnrollments extends ListRecords
                         $message = (string) ($ctx['message'] ?? '');
 
                         return new HtmlString(
-                            '<div class="tala-warning-banner" role="status">'
+                            '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body">'
                             .'<p>'.e($message).'</p>'
-                            .'</div>'
+                            .'</div></div></div>'
                         );
                     }),
                 Checkbox::make('confirm_unready_override')

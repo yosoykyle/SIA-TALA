@@ -38,6 +38,7 @@ use App\Actions\Finance\FeePlanCalculator;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\MapOfficialReceiptToPayment;
 use App\Actions\Finance\PaymentConfirmationService;
+use App\Actions\Finance\PromissoryNoteService;
 use App\Actions\Finance\RecordApprovedCoverage;
 use App\Actions\Finance\RecordAuthorizedIndividualAssessment;
 use App\Actions\Finance\RevalidateAssessmentEffects;
@@ -67,6 +68,7 @@ use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\FeePlan;
 use App\Models\FinanceExport;
+use App\Models\FinancialAccommodation;
 use App\Models\IrregularEnrollmentRequest;
 use App\Models\OperationalEvent;
 use App\Models\Payment;
@@ -91,7 +93,6 @@ use App\Support\SafeUserNotification;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\DateTimePicker;
@@ -631,7 +632,9 @@ class ViewEnrollment extends ViewRecord
 
     public function getHeading(): string
     {
-        return $this->focusedAccountingView() !== null ? '' : (string) parent::getHeading();
+        return ($this->focusedAccountingView() !== null || $this->usesEnrollmentRecordLayout() || $this->isHeadReader())
+            ? ''
+            : (string) parent::getHeading();
     }
 
     public function getTitle(): string
@@ -697,7 +700,7 @@ class ViewEnrollment extends ViewRecord
 
         if ($this->usesEnrollmentRecordLayout()) {
             return [
-                EnrollmentResource::getUrl('index', array_filter(['tab' => $this->registrarReturnQueue()])) => 'Students & Enrollment',
+                EnrollmentResource::getUrl('index', array_filter(['tab' => $this->registrarReturnQueue()])) => 'Enrollment',
                 $this->enrollmentUrl() => $this->getRecord()->studentProfile?->student_number ?? $this->getRecord()->case_reference,
             ];
         }
@@ -739,7 +742,7 @@ class ViewEnrollment extends ViewRecord
     {
         return $this->actor()->hasRole(User::StaffRoleRegistrar)
             && $this->focusedAccountingView() === null
-            && ($this->enrollmentView === 'history' || in_array($this->focusedRegistrarView(), ['official', 'missing-cor'], true));
+            && ($this->enrollmentView === 'history' || $this->focusedRegistrarView() !== null);
     }
 
     private function registrarReturnQueue(): ?string
@@ -1032,45 +1035,33 @@ class ViewEnrollment extends ViewRecord
                         $this->failure('Enrollment email was not resent', $exception);
                     }
                 }),
-            ActionGroup::make([
-                $this->recordAcademicEvaluationAction()->color('gray'),
-                ...(in_array($focusedView, ['preparing', 'draft'], true) ? [] : [$this->prepareProposalAction()]),
-                $this->recordGraduatingOverloadAuthorityAction(),
-                ...($focusedView === 'draft' ? [] : [$this->issueProposalAction()]),
-                ...($focusedView === 'waiting' ? [] : [$this->recordAssistedConfirmationAction()]),
-                ...($focusedView === 'draft' ? [] : [$this->placeProposalAction()]),
-                $this->createAssessmentAction(),
-                $this->recordIndividualAssessmentAction(),
-                $this->reconcileAssessmentEffectsAction(),
-                $this->recordApprovedCoverageAction(),
-                $this->reverseApprovedCoverageAction(),
-                $this->downloadPaymentEvidenceAction(),
-                $this->verifyPaymentEvidenceAction(),
-                $this->reversePaymentPostingAction(),
-                $this->rejectPaymentEvidenceAction(),
-                $this->exportTermAccountAction(),
-                $this->resolveImpactReviewAction(),
-                $this->confirmNoAdditionalCostAction(),
-                $this->adjustRegistrationAction(),
-                $this->cancelCaseAction(),
-                $this->recordLateReopenAuthorityAction(),
-                $this->reopenCaseAction(),
-                Action::make('printCor')
-                    ->label('Print current COR / Save as PDF')
-                    ->icon('heroicon-o-printer')
-                    ->url(fn (): string => route('cor.print', $this->getRecord()))
-                    ->openUrlInNewTab()
-                    ->visible(fn (): bool => $focusedView !== 'official' && $this->getRecord()->current_cor_version_id !== null),
-                Action::make('printCorHistory')
-                    ->label('Certificate copies')
-                    ->icon('heroicon-o-document-duplicate')
-                    ->visible(fn (): bool => $focusedView !== 'official' && $this->getRecord()->corVersions()->exists())
-                    ->url(fn (): string => $this->enrollmentUrl(['view' => 'history']).'#certificate-copies'),
-            ])
-                ->label($this->actor()->hasRole(User::StaffRoleAccounting) ? 'Account actions and history' : ($focusedView !== null ? 'Enrollment options' : 'Case actions and recovery'))
-                ->icon('heroicon-o-ellipsis-horizontal')
-                ->button()
-                ->color('gray'),
+            $this->recordAcademicEvaluationAction()->color('gray'),
+            ...(in_array($focusedView, ['preparing', 'draft'], true) ? [] : [$this->prepareProposalAction()]),
+            $this->recordGraduatingOverloadAuthorityAction(),
+            ...($focusedView === 'draft' ? [] : [$this->issueProposalAction()]),
+            ...($focusedView === 'waiting' ? [] : [$this->recordAssistedConfirmationAction()]),
+            ...($focusedView === 'draft' ? [] : [$this->placeProposalAction()]),
+            $this->resolveImpactReviewAction(),
+            $this->confirmNoAdditionalCostAction(),
+            $this->adjustRegistrationAction(),
+            $this->cancelCaseAction()->color('danger')->outlined(),
+            $this->recordLateReopenAuthorityAction(),
+            $this->reopenCaseAction(),
+            Action::make('printCor')
+                ->label('Print current COR / Save as PDF')
+                ->icon('heroicon-o-printer')
+                ->color('gray')
+                ->outlined()
+                ->url(fn (): string => route('cor.print', $this->getRecord()))
+                ->openUrlInNewTab()
+                ->visible(fn (): bool => $focusedView !== 'official' && $this->getRecord()->current_cor_version_id !== null),
+            Action::make('printCorHistory')
+                ->label('Certificate copies')
+                ->icon('heroicon-o-document-duplicate')
+                ->color('gray')
+                ->outlined()
+                ->visible(fn (): bool => $focusedView !== 'official' && $this->getRecord()->corVersions()->exists())
+                ->url(fn (): string => $this->enrollmentUrl(['view' => 'history']).'#certificate-copies'),
         ];
     }
 
@@ -1576,7 +1567,8 @@ class ViewEnrollment extends ViewRecord
                     app(RecordRegistrationCreditEvaluation::class)->execute($this->getRecord(), $this->actor(),
                         array_keys($lines), $data['authority_reference'], CarbonImmutable::parse($data['approved_on']), $review['submission'],
                         (int) $data['curriculum_version_id'], $review['lock'], $review['evaluation'],
-                        creditLines: $lines, sameCurriculum: TransferCreditingForm::sameCurriculum($data));
+                        creditLines: $lines, sameCurriculum: TransferCreditingForm::sameCurriculum($data),
+                        assessedYearLevel: TransferCreditingForm::assessedYearLevel($data));
                 } catch (ValidationException $exception) {
                     Notification::make()->danger()->title('Crediting was not saved')->body(collect($exception->errors())->flatten()->first())->send();
                     $action->halt();
@@ -2949,6 +2941,215 @@ class ViewEnrollment extends ViewRecord
             && $position !== null
             && ($position['state'] ?? 'Unavailable') !== 'Unavailable'
             && app(DecimalMoney::class)->toCents((string) ($position['remaining_balance'] ?? '0')) > 0;
+    }
+
+    public function activeOrPendingPromissoryNote(): ?FinancialAccommodation
+    {
+        $studentId = $this->getRecord()->student_profile_id;
+        $termId = $this->getRecord()->term_id;
+        if ($studentId === null || $termId === null) {
+            return null;
+        }
+
+        return FinancialAccommodation::query()
+            ->where('student_profile_id', $studentId)
+            ->where('term_id', $termId)
+            ->whereIn('status', [
+                FinancialAccommodation::StatusPending,
+                FinancialAccommodation::StatusActive,
+            ])
+            ->latest('id')
+            ->first();
+    }
+
+    public function approvePromissoryNoteAction(): Action
+    {
+        return Action::make('approvePromissoryNote')
+            ->label('Approve promissory note')
+            ->icon('heroicon-o-check-circle')
+            ->color('primary')
+            ->visible(fn (): bool => $this->isAccountingActor()
+                && $this->activeOrPendingPromissoryNote()?->status === FinancialAccommodation::StatusPending)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->modalHeading('Approve Promissory Note')
+            ->modalDescription('Approving this Promissory Note lifts the student’s prior-balance enrollment hold through the agreed due date while keeping this term’s balance open for settlement.')
+            ->fillForm(fn (): array => [
+                'approved_due_date' => $this->activeOrPendingPromissoryNote()?->expires_on?->toDateString(),
+            ])
+            ->schema([
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Approved automatically by']),
+                DatePicker::make('approved_due_date')
+                    ->label('Approved settlement due date')
+                    ->required()
+                    ->minDate(fn (): string => now(config('app.display_timezone', 'Asia/Manila'))->toDateString()),
+                Textarea::make('authority_note')
+                    ->label('Accounting approval reference / remarks')
+                    ->placeholder('e.g., Approved by Accounting Office per signed promissory note form.')
+                    ->required()
+                    ->rows(2)
+                    ->maxLength(500),
+            ])
+            ->modalSubmitActionLabel('Approve Promissory Note')
+            ->action(function (array $data, Action $action): void {
+                $pn = $this->activeOrPendingPromissoryNote();
+                if (! $pn instanceof FinancialAccommodation) {
+                    $action->halt();
+                }
+                try {
+                    app(PromissoryNoteService::class)->approveByAccounting(
+                        $pn,
+                        $this->actor(),
+                        (string) $data['authority_note'],
+                        filled($data['approved_due_date'] ?? null) ? CarbonImmutable::parse((string) $data['approved_due_date']) : null,
+                    );
+                    $this->refreshAccountingWorkspace('Promissory Note approved', 'Enrollment hold lifted through the approved due date.');
+                } catch (Throwable $exception) {
+                    $this->failure('Promissory Note was not approved', $exception);
+                    $action->halt();
+                }
+            });
+    }
+
+    public function declinePromissoryNoteAction(): Action
+    {
+        return Action::make('declinePromissoryNote')
+            ->label('Decline request')
+            ->icon('heroicon-o-x-circle')
+            ->color('gray')
+            ->outlined()
+            ->visible(fn (): bool => $this->isAccountingActor()
+                && $this->activeOrPendingPromissoryNote()?->status === FinancialAccommodation::StatusPending)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->modalHeading('Decline promissory note request')
+            ->schema([
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Declined automatically by']),
+                Textarea::make('reason')
+                    ->label('Reason for declining')
+                    ->required()
+                    ->rows(2)
+                    ->maxLength(500),
+            ])
+            ->modalSubmitActionLabel('Decline request')
+            ->action(function (array $data, Action $action): void {
+                $pn = $this->activeOrPendingPromissoryNote();
+                if (! $pn instanceof FinancialAccommodation) {
+                    $action->halt();
+                }
+                try {
+                    app(PromissoryNoteService::class)->declineOrCancelByAccounting(
+                        $pn,
+                        $this->actor(),
+                        (string) $data['reason'],
+                        FinancialAccommodation::StatusCancelled,
+                    );
+                    $this->refreshAccountingWorkspace('Promissory Note request declined');
+                } catch (Throwable $exception) {
+                    $this->failure('Promissory Note could not be declined', $exception);
+                    $action->halt();
+                }
+            });
+    }
+
+    public function recordPromissoryNoteAction(): Action
+    {
+        return Action::make('recordPromissoryNote')
+            ->label('Record promissory note')
+            ->icon('heroicon-o-document-text')
+            ->color('gray')
+            ->outlined()
+            ->visible(fn (): bool => $this->canRecordOnsitePayment()
+                && $this->getRecord()->studentProfile instanceof StudentProfile
+                && $this->activeOrPendingPromissoryNote() === null)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->modalHeading('Record approved Promissory Note')
+            ->modalDescription('Records an approved Promissory Note for this unpaid term balance so the student may enroll in the next term while settling this balance.')
+            ->fillForm(fn (): array => [
+                'promissory_maker' => (string) ($this->getRecord()->credentialUser?->name ?? ''),
+                'due_date' => now(config('app.display_timezone', 'Asia/Manila'))->addDays(30)->toDateString(),
+            ])
+            ->schema([
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Recorded automatically by']),
+                TextInput::make('promissory_maker')
+                    ->label('Promissory note maker (Student or Parent/Guardian)')
+                    ->required()
+                    ->maxLength(255),
+                DatePicker::make('due_date')
+                    ->label('Approved settlement due date')
+                    ->required()
+                    ->minDate(fn (): string => now(config('app.display_timezone', 'Asia/Manila'))->toDateString()),
+                Textarea::make('authority_note')
+                    ->label('Accounting approval reference / remarks')
+                    ->required()
+                    ->rows(2)
+                    ->maxLength(500),
+            ])
+            ->modalSubmitActionLabel('Save and activate Promissory Note')
+            ->action(function (array $data, Action $action): void {
+                $account = $this->accountingViewData()['account'] ?? null;
+                $student = $this->getRecord()->studentProfile;
+                if (! $account instanceof TermAccount || ! $student instanceof StudentProfile) {
+                    $action->halt();
+                }
+                try {
+                    app(PromissoryNoteService::class)->recordDirectByAccounting(
+                        $student,
+                        $account,
+                        CarbonImmutable::parse((string) $data['due_date']),
+                        (string) $data['promissory_maker'],
+                        (string) $data['authority_note'],
+                        $this->actor(),
+                    );
+                    $this->refreshAccountingWorkspace('Promissory Note recorded and activated');
+                } catch (Throwable $exception) {
+                    $this->failure('Promissory Note was not recorded', $exception);
+                    $action->halt();
+                }
+            });
+    }
+
+    public function markPromissoryNoteDefaultedAction(): Action
+    {
+        return Action::make('markPromissoryNoteDefaulted')
+            ->label('Mark promissory note defaulted')
+            ->icon('heroicon-o-exclamation-triangle')
+            ->color('danger')
+            ->outlined()
+            ->visible(fn (): bool => $this->isAccountingActor()
+                && $this->activeOrPendingPromissoryNote()?->status === FinancialAccommodation::StatusActive)
+            ->authorize(fn (): bool => $this->isAccountingActor())
+            ->modalHeading('Mark promissory note as defaulted')
+            ->modalDescription('Reinstates the prior-balance enrollment hold until the student settles the balance.')
+            ->schema([
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Updated automatically by']),
+                Textarea::make('reason')
+                    ->label('Reason')
+                    ->required()
+                    ->rows(2)
+                    ->maxLength(500),
+            ])
+            ->modalSubmitActionLabel('Mark defaulted')
+            ->action(function (array $data, Action $action): void {
+                $pn = $this->activeOrPendingPromissoryNote();
+                if (! $pn instanceof FinancialAccommodation) {
+                    $action->halt();
+                }
+                try {
+                    app(PromissoryNoteService::class)->declineOrCancelByAccounting(
+                        $pn,
+                        $this->actor(),
+                        (string) $data['reason'],
+                        FinancialAccommodation::StatusDefaulted,
+                    );
+                    $this->refreshAccountingWorkspace('Promissory Note marked defaulted');
+                } catch (Throwable $exception) {
+                    $this->failure('Promissory Note could not be updated', $exception);
+                    $action->halt();
+                }
+            });
     }
 
     /** @param array<string, mixed> $arguments */

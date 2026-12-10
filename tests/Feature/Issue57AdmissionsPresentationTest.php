@@ -209,11 +209,11 @@ class Issue57AdmissionsPresentationTest extends TestCase
             ->mountAction('reviewApplication')
             ->assertActionDataSet(["copies.{$evidence->id}.result" => null]);
         $this->assertSame('Review application — '.$application->first_name.' '.$application->last_name, $record->instance()->getTitle());
-        $this->assertSame('Review application', $record->instance()->getBreadcrumb());
+        $this->assertSame($application->first_name.' '.$application->last_name, $record->instance()->getBreadcrumb());
         $record->assertSee('Personal Information')->assertSee('Educational Information')->assertSee('Application Choice')
             ->assertSee($application->email)->assertDontSee('Version / Uploaded')
             ->assertSee('Record events')->assertDontSee('Admission decisions');
-        $this->assertContains('Application queue', $record->instance()->getBreadcrumbs());
+        $this->assertContains('Admissions', $record->instance()->getBreadcrumbs());
     }
 
     public function test_queue_offers_start_review_for_a_new_submission_then_open_once_review_started(): void
@@ -578,8 +578,8 @@ class Issue57AdmissionsPresentationTest extends TestCase
 
         $page = Livewire::actingAs($registrar)->test(ViewAdmissionApplication::class, ['record' => $application->id]);
         $screening = collect($page->instance()->processEvaluation())->firstWhere('key', 'screening');
-        $this->assertSame(['admitApplication', 'requestCorrection'], array_column($screening['choices'], 'action'));
-        $this->assertSame(['Admit', 'For correction'], array_column($screening['choices'], 'label'));
+        $this->assertSame(['admitApplication', 'requestCorrection', 'reviewApplication'], array_column($screening['choices'], 'action'));
+        $this->assertSame(['Admit', 'For correction', 'Not admitted / Review'], array_column($screening['choices'], 'label'));
         $page->assertSee('Admit')->assertSee('For correction')->assertDontSee('What is blocking this step');
 
         $page->mountAction('admitApplication')
@@ -725,7 +725,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
             'admission_application_id' => $application->id, 'credential_user_id' => $applicant->id,
             'term_id' => $application->term_id, 'student_profile_id' => null,
         ]);
-        $assertSurfaces('Registrar', 'Your enrollment has started.', 'Registration Case started');
+        $assertSurfaces('Registrar', 'Your enrollment has started.', 'Enrollment started');
     }
 
     public function test_guardian_ui_requiredness_changes_at_the_manila_birthday(): void
@@ -1295,7 +1295,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
         $breadcrumbs = $component->instance()->getBreadcrumbs();
         $expectedQueueUrl = ListAdmissionApplications::getUrl(['tab' => 'waiting_for_applicant']);
         $this->assertArrayHasKey($expectedQueueUrl, $breadcrumbs);
-        $this->assertSame('Application queue', $breadcrumbs[$expectedQueueUrl]);
+        $this->assertSame('Admissions', $breadcrumbs[$expectedQueueUrl]);
 
         // 2. Blocked save preserves mounted form, retained input, and queue context
         $component->mountAction('reviewApplication')

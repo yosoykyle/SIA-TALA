@@ -1,9 +1,6 @@
 @assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
 <div class="head-enrollment-detail">
-    <div class="head-enrollment-context">
-        <div><p>{{ $case->studentProfile?->program?->name ?? 'Program unavailable' }}</p><p>{{ $case->currentCorVersion?->proposalVersion?->curriculumVersion?->name ?? $case->studentProfile?->curriculumVersion?->name ?? 'Curriculum unavailable' }}</p></div>
-        <div><x-filament::badge color="success">Officially enrolled</x-filament::badge><p>Read-only · Registrar manages enrollment</p></div>
-    </div>
+    @include('filament.admin.enrollments.record-header', ['readOnlyHead' => true, 'stageLabelOverride' => 'Officially enrolled'])
     <div class="head-enrollment-board">
         <section class="head-enrollment-panel head-enrollment-subjects tala-task-surface" aria-labelledby="head-official-subjects">
             <div class="head-enrollment-panel-heading">

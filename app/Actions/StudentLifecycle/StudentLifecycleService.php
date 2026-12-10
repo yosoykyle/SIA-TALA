@@ -859,18 +859,17 @@ class StudentLifecycleService
      */
     public function matchingSiaCreditSuggestions(StudentProfile $student, CurriculumVersion $targetCurriculum): array
     {
-        $entries = CurriculumEntry::query()
-            ->with([
-                'courseSpecification.course',
-                'courseSpecification.requirements' => fn ($query) => $query
-                    ->where('state', CourseRequirement::StateActive)
-                    ->where('rule_type', CourseRequirement::TypeEquivalency),
-            ])
-            ->where('curriculum_version_id', $targetCurriculum->id)
-            ->orderBy('year_level')
-            ->orderBy('sequence')
-            ->orderBy('id')
-            ->get();
+        $entries = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()
+                ->with([
+                    'courseSpecification.course',
+                    'courseSpecification.requirements' => fn ($query) => $query
+                        ->where('state', CourseRequirement::StateActive)
+                        ->where('rule_type', CourseRequirement::TypeEquivalency),
+                ])
+                ->where('curriculum_version_id', $targetCurriculum->id)
+                ->get()
+        );
 
         $sources = $this->programShiftSources($student)
             ->filter(fn (array $result): bool => $result['course_specification'] !== null

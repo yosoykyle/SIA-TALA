@@ -3,7 +3,7 @@
 namespace App\Filament\Student\Pages;
 
 use App\Actions\Academics\CurriculumEvaluation;
-use App\Actions\Academics\YearLevelStanding;
+use App\Actions\Academics\StudentYearLevelResolver;
 use App\Actions\Authentication\ManageUserProfilePhoto;
 use App\Actions\Enrollment\CurrentOfficialEnrollmentResolver;
 use App\Actions\Enrollment\RegistrationEntryContext;
@@ -323,9 +323,10 @@ class Profile extends Page
             ? ($case->currentProposalVersion?->items ?? collect())
             : collect();
 
-        $proposedLevelLabel = YearLevelStanding::describe(
-            $proposalItems->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level)->filter(),
-        );
+        $proposedLevels = $proposalItems->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level)->filter();
+        $proposedLevelLabel = $proposedLevels->isNotEmpty() && $student instanceof StudentProfile
+            ? app(StudentYearLevelResolver::class)->forStudent($student, $proposedLevels)['display_label']
+            : null;
 
         $subjectCount = $official ? $officialCourses->count() : $proposalItems->count();
         $unitCount = $official

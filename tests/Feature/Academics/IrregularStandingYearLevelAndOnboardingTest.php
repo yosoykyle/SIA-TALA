@@ -401,7 +401,7 @@ final class IrregularStandingYearLevelAndOnboardingTest extends TestCase
         // Passed 9 of 16 subjects (27 / 48 units = 56.25% -> Year 3!), DESPITE having 1 failed Year 1 subject!
         $studyContext = app(StudentStudyContext::class)->forStudent($profile->user);
         $this->assertSame(['3'], $studyContext['curriculum_levels']);
-        $this->assertSame('Year 3', $studyContext['study_level_label']);
+        $this->assertSame('Third Year', $studyContext['study_level_label']);
 
         // 0 earned units (only a failed record) -> Year 1!
         $zeroEarned = app(OnboardExistingStudent::class)->execute([
@@ -449,7 +449,7 @@ final class IrregularStandingYearLevelAndOnboardingTest extends TestCase
         $completedYearOne = $this->createProfileWithEarnedRange($fixture['program'], $fixture['curriculum'], $entries, range(0, 9), $registrar);
         $yearOneContext = app(StudentStudyContext::class)->forStudent($completedYearOne->user);
         $this->assertSame(['2'], $yearOneContext['curriculum_levels']);
-        $this->assertSame('Year 2', $yearOneContext['study_level_label']);
+        $this->assertSame('Second Year', $yearOneContext['study_level_label']);
 
         // 3. Completing Year 1 minus 1 failed 3u back subject (27u / 30u) still resolves to Year 2.
         $oneBackYearOne = $this->createProfileWithEarnedRange($fixture['program'], $fixture['curriculum'], $entries, range(1, 9), $registrar, [$entries[0]]);
@@ -459,7 +459,7 @@ final class IrregularStandingYearLevelAndOnboardingTest extends TestCase
         $oneBackYearTwo = $this->createProfileWithEarnedRange($fixture['program'], $fixture['curriculum'], $entries, range(1, 24), $registrar, [$entries[0]]);
         $yearThreeContext = app(StudentStudyContext::class)->forStudent($oneBackYearTwo->user);
         $this->assertSame(['3'], $yearThreeContext['curriculum_levels']);
-        $this->assertSame('Year 3', $yearThreeContext['study_level_label']);
+        $this->assertSame('Third Year', $yearThreeContext['study_level_label']);
     }
 
     public function test_dynamic_n_year_provisional_standing_scales_across_two_four_five_and_six_year_programs_and_fallbacks(): void

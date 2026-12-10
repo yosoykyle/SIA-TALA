@@ -44,19 +44,17 @@
                         @endforeach
                     </ul>
                 @else
-                    <div id="accounting-proof-blocker" class="tala-warning-banner accounting-source-warning" role="status">
-                        <h4>Payment target changed</h4>
+                    <x-tala-access-alert id="accounting-proof-blocker" variant="warning" title="Payment target changed" class="accounting-source-warning">
                         <p>Fees or payment due dates changed after this receipt was uploaded. Review the account before recording a payment.</p>
                         <p>Submitted for {{ collect($proof->obligation_snapshot)->pluck('label')->join(', ') }}.</p>
-                    </div>
+                    </x-tala-access-alert>
                 @endif
             </section>
         </div>
         @if ($proof->possible_duplicate)
-            <div class="tala-notice-card tala-notice-card--warning accounting-source-warning" role="status">
-                <h3>Possible duplicate receipt</h3>
+            <x-tala-access-alert variant="warning" title="Possible duplicate receipt" class="accounting-source-warning">
                 <p>Check recorded payments below before verifying this receipt.</p>
-            </div>
+            </x-tala-access-alert>
         @endif
     </div>
     <footer class="tala-card__footer accounting-comparison-actions accounting-proof-actions">

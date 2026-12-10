@@ -62,12 +62,9 @@
                         </div>
                     </div>
                 @elseif (! $readOnly && $hasPublished && ! $hasOfficialEnrollments)
-                    <div class="tala-warning-banner mt-3" role="status">
+                    <x-tala-access-alert variant="info" class="mt-3">
                         <div class="flex flex-wrap items-center justify-between gap-3">
-                            <div class="tala-calendar-published-strip__copy">
-                                <x-filament::icon icon="heroicon-o-information-circle" aria-hidden="true" />
-                                <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
-                            </div>
+                            <span>Published timetable has 0 active student enrollments. Editing teaching hours or daily breaks is allowed, and you will need to generate and publish a new draft in 4. Timetable for the changes to take effect.</span>
                             <x-filament::button
                                 tag="a"
                                 :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id, 'timetableState' => 'official'])"
@@ -79,7 +76,7 @@
                                 Open timetable
                             </x-filament::button>
                         </div>
-                    </div>
+                    </x-tala-access-alert>
                 @elseif (! $readOnly && $hasPublished && $hasOfficialEnrollments)
                     <div class="tala-calendar-published-strip">
                         <div class="tala-calendar-published-strip__copy">
@@ -194,12 +191,9 @@
                         $visibleMissingFeePlans = array_slice($missingFeePlanPrograms, 0, 4);
                         $hiddenMissingFeePlans = array_slice($missingFeePlanPrograms, 4);
                     @endphp
-                    <div class="tala-warning-banner mt-3" role="status" x-data="{ showAllMissingFeePlans: false }">
-                        <div class="tala-calendar-published-strip__copy">
-                            <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
-                            <span><strong>Fee plans pending in Accounting:</strong> {{ $missingCount }} {{ \Illuminate\Support\Str::plural('active program', $missingCount) }} {{ $missingCount === 1 ? 'is' : 'are' }} missing a published Fee Plan for {{ $term->label }}. Term calendar activation is unaffected, and student enrollment for {{ $missingCount === 1 ? 'this program' : 'these programs' }} will open once Accounting publishes {{ $missingCount === 1 ? 'its' : 'their' }} Fee Plan.</span>
-                        </div>
-                        <div class="tala-missing-batch-chips" aria-label="Programs missing a published Fee Plan">
+                    <x-tala-access-alert variant="warning" title="Fee plans pending in Accounting" class="mt-3" x-data="{ showAllMissingFeePlans: false }">
+                        <p>{{ $missingCount }} {{ \Illuminate\Support\Str::plural('active program', $missingCount) }} {{ $missingCount === 1 ? 'is' : 'are' }} missing a published Fee Plan for {{ $term->label }}. Term calendar activation is unaffected, and student enrollment for {{ $missingCount === 1 ? 'this program' : 'these programs' }} will open once Accounting publishes {{ $missingCount === 1 ? 'its' : 'their' }} Fee Plan.</p>
+                        <div class="tala-missing-batch-chips mt-2" aria-label="Programs missing a published Fee Plan">
                             @foreach ($visibleMissingFeePlans as $missingProgram)
                                 <span class="tala-missing-batch-chip">
                                     <strong>{{ $missingProgram['name'] }} ({{ $missingProgram['code'] }})</strong>
@@ -220,7 +214,7 @@
                                 >+{{ count($hiddenMissingFeePlans) }} more</button>
                             @endif
                         </div>
-                    </div>
+                    </x-tala-access-alert>
                 @endif
 
                 @php

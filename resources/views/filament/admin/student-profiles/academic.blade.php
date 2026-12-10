@@ -21,7 +21,7 @@
 
         $parsed = \App\Models\CurriculumEntry::parseYearLevelNumber($trimmed);
 
-        return $parsed > 0 ? 'Year '.$parsed : $trimmed;
+        return $parsed > 0 ? \App\Actions\Academics\YearLevelStanding::label($parsed) : $trimmed;
     };
     $satisfiedCourseIds = $curriculum && count($curriculum['required'])
         ? app(\App\Actions\Enrollment\RegistrationAcademicEligibilityQuery::class)->satisfiedCourseIds($student)
@@ -29,7 +29,17 @@
     $curriculumGroups = $curriculum && count($curriculum['required'])
         ? collect($curriculum['required'])
             ->groupBy(fn (array $row): string => $yearLevelLabel($row['curriculum_entry']->year_level))
-            ->map(fn ($yearRows) => $yearRows->groupBy(fn (array $row): string => filled($row['curriculum_entry']->term_label) ? (string) $row['curriculum_entry']->term_label : 'Term not recorded'))
+            ->sortBy(function ($yearRows, string $label): int {
+                $parsed = \App\Models\CurriculumEntry::parseYearLevelNumber($label);
+
+                return $parsed > 0 ? $parsed : 99;
+            })
+            ->map(fn ($yearRows) => $yearRows
+                ->groupBy(fn (array $row): string => filled($row['curriculum_entry']->term_label) ? (string) $row['curriculum_entry']->term_label : 'Term not recorded')
+                ->sortBy(fn ($termRows, string $termLabel): int => \App\Models\CurriculumEntry::termOrderRank(
+                    $termRows->first()['curriculum_entry']->term_type ?? null,
+                    $termLabel,
+                )))
         : collect();
     // #110 item 17: GPA per curriculum semester and GWA per curriculum year, using the system's academic-average rules.
     $periodAverage = function ($rows, string $label): array {
@@ -56,37 +66,7 @@
     $showPriorRecordGuidance = $this->showPriorRecordGuidance();
     $showMissingIrregularOriginGuidance = $this->showMissingIrregularOriginGuidance();
 @endphp
-@if ($showPriorRecordGuidance)
-    <x-tala-access-alert variant="warning" title="Prior academic record needed">
-        <p>Prior academic record not yet recorded. Encode prior subjects before starting next-term enrollment so TALA places this student accurately.</p>
-        @if ($this->recordPriorSubjectsAction->isVisible())
-            <div class="mt-2">
-                <x-filament::button
-                    size="sm"
-                    color="warning"
-                    icon="heroicon-o-clipboard-document-check"
-                    wire:click="mountAction('recordPriorSubjects')"
-                >
-                    Manage prior subjects
-                </x-filament::button>
-            </div>
-        @endif
-    </x-tala-access-alert>
-@elseif ($showMissingIrregularOriginGuidance)
-    <x-tala-access-alert variant="warning" title="Irregular failure origin needed">
-        <p>This student is tagged <strong>Irregular</strong>, but no Failed (5.00), INC, or DRP origin has been recorded yet. Record the failed or incomplete subject so TALA displays accurate origin and prerequisite guidance.</p>
-        <div class="mt-2">
-            <x-filament::button
-                size="sm"
-                color="warning"
-                icon="heroicon-o-exclamation-triangle"
-                wire:click="mountAction('recordPriorSubjects', { focus_irregular_origin: true })"
-            >
-                Record irregular origin (Failed / INC / DRP)
-            </x-filament::button>
-        </div>
-    </x-tala-access-alert>
-@endif
+@include('filament.admin.student-profiles.prior-record-guidance-alert')
 <section class="tala-profile-ledger" aria-labelledby="profile-academic-heading">
     <header class="tala-profile-ledger__toolbar">
         <div><h2 id="profile-academic-heading">Academic record</h2><p class="tala-profile-muted">Released results and prior institutional credits for the selected period.</p></div>
@@ -102,9 +82,42 @@
             $unofficialRecordUrl = $isRegistrar && ($profile['releasedCount'] ?? 0) > 0
                 ? route('student-academics.unofficial-record', ['student' => $student])
                 : null;
+            $selectedTermCog = $profile['selectedTermCog'] ?? null;
+            $selectedTermForCog = $profile['selectedTerm'] ?? null;
+            $cogUrl = $isRegistrar
+                && $selectedTermForCog instanceof \App\Models\Term
+                && is_array($selectedTermCog)
+                && ($selectedTermCog['available'] ?? false)
+                && ! ($selectedTermCog['official_restricted'] ?? false)
+                ? route('student-academics.certificate-of-grades', ['student' => $student, 'term' => $selectedTermForCog])
+                : null;
         @endphp
-        @if ($isRegistrar && ($unofficialRecordUrl !== null || $this->upsertPriorCreditAction->isVisible() || ($profile['activePriorIncCount'] ?? 0) > 0))
+        @if ($isRegistrar && ($cogUrl !== null || ($selectedTermCog['official_restricted'] ?? false) || $unofficialRecordUrl !== null || $this->upsertPriorCreditAction->isVisible() || ($profile['activePriorIncCount'] ?? 0) > 0))
             <div class="tala-profile-toolbar-actions">
+                @if ($cogUrl !== null)
+                    <x-filament::button
+                        tag="a"
+                        :href="$cogUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        color="primary"
+                        size="sm"
+                        icon="heroicon-o-document-check"
+                    >
+                        Print COG
+                    </x-filament::button>
+                @elseif (is_array($selectedTermCog) && ($selectedTermCog['available'] ?? false) && ($selectedTermCog['official_restricted'] ?? false))
+                    <x-filament::button
+                        disabled
+                        color="gray"
+                        outlined
+                        size="sm"
+                        icon="heroicon-o-lock-closed"
+                        :tooltip="$selectedTermCog['official_restriction_reason'] ?? 'Official COG restricted by Accounting or record-release hold.'"
+                    >
+                        COG restricted
+                    </x-filament::button>
+                @endif
                 @if ($unofficialRecordUrl !== null)
                     <x-filament::button
                         tag="a"
@@ -417,16 +430,17 @@
 @if ($irregularReview['is_irregular'] || $irregularReview['kept_regular'] || $irregularReview['needs_review'] || $showMissingIrregularOriginGuidance)
     <x-filament::section compact id="irregular-review" @class(['tala-irregular-review', 'is-flagged' => $irregularReview['needs_review'] || $showMissingIrregularOriginGuidance])>
         <x-slot:heading>{{ $irregularReview['needs_review'] ? 'Irregular review needed' : ($showMissingIrregularOriginGuidance && ! $irregularReview['is_irregular'] ? 'Irregular origin needed' : 'Irregular status') }}</x-slot:heading>
-        <x-slot:description>{{ $irregularReview['needs_review'] ? 'Released records flagged this student. Confirm irregular, or keep regular while the reason is not final.' : ($showMissingIrregularOriginGuidance ? 'Student is tagged Irregular. Record the Failed (5.00), INC, or DRP origin subject so TALA tracks prerequisites and retakes.' : 'Recorded by the Registrar. Use Record enrollment decision to change it.') }}</x-slot:description>
+        <x-slot:description>{{ $irregularReview['needs_review'] ? ($isRegistrar ? 'Released records flagged this student. Confirm irregular, or keep regular while the reason is not final.' : 'Released records flagged this student for Registrar review.') : ($showMissingIrregularOriginGuidance ? 'Student is tagged Irregular. Record the Failed (5.00), INC, or DRP origin subject so TALA tracks prerequisites and retakes.' : 'Recorded by the Registrar. Use Restore regular or Record enrollment decision to change it.') }}</x-slot:description>
         @if ($irregularReview['is_irregular'] || $irregularReview['kept_regular'] || $irregularReview['needs_review'])
             <x-irregular-reasons :review="$irregularReview" />
         @endif
-        @if ($this->confirmIrregularAction->isVisible() || $this->keepRegularAction->isVisible() || $showMissingIrregularOriginGuidance)
+        @if ($this->confirmIrregularAction->isVisible() || $this->keepRegularAction->isVisible() || $this->restoreRegularAction->isVisible() || ($showMissingIrregularOriginGuidance && $showPriorRecordGuidance))
             <x-slot:footer>
                 <div class="tala-irregular-review__actions">
                     {{ $this->confirmIrregularAction }}
                     {{ $this->keepRegularAction }}
-                    @if ($showMissingIrregularOriginGuidance)
+                    {{ $this->restoreRegularAction }}
+                    @if ($showMissingIrregularOriginGuidance && $showPriorRecordGuidance)
                         <x-filament::button
                             size="sm"
                             color="warning"

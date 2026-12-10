@@ -115,15 +115,13 @@ class PrepareStandardRegistration
             return false;
         }
 
-        $positions = CurriculumEntry::query()
-            ->with('courseSpecification')
-            ->where('curriculum_version_id', $curriculum->id)
-            ->where('term_type', $term->type)
-            ->orderBy('year_level')
-            ->orderBy('sequence')
-            ->orderBy('id')
-            ->get()
-            ->groupBy(fn (CurriculumEntry $entry): string => $entry->year_level.':'.$entry->term_label.':'.$entry->term_type);
+        $positions = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()
+                ->with('courseSpecification')
+                ->where('curriculum_version_id', $curriculum->id)
+                ->where('term_type', $term->type)
+                ->get()
+        )->groupBy(fn (CurriculumEntry $entry): string => $entry->year_level.':'.$entry->term_label.':'.$entry->term_type);
 
         $firstUnsatisfied = $positions->first(
             fn (Collection $group): bool => $group->contains(
@@ -256,10 +254,11 @@ class PrepareStandardRegistration
             }
         }
         $satisfied = $profile !== null ? $this->eligibility->satisfiedCourseIds($profile) : collect();
-        $positions = CurriculumEntry::query()->with('courseSpecification.requirements')
-            ->where('curriculum_version_id', $curriculum->id)->where('term_type', $enrollment->term?->type)
-            ->orderBy('year_level')->orderBy('sequence')->orderBy('id')->get()
-            ->groupBy(fn (CurriculumEntry $entry): string => $entry->year_level.':'.$entry->term_label.':'.$entry->term_type);
+        $positions = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()->with('courseSpecification.requirements')
+                ->where('curriculum_version_id', $curriculum->id)->where('term_type', $enrollment->term?->type)
+                ->get()
+        )->groupBy(fn (CurriculumEntry $entry): string => $entry->year_level.':'.$entry->term_label.':'.$entry->term_type);
         $entries = $positions->first(fn (Collection $group): bool => $group->contains(fn (CurriculumEntry $entry): bool => ! $satisfied->contains($entry->courseSpecification?->course_id)));
         if (! $entries instanceof Collection || $entries->isEmpty()
             || $entries->contains(fn (CurriculumEntry $entry): bool => $satisfied->contains($entry->courseSpecification?->course_id))) {

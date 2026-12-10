@@ -2,9 +2,9 @@
 
 namespace App\Actions\Authentication;
 
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\FacultyOverview;
+use App\Filament\Pages\RegistrarOverview;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Users\UserResource;
 use App\Models\AdmissionApplication;
@@ -55,7 +55,7 @@ class WorkspaceContextResolver
         foreach (User::staffRoleOptions() as $role => $label) {
             if ($user->hasAssignedRole($role) && ! $user->isRoleSuspended($role)) {
                 $destination = match ($role) {
-                    User::StaffRoleRegistrar => Admissions::getUrl(panel: 'admin', isAbsolute: false),
+                    User::StaffRoleRegistrar => RegistrarOverview::getUrl(panel: 'admin', isAbsolute: false),
                     User::StaffRoleAccounting => EnrollmentResource::getUrl(panel: 'admin', isAbsolute: false),
                     User::StaffRoleFaculty => FacultyOverview::getUrl(panel: 'admin', isAbsolute: false),
                     User::StaffRoleAcademicHead => AcademicApprovals::getUrl(panel: 'admin', isAbsolute: false),

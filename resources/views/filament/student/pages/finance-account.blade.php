@@ -19,11 +19,7 @@
 @endphp
 <div class="student-finance student-finance-workspace">
     @if ($hasFinancialHolds)
-        <section class="tala-notice-card tala-notice-card--warning student-finance-hold-banner" role="status" aria-labelledby="finance-prior-hold-heading">
-            <div class="student-finance-hold-banner__head">
-                <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
-                <h2 id="finance-prior-hold-heading">Prior-balance financial hold on your account</h2>
-            </div>
+        <x-tala-access-alert variant="warning" title="Prior-balance financial hold on your account" class="student-finance-hold-banner">
             @foreach ($financialHolds as $hold)
                 <p>{{ $hold->studentFacingMessage() }}</p>
                 @if (filled($hold->reason) && $hold->reason !== $hold->studentFacingMessage() && $hold->reason !== $hold->staff_only_reason)
@@ -31,7 +27,110 @@
                 @endif
             @endforeach
             <p class="student-finance-secondary">This prior-balance hold may block next-term enrollment and official record releases (such as your TOR or graduation clearance). Please coordinate with the Accounting Office; Accounting or the Registrar will lift the hold once settled.</p>
-        </section>
+        </x-tala-access-alert>
+    @endif
+    @if (($unpaidPriorSummary['has_unpaid_balance'] ?? false) === true)
+        @php
+            $priorAccountsToSettle = $unpaidPriorSummary['accounts'] ?? [];
+            $activePriorPn = $unpaidPriorSummary['active_promissory_note'] ?? null;
+            $pendingPriorPn = $unpaidPriorSummary['pending_promissory_note'] ?? null;
+            $firstPriorRow = $priorAccountsToSettle[0] ?? null;
+            $hasMultiplePriorAccounts = count($priorAccountsToSettle) > 1;
+        @endphp
+        <x-servitech-task-state
+            :attention="(bool) $activePriorPn"
+            :blocked="! $activePriorPn"
+            :heading="'Unpaid prior-term balance ('.$money($unpaidPriorSummary['total_unpaid']).')'"
+            :badge="$activePriorPn ? 'Promissory note active' : ($pendingPriorPn ? 'Promissory note pending review' : 'Enrollment hold')"
+            :badge-color="$activePriorPn ? 'warning' : 'danger'"
+            :description="$activePriorPn
+                ? 'Your promissory note is approved through '.($activePriorPn->expires_on?->format('M j, Y') ?? 'the agreed date').'. You may enroll in the next term while settling your prior-term balance.'
+                : ($pendingPriorPn
+                    ? 'Your promissory note request is awaiting Accounting review. You may also settle the unpaid balance directly below.'
+                    : 'Settle your unpaid prior-term balance online or at the Campus Cashier, or request a promissory note for Accounting approval to unlock next-term enrollment.')"
+            office="Accounting Office"
+        >
+            <x-slot:details>
+                @foreach ($priorAccountsToSettle as $priorRow)
+                    @php
+                        $priorRowLabel = collect([$priorRow['term_label'], $priorRow['academic_year_label']])->filter()->implode(' · ');
+                    @endphp
+                    <div class="flex flex-wrap items-center justify-between gap-2 py-1" wire:key="prior-unpaid-{{ $priorRow['account']->id }}">
+                        <p class="m-0">
+                            <strong>{{ $priorRowLabel }}</strong>:
+                            {{ $money($priorRow['remaining_balance']) }} remaining
+                        </p>
+                        @if ($hasMultiplePriorAccounts)
+                            <div class="flex flex-wrap items-center gap-2">
+                                @if ($hasElectronicChannels)
+                                    <x-filament::button
+                                        size="xs"
+                                        color="primary"
+                                        icon="heroicon-o-credit-card"
+                                        wire:click="mountAction('submitEvidence', { account_id: {{ (int) $priorRow['account']->id }} })"
+                                    >
+                                        Pay {{ $priorRow['term_label'] }} online
+                                    </x-filament::button>
+                                @endif
+                                @if (! $completedStudent && ! $activePriorPn && ! $pendingPriorPn)
+                                    <x-filament::button
+                                        size="xs"
+                                        color="gray"
+                                        outlined
+                                        icon="heroicon-o-document-text"
+                                        wire:click="mountAction('requestPromissoryNote', { account_id: {{ (int) $priorRow['account']->id }} })"
+                                    >
+                                        Request promissory note
+                                    </x-filament::button>
+                                @endif
+                                <x-filament::button
+                                    tag="a"
+                                    size="xs"
+                                    wire:navigate
+                                    color="gray"
+                                    outlined
+                                    :href="static::getUrl(['view' => 'history', 'account' => $priorRow['account']->id], panel: 'student')"
+                                >
+                                    View statement
+                                </x-filament::button>
+                            </div>
+                        @endif
+                    </div>
+                @endforeach
+            </x-slot:details>
+            @if ($firstPriorRow !== null && ! $hasMultiplePriorAccounts)
+                <x-slot:footer>
+                    @if ($hasElectronicChannels)
+                        <x-filament::button
+                            color="primary"
+                            icon="heroicon-o-credit-card"
+                            wire:click="mountAction('submitEvidence', { account_id: {{ (int) $firstPriorRow['account']->id }} })"
+                        >
+                            Pay prior balance online
+                        </x-filament::button>
+                    @endif
+                    @if (! $completedStudent && ! $activePriorPn && ! $pendingPriorPn)
+                        <x-filament::button
+                            color="gray"
+                            outlined
+                            icon="heroicon-o-document-text"
+                            wire:click="mountAction('requestPromissoryNote', { account_id: {{ (int) $firstPriorRow['account']->id }} })"
+                        >
+                            Request promissory note
+                        </x-filament::button>
+                    @endif
+                    <x-filament::button
+                        tag="a"
+                        wire:navigate
+                        color="gray"
+                        outlined
+                        :href="static::getUrl(['view' => 'history', 'account' => $firstPriorRow['account']->id], panel: 'student')"
+                    >
+                        View past statement
+                    </x-filament::button>
+                </x-slot:footer>
+            @endif
+        </x-servitech-task-state>
     @endif
     @if (! isset($accountData['account']))
         @foreach ($unavailableAccountReviews as $review)
@@ -243,78 +342,20 @@
                     </div>
                 </div>
             </div>
-            @if ($canSubmitEvidence || $latestPending || $canViewStatement)
-                <div class="student-card__footer student-finance-hero__footer">
-                    <div class="student-finance-actions">
-                        @if ($canSubmitEvidence)
-                            {{ $submitEvidenceAction->color('primary') }}
-                        @endif
-                        @if ($latestPending)
-                            <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" icon="heroicon-o-arrow-path">Refresh status</x-filament::button>
-                        @endif
-                        @if ($canViewStatement)
-                            {{ $statementAction }}
-                        @endif
-                    </div>
+            <div class="student-card__footer student-finance-hero__footer">
+                <div class="student-finance-actions">
+                    @if ($canSubmitEvidence)
+                        {{ $submitEvidenceAction->color('primary') }}
+                    @endif
+                    @if ($latestPending || ! $due)
+                        <x-filament::button wire:click="refreshFinance" wire:loading.attr="disabled" color="gray" outlined icon="heroicon-o-arrow-path">{{ $latestPending ? 'Refresh status' : 'Refresh account' }}</x-filament::button>
+                    @endif
+                    @if ($canViewStatement)
+                        {{ $statementAction }}
+                    @endif
                 </div>
-            @endif
+            </div>
         </section>
-
-        @if ($showPaymentChannels && is_array($cashChannel))
-            @php
-                $cashToday = is_array($cashChannel['today_status'] ?? null) ? $cashChannel['today_status'] : null;
-                $cashTone = in_array($cashToday['tone'] ?? '', ['success', 'warning', 'gray'], true) ? $cashToday['tone'] : 'gray';
-                $cashTodayDetail = filled($cashToday['detail'] ?? null)
-                    ? preg_replace('/\s*·\s*\d{1,2}:\d{2}\s*[AP]M\s*[–-]\s*\d{1,2}:\d{2}\s*[AP]M$/u', '', (string) $cashToday['detail'])
-                    : null;
-                $cashWeeklySummary = collect($cashChannel['weekly_summary_rows'] ?? [])
-                    ->map(fn (array $row): string => $row['days'].' '.(strtolower(trim((string) ($row['hours'] ?? ''))) === 'closed' ? 'Closed' : $row['hours']))
-                    ->implode(', ');
-                $cashLocationParts = array_values(array_filter([
-                    filled($cashChannel['location'] ?? null) ? $cashChannel['location'] : null,
-                    filled($cashChannel['cutoff_note'] ?? null) ? $cashChannel['cutoff_note'] : null,
-                ]));
-                $cashNow = \Carbon\CarbonImmutable::now($cashToday['timezone'] ?? config('app.display_timezone'));
-                $weekStart = $cashNow->startOfWeek(\Carbon\CarbonInterface::MONDAY)->toDateString();
-                $weekEnd = $cashNow->endOfWeek(\Carbon\CarbonInterface::SUNDAY)->toDateString();
-                $weekExceptions = collect($cashChannel['upcoming_exceptions'] ?? [])
-                    ->filter(fn (array $ex): bool => ($ex['ends_on'] ?? '') >= $weekStart && ($ex['starts_on'] ?? '') <= $weekEnd)
-                    ->values();
-            @endphp
-            <section class="tala-task-surface student-finance-cashier-summary" aria-labelledby="finance-cashier-heading">
-                <div class="student-finance-cashier-summary__head">
-                    <h2 class="student-record-heading" id="finance-cashier-heading">
-                        <x-payment-channel-mark :provider="$cashChannel['label'] ?? 'Cash (Campus Cashier)'" channel-type="cash" size="sm" />
-                        <span>Pay in cash · {{ $cashChannel['label'] ?? 'Campus Cashier' }}</span>
-                    </h2>
-                    <div class="student-finance-cashier-summary__badges">
-                        @if ($cashToday !== null)
-                            <x-filament::badge :color="$cashTone" size="sm">{{ $cashToday['badge'] }}</x-filament::badge>
-                        @endif
-                        <span class="tala-channel-card__mode-pill">Onsite · No upload</span>
-                    </div>
-                </div>
-                @if (filled($cashTodayDetail) || $cashLocationParts !== [])
-                    <p class="student-finance-cashier-summary__line">
-                        @if (filled($cashTodayDetail))
-                            <strong>{{ $cashTodayDetail }}</strong>@if ($cashLocationParts !== [])<span> · {{ implode(' · ', $cashLocationParts) }}</span>@endif
-                        @else
-                            <span>{{ implode(' · ', $cashLocationParts) }}</span>
-                        @endif
-                    </p>
-                @endif
-                @if ($cashWeeklySummary !== '' || $weekExceptions->isNotEmpty())
-                    <p class="student-finance-secondary">
-                        @if ($cashWeeklySummary !== '')
-                            <span>This week: {{ $cashWeeklySummary }}</span>
-                        @endif
-                        @foreach ($weekExceptions as $ex)
-                            <span>{{ $cashWeeklySummary !== '' || ! $loop->first ? ' · ' : '' }}{{ $ex['date_label'] }}: {{ $ex['label'] }} ({{ ($ex['status'] ?? '') === 'custom_hours' && ! empty($ex['hours_label']) ? $ex['hours_label'] : 'Closed' }})</span>
-                        @endforeach
-                    </p>
-                @endif
-            </section>
-        @endif
 
         @if ($showPaymentChannels && ($hasElectronicChannels || is_array($cashChannel)))
             @php
@@ -398,29 +439,44 @@
             />
         @else
             @php
-                $latestPayments = $payments
+                $sortedPayments = $payments
                     ->sortByDesc(fn ($payment): int => ($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at)?->getTimestamp() ?? 0)
-                    ->take(3);
+                    ->values();
             @endphp
-            <ul class="student-finance-compact-activity" aria-label="Recent payment activity">
-                @foreach ($latestPayments as $payment)
-                    <li wire:key="finance-payment-{{ $payment->id }}">
-                        <div>
-                            <strong>{{ $payment->state === \App\Models\Payment::StatePosted ? 'Verified payment' : 'Payment reversal' }}</strong>
-                            <span class="student-finance-secondary">{{ $date($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at) }} · {{ $payment->channelDetailLabel() }}</span>
-                        </div>
-                        <div class="student-finance-compact-activity__end">
-                            <strong class="student-finance-number">{{ $money($payment->amount) }}</strong>
-                            @if ($payment->state === \App\Models\Payment::StatePosted)
-                                <x-filament::button tag="a" size="xs" color="gray" outlined :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::button>
-                            @endif
-                        </div>
-                    </li>
-                @endforeach
-            </ul>
-            @if ($payments->count() > 3)
-                <p class="student-finance-secondary">Showing latest 3 of {{ $payments->count() }} entries. Open Print / Export Statement for the full chronological record.</p>
-            @endif
+            <div x-data="{ showAllActivity: false }">
+                <ul class="student-finance-compact-activity" aria-label="Recent payment activity">
+                    @foreach ($sortedPayments as $paymentIndex => $payment)
+                        <li wire:key="finance-payment-{{ $payment->id }}" @if ($paymentIndex >= 3) x-show="showAllActivity" x-cloak @endif>
+                            <div>
+                                <strong>{{ $payment->state === \App\Models\Payment::StatePosted ? 'Verified payment' : 'Payment reversal' }}</strong>
+                                <span class="student-finance-secondary">{{ $date($payment->state === \App\Models\Payment::StateReversal ? ($payment->external_refund_at ?? $payment->paid_at) : $payment->paid_at) }} · {{ $payment->channelDetailLabel() }}</span>
+                            </div>
+                            <div class="student-finance-compact-activity__end">
+                                <strong class="student-finance-number">{{ $money($payment->amount) }}</strong>
+                                @if ($payment->state === \App\Models\Payment::StatePosted)
+                                    <x-filament::button tag="a" size="xs" color="gray" outlined :href="route('finance.payments.acknowledgement', $payment)" target="_blank" rel="noopener">Open acknowledgment</x-filament::button>
+                                @endif
+                            </div>
+                        </li>
+                    @endforeach
+                </ul>
+                @if ($sortedPayments->count() > 3)
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-2">
+                        <p class="student-finance-secondary" x-show="! showAllActivity">Showing latest 3 of {{ $sortedPayments->count() }} entries.</p>
+                        <p class="student-finance-secondary" x-show="showAllActivity" x-cloak>Showing all {{ $sortedPayments->count() }} entries.</p>
+                        <x-filament::button
+                            type="button"
+                            size="xs"
+                            color="gray"
+                            outlined
+                            x-on:click="showAllActivity = ! showAllActivity"
+                        >
+                            <span x-show="! showAllActivity">Show all {{ $sortedPayments->count() }} entries</span>
+                            <span x-show="showAllActivity" x-cloak>Show latest 3</span>
+                        </x-filament::button>
+                    </div>
+                @endif
+            </div>
         @endif
         @php
             $otherReceipts = $evidence->reject(fn ($item) => $available && ! $endedRegistration && $item->is($latestEvidence) && ($latestPending || $latestRejected));

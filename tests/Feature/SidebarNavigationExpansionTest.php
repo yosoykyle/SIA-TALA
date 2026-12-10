@@ -61,25 +61,20 @@ class SidebarNavigationExpansionTest extends TestCase
             0,
             $xpath->query(
                 "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
-                ."/a[contains(@class, 'fi-sidebar-item-btn')]//span[normalize-space()='Students & Enrollment']",
+                ."/a[contains(@class, 'fi-sidebar-item-btn')]//span[normalize-space()='Enrollment']",
             )->length,
         );
 
         $expectedLabels = [
             'Ready applicants',
             'Prepare subjects',
-            'Waiting for confirmation',
-            'Resolve enrollment issues',
-            'Waiting for payment or fee review',
-            'Make enrollment official',
-            'Changes and drops history',
-            'Official and closed enrollments',
-            'Enrollment records',
+            'Issues & exceptions',
+            'All enrollments',
         ];
 
         $childLabels = [];
         $nodes = $xpath->query(
-            "//nav//li[.//span[normalize-space()='Students & Enrollment']]"
+            "//nav//li[.//span[normalize-space()='Enrollment']]"
             ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]//span[contains(@class, 'fi-sidebar-item-label')]",
         );
 
@@ -113,16 +108,16 @@ class SidebarNavigationExpansionTest extends TestCase
             0,
             $queueXPath->query(
                 "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-sidebar-item-has-active-child-items ')]"
-                ."[./a//span[normalize-space()='Students & Enrollment']]",
+                ."[./a//span[normalize-space()='Enrollment']]",
             )->length,
         );
         $this->assertGreaterThan(
             0,
             $queueXPath->query(
-                "//nav//li[./a//span[normalize-space()='Students & Enrollment']]"
+                "//nav//li[./a//span[normalize-space()='Enrollment']]"
                 ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]"
                 ."/li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
-                ."//a[@aria-current='page']//span[normalize-space()='Resolve enrollment issues']",
+                ."//a[@aria-current='page']//span[normalize-space()='Issues & exceptions']",
             )->length,
         );
 
@@ -136,10 +131,10 @@ class SidebarNavigationExpansionTest extends TestCase
         $this->assertGreaterThan(
             0,
             $detailXPath->query(
-                "//nav//li[./a//span[normalize-space()='Students & Enrollment']]"
+                "//nav//li[./a//span[normalize-space()='Enrollment']]"
                 ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]"
                 ."/li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
-                ."//span[normalize-space()='Resolve enrollment issues']",
+                ."//span[normalize-space()='Issues & exceptions']",
             )->length,
         );
     }
@@ -159,20 +154,20 @@ class SidebarNavigationExpansionTest extends TestCase
             0,
             $xpath->query(
                 "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
-                ."/a//span[normalize-space()='Students & Enrollment']",
+                ."/a//span[normalize-space()='Enrollment']",
             )->length,
         );
         $this->assertSame(
             0,
             $xpath->query(
                 "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
-                ."/a//span[normalize-space()='Students Record']",
+                ."/a//span[normalize-space()='Grades & Records']",
             )->length,
         );
         $this->assertSame(
             0,
             $xpath->query(
-                "//nav//li[./a//span[normalize-space()='Students Record']]"
+                "//nav//li[./a//span[normalize-space()='Grades & Records']]"
                 ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]",
             )->length,
         );

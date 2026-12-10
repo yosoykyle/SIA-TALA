@@ -42,6 +42,18 @@ class SystemSetting extends Model
             'owner' => 'Accounting',
             'runtime_consumer' => 'SchoolPaymentChannels supplies active bank transfer, e-wallet, and campus cashier instructions to student and applicant payment flows.',
         ],
+        'inc_completion_grace_days' => [
+            'label' => 'INC completion grace period (days)',
+            'category' => 'Grades & records',
+            'description' => 'Default number of calendar days after term end to comply with an Incomplete (INC) grade before it automatically lapses to 5.00 (Failed).',
+            'value_type' => self::ValueTypeText,
+            'editable' => true,
+            'default' => '21',
+            'helper' => 'Defaults to 21 days (3 weeks). Registrar may still grant individual deadline extensions before lapse.',
+            'operational_status' => self::OperationalStatusOperational,
+            'owner' => 'Registrar',
+            'runtime_consumer' => 'IncDeadlineService reads this value when computing new INC completion deadlines.',
+        ],
     ];
 
     protected $fillable = [

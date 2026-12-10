@@ -2,11 +2,7 @@
     <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
 @endassets
 <div class="registrar-case">
-    <div class="registrar-case-identity">
-        @if ($case->studentProfile?->student_number)<p>{{ $case->studentProfile->student_number }}</p>@endif
-        <p>{{ $case->studentProfile?->program?->name ?? $case->admissionApplication?->program?->name }}</p>
-        <p>{{ $case->term?->label }}</p>
-    </div>
+    @include('filament.admin.enrollments.record-header')
     <div class="registrar-case-closed">
         <section aria-labelledby="closed-heading">
             <p class="registrar-case-meta">{{ $outcome }}</p>

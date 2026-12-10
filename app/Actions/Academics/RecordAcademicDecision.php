@@ -49,8 +49,11 @@ class RecordAcademicDecision
             throw new RuntimeException('The decision end date cannot precede its start date.');
         }
 
-        if ($standing !== null && ! ($effect === AcademicDecision::EffectAdvisingRequired && $standing === StudentProfile::StandingIrregular)) {
-            throw new RuntimeException('Only an Advising required decision can set the Irregular standing.');
+        $allowedStanding = ($effect === AcademicDecision::EffectAdvisingRequired && $standing === StudentProfile::StandingIrregular)
+            || ($effect === AcademicDecision::EffectAllowed && $standing === StudentProfile::StandingRegular);
+
+        if ($standing !== null && ! $allowedStanding) {
+            throw new RuntimeException('The requested standing does not match the selected academic enrollment effect.');
         }
 
         Cache::forget(IrregularStudentReasons::ReviewCountCacheKey);
@@ -149,6 +152,7 @@ class RecordAcademicDecision
                 StudentProfile::StandingMustRepeatYear,
                 StudentProfile::StandingDeficient,
                 StudentProfile::StandingBlockedByPrerequisite,
+                StudentProfile::StandingIrregular,
             ];
             if (! $hasRemainingRestriction && in_array($student->academic_standing, $clearableStandings, true)) {
                 $targetStanding = StudentProfile::StandingRegular;

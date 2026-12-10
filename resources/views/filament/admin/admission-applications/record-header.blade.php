@@ -1,0 +1,141 @@
+@assets
+    <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+@endassets
+@php
+    $legalName = collect([
+        $application->first_name,
+        $application->middle_name,
+        $application->last_name,
+        $application->extension_name,
+    ])->filter()->implode(' ') ?: 'Applicant';
+    $initials = strtoupper(
+        mb_substr((string) ($application->first_name ?? ''), 0, 1)
+        .mb_substr((string) ($application->last_name ?? ''), 0, 1)
+    ) ?: 'AP';
+    $programLine = collect([
+        $application->program?->name,
+        $application->application_path ? \App\Models\AdmissionCycle::studentTypeLabel((string) $application->application_path) : null,
+    ])->filter()->implode(' · ');
+    $termLabel = $application->term instanceof \App\Models\Term
+        ? \App\Filament\Resources\AdmissionCycles\Schemas\AdmissionCycleForm::academicYearOptionLabel($application->term)
+        : ($application->term?->label ?? 'Term not recorded');
+
+    $stateBadge = [
+        'done' => ['Done', 'success'],
+        'current' => ['In progress', 'warning'],
+        'stopped' => ['Stopped', 'danger'],
+        'expired' => ['Expired', 'warning'],
+        'upcoming' => ['Up next', 'gray'],
+    ];
+
+    $stepIcons = [
+        'screening' => 'heroicon-o-document-magnifying-glass',
+        'clearance' => 'heroicon-o-clipboard-document-check',
+        'payment' => 'heroicon-o-banknotes',
+        'enrolled' => 'heroicon-o-academic-cap',
+    ];
+
+    $focusStep = collect($steps)->first(fn (array $step): bool => in_array($step['state'], ['current', 'expired', 'stopped'], true))
+        ?? collect($steps)->last();
+    $focusBadge = $focusStep
+        ? ($focusStep['state'] === 'stopped'
+            ? [$focusStep['stop_label'] ?? 'Closed', 'danger']
+            : ($stateBadge[$focusStep['state']] ?? ['In progress', 'gray']))
+        : [str((string) $application->application_state)->headline()->toString(), 'gray'];
+    $hasActionChoices = $focusStep && (in_array($focusStep['state'], ['current', 'expired'], true) || ($focusStep['persistent_action'] ?? false));
+@endphp
+
+<div class="tala-student-profile">
+    <x-record-identity
+        :name="$legalName"
+        :number="$application->application_reference"
+        :program="$programLine ?: null"
+        :initials="$initials"
+        heading-level="h1"
+    >
+        <x-slot:status>
+            <x-filament::badge :color="$focusBadge[1]">{{ $focusBadge[0] }}</x-filament::badge>
+        </x-slot:status>
+
+        <x-slot:aside>
+            <dl class="tala-identity-facts" aria-label="Application summary">
+                <div>
+                    <dt>Admission cycle</dt>
+                    <dd>{{ $application->admissionCycle?->label ?? 'Not recorded' }}</dd>
+                </div>
+                <div>
+                    <dt>Target term</dt>
+                    <dd>{{ $termLabel }}</dd>
+                </div>
+            </dl>
+        </x-slot:aside>
+    </x-record-identity>
+
+    <nav class="tala-stage-bar" aria-label="Process evaluation">
+        <p class="sr-only">Process evaluation</p>
+        <ol class="tala-stage-bar__list" aria-label="Admission process, in order">
+            @foreach ($steps as $step)
+                @php
+                    [$badgeLabel, $badgeColor] = $stateBadge[$step['state']];
+                    $badgeLabel = $step['state'] === 'stopped' ? ($step['stop_label'] ?? $badgeLabel) : $badgeLabel;
+                    $isDone = $step['state'] === 'done';
+                    $isCurrent = in_array($step['state'], ['current', 'expired'], true);
+                    $isStopped = $step['state'] === 'stopped';
+                @endphp
+                <li class="tala-stage-bar__item" wire:key="process-step-{{ $step['key'] }}">
+                    <div
+                        @if ($isCurrent) aria-current="step" @endif
+                        @class([
+                            'tala-stage-bar__step',
+                            'is-done' => $isDone,
+                            'is-active is-viewing is-attention' => $isCurrent,
+                            'is-attention' => $isStopped,
+                            'is-pending' => ! $isDone && ! $isCurrent && ! $isStopped,
+                        ])
+                    >
+                        <span class="tala-stage-bar__top">
+                            <span class="tala-stage-bar__title">
+                                <x-filament::icon :icon="$stepIcons[$step['key']] ?? 'heroicon-o-ellipsis-horizontal'" aria-hidden="true" />
+                                <span>{{ $loop->iteration }}. {{ $step['label'] }}</span>
+                            </span>
+                            <x-filament::badge :color="$badgeColor" size="sm">{{ $badgeLabel }}</x-filament::badge>
+                        </span>
+                        <span class="tala-stage-bar__summary">{{ \Illuminate\Support\Str::limit($step['summary'], 78) }}</span>
+                    </div>
+                </li>
+            @endforeach
+        </ol>
+    </nav>
+
+    @if ($focusStep)
+        <x-servitech-task-state
+            class="servitech-task-state--lead"
+            :heading="$focusStep['label']"
+            :description="$focusStep['summary']"
+            :badge="$focusBadge[0]"
+            :badge-color="$focusBadge[1]"
+            :icon="$stepIcons[$focusStep['key']] ?? 'heroicon-o-document-magnifying-glass'"
+            :blocked="$focusStep['state'] === 'stopped'"
+            :attention="in_array($focusStep['state'], ['current', 'expired'], true)"
+            :success="$focusStep['state'] === 'done'"
+            :note="$focusStep['blocker'] ?? null"
+            note-label="Action needed"
+        >
+            @if ($hasActionChoices && (($focusStep['choices'] ?? []) !== [] || ($focusStep['action'] ?? null)))
+                <x-slot:footer>
+                    @if (($focusStep['choices'] ?? []) !== [])
+                        @foreach ($focusStep['choices'] as $choice)
+                            <x-filament::button size="sm" :color="$choice['color']" :icon="$choice['icon']" wire:click="mountAction('{{ $choice['action'] }}')">
+                                {{ $choice['label'] }}
+                            </x-filament::button>
+                        @endforeach
+                    @elseif ($focusStep['action'] ?? null)
+                        <x-filament::button size="sm" wire:click="mountAction('{{ $focusStep['action'] }}')">
+                            {{ $focusStep['action_label'] }}
+                        </x-filament::button>
+                    @endif
+                </x-slot:footer>
+            @endif
+        </x-servitech-task-state>
+    @endif
+</div>

@@ -1,7 +1,8 @@
 @assets
 <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
 @endassets
-<div class="registrar-case registrar-adjustment"><div class="registrar-case-identity"><p>{{ $case->studentProfile?->student_number }} &middot; {{ $case->studentProfile?->program?->name }}</p><p>{{ $case->term?->label }}</p></div>
+<div class="registrar-case registrar-adjustment">
+@include('filament.admin.enrollments.record-header')
 <section class="accounting-proof-task"><div><h2>{{ $taskTitle }}</h2><p>{{ $proposal?->state }} &middot; official registration remains unchanged</p></div><div class="registrar-case-task-actions">
 @if ($sourceCurrent && $change['valid'] && $proposal?->state === \App\Models\RegistrationProposalVersion::StateDraft){{ $this->getAction('issueProposal', isMounting: false)->label('Send change for confirmation') }}@endif
 @if ($sourceCurrent && $windowOpen && $proposal?->state === \App\Models\RegistrationProposalVersion::StateConfirmed && $financialBases !== []){{ $this->getAction('adjustRegistration', isMounting: false) }}@endif

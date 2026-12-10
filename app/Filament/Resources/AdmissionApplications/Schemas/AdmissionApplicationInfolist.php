@@ -16,7 +16,7 @@ use Filament\Infolists\Components\RepeatableEntry;
 use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Schemas\Components\Actions;
-use Filament\Schemas\Components\Group;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
@@ -47,113 +47,25 @@ class AdmissionApplicationInfolist
         }
 
         return $schema
-            // 2/5 work tabs, 3/5 Applicant details: the details carry more of the review (#99 Scope 10).
-            ->columns(['default' => 1, 'xl' => 5])
+            ->columns(1)
             ->components([
+                View::make('filament.admin.admission-applications.record-header')
+                    ->viewData(fn (AdmissionApplication $record, ViewAdmissionApplication $livewire): array => [
+                        'application' => $record,
+                        'steps' => $livewire->processEvaluation(),
+                        'canNotify' => (bool) auth()->user()?->can('review', $record),
+                    ])
+                    ->columnSpanFull(),
                 Tabs::make('ApplicantRecord')
+                    ->contained(false)
                     ->extraAttributes(['class' => 'tala-applicant-record-tabs'])
                     ->tabs([
-                        Tab::make('Process evaluation')
-                            ->icon('heroicon-o-list-bullet')
+                        Tab::make('Application & documents')
+                            ->icon('heroicon-o-document-text')
                             ->schema([
-                                View::make('filament.admin.admission-applications.process-evaluation')
-                                    ->viewData(fn (AdmissionApplication $record, ViewAdmissionApplication $livewire): array => [
-                                        'steps' => $livewire->processEvaluation(),
-                                        'canNotify' => (bool) auth()->user()?->can('review', $record),
-                                    ]),
-                            ]),
-                        Tab::make('Record history')
-                            ->icon('heroicon-o-clock')
-                            ->schema([
-                                View::make('filament.admin.admission-applications.activity-evidence')
-                                    ->viewData(fn (AdmissionApplication $record): array => [
-                                        'application' => $record,
-                                        'events' => $record->events->sortByDesc('occurred_at')->values(),
-                                        'timezone' => config('app.display_timezone'),
-                                    ]),
-                            ]),
-                    ])
-                    ->columnSpan(['default' => 'full', 'xl' => 2]),
-                Tabs::make('ApplicantDetails')
-                    ->extraAttributes(['class' => 'tala-applicant-record-tabs tala-applicant-details-panel'])
-                    ->tabs([
-                        Tab::make('Applicant details')
-                            ->icon('heroicon-o-user')
-                            ->dense()
-                            ->schema([
-                                Group::make([
-                                    TextEntry::make('application_reference')
-                                        ->label('Application reference')
-                                        ->copyable()
-                                        ->extraAttributes(['class' => 'tala-applicant-identity-reference'])
-                                        ->columnSpanFull(),
-                                    TextEntry::make('email')->label('Verified account email')->copyable(),
-                                    TextEntry::make('birth_date')->label('Birth date')->date()->placeholder('Not provided'),
-                                ])
-                                    ->key('applicant')
-                                    ->columns(['default' => 1, 'sm' => 2])
-                                    ->dense()
-                                    ->extraAttributes(['class' => 'tala-applicant-identity']),
-                                Section::make('Personal Information')
-                                    ->schema([
-                                        TextEntry::make('legal_name')
-                                            ->label('Legal name')
-                                            ->state(fn (AdmissionApplication $record): string => collect([
-                                                $record->first_name,
-                                                $record->middle_name,
-                                                $record->last_name,
-                                                $record->extension_name,
-                                            ])->filter()->implode(' ')),
-                                        TextEntry::make('phone')->label('Mobile'),
-                                        TextEntry::make('current_locality')
-                                            ->label('Current locality')
-                                            ->state(fn (AdmissionApplication $record): string => collect([
-                                                $record->current_city_municipality,
-                                                $record->current_province,
-                                            ])->filter()->implode(', ')),
-                                    ])
-                                    ->columns(['default' => 1, 'sm' => 2, 'lg' => 3])
-                                    ->dense()
-                                    ->contained(false)
-                                    ->compact(),
-                                Section::make('Educational Information')
-                                    ->schema([
-                                        TextEntry::make('prior_school_name')->label('Previous school attended'),
-                                        TextEntry::make('credential_basis')->label('Admission qualification')
-                                            ->formatStateUsing(fn (string $state, AdmissionApplication $record): string => AdmissionApplication::admissionQualificationOptions((string) $record->application_path)[$state]
-                                                ?? str($state)->lower()->headline()->toString()),
-                                        TextEntry::make('prior_school_completion_year')->label('Graduation year')->placeholder('Not provided'),
-                                        TextEntry::make('lrn')->label('LRN')->placeholder('Not provided'),
-                                    ])
-                                    ->columns(['default' => 1, 'sm' => 2])
-                                    ->dense()
-                                    ->contained(false)
-                                    ->compact(),
-                                Section::make('Application Choice')
-                                    ->schema([
-                                        TextEntry::make('admissionCycle.label')->label('Admission cycle'),
-                                        TextEntry::make('term.label')->label('Academic Year')
-                                            ->formatStateUsing(fn (?string $state, AdmissionApplication $record): ?string => $record->term instanceof Term ? AdmissionCycleForm::academicYearOptionLabel($record->term) : $state),
-                                        TextEntry::make('program.name')->label('Program'),
-                                        TextEntry::make('application_path')->label('Student type')->formatStateUsing(fn (string $state): string => AdmissionCycle::studentTypeLabel($state)),
-                                    ])
-                                    ->columns(['default' => 1, 'sm' => 2])
-                                    ->dense()
-                                    ->contained(false)
-                                    ->compact(),
-                                Section::make('Emergency Contact')
-                                    ->schema([
-                                        TextEntry::make('guardian_full_name')->label('Parent, guardian or emergency contact')->placeholder('Not provided'),
-                                        TextEntry::make('guardian_relationship')->label('Relationship')->placeholder('Not provided'),
-                                        TextEntry::make('guardian_mobile')->label('Contact mobile')->placeholder('Not provided'),
-                                    ])
-                                    ->columns(['default' => 1, 'sm' => 2, 'lg' => 3])
-                                    ->dense()
-                                    ->contained(false)
-                                    ->compact(),
                                 Section::make('Preliminary evidence')
-                                    ->dense()
-                                    ->contained(false)
+                                    ->icon('heroicon-o-document-check')
+                                    ->iconColor('primary')
                                     ->compact()
                                     ->schema([
                                         RepeatableEntry::make('evidenceVersions')
@@ -170,9 +82,88 @@ class AdmissionApplicationInfolist
                                             ->placeholder('No preliminary review copy submitted.')
                                             ->columnSpanFull(),
                                     ]),
+                                Grid::make(['default' => 1, 'lg' => 2])
+                                    ->extraAttributes(['class' => 'items-stretch'])
+                                    ->schema([
+                                        Section::make('Personal Information')
+                                            ->icon('heroicon-o-user')
+                                            ->iconColor('primary')
+                                            ->compact()
+                                            ->extraAttributes(['class' => 'h-full'])
+                                            ->schema([
+                                                TextEntry::make('legal_name')
+                                                    ->label('Legal name')
+                                                    ->state(fn (AdmissionApplication $record): string => collect([
+                                                        $record->first_name,
+                                                        $record->middle_name,
+                                                        $record->last_name,
+                                                        $record->extension_name,
+                                                    ])->filter()->implode(' ')),
+                                                TextEntry::make('email')->label('Verified account email')->copyable(),
+                                                TextEntry::make('phone')->label('Mobile'),
+                                                TextEntry::make('birth_date')->label('Birth date')->date()->placeholder('Not provided'),
+                                                TextEntry::make('current_locality')
+                                                    ->label('Current locality')
+                                                    ->state(fn (AdmissionApplication $record): string => collect([
+                                                        $record->current_city_municipality,
+                                                        $record->current_province,
+                                                    ])->filter()->implode(', '))
+                                                    ->columnSpanFull(),
+                                            ])
+                                            ->columns(['default' => 1, 'sm' => 2]),
+                                        Section::make('Educational Information')
+                                            ->icon('heroicon-o-academic-cap')
+                                            ->iconColor('primary')
+                                            ->compact()
+                                            ->extraAttributes(['class' => 'h-full'])
+                                            ->schema([
+                                                TextEntry::make('prior_school_name')->label('Previous school attended')->columnSpanFull(),
+                                                TextEntry::make('credential_basis')->label('Admission qualification')
+                                                    ->formatStateUsing(fn (string $state, AdmissionApplication $record): string => AdmissionApplication::admissionQualificationOptions((string) $record->application_path)[$state]
+                                                        ?? str($state)->lower()->headline()->toString())
+                                                    ->columnSpanFull(),
+                                                TextEntry::make('prior_school_completion_year')->label('Graduation year')->placeholder('Not provided'),
+                                                TextEntry::make('lrn')->label('LRN')->placeholder('Not provided'),
+                                            ])
+                                            ->columns(['default' => 1, 'sm' => 2]),
+                                        Section::make('Application Choice')
+                                            ->icon('heroicon-o-clipboard-document-list')
+                                            ->iconColor('primary')
+                                            ->compact()
+                                            ->extraAttributes(['class' => 'h-full'])
+                                            ->schema([
+                                                TextEntry::make('admissionCycle.label')->label('Admission cycle')->columnSpanFull(),
+                                                TextEntry::make('term.label')->label('Academic Year')
+                                                    ->formatStateUsing(fn (?string $state, AdmissionApplication $record): ?string => $record->term instanceof Term ? AdmissionCycleForm::academicYearOptionLabel($record->term) : $state),
+                                                TextEntry::make('application_path')->label('Student type')->formatStateUsing(fn (string $state): string => AdmissionCycle::studentTypeLabel($state)),
+                                                TextEntry::make('program.name')->label('Program')->columnSpanFull(),
+                                            ])
+                                            ->columns(['default' => 1, 'sm' => 2]),
+                                        Section::make('Emergency Contact')
+                                            ->icon('heroicon-o-phone')
+                                            ->iconColor('primary')
+                                            ->compact()
+                                            ->extraAttributes(['class' => 'h-full'])
+                                            ->schema([
+                                                TextEntry::make('guardian_full_name')->label('Parent, guardian or emergency contact')->placeholder('Not provided')->columnSpanFull(),
+                                                TextEntry::make('guardian_relationship')->label('Relationship')->placeholder('Not provided'),
+                                                TextEntry::make('guardian_mobile')->label('Contact mobile')->placeholder('Not provided'),
+                                            ])
+                                            ->columns(['default' => 1, 'sm' => 2]),
+                                    ]),
+                            ]),
+                        Tab::make('Record history')
+                            ->icon('heroicon-o-clock')
+                            ->schema([
+                                View::make('filament.admin.admission-applications.activity-evidence')
+                                    ->viewData(fn (AdmissionApplication $record): array => [
+                                        'application' => $record,
+                                        'events' => $record->events->sortByDesc('occurred_at')->values(),
+                                        'timezone' => config('app.display_timezone'),
+                                    ]),
                             ]),
                     ])
-                    ->columnSpan(['default' => 'full', 'xl' => 3]),
+                    ->columnSpanFull(),
             ]);
     }
 

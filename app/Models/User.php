@@ -191,6 +191,12 @@ class User extends Authenticatable implements FilamentUser, HasAppAuthentication
         return $this->hasOne(StudentProfile::class);
     }
 
+    /** @return HasMany<TermAccount, $this> */
+    public function termAccounts(): HasMany
+    {
+        return $this->hasMany(TermAccount::class, 'credential_user_id');
+    }
+
     /** @return HasOne<StaffAccessProfile, $this> */
     public function staffAccessProfile(): HasOne
     {

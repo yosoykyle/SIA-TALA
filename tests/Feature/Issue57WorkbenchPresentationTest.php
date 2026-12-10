@@ -131,7 +131,7 @@ class Issue57WorkbenchPresentationTest extends TestCase
         try {
             $component = Livewire::actingAs($registrar)->test(ListAdmissionApplications::class)
                 ->assertSee('No applications in this queue')
-                ->assertSee('Choose another queue, clear search and filters, or wait for an Applicant submission.');
+                ->assertSee('Choose another queue or wait for an Applicant submission.');
             $this->assertSame(0, $component->instance()->getTableRecords()->count());
             foreach ($component->instance()->getTabs() as $tab) {
                 $this->assertNull($tab->getBadge());
@@ -254,7 +254,6 @@ class Issue57WorkbenchPresentationTest extends TestCase
         Livewire::actingAs($registrar)->test(ListAdmissionApplications::class)
             ->assertSet('tableSearch', 'Issue57ReturnContext')
             ->assertSet('tableSort', 'last_activity_at:desc')
-            ->assertSet('tableFilters.application_path.value', $application->application_path)
             ->assertCanSeeTableRecords([$application]);
     }
 

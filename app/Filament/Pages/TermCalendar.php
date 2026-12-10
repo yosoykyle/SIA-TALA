@@ -524,11 +524,11 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
                             : '';
 
                         return new HtmlString(
-                            '<div class="tala-warning-banner" role="status">'
+                            '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body">'
                             .'<p><strong>Impact warning:</strong> Changing dates, teaching hours, or daily breaks will mark existing draft timetable attempt(s) stale so you can regenerate a conflict-free timetable around the new schedule.'
                             .$draftPublishNotice
                             .' ('.e($scopeText).' currently recorded for this term.)</p>'
-                            .'</div>'
+                            .'</div></div></div>'
                         );
                     })
                     ->columnSpanFull(),

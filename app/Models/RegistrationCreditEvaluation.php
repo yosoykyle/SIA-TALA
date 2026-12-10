@@ -15,11 +15,17 @@ class RegistrationCreditEvaluation extends Model
     use HasFactory;
 
     protected $fillable = ['enrollment_id', 'application_submission_version_id', 'curriculum_version_id', 'same_curriculum',
-        'credited_curriculum_entry_ids', 'authority_reference', 'approved_on', 'recorded_by', 'recorded_at'];
+        'credited_curriculum_entry_ids', 'assessed_year_level', 'authority_reference', 'approved_on', 'recorded_by', 'recorded_at'];
 
     protected function casts(): array
     {
-        return ['credited_curriculum_entry_ids' => 'array', 'same_curriculum' => 'boolean', 'approved_on' => 'date', 'recorded_at' => 'datetime'];
+        return [
+            'credited_curriculum_entry_ids' => 'array',
+            'assessed_year_level' => 'integer',
+            'same_curriculum' => 'boolean',
+            'approved_on' => 'date',
+            'recorded_at' => 'datetime',
+        ];
     }
 
     /** @return HasMany<RegistrationCreditLine, $this> */

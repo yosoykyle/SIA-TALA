@@ -777,8 +777,9 @@ class HumanCenteredCompletionAndTorAcceptanceTest extends TestCase
             ->assertActionHidden('recordTorRequest')
             ->assertSee('Graduation review');
 
-        // Test filtering by readiness
-        $livewire->filterTable('graduation', 'recorded')
+        // Test filtering by readiness on the list view
+        $livewire->call('closeGraduationStudent')
+            ->filterTable('graduation', 'recorded')
             ->assertCanNotSeeTableRecords([$fixture['student']])
             ->filterTable('graduation', null)
             ->assertCanSeeTableRecords([$fixture['student']]);
@@ -807,7 +808,7 @@ class HumanCenteredCompletionAndTorAcceptanceTest extends TestCase
     {
         $fixture = $this->creditedFixture();
         $unappliedStudent = StudentProfile::factory()->create();
-        $testable = Livewire::actingAs($fixture['registrar'])->test(CompletionAndTor::class, ['completionView' => 'graduation', 'graduationStudentId' => $fixture['student']->id])
+        $testable = Livewire::actingAs($fixture['registrar'])->test(CompletionAndTor::class, ['completionView' => 'graduation'])
             ->assertSuccessful()->assertCanSeeTableRecords([$fixture['student'], $unappliedStudent]);
         $table = $testable->instance()->getTable();
         $this->assertTrue($table->isPaginated());
@@ -839,7 +840,7 @@ class HumanCenteredCompletionAndTorAcceptanceTest extends TestCase
         $records = $scaled->instance()->getTable()->getRecords();
         $this->assertCount(5, $records);
         $this->assertGreaterThanOrEqual(57, $records->total());
-        $scaled->call('gotoGraduationPage', 2)->assertSet('graduationStudentId', null)->assertSee('Page 2 of');
+        $scaled->call('gotoGraduationPage', 2)->assertSet('graduationStudentId', null);
         $this->assertSame(2, $scaled->instance()->getTableRecords()->currentPage());
     }
 

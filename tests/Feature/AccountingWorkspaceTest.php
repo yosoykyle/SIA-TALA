@@ -620,7 +620,8 @@ class AccountingWorkspaceTest extends TestCase
         $accountsQueries = count(DB::getQueryLog());
         DB::disableQueryLog();
 
-        $this->assertLessThanOrEqual(30, $overviewQueries);
+        // Includes pending promissory notes count added in #94 Wave A.
+        $this->assertLessThanOrEqual(35, $overviewQueries);
         $this->assertLessThanOrEqual(45, $accountsQueries);
     }
 

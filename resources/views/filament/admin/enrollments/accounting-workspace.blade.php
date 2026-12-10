@@ -43,31 +43,6 @@
             :scope-meta="$scopeMeta"
             :urgent-notice="$urgentNotice"
         >
-            @if ($selectedTerm !== null && $urgentNotice === null)
-                <x-slot:actions>
-                    <x-filament::button
-                        type="button"
-                        color="gray"
-                        size="sm"
-                        wire:click="{{ $this->activeTab === 'accounts' ? 'showAllAccountingTerms' : 'clearAccountingTermFilter' }}"
-                    >
-                        All terms
-                    </x-filament::button>
-                </x-slot:actions>
-            @elseif ($selectedTerm === null && $this->activeTab === 'accounts' && $activeTerm !== null)
-                <x-slot:actions>
-                    <x-filament::button
-                        type="button"
-                        color="gray"
-                        size="sm"
-                        icon="heroicon-o-calendar-days"
-                        wire:click="selectAccountingTerm({{ $activeTerm->id }})"
-                    >
-                        Open {{ $activeTerm->label }}
-                    </x-filament::button>
-                </x-slot:actions>
-            @endif
-
             @if ($urgentNotice !== null)
                 <x-slot:notice>
                     <x-filament::button

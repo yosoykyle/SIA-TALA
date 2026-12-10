@@ -20,7 +20,7 @@
         <div class="student-card__footer">
             <div class="student-card__actions">
                 <x-filament::button wire:click="$refresh" color="gray" outlined icon="heroicon-o-arrow-path">Refresh enrollment</x-filament::button>
-                @if ($isStudent)<x-filament::link :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::link>@endif
+                @if ($isStudent)<x-filament::button tag="a" size="sm" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>@endif
             </div>
         </div>
     </section>

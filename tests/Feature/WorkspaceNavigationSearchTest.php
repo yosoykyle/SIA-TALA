@@ -15,6 +15,7 @@ use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\GovernanceAudit;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Pages\MyAvailability;
+use App\Filament\Pages\RegistrarOverview;
 use App\Filament\Pages\SchoolResources;
 use App\Filament\Pages\SystemHealth;
 use App\Filament\Pages\TermOverview;
@@ -70,10 +71,11 @@ class WorkspaceNavigationSearchTest extends TestCase
         ])->all();
 
         $this->assertSame([
-            'Learner work' => ['Admissions', 'Students & Enrollment', 'Students Record'],
-            'Academic setup' => ['Programs & Curricula', 'School Resources', 'Term Planning', 'Admission cycles'],
+            '' => ['Overview'],
+            'Learner work' => ['Admissions', 'Enrollment', 'Grades & Records'],
+            'Academic setup' => ['Programs & Curricula', 'School Resources', 'Term Planning', 'Admission Cycles'],
         ], $groups);
-        $this->assertSame('/admin/admissions', app(WorkspaceContextResolver::class)
+        $this->assertSame('/admin/registrar-overview', app(WorkspaceContextResolver::class)
             ->destinationFor($user, User::StaffRoleRegistrar));
     }
 
@@ -174,7 +176,7 @@ class WorkspaceNavigationSearchTest extends TestCase
 
         $this->assertSame($labels, collect(Filament::getNavigation())
             ->flatMap(fn ($group) => $group->getItems())->map->getLabel()->values()->all());
-        foreach (['School Resources', 'Term Planning', 'Term calendar', 'Programs', 'Admission cycles'] as $title) {
+        foreach (['Term Planning', 'Term calendar', 'Programs', 'Admission Cycles'] as $title) {
             $this->assertNotContains($title, $this->titles($title));
         }
     }
@@ -237,7 +239,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         return [
             'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Fee plans', 'Student accounts', 'Payment channels'], []],
             'Faculty' => [User::StaffRoleFaculty, ['Overview', 'My schedule', 'Academic calendar', 'My availability', 'Class list & grades'], []],
-            'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight'], []],
+            'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight', 'School Resources'], []],
             'System Administrator' => [User::StaffRoleSystemSuperAdmin, ['Users & Access', 'Public Content', 'System Health', 'Governance & Audit'], ['manage-faqs', 'manage-public-notices']],
         ];
     }
@@ -245,7 +247,7 @@ class WorkspaceNavigationSearchTest extends TestCase
     public function test_setup_only_registrar_finds_cycles_without_an_application_queue_result(): void
     {
         $this->signIn(User::StaffRoleRegistrar, ['manage-admission-setup']);
-        $this->assertContains('Admission cycles', $this->titles('cycle'));
+        $this->assertContains('Admission Cycles', $this->titles('cycle'));
         $this->assertSame([], $this->titles('queue'));
     }
 
@@ -497,6 +499,20 @@ class WorkspaceNavigationSearchTest extends TestCase
             ]) => 'Enrollment oversight',
             $enrollment->credentialUser->getFilamentName(),
         ], $detail->instance()->getBreadcrumbs());
+    }
+
+    public function test_registrar_overview_renders_successfully(): void
+    {
+        $user = $this->signIn(User::StaffRoleRegistrar);
+        $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $user->saveAppAuthenticationRecoveryCodes(['overview-recovery-code']);
+        $user->acknowledgeRecoveryCodeStorage();
+
+        $this->actingAs($user)
+            ->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleRegistrar])
+            ->get(RegistrarOverview::getUrl(panel: 'admin'))
+            ->assertOk()
+            ->assertSee('Overview');
     }
 
     /** @param list<string> $permissions */

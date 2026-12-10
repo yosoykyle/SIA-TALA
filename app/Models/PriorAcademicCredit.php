@@ -226,8 +226,9 @@ class PriorAcademicCredit extends Model
     {
         if ($this->term instanceof Term) {
             return sprintf(
-                '%s|%s|%010d',
+                '%s|%d|%s|%010d',
                 $this->term->ends_on?->toDateString() ?? '9999-12-31',
+                CurriculumEntry::termOrderRank($this->term->type, $this->term->label),
                 $this->term->starts_on?->toDateString() ?? '9999-12-31',
                 (int) $this->term->id,
             );
@@ -236,13 +237,7 @@ class PriorAcademicCredit extends Model
         $ay = $this->displayAcademicYearLabel();
         preg_match('/(19|20)\d{2}/', $ay, $matches);
         $yearPart = isset($matches[0]) ? (int) $matches[0] : 0;
-        $termLower = strtolower($this->displayTermLabel());
-        $termOrder = match (true) {
-            str_contains($termLower, '1st'), str_contains($termLower, 'first') => 1,
-            str_contains($termLower, '2nd'), str_contains($termLower, 'second') => 2,
-            str_contains($termLower, 'sum'), str_contains($termLower, 'special'), str_contains($termLower, 'mid') => 3,
-            default => 4,
-        };
+        $termOrder = CurriculumEntry::termOrderRank(null, $this->displayTermLabel());
         $syntheticEndDate = match (true) {
             $yearPart <= 0 => '0000-00-00',
             $termOrder === 1 => sprintf('%04d-12-31', $yearPart),
@@ -250,8 +245,14 @@ class PriorAcademicCredit extends Model
             $termOrder === 3 => sprintf('%04d-07-31', $yearPart + 1),
             default => sprintf('%04d-12-31', $yearPart + 1),
         };
-        $yearLevel = sprintf('%02d', (int) ($this->year_level ?? 0));
+        $syntheticStartDate = match (true) {
+            $yearPart <= 0 => '0000-00-00',
+            $termOrder === 1 => sprintf('%04d-06-01', $yearPart),
+            $termOrder === 2 => sprintf('%04d-01-01', $yearPart + 1),
+            $termOrder === 3 => sprintf('%04d-06-01', $yearPart + 1),
+            default => sprintf('%04d-06-01', $yearPart),
+        };
 
-        return sprintf('%s|%d|%s|%s|%s', $syntheticEndDate, $termOrder, $yearLevel, $ay, $this->displayTermLabel());
+        return sprintf('%s|%d|%s|%010d', $syntheticEndDate, $termOrder, $syntheticStartDate, (int) $this->id);
     }
 }

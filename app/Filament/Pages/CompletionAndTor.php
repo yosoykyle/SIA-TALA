@@ -30,12 +30,13 @@ use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\FontWeight;
-use Filament\Support\Enums\TextSize;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Concerns\InteractsWithTable;
 use Filament\Tables\Contracts\HasTable;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Contracts\View\View;
@@ -138,7 +139,14 @@ class CompletionAndTor extends Page implements HasTable
 
     public function selectedTorRequest(): ?TranscriptRequest
     {
-        return $this->torRequestId === null ? $this->torRequests->first() : $this->torRequests->firstWhere('id', $this->torRequestId);
+        if ($this->torRequestId === null) {
+            return $this->torRequests->first();
+        }
+
+        return $this->torRequests->firstWhere('id', $this->torRequestId)
+            ?? TranscriptRequest::query()
+                ->with(['studentProfile.program', 'studentProfile.user', 'officialOutputRestrictions', 'events', 'snapshots.events'])
+                ->find($this->torRequestId);
     }
 
     public function torRequestStatus(TranscriptRequest $request): string
@@ -164,7 +172,8 @@ class CompletionAndTor extends Page implements HasTable
 
     public function selectTorRequest(int $requestId): void
     {
-        abort_unless($this->torRequests->contains('id', $requestId), 404);
+        abort_unless($this->canMutateCompletion(), 403);
+        abort_unless(TranscriptRequest::query()->whereKey($requestId)->exists(), 404);
         $this->torRequestId = $requestId;
         $this->resetPage('torHistoryPage');
         unset($this->torHistory);
@@ -172,10 +181,28 @@ class CompletionAndTor extends Page implements HasTable
         $this->dispatch('record-selected');
     }
 
+    public function closeTorRequest(): void
+    {
+        $this->torRequestId = null;
+        $this->resetPage('torHistoryPage');
+        unset($this->torHistory);
+        $this->resetErrorBag();
+    }
+
+    public function closeGraduationStudent(): void
+    {
+        $this->graduationStudentId = null;
+        $this->resetPage('graduationHistoryPage');
+        $this->resetErrorBag();
+    }
+
     public function updatedCompletionView(): void
     {
         abort_unless(in_array($this->completionView, ['tor', 'graduation'], true), 404);
         abort_if($this->completionView === 'tor' && ! $this->canMutateCompletion(), 403);
+        $this->torRequestId = null;
+        $this->graduationStudentId = null;
+        $this->resetTable();
         $this->flushCachedTableRecords();
         $this->resetErrorBag();
     }
@@ -185,6 +212,9 @@ class CompletionAndTor extends Page implements HasTable
         abort_unless(in_array($view, ['tor', 'graduation'], true), 404);
         abort_if($view === 'tor' && ! $this->canMutateCompletion(), 403);
         $this->completionView = $view;
+        $this->torRequestId = null;
+        $this->graduationStudentId = null;
+        $this->resetTable();
         $this->flushCachedTableRecords();
         $this->resetErrorBag();
     }
@@ -360,7 +390,7 @@ class CompletionAndTor extends Page implements HasTable
     {
         return $this->isAcademicHeadReader()
             ? [$this->oversightReturnUrl() => 'Academic Oversight', 'Completion & TOR']
-            : [GradesAndCompletion::getUrl() => 'Students Record', 'Completion & TOR'];
+            : [GradesAndCompletion::getUrl() => 'Grades & Records', 'Completion & TOR'];
     }
 
     public function getHeader(): ?View
@@ -429,16 +459,96 @@ class CompletionAndTor extends Page implements HasTable
 
     public function table(Table $table): Table
     {
+        if ($this->completionView === 'tor' && $this->canMutateCompletion()) {
+            return $table
+                ->query(TranscriptRequest::query()->with(['studentProfile.program', 'studentProfile.user', 'officialOutputRestrictions', 'events', 'snapshots.events']))
+                ->columns([
+                    ViewColumn::make('student_record')
+                        ->label('Student')
+                        ->view('filament.components.student-record-label')
+                        ->searchable(query: function (Builder $query, string $search): Builder {
+                            return $query->where(function (Builder $scoped) use ($search): void {
+                                $scoped->where('external_request_reference', 'like', '%'.$search.'%')
+                                    ->orWhereHas('studentProfile', fn (Builder $student): Builder => $student
+                                        ->where('last_name', 'like', '%'.$search.'%')
+                                        ->orWhere('first_name', 'like', '%'.$search.'%')
+                                        ->orWhere('student_number', 'like', '%'.$search.'%'));
+                            });
+                        }),
+                    TextColumn::make('program_code')
+                        ->label('Current program')
+                        ->state(fn (TranscriptRequest $record): string => $record->studentProfile?->program?->code ?: ($record->studentProfile?->program?->name ?? 'Program not recorded'))
+                        ->weight(FontWeight::SemiBold)
+                        ->description(fn (TranscriptRequest $record): ?string => $record->studentProfile?->program?->name)
+                        ->wrap(),
+                    TextColumn::make('external_request_reference')
+                        ->label('Request')
+                        ->weight(FontWeight::SemiBold)
+                        ->description(fn (TranscriptRequest $record): string => 'Received '.$record->requested_on->format('M j, Y'))
+                        ->searchable()
+                        ->sortable(),
+                    TextColumn::make('due_on')
+                        ->label('Due')
+                        ->date('M j, Y')
+                        ->sortable(),
+                    TextColumn::make('status')
+                        ->label('Status')
+                        ->badge()
+                        ->state(fn (TranscriptRequest $record): string => $this->torRequestStatus($record))
+                        ->color(fn (string $state): string => match ($state) {
+                            TranscriptRequest::StateIssued, 'Issued' => 'success',
+                            'Payment hold' => 'danger',
+                            'Review sources', 'Set TOR signatory' => 'warning',
+                            default => 'gray',
+                        }),
+                ])
+                ->filters([
+                    SelectFilter::make('state')
+                        ->label('Request status')
+                        ->options([
+                            TranscriptRequest::StateOpen => 'Open',
+                            TranscriptRequest::StateIssued => 'Issued',
+                        ]),
+                ], layout: FiltersLayout::Dropdown)
+                ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters'))
+                ->recordActions([
+                    Action::make('openTorRequest')
+                        ->label('Open')
+                        ->icon('heroicon-o-eye')
+                        ->button()
+                        ->outlined()
+                        ->size('sm')
+                        ->color('gray')
+                        ->action(fn (TranscriptRequest $record) => $this->selectTorRequest($record->id)),
+                ])
+                ->defaultSort('due_on')
+                ->searchPlaceholder('Student name, number, or request ref')
+                ->emptyState(view('filament.partials.collection-empty-state'))
+                ->emptyStateHeading(fn (): string => $this->hasTableSearch() || $this->getTable()->isFiltered() ? 'No matching requests' : 'No TOR requests yet')
+                ->emptyStateDescription(fn (): string => $this->hasTableSearch() || $this->getTable()->isFiltered()
+                    ? 'Clear the search or change the request status.'
+                    : 'Record a request when the school receives it. Received and due dates will appear here.');
+        }
+
         return $table
             ->query(StudentProfile::query()->with(['program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')]))
             ->columns([
-                TextColumn::make('student_number')->label('Student')
-                    ->weight(FontWeight::SemiBold)->size(TextSize::Medium)
-                    ->formatStateUsing(fn (StudentProfile $record): string => $this->studentName($record))
-                    ->description(fn (StudentProfile $record): string => $record->student_number.' · '.($record->program?->name ?? 'Program not recorded').' · '.($record->degreeConferrals->isEmpty() ? 'Graduation not recorded' : 'Graduation recorded'))
+                ViewColumn::make('student_number')
+                    ->label('Student')
+                    ->view('filament.components.student-record-label')
                     ->searchable(['student_number', 'last_name', 'first_name', 'middle_name'])
-                    ->sortable()->wrap(),
-
+                    ->sortable(),
+                TextColumn::make('program.code')
+                    ->label('Current program')
+                    ->state(fn (StudentProfile $record): string => $record->program?->code ?: ($record->program?->name ?? 'Program not recorded'))
+                    ->weight(FontWeight::SemiBold)
+                    ->description(fn (StudentProfile $record): ?string => $record->program?->name)
+                    ->wrap(),
+                TextColumn::make('graduation_status')
+                    ->label('Graduation')
+                    ->badge()
+                    ->state(fn (StudentProfile $record): string => $record->degreeConferrals->isEmpty() ? 'Not recorded' : 'Recorded')
+                    ->color(fn (string $state): string => $state === 'Recorded' ? 'success' : 'gray'),
             ])
             ->filters([
                 SelectFilter::make('program')->relationship('program', 'name')->searchable()->preload(),
@@ -451,14 +561,20 @@ class CompletionAndTor extends Page implements HasTable
                             default => $query,
                         };
                     }),
-            ])
-            ->recordClasses(fn (StudentProfile $record): ?string => $this->selectedGraduationStudent()?->id === $record->id ? 'tala-record-table-selected' : null)
+            ], layout: FiltersLayout::Dropdown)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters'))
             ->recordActions([
-                Action::make('selectGraduation')->label('Review')->button()->color('gray')->icon('heroicon-o-arrow-right')
+                Action::make('selectGraduation')
+                    ->label('Open')
+                    ->icon('heroicon-o-eye')
+                    ->button()
+                    ->outlined()
+                    ->size('sm')
+                    ->color('gray')
                     ->action(fn (StudentProfile $record) => $this->selectGraduationStudent($record->id)),
             ])
             ->defaultSort('last_name')
-            ->stackedOnMobile()
+            ->searchPlaceholder('Student name or number')
             ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading(fn (): string => $this->hasTableSearch() || $this->getTable()->isFiltered() ? 'No matching students' : 'No student records yet')
             ->emptyStateDescription(fn (): string => $this->hasTableSearch() || $this->getTable()->isFiltered()
@@ -476,14 +592,20 @@ class CompletionAndTor extends Page implements HasTable
 
     public function selectedGraduationStudent(): ?StudentProfile
     {
+        if ($this->graduationStudentId !== null) {
+            return StudentProfile::query()
+                ->with(['program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')])
+                ->find($this->graduationStudentId);
+        }
+
         $records = $this->getTableRecords();
 
-        return $this->graduationStudentId === null ? $records->first() : $records->firstWhere('id', $this->graduationStudentId);
+        return $records->first();
     }
 
     public function selectGraduationStudent(int $studentId): void
     {
-        abort_unless($this->getTableRecords()->contains('id', $studentId), 404);
+        abort_unless(StudentProfile::query()->whereKey($studentId)->exists(), 404);
         $this->graduationStudentId = $studentId;
         $this->resetPage('graduationHistoryPage');
         $this->dispatch('record-selected');

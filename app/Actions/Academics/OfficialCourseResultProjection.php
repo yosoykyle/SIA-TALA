@@ -41,7 +41,7 @@ class OfficialCourseResultProjection
 
     /**
      * @return Collection<int, covariant array{
-     *     course_enrollment: CourseEnrollment,
+     *     course_enrollment: CourseEnrollment|null,
      *     course_specification: CourseSpecification|null,
      *     term: Term|null,
      *     event: GradeOutcomeEvent|null,
@@ -235,8 +235,9 @@ class OfficialCourseResultProjection
         $yearLevel = $courseEnrollment->termOffering?->curriculumEntry?->year_level;
 
         $periodSortKey = sprintf(
-            '%s|%s|%010d',
+            '%s|%d|%s|%010d',
             $term?->ends_on?->toDateString() ?? '9999-12-31',
+            CurriculumEntry::termOrderRank($term?->type, $term?->label),
             $term?->starts_on?->toDateString() ?? '9999-12-31',
             (int) ($term?->id ?? 0),
         );

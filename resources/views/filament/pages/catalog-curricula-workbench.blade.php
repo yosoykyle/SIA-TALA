@@ -1,5 +1,4 @@
 <x-filament-panels::page>
-    <x-filament-actions::modals />
 
     <div class="space-y-4">
         @if ($readOnly)

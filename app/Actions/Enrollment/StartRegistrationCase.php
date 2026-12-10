@@ -3,10 +3,10 @@
 namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Actions\Grades\LapseOverdueIncompleteGrades;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\AdmissionApplication;
 use App\Models\Enrollment;
-use App\Models\Hold;
 use App\Models\RegistrationCaseEvent;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -100,6 +100,8 @@ class StartRegistrationCase
         if ($studentProfile->blocksEnrollmentByLifecycle()) {
             throw ValidationException::withMessages(['student_profile' => 'The Student lifecycle does not allow registration.']);
         }
+
+        app(LapseOverdueIncompleteGrades::class)->lapseForStudent($studentProfile);
 
         $this->assertNoBlockingEnrollmentHold($studentProfile, $term);
 
@@ -309,16 +311,14 @@ class StartRegistrationCase
 
     private function assertNoBlockingEnrollmentHold(StudentProfile $studentProfile, Term $term): void
     {
-        $holdService = app(HoldEvaluationService::class);
-        $blockingHold = $holdService->mostRestrictiveActiveHold(
+        $blockingMessage = app(HoldEvaluationService::class)->blockingEnrollmentMessage(
             $studentProfile,
-            [Hold::BlockingEnrollment],
             term: $term,
         );
 
-        if ($blockingHold instanceof Hold) {
+        if ($blockingMessage !== null) {
             throw ValidationException::withMessages([
-                'hold' => $holdService->formatBlockingMessage($blockingHold),
+                'hold' => $blockingMessage,
             ]);
         }
     }

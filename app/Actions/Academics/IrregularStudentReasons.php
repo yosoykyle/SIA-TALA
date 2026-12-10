@@ -137,6 +137,25 @@ class IrregularStudentReasons
             ? $reasons->flatMap(fn (array $reason): array => $reason['origins'] ?? [])->values()->all()
             : [];
 
+        $incWarnings = $buckets['incomplete_warning']
+            ->map(function (array $result): array {
+                $deadline = $result['inc_deadline'] ?? null;
+                $deadlineLabel = $deadline !== null
+                    ? $deadline->timezone(config('app.display_timezone'))->format('M j, Y')
+                    : 'deadline not set';
+                $code = $this->subjectCode($result);
+                $title = $result['course_specification']?->title;
+
+                return [
+                    'course_code' => $code,
+                    'course_title' => $title,
+                    'deadline_label' => $deadlineLabel,
+                    'message' => $this->subjectLabel($result).': comply by '.$deadlineLabel.' or the grade will automatically lapse to 5.00 (Failed). Dependent prerequisite subjects remain unavailable until resolved.',
+                ];
+            })
+            ->values()
+            ->all();
+
         return [
             'is_irregular' => $isIrregular,
             'effect' => $effect['effect'],
@@ -151,6 +170,7 @@ class IrregularStudentReasons
                 ? 'Prior academic history from earlier academic years has not been encoded yet. Ask the Registrar to record prior subjects before irregular self-enrollment.'
                 : null,
             'failure_origins' => $failureOrigins,
+            'inc_warnings' => $incWarnings,
             'primary' => $primary,
             'reasons' => $isIrregular ? $reasons->all() : [],
         ];
@@ -266,7 +286,13 @@ class IrregularStudentReasons
             return false;
         }
 
-        return $this->activeDecision($student, null) === null
+        $activeTerm = Term::query()
+            ->where('state', Term::StateActive)
+            ->orderByDesc('starts_on')
+            ->orderByDesc('id')
+            ->first();
+
+        return $this->activeDecision($student, $activeTerm) === null
             && $this->forStudent($student)['is_irregular'];
     }
 
@@ -489,7 +515,10 @@ class IrregularStudentReasons
         return [
             'creditedOrPassed' => $creditedOrPassed,
             'failed' => $open->filter(fn (array $result): bool => is_numeric($result['result']) && (float) $result['result'] > 4.00),
-            'incomplete' => $open->filter(fn (array $result): bool => $result['result'] === 'INC'),
+            'incomplete_warning' => $open->filter(fn (array $result): bool => $result['result'] === 'INC'
+                && ($result['inc_state'] ?? null) === IncDeadlineService::StateCompletionOpen),
+            'incomplete' => $open->filter(fn (array $result): bool => $result['result'] === 'INC'
+                && ($result['inc_state'] ?? null) !== IncDeadlineService::StateCompletionOpen),
             'dropped' => $open->filter(fn (array $result): bool => $result['result'] === 'DRP'),
             'withdrawn' => $open->filter(fn (array $result): bool => $result['result'] === 'W'),
             'pending' => $open->filter(fn (array $result): bool => ! $result['outcome_complete']

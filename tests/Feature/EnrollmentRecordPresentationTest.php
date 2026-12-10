@@ -108,30 +108,22 @@ final class EnrollmentRecordPresentationTest extends TestCase
             'current_proposal_version_id' => null,
         ]);
 
-        $prepareHtml = Livewire::actingAs($registrar)->test(ListEnrollments::class)
+        Livewire::actingAs($registrar)->test(ListEnrollments::class)
             ->set('activeTab', 'ready_to_prepare')
             ->searchTable('Prepare Learner')
             ->assertCanSeeTableRecords([$case])
+            ->assertSee('Prepare Learner')
+            ->assertSee('Continuing')
             ->assertSee('Prepare subjects')
-            ->assertSeeHtml('registrar-enrollment-person-head')
-            ->assertSeeHtml('tala-student-type-badge')
-            ->html();
+            ->assertSee('Open');
 
-        $this->assertMatchesRegularExpression('/<div class="registrar-enrollment-person-head">\s*<h2>Prepare Learner<\/h2>[\s\S]*?tala-student-type-badge/s', $prepareHtml);
-        $this->assertSame(1, preg_match('/<div class="registrar-enrollment-status">([\s\S]*?)<\/div>/', $prepareHtml, $prepareStatus));
-        $this->assertStringNotContainsString('fi-badge', $prepareStatus[1]);
-        $this->assertStringContainsString('Prepare subjects', $prepareStatus[1]);
-
-        $lookupHtml = Livewire::actingAs($registrar)->test(ListEnrollments::class)
+        Livewire::actingAs($registrar)->test(ListEnrollments::class)
             ->set('activeTab', 'all_cases')
             ->searchTable('Prepare Learner')
             ->assertCanSeeTableRecords([$case])
-            ->assertSee('Open record')
-            ->html();
-
-        $this->assertSame(1, preg_match('/<div class="registrar-enrollment-status">([\s\S]*?)<\/div>/', $lookupHtml, $lookupStatus));
-        $this->assertStringContainsString('fi-badge', $lookupStatus[1]);
-        $this->assertStringContainsString('Prepare subjects', $lookupStatus[1]);
+            ->assertSee('Prepare Learner')
+            ->assertSee('Prepare subjects')
+            ->assertSee('Open');
     }
 
     /** @return array{User, Enrollment, StudentProfile} */

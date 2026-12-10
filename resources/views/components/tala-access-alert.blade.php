@@ -15,7 +15,9 @@
 @endphp
 
 <div {{ $attributes->class(['tala-access-alert', "tala-access-alert--{$variant}"]) }} role="{{ $role }}">
-    <x-filament::icon :icon="$resolvedIcon" class="tala-access-alert__icon" aria-hidden="true" />
+    <span class="tala-access-alert__icon-wrap" aria-hidden="true">
+        <x-filament::icon :icon="$resolvedIcon" class="tala-access-alert__icon" />
+    </span>
     <div class="tala-access-alert__content">
         @if (filled($title))
             <p class="tala-access-alert__title">{{ $title }}</p>

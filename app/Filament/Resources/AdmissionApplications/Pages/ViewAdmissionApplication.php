@@ -111,9 +111,14 @@ class ViewAdmissionApplication extends ViewRecord
         return 'Review application — '.AdmissionApplicationResource::getRecordTitle($this->getRecord());
     }
 
+    public function getHeading(): string
+    {
+        return '';
+    }
+
     public function getBreadcrumb(): string
     {
-        return 'Review application';
+        return AdmissionApplicationResource::getRecordTitle($this->getRecord());
     }
 
     public function getBreadcrumbs(): array
@@ -122,9 +127,10 @@ class ViewAdmissionApplication extends ViewRecord
         $queue = $this->queueContext() ?? $this->normalizeQueueContext(request()->query('queue'));
         $target = $queue === null ? $original : ListAdmissionApplications::getUrl(['tab' => $queue]);
 
-        return collect(parent::getBreadcrumbs())->mapWithKeys(fn (string $label, int|string $url): array => [
-            $url === $original ? $target : $url => $url === $original ? 'Application queue' : $label,
-        ])->all();
+        return [
+            $target => 'Admissions',
+            $this->getBreadcrumb(),
+        ];
     }
 
     private function normalizeQueueContext(mixed $queue): ?string
@@ -254,10 +260,10 @@ class ViewAdmissionApplication extends ViewRecord
                             $readinessFields[] = Placeholder::make('clearance_start_readiness_notice')
                                 ->hiddenLabel()
                                 ->content(new HtmlString(
-                                    '<div class="tala-warning-banner" role="status"><p>'
+                                    '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body"><p>'
                                     .e((string) $startContext['message'])
                                     .($startContext['blocked'] ? ' Clearance will still be recorded; enrollment can start once setup is complete.' : '')
-                                    .'</p></div>'
+                                    .'</p></div></div></div>'
                                 ));
 
                             if ($startContext['needs_override']) {
@@ -347,9 +353,9 @@ class ViewAdmissionApplication extends ViewRecord
                             Placeholder::make('unready_warning')
                                 ->hiddenLabel()
                                 ->content(new HtmlString(
-                                    '<div class="tala-warning-banner" role="status"><p>'
+                                    '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body"><p>'
                                     .e((string) $ctx['message'])
-                                    .'</p></div>'
+                                    .'</p></div></div></div>'
                                 )),
                             Checkbox::make('confirm_unready_override')
                                 ->label('Proceed while Fee Plan or official timetable is pending')
@@ -609,7 +615,7 @@ class ViewAdmissionApplication extends ViewRecord
     public function requestCorrectionAction(): Action
     {
         return Action::make('requestCorrection')
-            ->modalCancelAction(false)
+            ->modalCancelActionLabel('Cancel')
             ->label('Request corrections')
             ->modalSubmitActionLabel('Request corrections')
             ->icon('heroicon-o-pencil-square')
@@ -952,7 +958,7 @@ class ViewAdmissionApplication extends ViewRecord
     public function admitApplicationAction(): Action
     {
         return Action::make('admitApplication')
-            ->modalCancelAction(false)
+            ->modalCancelActionLabel('Cancel')
             ->label('Admit')
             ->icon('heroicon-o-check-circle')
             ->color('success')
@@ -1245,7 +1251,7 @@ class ViewAdmissionApplication extends ViewRecord
     public function sendProcessRemarkAction(): Action
     {
         return Action::make('sendProcessRemark')
-            ->modalCancelAction(false)
+            ->modalCancelActionLabel('Cancel')
             ->label('Notify Applicant')
             ->requiresConfirmation()
             ->modalIcon('heroicon-o-paper-airplane')
@@ -1425,8 +1431,9 @@ class ViewAdmissionApplication extends ViewRecord
             // Screening is a choice, not a remark: Admit or For correction replace the remark box (#99 Scope 10).
             $candidates = match (true) {
                 $state === 'current' && $step['key'] === SendAdmissionProcessRemark::StepScreening => [
-                    ['action' => 'admitApplication', 'label' => 'Admit', 'color' => 'success', 'icon' => 'heroicon-m-check-circle'],
+                    ['action' => 'admitApplication', 'label' => 'Admit', 'color' => 'primary', 'icon' => 'heroicon-m-check-circle'],
                     ['action' => 'requestCorrection', 'label' => 'For correction', 'color' => 'warning', 'icon' => 'heroicon-m-pencil-square'],
+                    ['action' => 'reviewApplication', 'label' => 'Not admitted / Review', 'color' => 'gray', 'icon' => 'heroicon-m-x-circle'],
                 ],
                 (bool) ($step['persistent_action'] ?? false) => $step['choices'] ?? [],
                 default => [],

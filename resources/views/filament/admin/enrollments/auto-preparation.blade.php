@@ -14,10 +14,16 @@
                     : 'This enrollment follows the standard curriculum, so TALA reserves the block classes, creates the assessment and sends the subjects automatically. Fix what stopped it, then retry.') }}</p>
         </div>
     </div>
-    <div @class(['registrar-auto-preparation-reason', 'tala-warning-banner' => ! $regularBlocker['resolved']])>
-        <h3>{{ $regularBlocker['resolved'] ? 'Earlier blocker' : 'What stopped it' }}</h3>
-        <p>{{ $regularBlocker['reason'] }}</p>
-    </div>
+    @if (! $regularBlocker['resolved'])
+        <x-tala-access-alert variant="warning" title="What stopped it" class="registrar-auto-preparation-reason">
+            <p>{{ $regularBlocker['reason'] }}</p>
+        </x-tala-access-alert>
+    @else
+        <div class="registrar-auto-preparation-reason tala-context-inset">
+            <h3>Earlier blocker</h3>
+            <p>{{ $regularBlocker['reason'] }}</p>
+        </div>
+    @endif
     <div class="registrar-case-task-actions">
         @if ($canSwitchToAdvised)
             {{ $this->getAction('switchToAdvisedSubjects', isMounting: false) }}

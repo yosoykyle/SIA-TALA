@@ -22,13 +22,13 @@ class CorrectRegistrationCreditEvaluation
 
     /** @param array<int, array<string, mixed>> $creditLines one source line per credited entry ID */
     public function execute(StudentProfile $student, User $actor, array $creditLines, ?bool $sameCurriculum,
-        string $authorityReference, CarbonImmutable $approvedOn, int $expectedEvaluationId): RegistrationCreditEvaluation
+        string $authorityReference, CarbonImmutable $approvedOn, int $expectedEvaluationId, ?int $assessedYearLevel = null): RegistrationCreditEvaluation
     {
         if (! $actor->canAuthenticate() || ! $actor->hasRole(User::StaffRoleRegistrar)) {
             throw new AuthorizationException('Only active Registrar staff may correct transfer crediting.');
         }
 
-        return DB::transaction(function () use ($student, $actor, $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $expectedEvaluationId): RegistrationCreditEvaluation {
+        return DB::transaction(function () use ($student, $actor, $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $expectedEvaluationId, $assessedYearLevel): RegistrationCreditEvaluation {
             $profile = StudentProfile::query()->lockForUpdate()->findOrFail($student->id);
             $current = RegistrationCreditEvaluation::effectiveForStudent($profile);
             if ($current === null) {
@@ -42,7 +42,7 @@ class CorrectRegistrationCreditEvaluation
             return $this->store->store(
                 ['enrollment_id' => $current->enrollment_id, 'application_submission_version_id' => $current->application_submission_version_id],
                 CurriculumVersion::query()->findOrFail($current->curriculum_version_id),
-                $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $actor,
+                $creditLines, $sameCurriculum, $authorityReference, $approvedOn, $actor, $assessedYearLevel,
             );
         }, attempts: 3);
     }

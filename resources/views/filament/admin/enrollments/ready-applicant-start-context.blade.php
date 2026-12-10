@@ -12,9 +12,9 @@
         </dl>
     </section>
     @if (filled($startContext['message'] ?? null))
-        <div class="tala-warning-banner mt-3" role="status">
+        <x-tala-access-alert variant="warning" class="mt-3">
             <p>{{ $startContext['message'] }}</p>
-        </div>
+        </x-tala-access-alert>
     @endif
     <p class="registrar-ready-start-help">You’ll review proposed subjects next. This does not make enrollment official.</p>
 @endif

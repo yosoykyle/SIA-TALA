@@ -84,27 +84,25 @@ final class TAL91AStudentHubDashboardProjectionAcceptanceTest extends TestCase
     }
 
     #[Test]
-    public function unread_notification_outranks_every_other_tier(): void
+    public function unread_notification_stays_in_inbox_and_does_not_outrank_blocking_enrollment_hold(): void
     {
         $student = $this->studentUser();
         $profile = StudentProfile::factory()->create(['user_id' => $student->id]);
 
-        // Lower-priority signals also present.
         Hold::factory()->create([
             'student_profile_id' => $profile->id,
             'status' => Hold::StatusActive,
             'blocking_level' => Hold::BlockingEnrollment,
         ]);
         $this->createReadNotification($student);
-        $this->createUnreadNotification($student, 'Security notice', 'Please verify your recent sign-in.');
+        $this->createUnreadNotification($student, 'Payment posted', 'PHP 1,000.00 was verified and posted.');
 
         $this->actingAs($student);
 
         $result = app(StudentHubPriorityResolver::class)->resolve($profile);
 
         $this->assertNotNull($result);
-        $this->assertSame('Security / Account Notice', $result['tier']);
-        $this->assertSame('Please verify your recent sign-in.', $result['student_reason']);
+        $this->assertSame('Enrollment Blocked', $result['tier']);
     }
 
     #[Test]

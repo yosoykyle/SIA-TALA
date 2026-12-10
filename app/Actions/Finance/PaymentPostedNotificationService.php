@@ -83,7 +83,8 @@ class PaymentPostedNotificationService
                 recipientName: (string) $recipient->name,
                 amount: 'PHP '.number_format((float) $this->money->normalize((string) $payment->amount), 2),
                 termLabel: $payment->term instanceof Term ? (string) $payment->term->label : 'your current term',
-                financeUrl: route($recipient->hasRole('student') ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard'),
+                financeUrl: $this->learnerFinanceUrl($payment, $recipient)
+                    ?? route($recipient->hasRole('student') ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard'),
             ));
         } catch (Throwable $exception) {
             $this->markFailed($deliveryEvent, 'Mail could not be queued.', $exception);
@@ -117,8 +118,7 @@ class PaymentPostedNotificationService
         $isApplicant = ! $isStudent && $recipient->hasRole('applicant');
 
         if ($isStudent || $isApplicant) {
-            $routeName = $isStudent ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard';
-            $learnerUrl = Route::has($routeName) ? route($routeName) : null;
+            $learnerUrl = $this->learnerFinanceUrl($payment, $recipient);
 
             $learnerNotification = Notification::make()
                 ->title('Payment posted')
@@ -170,5 +170,23 @@ class PaymentPostedNotificationService
 
             $registrarNotification->sendToDatabase($registrars);
         }
+    }
+
+    private function learnerFinanceUrl(Payment $payment, User $recipient): ?string
+    {
+        $isStudent = $recipient->hasRole('student');
+        $routeName = $isStudent ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard';
+        if (! Route::has($routeName)) {
+            return null;
+        }
+
+        if ($isStudent && $payment->term_account_id !== null) {
+            $primaryAccountId = app(StudentTermAccountPresenter::class)->forUser($recipient)['account']?->id;
+            if ($primaryAccountId !== null && (int) $primaryAccountId !== (int) $payment->term_account_id) {
+                return route($routeName, ['view' => 'history', 'account' => $payment->term_account_id]);
+            }
+        }
+
+        return route($routeName);
     }
 }

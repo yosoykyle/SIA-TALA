@@ -200,10 +200,11 @@ class PaymentConfirmationService
             if ($termAccount instanceof TermAccount) {
                 $accountState = $this->termAccountProjection->forAccount($termAccount, $timestamp);
                 $termAccount->update([
-                    'state' => $accountState['state'] === 'Cleared'
+                    'state' => $accountState['state'] === 'Cleared' && ! $this->money->greaterThanZero((string) ($accountState['remaining_balance'] ?? '0.00'))
                         ? TermAccount::StateCleared
                         : TermAccount::StateOpen,
                 ]);
+                app(PromissoryNoteService::class)->reconcileOnPaymentPosted($termAccount, $actor);
             }
 
             if ($studentProfile instanceof StudentProfile && $hasPostedCharge) {

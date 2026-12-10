@@ -3,6 +3,7 @@
 namespace App\Actions\Academics;
 
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\Grades\IncDeadlineService;
 use App\Models\AcademicDecision;
 use App\Models\CurriculumEntry;
 use App\Models\ProgramShiftCreditEntry;
@@ -78,7 +79,8 @@ class AcademicEnrollmentEffect
 
             return $attempts->contains(fn (array $result): bool => (! $result['outcome_complete']
                     && $result['term']?->ends_on !== null && $result['term']->ends_on->isPast())
-                || in_array($result['result'], ['INC', 'DRP', 'W'], true)
+                || in_array($result['result'], ['DRP', 'W'], true)
+                || ($result['result'] === 'INC' && ($result['inc_state'] ?? null) !== IncDeadlineService::StateCompletionOpen)
                 || (is_numeric($result['result']) && (float) $result['result'] > 4.00));
         });
 

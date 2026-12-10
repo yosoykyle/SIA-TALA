@@ -3,6 +3,8 @@
 namespace App\Filament\Resources\Enrollments\Schemas;
 
 use App\Actions\Academics\OfficialCourseResultProjection;
+use App\Actions\Academics\StudentYearLevelResolver;
+use App\Actions\Academics\YearLevelStanding;
 use App\Actions\Enrollment\StoreRegistrationCreditEvaluation;
 use App\Models\AdmissionApplication;
 use App\Models\CourseEnrollment;
@@ -13,6 +15,7 @@ use App\Models\StudentProfile;
 use Closure;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\ToggleButtons;
 use Filament\Schemas\Components\Grid;
@@ -112,6 +115,57 @@ class TransferCreditingForm
                     !! $get('same_curriculum')
                     JS)
                 ->schema(fn (Get $get): array => self::termSections($curriculumVersionId($get), $flagStudent)),
+            Select::make('assessed_year_level')
+                ->label('Year-level standing override (optional)')
+                ->placeholder('Auto (computed from credited units)')
+                ->helperText(function (Get $get) use ($curriculumVersionId): string {
+                    $versionId = $curriculumVersionId($get);
+                    if ($versionId === null) {
+                        return 'Leave blank to compute year standing automatically from credited curriculum units.';
+                    }
+
+                    $entries = CurriculumEntry::query()
+                        ->with('courseSpecification')
+                        ->where('curriculum_version_id', $versionId)
+                        ->get();
+                    $creditedEntryIds = collect((array) $get('rows'))
+                        ->filter(fn (mixed $row): bool => is_array($row) && ($row['status'] ?? null) === self::StatusCredited)
+                        ->keys()
+                        ->map(fn (string $key): int => (int) substr($key, 1))
+                        ->all();
+                    $creditedCourseIds = $entries
+                        ->whereIn('id', $creditedEntryIds)
+                        ->pluck('courseSpecification.course_id')
+                        ->filter()
+                        ->map(fn (mixed $id): int => (int) $id)
+                        ->unique()
+                        ->values();
+                    $computed = StudentYearLevelResolver::resolveYearFromEntries($entries, $creditedCourseIds);
+
+                    return 'Computed standing from credited units: '.YearLevelStanding::label($computed).'. Leave blank to use automatic calculation, or choose a year level to override.';
+                })
+                ->options(function (Get $get) use ($curriculumVersionId): array {
+                    $versionId = $curriculumVersionId($get);
+                    $maxYear = 4;
+                    if ($versionId !== null) {
+                        $detected = (int) CurriculumEntry::query()
+                            ->where('curriculum_version_id', $versionId)
+                            ->pluck('year_level')
+                            ->map(fn (mixed $value): int => CurriculumEntry::parseYearLevelNumber($value))
+                            ->max();
+                        if ($detected > 0) {
+                            $maxYear = $detected;
+                        }
+                    }
+
+                    $options = [];
+                    for ($year = 1; $year <= $maxYear; $year++) {
+                        $options[$year] = YearLevelStanding::label($year);
+                    }
+
+                    return $options;
+                })
+                ->nullable(),
             Grid::make(['default' => 1, 'md' => 2])->schema([
                 TextInput::make('authority_reference')->label('External approval memo or reference')
                     ->placeholder('e.g., Memo 2026-014 or approving office')->required()->maxLength(255),
@@ -238,6 +292,14 @@ class TransferCreditingForm
         };
     }
 
+    /** @param array<string, mixed> $data */
+    public static function assessedYearLevel(array $data): ?int
+    {
+        $raw = $data['assessed_year_level'] ?? null;
+
+        return is_numeric($raw) && (int) $raw > 0 ? (int) $raw : null;
+    }
+
     /** @return list<Section|Text> */
     private static function termSections(?int $curriculumVersionId, ?StudentProfile $flagStudent): array
     {
@@ -349,8 +411,11 @@ class TransferCreditingForm
             ->filter(fn (array $attempt): bool => $attempt['course_specification'] !== null)
             ->groupBy(fn (array $attempt): int => (int) $attempt['course_specification']->id)
             ->map(fn (Collection $attempts): ?string => match (true) {
-                $attempts->contains(fn (array $attempt): bool => is_numeric($attempt['result']) && (float) $attempt['result'] <= 4.00) => 'Passed at SIA',
-                $attempts->contains(fn (array $attempt): bool => $attempt['event'] === null && $attempt['course_enrollment']->is_current
+                $attempts->contains(fn (array $attempt): bool => $attempt['course_enrollment'] instanceof CourseEnrollment
+                    && is_numeric($attempt['result']) && (float) $attempt['result'] <= 4.00) => 'Passed at SIA',
+                $attempts->contains(fn (array $attempt): bool => $attempt['event'] === null
+                    && $attempt['course_enrollment'] instanceof CourseEnrollment
+                    && $attempt['course_enrollment']->is_current
                     && $attempt['course_enrollment']->status === CourseEnrollment::StatusActive) => 'Taking now at SIA',
                 default => null,
             })

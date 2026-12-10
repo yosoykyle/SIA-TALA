@@ -37,7 +37,9 @@
                             wire:click="startRegistrationForApplicant({{ $application->id }}, {{ $application->term_id ?? 'null' }})"
                             wire:loading.attr="disabled"
                             :disabled="$ctx['blocked']"
-                            :color="$ctx['blocked'] ? 'gray' : 'primary'"
+                            color="gray"
+                            outlined
+                            size="sm"
                             icon="heroicon-m-arrow-right"
                             icon-position="after"
                         >

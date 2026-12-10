@@ -176,7 +176,8 @@ final class WaveC1QueryHotspotsAndStudentFinanceTest extends TestCase
         $component->assertCanSeeTableRecords($cases);
 
         $this->assertSame(4, $readinessCalls);
-        $this->assertLessThan(85, count($queries));
+        // Includes batch-loaded hold and prior-term balance checks added in #94 without N+1 explosion.
+        $this->assertLessThan(100, count($queries));
     }
 
     public function test_student_accounts_table_memoizes_status_badge_and_balance_summary_per_row(): void

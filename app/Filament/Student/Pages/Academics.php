@@ -2,12 +2,14 @@
 
 namespace App\Filament\Student\Pages;
 
+use App\Actions\Academics\AcademicAverageReadiness;
 use App\Actions\Academics\AcademicEnrollmentGuidance;
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\AcademicYearGwaProjection;
 use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
 use App\Actions\Academics\OfficialCourseResultProjection;
+use App\Actions\Academics\StudentYearLevelResolver;
 use App\Actions\Academics\TermWeightedAverageProjection;
 use App\Actions\Academics\YearLevelStanding;
 use App\Actions\Completion\CompletionReadinessProjection;
@@ -15,11 +17,13 @@ use App\Actions\Enrollment\CurrentOfficialEnrollmentResolver;
 use App\Actions\StudentHub\StudentStudyContext;
 use App\Models\CourseEnrollment;
 use App\Models\CourseRequirement;
+use App\Models\CurriculumEntry;
 use App\Models\ExternalCompetencyRequirement;
 use App\Models\ExternalCompetencyResult;
 use App\Models\OperationalEvent;
 use App\Models\PriorAcademicCredit;
 use App\Models\StudentProfile;
+use App\Models\Term;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -144,27 +148,36 @@ class Academics extends Page
      *
      * @param  Collection<int, string>  $yearLevels
      */
-    protected function termYearLevelLabel(Collection $yearLevels): ?string
+    protected function termYearLevelLabel(Collection $yearLevels, ?StudentProfile $student = null): ?string
     {
+        if ($yearLevels->isEmpty()) {
+            return null;
+        }
+
+        $distinct = StudentYearLevelResolver::distinctLevels($yearLevels);
+        if (count($distinct) === 1) {
+            return YearLevelStanding::label($distinct[0]);
+        }
+
+        if ($student instanceof StudentProfile && count($distinct) > 1) {
+            return app(StudentYearLevelResolver::class)->forStudent($student, $yearLevels)['display_label'];
+        }
+
         return YearLevelStanding::describe($yearLevels) ?? $this->yearLevelLabel($yearLevels->first());
     }
 
     protected function yearLevelLabel(?string $yearLevel): ?string
     {
-        if ($yearLevel === null || $yearLevel === '') {
+        if ($yearLevel === null || trim($yearLevel) === '') {
             return null;
         }
 
-        if (! ctype_digit($yearLevel)) {
-            return $yearLevel;
+        $parsed = CurriculumEntry::parseYearLevelNumber($yearLevel);
+        if ($parsed > 0) {
+            return YearLevelStanding::label($parsed);
         }
 
-        return match ($yearLevel) {
-            '1' => 'First Year',
-            '2' => 'Second Year',
-            '3' => 'Third Year',
-            default => 'Year '.$yearLevel,
-        };
+        return trim($yearLevel);
     }
 
     /** @return array<string, mixed> */
@@ -197,7 +210,6 @@ class Academics extends Page
             $term->id => $termAverageProjection->forResults($results, $term),
         ]);
         $termYearLevels = $terms->mapWithKeys(fn ($term): array => [
-            // #117: a mixed term shows its highest year level, not the first subject's.
             $term->id => $this->termYearLevelLabel($results->where('term.id', $term->id)
                 ->map(function (array $result): ?string {
                     if ($result['course_enrollment'] instanceof CourseEnrollment) {
@@ -208,12 +220,12 @@ class Academics extends Page
 
                     return $yearLevel !== null ? (string) $yearLevel : null;
                 })
-                ->filter()),
+                ->filter(), $student),
         ]);
         $recordPeriods = $results
             ->groupBy(fn (array $result): string => (string) ($result['period_key'] ?? ('term:'.(int) ($result['term']?->id ?? 0))))
             ->sortByDesc(fn (Collection $periodResults): string => (string) ($periodResults->first()['period_sort_key'] ?? ''))
-            ->map(function (Collection $periodResults, string $periodKey) use ($termAverageProjection): array {
+            ->map(function (Collection $periodResults, string $periodKey) use ($termAverageProjection, $student): array {
                 $first = $periodResults->first();
                 $label = (string) ($first['period_label'] ?? $first['term']?->label ?? 'Recorded Term');
                 $yearLevelValue = $periodResults
@@ -225,12 +237,18 @@ class Academics extends Page
                         return $level !== null && $level !== '' ? (string) $level : null;
                     })
                     ->filter();
-                $yearLevelLabel = $this->termYearLevelLabel($yearLevelValue);
+                $yearLevelLabel = $this->termYearLevelLabel($yearLevelValue, $student);
                 $ayLabel = trim((string) ($first['academic_year_label'] ?? $first['term']?->academicYear?->label ?? ''));
                 $ayLabel = $ayLabel !== '' ? $ayLabel : null;
                 $subtitle = $yearLevelLabel;
                 $average = $termAverageProjection->forPeriodResults($periodResults, $label);
                 $average['label'] = 'Term GPA';
+                $periodTerm = $first['term'] ?? null;
+                $cogUrl = $periodTerm instanceof Term
+                    && $periodResults->isNotEmpty()
+                    && ($average['state'] ?? null) !== AcademicAverageReadiness::GradesNotComplete
+                    ? route('student-academics.certificate-of-grades', ['student' => $student, 'term' => $periodTerm])
+                    : null;
 
                 return [
                     'key' => $periodKey,
@@ -240,6 +258,7 @@ class Academics extends Page
                     'subtitle' => $subtitle,
                     'rows' => $periodResults->values(),
                     'average' => $average,
+                    'cog_url' => $cogUrl,
                 ];
             })
             ->values();
@@ -285,8 +304,21 @@ class Academics extends Page
             'termYearLevels' => $termYearLevels,
             'cumulative' => app(CumulativeGwaProjection::class)->forStudent($student),
             'curriculum' => $curriculum,
-            'curriculumGroups' => collect($curriculum['required'])->groupBy(fn (array $row): string => $this->yearLevelLabel($row['curriculum_entry']->year_level) ?? 'Year not recorded')
-                ->map(fn ($rows) => $rows->groupBy('curriculum_entry.term_label')),
+            'curriculumGroups' => collect($curriculum['required'])
+                ->groupBy(fn (array $row): string => $this->yearLevelLabel($row['curriculum_entry']->year_level) ?? 'Year not recorded')
+                ->sortBy(function (Collection $yearRows, string $yearLabel): int {
+                    $parsed = CurriculumEntry::parseYearLevelNumber($yearLabel);
+
+                    return $parsed > 0 ? $parsed : 99;
+                })
+                ->map(fn (Collection $rows): Collection => $rows
+                    ->groupBy(fn (array $row): string => filled($row['curriculum_entry']->term_label)
+                        ? (string) $row['curriculum_entry']->term_label
+                        : 'Term not recorded')
+                    ->sortBy(fn (Collection $termRows, string $termLabel): int => CurriculumEntry::termOrderRank(
+                        $termRows->first()['curriculum_entry']->term_type ?? null,
+                        $termLabel,
+                    ))),
             'planRequirements' => collect($curriculum['required'])->mapWithKeys(fn (array $row): array => [
                 $row['curriculum_entry']->id => $row['curriculum_entry']->courseSpecification?->requirements
                     ->filter(fn (CourseRequirement $requirement): bool => $requirement->state === CourseRequirement::StateActive

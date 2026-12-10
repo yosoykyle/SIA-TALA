@@ -24,3 +24,7 @@ Schedule::command('grades:mark-late-rosters')
 Schedule::command('grades:notify-grade-entry-open')
     ->hourly()
     ->withoutOverlapping();
+
+Schedule::command('grades:lapse-overdue-inc')
+    ->hourly()
+    ->withoutOverlapping();

@@ -2,6 +2,7 @@
 
 namespace App\Actions\StudentLifecycle;
 
+use App\Actions\Finance\PriorTermBalanceService;
 use App\Models\Enrollment;
 use App\Models\FinancialAccommodation;
 use App\Models\Hold;
@@ -24,39 +25,73 @@ class HoldEvaluationService
     ): Collection {
         $termId = $enrollment?->term_id ?? $term?->id;
 
-        $query = Hold::query()
-            ->where('student_profile_id', $studentProfile->id)
-            ->where('status', Hold::StatusActive)
-            ->whereIn('blocking_level', $blockingLevels)
-            ->where(function (Builder $query): void {
-                $query->whereNull('effective_at')
-                    ->orWhere('effective_at', '<=', now());
-            })
-            ->where(function (Builder $query): void {
-                $query->whereNull('expires_at')
-                    ->orWhere('expires_at', '>', now());
-            });
+        $now = now();
 
-        if ($termId !== null) {
-            $query->where(function (Builder $query) use ($termId): void {
-                $query->whereNull('term_id')
-                    ->orWhere('term_id', $termId);
-            });
+        if ($studentProfile->relationLoaded('holds')) {
+            $holds = $studentProfile->holds
+                ->filter(function (Hold $hold) use ($blockingLevels, $termId, $enrollment, $term, $now): bool {
+                    if ($hold->status !== Hold::StatusActive || ! in_array($hold->blocking_level, $blockingLevels, true)) {
+                        return false;
+                    }
+                    if ($hold->effective_at !== null && $hold->effective_at->gt($now)) {
+                        return false;
+                    }
+                    if ($hold->expires_at !== null && $hold->expires_at->lte($now)) {
+                        return false;
+                    }
+                    if ($termId !== null && $hold->term_id !== null && (int) $hold->term_id !== (int) $termId) {
+                        return false;
+                    }
+                    if ($enrollment instanceof Enrollment && $hold->enrollment_id !== null && (int) $hold->enrollment_id !== (int) $enrollment->id) {
+                        return false;
+                    }
+                    if (! $enrollment instanceof Enrollment && $term instanceof Term && $hold->enrollment_id !== null) {
+                        return false;
+                    }
+
+                    return true;
+                })
+                ->sortBy([['created_at', 'asc'], ['id', 'asc']])
+                ->values();
+        } else {
+            $query = Hold::query()
+                ->where('student_profile_id', $studentProfile->id)
+                ->where('status', Hold::StatusActive)
+                ->whereIn('blocking_level', $blockingLevels)
+                ->where(function (Builder $query) use ($now): void {
+                    $query->whereNull('effective_at')
+                        ->orWhere('effective_at', '<=', $now);
+                })
+                ->where(function (Builder $query) use ($now): void {
+                    $query->whereNull('expires_at')
+                        ->orWhere('expires_at', '>', $now);
+                });
+
+            if ($termId !== null) {
+                $query->where(function (Builder $query) use ($termId): void {
+                    $query->whereNull('term_id')
+                        ->orWhere('term_id', $termId);
+                });
+            }
+
+            if ($enrollment instanceof Enrollment) {
+                $query->where(function (Builder $query) use ($enrollment): void {
+                    $query->whereNull('enrollment_id')
+                        ->orWhere('enrollment_id', $enrollment->id);
+                });
+            } elseif ($term instanceof Term) {
+                $query->whereNull('enrollment_id');
+            }
+
+            $holds = $query
+                ->orderBy('created_at')
+                ->orderBy('id')
+                ->get();
         }
 
-        if ($enrollment instanceof Enrollment) {
-            $query->where(function (Builder $query) use ($enrollment): void {
-                $query->whereNull('enrollment_id')
-                    ->orWhere('enrollment_id', $enrollment->id);
-            });
-        } elseif ($term instanceof Term) {
-            $query->whereNull('enrollment_id');
+        if ($holds->isEmpty()) {
+            return $holds;
         }
-
-        $holds = $query
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->get();
 
         $accommodation = $this->activeAccommodation($studentProfile, $termId);
 
@@ -116,6 +151,30 @@ class HoldEvaluationService
         }
 
         return $message;
+    }
+
+    public function blockingEnrollmentMessage(
+        StudentProfile $studentProfile,
+        ?Enrollment $enrollment = null,
+        ?Term $term = null,
+    ): ?string {
+        $blockingHold = $this->mostRestrictiveActiveHold(
+            $studentProfile,
+            [Hold::BlockingEnrollment],
+            $enrollment,
+            $term,
+        );
+
+        if ($blockingHold instanceof Hold) {
+            return $this->formatBlockingMessage($blockingHold);
+        }
+
+        $loadedUser = $enrollment instanceof Enrollment && $enrollment->relationLoaded('credentialUser')
+            ? $enrollment->credentialUser
+            : ($studentProfile->relationLoaded('user') ? $studentProfile->user : null);
+
+        return app(PriorTermBalanceService::class)
+            ->blockingMessage($studentProfile, $enrollment?->term_id ?? $term?->id, $loadedUser);
     }
 
     private function activeAccommodation(StudentProfile $studentProfile, ?int $termId): ?FinancialAccommodation

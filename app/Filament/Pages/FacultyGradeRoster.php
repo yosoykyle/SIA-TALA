@@ -37,6 +37,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
@@ -198,8 +199,18 @@ class FacultyGradeRoster extends Page implements HasTable
         ])->filter()->implode(' · ') ?: $this->getTitle();
 
         if ($this->accessibleRosterCount() > 1) {
+            $queueParam = request()->query('queue');
+            $backLabel = match ($queueParam) {
+                'needs-action' => 'Needs action',
+                'inc' => 'INC follow-up',
+                default => 'All classes',
+            };
+            $backParams = in_array($queueParam, ['needs-action', 'inc'], true)
+                ? ['queue' => $queueParam]
+                : ['classes' => 1];
+
             return [
-                static::getUrl(['classes' => 1]) => 'All classes',
+                static::getUrl($backParams) => $backLabel,
                 $classCrumb,
             ];
         }
@@ -612,7 +623,7 @@ class FacultyGradeRoster extends Page implements HasTable
                     ->description(fn (GradeRoster $record): ?string => $this->indexRowStatus($record)['detail'])
                     ->wrap(),
             ])
-            ->recordUrl(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(['roster' => $record->id]) : null)
+            ->recordUrl(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(array_filter(['roster' => $record->id, 'queue' => in_array($this->queue, ['needs-action', 'inc'], true) ? $this->queue : null])) : null)
             ->recordActions([
                 Action::make('openGrades')
                     ->label(fn (?GradeRoster $record): string => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? 'Enter grades' : 'View class')
@@ -620,7 +631,7 @@ class FacultyGradeRoster extends Page implements HasTable
                     ->size('sm')
                     ->color(fn (?GradeRoster $record): string => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? 'primary' : 'gray')
                     ->icon(fn (?GradeRoster $record): Heroicon => $record instanceof GradeRoster && $this->isIndexRowPrimary($record) ? Heroicon::OutlinedPencilSquare : Heroicon::OutlinedEye)
-                    ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(['roster' => $record->id]) : null),
+                    ->url(fn (?GradeRoster $record): ?string => $record instanceof GradeRoster ? static::getUrl(array_filter(['roster' => $record->id, 'queue' => in_array($this->queue, ['needs-action', 'inc'], true) ? $this->queue : null])) : null),
                 ActionGroup::make([
                     Action::make('printMasterlist')
                         ->label('Print class list')
@@ -1235,13 +1246,24 @@ class FacultyGradeRoster extends Page implements HasTable
                     collect([$student?->last_name, $student?->first_name])->filter()->implode(', '),
                     $student?->student_number,
                 ])->filter()->implode(' · ');
+                $incEvent = $row->latestReleasedOutcome;
+                $deadline = $incEvent !== null
+                    ? app(IncDeadlineService::class)->currentDeadline($incEvent)?->timezone(config('app.display_timezone', 'Asia/Manila'))->format('M j, Y')
+                    : null;
+                $parts = array_values(array_filter([
+                    $studentLabel !== '' ? "Student: {$studentLabel}" : null,
+                    filled($incEvent?->inc_completion_note) ? 'Requirement: '.$incEvent->inc_completion_note : null,
+                    $deadline !== null ? "Deadline: {$deadline}" : null,
+                ]));
 
-                return $studentLabel !== '' ? "Student: {$studentLabel}" : null;
+                return $parts !== [] ? implode(' · ', $parts) : null;
             })
             ->modalSubmitActionLabel('Submit completion for review')
             ->icon(Heroicon::OutlinedCheckCircle)
             ->visible(fn (): bool => $this->selectedStudentCanSubmitIncCompletion())
             ->schema([
+                View::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Submitted automatically by']),
                 Select::make('proposed_result')
                     ->label('Completed final result')
                     ->options(fn (): array => collect(app(FinalResultPolicy::class)->options())->except('INC')->all())

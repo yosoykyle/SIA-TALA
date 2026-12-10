@@ -383,11 +383,13 @@
             @if (! $enrollment)
                 @php
                     $isReadinessBlocked = ($entryContext['context_state'] ?? null) === 'blocked_readiness';
+                    $isFinancialBlocked = ($entryContext['context_state'] ?? null) === 'blocked_financial';
                     $isMissingPriorHistoryBlocked = $isStudent
                         && ($irregularPreStartReview['has_missing_prior_history'] ?? false)
                         && ($irregularPreStartReview['is_irregular'] ?? false);
                     $canStartAction = (bool) ($canStartSelfService ?? ($entryContext['can_start'] ?? false));
                     $preStartHeading = match (true) {
+                        $isFinancialBlocked => 'Account on hold — unpaid prior balance',
                         $isMissingPriorHistoryBlocked => 'Prior academic history needed',
                         $isReadinessBlocked => 'Enrollment is not ready yet',
                         $entryContext['context_state'] === 'academic_restriction' => 'Academic review needed',
@@ -396,12 +398,14 @@
                         default => $canStartAction ? 'Start your enrollment' : 'Enrollment is unavailable',
                     };
                     $preStartDescription = match (true) {
+                        $isFinancialBlocked => $entryContext['blocked_reason'] ?? $entryContext['reason'] ?? 'You have an unpaid prior-term balance. Settle it online or at the Campus Cashier, or request a promissory note for Accounting approval.',
                         $isMissingPriorHistoryBlocked => $irregularPreStartReview['missing_prior_history_reason']
                             ?? 'Prior academic history from earlier academic years has not been encoded yet. Ask the Registrar to record prior subjects before irregular self-enrollment.',
                         $isReadinessBlocked => $entryContext['blocked_reason'] ?? $entryContext['reason'] ?? 'Required enrollment setup is still being finalized.',
                         default => $entryContext['reason'] ?? 'Review the subjects and fees prepared for this Term. The Registrar checks your classes before you confirm.',
                     };
                     $preStartOffice = match (true) {
+                        $isFinancialBlocked => 'Accounting Office',
                         $isMissingPriorHistoryBlocked => 'Registrar Office',
                         $isReadinessBlocked => ($entryContext['missing_fee_plan'] ?? false) && ! ($entryContext['missing_timetable'] ?? false)
                             ? 'Accounting Office'
@@ -409,14 +413,22 @@
                         in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true) => 'Registrar Office',
                         default => null,
                     };
-                    $preStartAttention = $isMissingPriorHistoryBlocked
+                    $preStartAttention = ! $isFinancialBlocked && ($isMissingPriorHistoryBlocked
                         || $isReadinessBlocked
-                        || in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true);
-                    $preStartBadge = ($isMissingPriorHistoryBlocked || $isReadinessBlocked) ? 'Awaiting setup' : null;
+                        || in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true));
+                    $preStartBadge = match (true) {
+                        $isFinancialBlocked => 'On hold',
+                        $isMissingPriorHistoryBlocked || $isReadinessBlocked => 'Awaiting setup',
+                        default => null,
+                    };
+                    $preStartBadgeColor = $isFinancialBlocked ? 'danger' : 'warning';
                 @endphp
-                <x-servitech-task-state :heading="$preStartHeading" :description="$preStartDescription" :scope="$academicGuidance['scope_label'] ?? null" :office="$preStartOffice" :attention="$preStartAttention" :badge="$preStartBadge" badge-color="warning">
-                    @if ($canStartAction || $isStudent)
+                <x-servitech-task-state :heading="$preStartHeading" :description="$preStartDescription" :scope="$academicGuidance['scope_label'] ?? null" :office="$preStartOffice" :blocked="$isFinancialBlocked" :attention="$preStartAttention" :badge="$preStartBadge" :badge-color="$preStartBadgeColor">
+                    @if ($canStartAction || $isStudent || $isFinancialBlocked)
                         <x-slot:footer>
+                            @if ($isFinancialBlocked)
+                                <x-filament::button tag="a" color="primary" :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')" icon="heroicon-o-credit-card">View fees and payments</x-filament::button>
+                            @endif
                             @if ($canStartAction){{ $this->startRegistrationAction }}@endif
                             @if ($isStudent)
                                 <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $entryContext['term']?->id]), panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
@@ -583,7 +595,9 @@
                             </div>
                         @endif
                     </section>
-                    @include('filament.student.pages.enrollment-fees')
+                    @if (($paymentRequirement['state'] ?? 'Unavailable') !== 'Unavailable')
+                        @include('filament.student.pages.enrollment-fees')
+                    @endif
                 </div>
                 @if ($confirmed && ($paymentRequirement['state'] ?? '') === 'ActionNeeded' && $latestEvidence?->state !== \App\Models\PaymentEvidenceVersion::StateSubmitted)
                     @php

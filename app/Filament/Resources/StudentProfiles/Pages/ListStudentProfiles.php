@@ -65,7 +65,7 @@ class ListStudentProfiles extends ListRecords
             );
         }
 
-        return $this->isAcademicHead()
+        return $this->isAcademicHeadReader()
             ? [$this->returnToOversightAction()]
             : [];
     }

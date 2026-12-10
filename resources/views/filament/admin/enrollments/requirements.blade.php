@@ -2,11 +2,8 @@
     <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
 @endassets
 @php($paidAndBlocked = ($requirement['state'] ?? null) === 'Cleared')
-<div class="registrar-case">
-    <div class="registrar-case-identity">
-        <p>{{ $case->studentProfile?->program?->name ?? $case->admissionApplication?->program?->name }}</p>
-        <p>{{ $case->term?->label }}</p>
-    </div>
+<div class="registrar-case tala-student-profile">
+    @include('filament.admin.enrollments.record-header')
     <section class="registrar-requirements tala-task-surface" aria-labelledby="requirements-heading">
         @if ($paidAndBlocked)
             <div class="mb-3">
@@ -39,18 +36,12 @@
             <x-enrollment-proposal-explanation :enrollment="$case" :proposal="$proposal" audience="registrar" />
             @include('filament.admin.enrollments.subjects', ['sourceKey' => 'requirements'])
             @if ($schedule && $schedule['meetings'] !== [])
-                <details class="registrar-case-reference"><summary>Proposed schedule</summary>
+                <x-supporting-details summary="Proposed schedule" icon="heroicon-o-calendar-days">
                     <x-enrollment-schedule :presentation="$schedule" :source-key="'requirements-'.$proposal->id" />
-                </details>
+                </x-supporting-details>
             @endif
         </section>
     @else
         <x-enrollment-proposal-explanation :enrollment="$case" :proposal="null" audience="registrar" />
     @endif
-    <a class="registrar-case-history-link" {{ \Filament\Support\generate_href_html($this->enrollmentUrl(['view' => 'history'])) }}>
-        <x-filament::icon icon="heroicon-o-clock" />
-        <span><strong>Enrollment history</strong><span>Activity and supporting records</span></span>
-        <x-filament::icon icon="heroicon-m-chevron-right" />
-    </a>
-    <div class="registrar-case-progress-cancel">{{ $this->getAction('cancelCase', isMounting: false) }}</div>
 </div>

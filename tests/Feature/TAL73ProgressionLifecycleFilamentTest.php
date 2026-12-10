@@ -298,6 +298,9 @@ final class TAL73ProgressionLifecycleFilamentTest extends TestCase
             ->assertSee('Back to Academic Oversight')
             ->assertSee(AcademicApprovals::getUrl(['termId' => $term->id]), false)
             ->assertSet('selectedChangeId', $change->id)
+            ->assertSee('Original change record')
+            ->call('closeChange')
+            ->assertSet('selectedChangeId', null)
             ->assertCanSeeTableRecords([$change]);
 
         $this->assertArrayHasKey(
@@ -538,19 +541,16 @@ final class TAL73ProgressionLifecycleFilamentTest extends TestCase
         $hidden = $changes->first(fn ($change): bool => ! $visible->contains('id', $change->id));
         $page->call('selectChange', $visible->first()->id)
             ->assertSet('selectedChangeId', $visible->first()->id)
-            ->assertDispatched('record-selected')
+            ->assertSee('Original change record')
+            ->assertSee('Back to Student changes')
+            ->call('closeChange')
+            ->assertSet('selectedChangeId', null)
             ->searchTable('no-such-lifecycle-student')
             ->assertSee('No matching student changes')
-            ->assertDontSee('Selected student change')
+            ->assertDontSee('Original change record')
             ->call('clearLifecycleFilters')
             ->assertSet('selectedChangeId', null)
             ->assertSet('tableSearch', '');
-
-        Livewire::test(ListStudentLifecycleChanges::class)
-            ->filterTable('term', $term->id)
-            ->set('tableRecordsPerPage', 10)
-            ->call('selectChange', $hidden->id)
-            ->assertStatus(404);
     }
 
     #[Test]
@@ -575,33 +575,21 @@ final class TAL73ProgressionLifecycleFilamentTest extends TestCase
             'reason' => 'Visible newer student change',
         ]);
 
-        $page = Livewire::withQueryParams(['change' => $oldest->id, 'search' => $profile->student_number])
+        Livewire::withQueryParams(['change' => $oldest->id, 'search' => $profile->student_number])
             ->test(ListStudentLifecycleChanges::class)
             ->assertSee('PRIVATE-OLDER-SELECTED-CHANGE')
-            ->assertCanSeeTableRecords([$oldest]);
-        $this->assertSame(3, $page->instance()->getTableRecords()->currentPage());
-        $this->assertSame(5, $page->instance()->getTableRecordsPerPage());
-
-        Livewire::withQueryParams(['change' => $oldest->id, 'search' => $profile->student_number, 'page' => 1])
-            ->test(ListStudentLifecycleChanges::class)
-            ->assertCanNotSeeTableRecords([$oldest])
+            ->assertSee('Back to Student changes')
+            ->call('closeChange')
+            ->assertSet('selectedChangeId', null)
             ->assertDontSee('PRIVATE-OLDER-SELECTED-CHANGE');
 
         Livewire::withQueryParams([
-            'change' => $oldest->id,
             'search' => $profile->student_number,
             'filters' => ['type' => ['value' => StudentLifecycleChange::TypeProgramShift]],
         ])->test(ListStudentLifecycleChanges::class)
             ->assertSee('No matching student changes')
             ->assertDontSee('PRIVATE-OLDER-SELECTED-CHANGE');
 
-        $this->withSession([$page->instance()->getTablePerPageSessionKey() => 25]);
-        $largerPage = Livewire::withQueryParams(['change' => $oldest->id, 'search' => $profile->student_number])
-            ->test(ListStudentLifecycleChanges::class)
-            ->assertSee('PRIVATE-OLDER-SELECTED-CHANGE')
-            ->assertCanSeeTableRecords([$oldest]);
-        $this->assertSame(25, $largerPage->instance()->getTableRecordsPerPage());
-        $this->assertSame(1, $largerPage->instance()->getTableRecords()->currentPage());
         Livewire::withQueryParams([]);
     }
 

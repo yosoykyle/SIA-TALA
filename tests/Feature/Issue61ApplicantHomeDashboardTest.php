@@ -233,7 +233,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $queueList = $this->actingAs($registrar)
             ->get(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview], panel: 'admin'))
             ->assertOk()
-            ->assertSeeInOrder(['Admissions', 'Needs review', 'Waiting for applicant', 'Registrar clearance', 'Ready for enrollment', 'Students &amp; Enrollment'], false)
+            ->assertSeeInOrder(['Admissions', 'Needs review', 'Waiting for applicant', 'Registrar clearance', 'Ready for enrollment', 'Closed &amp; expired', 'Enrollment'], false)
             ->assertSee(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::RegistrarClearance], panel: 'admin'));
         $this->assertGreaterThanOrEqual(2, $needsReview);
         $this->assertStringContainsString('>'.$needsReview.'<', preg_replace('/\s+/', '', (string) $queueList->getContent()));
@@ -243,7 +243,7 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
         $dashboard = $this->actingAs($registrar)
             ->get(Admissions::getUrl(panel: 'admin'))
             ->assertOk()
-            ->assertSeeInOrder(['Applications to review', 'Application clearance', 'Other queues', 'Waiting for applicant', 'Ready for enrollment', 'Closed applications'], false)
+            ->assertSeeInOrder(['Needs review', 'Registrar clearance', 'Other queues', 'Waiting for applicant', 'Ready for enrollment', 'Closed applications'], false)
             ->assertSee(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview], panel: 'admin'))
             ->assertSee(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::RegistrarClearance], panel: 'admin'));
         $this->assertStringContainsString('>'.$needsReview.'<', preg_replace('/\s+/', '', (string) $dashboard->getContent()));

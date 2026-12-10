@@ -308,7 +308,7 @@ class Enrollment extends Page
             Action::make('submitPaymentEvidence')
                 ->label(fn (): string => $this->currentEnrollment()?->termAccount?->latestPaymentEvidenceVersion?->state === PaymentEvidenceVersion::StateRejected
                     ? 'Upload corrected receipt'
-                    : 'Submit receipt')
+                    : 'Pay Online')
                 ->icon('heroicon-o-arrow-up-tray')
                 ->color('primary')
         )

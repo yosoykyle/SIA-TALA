@@ -21,6 +21,8 @@ class ListStudentLifecycleChanges extends ListRecords
 
     protected static string $resource = StudentLifecycleChangeResource::class;
 
+    protected string $view = 'filament.admin.student-lifecycle.list-page';
+
     #[Url(as: 'change')]
     public ?int $selectedChangeId = null;
 
@@ -89,25 +91,46 @@ class ListStudentLifecycleChanges extends ListRecords
 
     public function selectedChange(): ?StudentLifecycleChange
     {
-        $records = $this->getTableRecords();
-        $change = $this->selectedChangeId === null ? $records->first() : $records->firstWhere('id', $this->selectedChangeId);
+        if ($this->selectedChangeId === null) {
+            return null;
+        }
+
+        $change = StudentLifecycleChangeResource::getEloquentQuery()
+            ->with([
+                'studentProfile.program',
+                'studentProfile.user',
+                'applicationAudit.causer',
+                'term.academicYear',
+                'targetProgram',
+                'targetCurriculumVersion',
+                'expectedReturnTerm.academicYear',
+                'recorder',
+                'enrollment',
+                'programShiftCredits.curriculumEntry.courseSpecification.course',
+                'programShiftCredits.sourceCourse',
+            ])
+            ->find($this->selectedChangeId);
+
         if (! $change) {
             return null;
         }
 
         Gate::authorize('view', $change);
 
-        return $change->loadMissing([
-            'recorder', 'enrollment',
-            'programShiftCredits.curriculumEntry.courseSpecification.course', 'programShiftCredits.sourceCourse',
-        ]);
+        return $change;
     }
 
     public function selectChange(int $recordId): void
     {
-        abort_unless($this->getTableRecords()->contains('id', $recordId), 404);
-        $this->selectedChangeId = $recordId;
-        $this->dispatch('record-selected');
+        $change = StudentLifecycleChangeResource::getEloquentQuery()->findOrFail($recordId);
+        Gate::authorize('view', $change);
+
+        $this->selectedChangeId = $change->id;
+    }
+
+    public function closeChange(): void
+    {
+        $this->selectedChangeId = null;
     }
 
     public function clearLifecycleFilters(): void
@@ -152,10 +175,10 @@ class ListStudentLifecycleChanges extends ListRecords
             ];
         }
         if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
-            return [GradesAndCompletion::getUrl() => 'Students Record', 'Lifecycle'];
+            return [GradesAndCompletion::getUrl() => 'Grades & Records', 'Lifecycle'];
         }
 
-        if ($this->isAcademicHead()) {
+        if ($this->isAcademicHeadReader()) {
             return [$this->oversightReturnUrl() => 'Academic Oversight', 'Student lifecycle changes'];
         }
 

@@ -28,7 +28,7 @@ class StoreRegistrationCreditEvaluation
      * @param  array<int, array{source_course_code?: ?string, source_course_title?: ?string, source_units?: mixed, tor_grade?: ?string, remarks?: ?string}>  $creditLines  keyed by credited curriculum entry ID
      */
     public function store(array $owner, CurriculumVersion $curriculum, array $creditLines, ?bool $sameCurriculum,
-        string $authorityReference, CarbonImmutable $approvedOn, User $actor): RegistrationCreditEvaluation
+        string $authorityReference, CarbonImmutable $approvedOn, User $actor, ?int $assessedYearLevel = null): RegistrationCreditEvaluation
     {
         $entryIds = array_map(fn ($id): int => (int) $id, array_keys($creditLines));
         $entries = CurriculumEntry::query()->with('courseSpecification.course')
@@ -73,12 +73,28 @@ class StoreRegistrationCreditEvaluation
         }
         sort($entryIds);
 
+        if ($assessedYearLevel !== null) {
+            $maxYear = max(
+                1,
+                (int) (CurriculumEntry::query()
+                    ->where('curriculum_version_id', $curriculum->id)
+                    ->pluck('year_level')
+                    ->map(fn (mixed $value): int => CurriculumEntry::parseYearLevelNumber($value))
+                    ->max() ?: ($curriculum->program?->duration_years ?? 6)),
+            );
+
+            if ($assessedYearLevel < 1 || $assessedYearLevel > $maxYear) {
+                throw ValidationException::withMessages(['assessed_year_level' => "Choose a year-level standing between 1 and {$maxYear}."]);
+            }
+        }
+
         $evaluation = RegistrationCreditEvaluation::query()->create([
             'enrollment_id' => $owner['enrollment_id'],
             'application_submission_version_id' => $owner['application_submission_version_id'],
             'curriculum_version_id' => $curriculum->id,
             'same_curriculum' => $sameCurriculum,
             'credited_curriculum_entry_ids' => $entryIds,
+            'assessed_year_level' => $assessedYearLevel,
             'authority_reference' => trim($authorityReference),
             'approved_on' => $approvedOn,
             'recorded_by' => $actor->id,

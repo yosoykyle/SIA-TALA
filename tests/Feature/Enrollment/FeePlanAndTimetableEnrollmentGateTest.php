@@ -321,7 +321,7 @@ final class FeePlanAndTimetableEnrollmentGateTest extends TestCase
             ->assertSee('Create fee plan ('.$progA->code.')')
             ->assertSee('Create fee plan ('.$progD->code.')');
         $this->assertSame(1, substr_count($multiTermFeePlans->html(), 'accounting-readiness-banner'));
-        $this->assertSame(1, substr_count($multiTermFeePlans->html(), 'tala-warning-banner'));
+        $this->assertSame(1, substr_count($multiTermFeePlans->html(), 'tala-access-alert--warning'));
     }
 
     #[Test]

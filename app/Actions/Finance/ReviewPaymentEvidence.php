@@ -114,7 +114,12 @@ class ReviewPaymentEvidence
                     'external_check_reference' => $externalCheckReference, 'actual_verified_amount' => $normalizedAmount,
                 ]);
                 $state = $this->projection->forAccount($account, $asOf);
-                $account->update(['state' => $state['state'] === 'Cleared' ? TermAccount::StateCleared : TermAccount::StateOpen]);
+                $account->update([
+                    'state' => $state['state'] === 'Cleared' && ! $this->money->greaterThanZero((string) ($state['remaining_balance'] ?? '0.00'))
+                        ? TermAccount::StateCleared
+                        : TermAccount::StateOpen,
+                ]);
+                app(PromissoryNoteService::class)->reconcileOnPaymentPosted($account, $actor);
                 $created = true;
 
                 return $payment->load('allocations');

@@ -63,9 +63,14 @@
         ->values();
 
     $publishedAnnouncements = $announcements ?? collect();
-    $noticeHasActions = $showSecondaryNotice && ($notice['tier'] ?? null) === 'Academic Guidance';
+    $noticeTier = $notice['tier'] ?? null;
+    $noticeHasActions = $showSecondaryNotice && $noticeTier === 'Academic Guidance';
+    $noticeHasPrimaryAction = $showSecondaryNotice && (
+        $noticeTier === 'Academic Guidance'
+        || ($noticeTier === 'Payment Pending or Rejected' && $proofRejected)
+    );
     $primaryCtaTarget = match (true) {
-        $noticeHasActions => 'notice',
+        $noticeHasPrimaryAction => 'notice',
         $isAwaitingEnrollment => 'enrollment',
         $paymentDue => 'payment',
         default => 'enrollment',
@@ -109,26 +114,26 @@
                     <span class="sr-only">Enrollment status: </span>{{ $identityMeta['enrollment_status_label'] }}
                 </x-filament::badge>
             </x-slot:status>
-            <x-slot:supporting>
-                <div class="student-overview-hero__pills" aria-label="Student standing and placement">
-                    <span class="student-overview-pill student-overview-pill--brand">
-                        <x-filament::icon icon="heroicon-o-identification" aria-hidden="true" />
-                        <span>{{ $identityMeta['student_type_label'] }}</span>
-                    </span>
+            <x-slot:aside>
+                <dl class="tala-identity-facts" aria-label="Student standing and placement">
+                    <div>
+                        <dt>Standing</dt>
+                        <dd>{{ $identityMeta['student_type_label'] }}</dd>
+                    </div>
                     @if (filled($yearAndSectionLabel))
-                        <span class="student-overview-pill">
-                            <x-filament::icon icon="heroicon-o-academic-cap" aria-hidden="true" />
-                            <span>{{ $yearAndSectionLabel }}</span>
-                        </span>
+                        <div>
+                            <dt>Placement</dt>
+                            <dd>{{ $yearAndSectionLabel }}</dd>
+                        </div>
                     @endif
                     @if (filled($termContextLabel))
-                        <span class="student-overview-pill">
-                            <x-filament::icon icon="heroicon-o-calendar-days" aria-hidden="true" />
-                            <span>{{ $termContextLabel }}</span>
-                        </span>
+                        <div>
+                            <dt>Term</dt>
+                            <dd>{{ $termContextLabel }}</dd>
+                        </div>
                     @endif
-                </div>
-            </x-slot:supporting>
+                </dl>
+            </x-slot:aside>
         </x-record-identity>
     </div>
 
@@ -144,7 +149,7 @@
                 $noticeBadgeColor = match (true) {
                     $isRejectedPaymentNotice => 'danger',
                     $irregular !== null && $irregularPrimaryCode === 'failed' => 'danger',
-                    in_array($tier, ['Enrollment Blocked', 'COR Blocked', 'Security / Account Notice'], true) => 'danger',
+                    in_array($tier, ['Enrollment Blocked', 'COR Blocked'], true) => 'danger',
                     default => 'warning',
                 };
 
@@ -152,7 +157,7 @@
                     'Payment Pending or Rejected' => $proofRejected ? 'Submitted receipt needs correction' : 'Submitted receipt is under review',
                     'Enrollment Blocked' => 'Enrollment is currently blocked',
                     'COR Blocked' => 'Certificate of Registration (COR) is on hold',
-                    'Security / Account Notice' => 'Account security notice',
+                    'INC Grace Warning' => 'Incomplete (INC) grade — action needed before deadline',
                     'Capacity Pending' => 'Section placement pending',
                     'Missing Requirements' => 'Outstanding requirement',
                     'Academic Guidance' => $irregular
@@ -165,7 +170,7 @@
                     'Payment Pending or Rejected' => $proofRejected ? 'Needs correction' : 'Under review',
                     'Enrollment Blocked' => 'Action required',
                     'COR Blocked' => 'COR on hold',
-                    'Security / Account Notice' => 'Unread notice',
+                    'INC Grace Warning' => 'Grace period warning',
                     'Capacity Pending' => 'Registrar action',
                     'Missing Requirements' => 'Action required',
                     'Academic Guidance' => $irregular
@@ -283,9 +288,9 @@
                                 : \App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')"
                         >{{ ($notice['office_to_contact'] ?? null) === 'Accounting Office' ? 'View fees and payments' : 'View enrollment' }}</x-filament::button>
                     </div>
-                @elseif ($tier === 'Security / Account Notice')
+                @elseif ($tier === 'INC Grace Warning')
                     <div class="student-card__footer tala-card__footer">
-                        <x-filament::button tag="a" color="primary" :href="\App\Filament\Pages\Auth\AccountSecurity::getUrl(panel: 'student')">Review account &amp; security</x-filament::button>
+                        <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades &amp; INC details</x-filament::button>
                     </div>
                 @endif
             </section>
@@ -389,51 +394,7 @@
                     </div>
                 </section>
 
-                @if ($showPlan)
-                    <section class="student-overview-card tala-task-surface student-card--two-tone" aria-labelledby="overview-plan-heading">
-                        <div class="student-card__body">
-                            <div class="student-overview-card__head">
-                                <div class="student-overview-card__title-group">
-                                    <span class="student-overview-card__icon" aria-hidden="true">
-                                        <x-filament::icon icon="heroicon-o-map" />
-                                    </span>
-                                    <h2 id="overview-plan-heading">{{ $formatUnits((float) $academicSnapshot['completed_units']) }} of {{ $formatUnits((float) $academicSnapshot['total_units']) }} units completed</h2>
-                                </div>
-                                <x-filament::badge color="success" size="sm">{{ $planPercent }}%</x-filament::badge>
-                            </div>
-                            <div
-                                class="student-tile-bar"
-                                role="progressbar"
-                                aria-label="Curriculum units completed"
-                                aria-valuenow="{{ $planPercent }}"
-                                aria-valuemin="0"
-                                aria-valuemax="100"
-                            >
-                                <span style="inline-size: {{ $planPercent }}%"></span>
-                            </div>
-                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
-                                <div>
-                                    <dt>Completed</dt>
-                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Not yet enrolled</dt>
-                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Progress</dt>
-                                    <dd>{{ $planPercent }}%</dd>
-                                </div>
-                            </dl>
-                            @if ($planSupplementaryMeta !== '')
-                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
-                            @endif
-                        </div>
-                        <div class="student-card__footer tala-card__footer">
-                            <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
-                        </div>
-                    </section>
-                @endif
+                @include('filament.student.pages.partials.overview-study-plan-card')
             </div>
         @elseif ($lifecycleBlocked)
             <div class="student-overview-bento-row">
@@ -458,51 +419,7 @@
                     </div>
                 </section>
 
-                @if ($showPlan)
-                    <section class="student-overview-card tala-task-surface student-card--two-tone" aria-labelledby="overview-plan-heading">
-                        <div class="student-card__body">
-                            <div class="student-overview-card__head">
-                                <div class="student-overview-card__title-group">
-                                    <span class="student-overview-card__icon" aria-hidden="true">
-                                        <x-filament::icon icon="heroicon-o-map" />
-                                    </span>
-                                    <h2 id="overview-plan-heading">{{ $formatUnits((float) $academicSnapshot['completed_units']) }} of {{ $formatUnits((float) $academicSnapshot['total_units']) }} units completed</h2>
-                                </div>
-                                <x-filament::badge color="gray" size="sm">{{ $planPercent }}%</x-filament::badge>
-                            </div>
-                            <div
-                                class="student-tile-bar"
-                                role="progressbar"
-                                aria-label="Curriculum units completed"
-                                aria-valuenow="{{ $planPercent }}"
-                                aria-valuemin="0"
-                                aria-valuemax="100"
-                            >
-                                <span style="inline-size: {{ $planPercent }}%"></span>
-                            </div>
-                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
-                                <div>
-                                    <dt>Completed</dt>
-                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Not yet enrolled</dt>
-                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Progress</dt>
-                                    <dd>{{ $planPercent }}%</dd>
-                                </div>
-                            </dl>
-                            @if ($planSupplementaryMeta !== '')
-                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
-                            @endif
-                        </div>
-                        <div class="student-card__footer tala-card__footer">
-                            <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
-                        </div>
-                    </section>
-                @endif
+                @include('filament.student.pages.partials.overview-study-plan-card', ['badgeColor' => 'gray'])
             </div>
         @elseif ($isAwaitingEnrollment)
             <div class="student-overview-bento-row">
@@ -591,51 +508,7 @@
                     </div>
                 </section>
 
-                @if ($showPlan)
-                    <section class="student-overview-card tala-task-surface student-card--two-tone" aria-labelledby="overview-plan-heading">
-                        <div class="student-card__body">
-                            <div class="student-overview-card__head">
-                                <div class="student-overview-card__title-group">
-                                    <span class="student-overview-card__icon" aria-hidden="true">
-                                        <x-filament::icon icon="heroicon-o-map" />
-                                    </span>
-                                    <h2 id="overview-plan-heading">{{ $formatUnits((float) $academicSnapshot['completed_units']) }} of {{ $formatUnits((float) $academicSnapshot['total_units']) }} units completed</h2>
-                                </div>
-                                <x-filament::badge color="gray" size="sm">{{ $planPercent }}%</x-filament::badge>
-                            </div>
-                            <div
-                                class="student-tile-bar"
-                                role="progressbar"
-                                aria-label="Curriculum units completed"
-                                aria-valuenow="{{ $planPercent }}"
-                                aria-valuemin="0"
-                                aria-valuemax="100"
-                            >
-                                <span style="inline-size: {{ $planPercent }}%"></span>
-                            </div>
-                            <dl class="student-overview-facts-strip" aria-label="Study plan progress">
-                                <div>
-                                    <dt>Completed</dt>
-                                    <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Not yet enrolled</dt>
-                                    <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                </div>
-                                <div>
-                                    <dt>Progress</dt>
-                                    <dd>{{ $planPercent }}%</dd>
-                                </div>
-                            </dl>
-                            @if ($planSupplementaryMeta !== '')
-                                <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
-                            @endif
-                        </div>
-                        <div class="student-card__footer tala-card__footer">
-                            <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
-                        </div>
-                    </section>
-                @endif
+                @include('filament.student.pages.partials.overview-study-plan-card', ['badgeColor' => 'gray'])
             </div>
         @else
             <div class="student-overview-bento-row">
@@ -803,49 +676,7 @@
                     @endif
 
                     @if ($showPlan)
-                        <section class="student-overview-card tala-task-surface student-card--two-tone" aria-labelledby="overview-plan-heading">
-                            <div class="student-card__body">
-                                <div class="student-overview-card__head">
-                                    <div class="student-overview-card__title-group">
-                                        <span class="student-overview-card__icon" aria-hidden="true">
-                                            <x-filament::icon icon="heroicon-o-map" />
-                                        </span>
-                                        <h2 id="overview-plan-heading">{{ $formatUnits((float) $academicSnapshot['completed_units']) }} of {{ $formatUnits((float) $academicSnapshot['total_units']) }} units completed</h2>
-                                    </div>
-                                    <x-filament::badge color="gray" size="sm">{{ $planPercent }}%</x-filament::badge>
-                                </div>
-                                <div
-                                    class="student-tile-bar"
-                                    role="progressbar"
-                                    aria-label="Curriculum units completed"
-                                    aria-valuenow="{{ $planPercent }}"
-                                    aria-valuemin="0"
-                                    aria-valuemax="100"
-                                >
-                                    <span style="inline-size: {{ $planPercent }}%"></span>
-                                </div>
-                                <dl class="student-overview-facts-strip" aria-label="Study plan progress">
-                                    <div>
-                                        <dt>Completed</dt>
-                                        <dd>{{ $planDoneCount }} {{ $planDoneCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Not yet enrolled</dt>
-                                        <dd>{{ $planLaterCount }} {{ $planLaterCount === 1 ? 'subject' : 'subjects' }}</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Progress</dt>
-                                        <dd>{{ $planPercent }}%</dd>
-                                    </div>
-                                </dl>
-                                @if ($planSupplementaryMeta !== '')
-                                    <p class="student-tile-meta">{{ $planSupplementaryMeta }}</p>
-                                @endif
-                            </div>
-                            <div class="student-card__footer tala-card__footer">
-                                <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(['view' => 'plan'], panel: 'student')">View study plan</x-filament::button>
-                            </div>
-                        </section>
+                        @include('filament.student.pages.partials.overview-study-plan-card', ['badgeColor' => 'gray'])
                     @endif
                 </div>
             @endif

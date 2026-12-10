@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 
 class CurriculumEntry extends Model
 {
@@ -102,5 +103,53 @@ class CurriculumEntry extends Model
             Term::TypeSpecialTerm => 3,
             default => 0,
         };
+    }
+
+    public static function termOrderRank(?string $termType, ?string $termLabel = null): int
+    {
+        $fromType = self::termTypeSemesterNumber($termType);
+        if ($fromType > 0) {
+            return $fromType;
+        }
+
+        $normalized = strtolower(trim((string) $termLabel));
+        if ($normalized === '') {
+            return 9;
+        }
+
+        return match (true) {
+            str_contains($normalized, 'first'), str_contains($normalized, '1st') => 1,
+            str_contains($normalized, 'second'), str_contains($normalized, '2nd') => 2,
+            str_contains($normalized, 'special'), str_contains($normalized, 'summer'), str_contains($normalized, 'midyear'), str_contains($normalized, 'mid-year'), str_contains($normalized, 'third'), str_contains($normalized, '3rd') => 3,
+            default => 9,
+        };
+    }
+
+    /**
+     * @return array{0: int, 1: int, 2: int, 3: int}
+     */
+    public static function canonicalSortKey(self $entry): array
+    {
+        $year = self::parseYearLevelNumber($entry->year_level);
+
+        return [
+            $year > 0 ? $year : 99,
+            self::termOrderRank($entry->term_type, $entry->term_label),
+            (int) $entry->sequence,
+            (int) $entry->id,
+        ];
+    }
+
+    /**
+     * @template TCollection of Collection<int, self>
+     *
+     * @param  TCollection  $entries
+     * @return TCollection
+     */
+    public static function sortCollection(Collection $entries): Collection
+    {
+        return $entries
+            ->sortBy(fn (self $entry): array => self::canonicalSortKey($entry))
+            ->values();
     }
 }

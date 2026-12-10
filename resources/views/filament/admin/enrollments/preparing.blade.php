@@ -1,12 +1,8 @@
 @assets
     <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
 @endassets
-<div class="registrar-case">
-    <div class="registrar-case-identity">
-        @if ($case->studentProfile?->student_number)<p>{{ $case->studentProfile->student_number }}</p>@endif
-        <p>{{ $case->studentProfile?->program?->name ?? $case->admissionApplication?->program?->name ?? 'Program unavailable' }}</p>
-        <p>{{ $case->term?->label }}</p>
-    </div>
+<div class="registrar-case tala-student-profile">
+    @include('filament.admin.enrollments.record-header')
     @if ($case->admissionApplication?->application_path === \App\Models\AdmissionApplication::PathTransferee && $evaluation === null)
         <section class="registrar-requirements registrar-evaluation-task tala-task-surface" aria-labelledby="evaluation-heading">
             <h2 id="evaluation-heading">Record transfer credit evaluation</h2>
@@ -106,10 +102,4 @@
     <p class="registrar-case-meta">No subjects selected. Saving a selection prepares a draft for review.</p>
     @endif
     @endif
-    <a class="registrar-case-history-link" {{ \Filament\Support\generate_href_html($this->enrollmentUrl(['view' => 'history'])) }}>
-        <x-filament::icon icon="heroicon-o-clock" />
-        <span><strong>Enrollment history</strong><span>Activity and supporting records</span></span>
-        <x-filament::icon icon="heroicon-m-chevron-right" />
-    </a>
-    <div class="registrar-case-progress-cancel">{{ $this->getAction('cancelCase', isMounting: false) }}</div>
 </div>

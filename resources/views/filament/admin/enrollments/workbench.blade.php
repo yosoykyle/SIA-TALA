@@ -94,14 +94,14 @@
                 <p>Choose who is enrolling.</p>
             </header>
             <div class="registrar-start-actions">
-                {{ $continuingAction }} {{ $shiftProgramAction }} {{ $lateContinuingAction }}
+                {{ $continuingAction->button()->outlined() }} {{ $shiftProgramAction->button()->outlined() }} {{ $lateContinuingAction->button()->outlined() }}
             </div>
         </section>
         <x-workspace-card
             class="registrar-payment-queue-card"
             :href="$queueUrl('finance_pending')"
             icon="heroicon-o-banknotes"
-            label="Students Payment in Queue"
+            label="Waiting for payment or fee review"
             :figure="$paymentQueueTotal"
             :figure-label="\Illuminate\Support\Str::plural('student', $paymentQueueTotal).' awaiting payment or verification'"
             :description="$paymentQueueBreakdown"
@@ -116,5 +116,3 @@
         <x-filament::button tag="a" :href="$queueUrl('all_cases')" color="gray" icon="heroicon-o-magnifying-glass">Find a record</x-filament::button>
     </section>
 </div>
-
-<x-filament-actions::modals />

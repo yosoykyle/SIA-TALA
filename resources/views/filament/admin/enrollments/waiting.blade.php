@@ -4,73 +4,84 @@
 @php
     $money = fn ($amount) => $amount === null ? 'Unavailable' : 'PHP '.number_format((float) $amount, 2);
     $deadline = $proposal->items->map(fn ($item) => $item->reservation?->deadline)->filter()->sort()->first();
+    $deadlineScope = $deadline ? 'Class places held until '.\Carbon\CarbonImmutable::parse($deadline)->timezone(config('app.display_timezone'))->format('M j, Y · g:i A') : null;
 @endphp
-<div class="registrar-case">
-    <div class="registrar-case-identity">
-        <p>{{ $case->studentProfile?->student_number ?? $case->admissionApplication?->application_reference }}</p>
-        <p>{{ $proposal->curriculumVersion?->program?->name ?? $case->studentProfile?->program?->name ?? $case->admissionApplication?->program?->name ?? 'Program unavailable' }}</p>
-        <p>{{ $case->term?->label }}</p>
-    </div>
-    <section class="registrar-case-waiting tala-task-surface" aria-labelledby="waiting-heading">
-        <div class="registrar-case-waiting-heading">
-            <div><h2 id="waiting-heading">Waiting for confirmation</h2><p>The student can review these subjects in Enrollment.</p></div>
-            @if ($deadline)
-                <p class="registrar-case-deadline">Class places held until <strong>{{ \Carbon\CarbonImmutable::parse($deadline)->timezone(config('app.display_timezone'))->format('M j, Y · g:i A') }}</strong></p>
-            @endif
-        </div>
-        <x-workflow-handoff current-owner="Student" current-task="Confirm subjects" next-owner="System" next-task="Enroll once paid" current-icon="heroicon-o-user" next-icon="heroicon-o-check-badge" />
-        <div class="registrar-case-confirm">
-            <div><h3>Confirmation at your office</h3><p>Use this when the student confirms with your office.</p></div>
+<div class="registrar-case tala-student-profile">
+    @include('filament.admin.enrollments.record-header')
+
+    <x-servitech-task-state
+        class="servitech-task-state--lead"
+        heading="Waiting for confirmation"
+        description="The student can review these subjects in Enrollment. Use Confirmation at your office when the student confirms in person."
+        :scope="$deadlineScope"
+        icon="heroicon-o-clock"
+        :attention="true"
+    >
+        <x-slot:details>
+            <x-workflow-handoff current-owner="Student" current-task="Confirm subjects" next-owner="System" next-task="Enroll once paid" current-icon="heroicon-o-user" next-icon="heroicon-o-check-badge" />
+        </x-slot:details>
+
+        <x-slot:footer>
             {{ $this->getAction('recordAssistedConfirmation', isMounting: false) }}
-        </div>
-    </section>
-    <div class="registrar-case-grid">
-        <section class="registrar-case-subjects tala-task-surface" aria-labelledby="subjects-heading">
-            <div class="registrar-subject-change-heading">
-                <h2 id="subjects-heading">Subjects</h2>
-                {{ $this->getAction('prepareProposal', isMounting: false)->label('Change subjects')->color('gray') }}
+            {{ $this->getAction('prepareProposal', isMounting: false)->label('Change subjects')->color('gray')->outlined() }}
+        </x-slot:footer>
+    </x-servitech-task-state>
+
+    <section class="tala-task-surface accounting-balance-bar" aria-labelledby="payment-heading">
+        <h2 id="payment-heading" class="sr-only">Enrollment payment</h2>
+        <dl class="accounting-balance-bar__metrics accounting-kpi-grid">
+            <div @class(['accounting-balance-bar__metric', 'is-cleared' => $requirement['state'] === 'Cleared', 'is-due' => $requirement['state'] !== 'Cleared'])>
+                <dt>Enrollment payment</dt>
+                <dd>
+                    @if ($requirement['state'] === 'Cleared')
+                        Cleared
+                        <span class="accounting-kpi-sub">Requirement satisfied</span>
+                    @else
+                        {{ $money($requirement['balance']) }}
+                        <span class="accounting-kpi-sub">Still needed</span>
+                    @endif
+                </dd>
             </div>
-            <p class="registrar-case-meta">{{ $proposal->items->count() }} subjects · {{ (float) $proposal->items->sum('units_snapshot') }} units</p>
-            <p class="registrar-subject-change-note">Saving subject changes releases current class places. Charges need checking, and the student must confirm again.</p>
-            <x-enrollment-proposal-explanation :enrollment="$case" :proposal="$proposal" audience="registrar" />
-            @include('filament.admin.enrollments.subjects', ['sourceKey' => 'waiting'])
-            @foreach ($proposal->items->where('scheduling_treatment_snapshot', \App\Models\CourseSpecification::SchedulingExternallyArranged) as $item)
-                <p class="registrar-case-meta">{{ $item->course_code_snapshot }} is externally arranged and has no recurring meeting.</p>
-            @endforeach
-        </section>
-        <section class="registrar-case-payment tala-task-surface" aria-labelledby="payment-heading">
-            <h2 id="payment-heading">Enrollment payment</h2>
-            @if ($requirement['state'] === 'Cleared')
-                <p class="registrar-case-amount">Cleared</p><p>The enrollment payment requirement is satisfied.</p>
-            @else
-                <p class="registrar-case-amount">{{ $money($requirement['balance']) }}</p><p>Still needed</p>
-            @endif
-            <dl><div><dt>Total charges</dt><dd>{{ $money($assessment?->total) }}</dd></div></dl>
-            <p class="registrar-case-meta">Accounting reviews payments and approved coverage.</p>
-            @if ((float) $requirement['payment_applied'] > 0 || (float) $requirement['coverage_applied'] > 0)
-                <details class="registrar-case-reference"><summary>Payment breakdown</summary><dl>
-                    <div><dt>Required for enrollment</dt><dd>{{ $money($requirement['total']) }}</dd></div>
-                    @if ((float) $requirement['payment_applied'] > 0)<div><dt>Verified payment applied</dt><dd>{{ $money($requirement['payment_applied']) }}</dd></div>@endif
-                    @if ((float) $requirement['coverage_applied'] > 0)<div><dt>Approved coverage applied</dt><dd>{{ $money($requirement['coverage_applied']) }}</dd></div>@endif
-                </dl></details>
-            @endif
-        </section>
-    </div>
-    <section class="registrar-case-schedule tala-task-surface" aria-labelledby="schedule-heading">
-        <h2 id="schedule-heading">Schedule</h2>
+            <div class="accounting-balance-bar__metric">
+                <dt>Total charges</dt>
+                <dd>
+                    {{ $money($assessment?->total) }}
+                    <span class="accounting-kpi-sub">Required: {{ $money($requirement['total']) }}</span>
+                </dd>
+            </div>
+            <div class="accounting-balance-bar__metric">
+                <dt>Applied payments</dt>
+                <dd>
+                    {{ $money((float) $requirement['payment_applied'] + (float) $requirement['coverage_applied']) }}
+                    <span class="accounting-kpi-sub">Accounting reviews payments &amp; coverage</span>
+                </dd>
+            </div>
+            <div class="accounting-balance-bar__metric">
+                <dt>Selected load</dt>
+                <dd>
+                    {{ $proposal->items->count() }} {{ \Illuminate\Support\Str::plural('subject', $proposal->items->count()) }}
+                    <span class="accounting-kpi-sub">{{ (float) $proposal->items->sum('units_snapshot') }} units</span>
+                </dd>
+            </div>
+        </dl>
+    </section>
+
+    <x-filament::section icon="heroicon-o-book-open" icon-color="primary" compact>
+        <x-slot:heading>Subjects</x-slot:heading>
+        <x-slot:description>{{ $proposal->items->count() }} subjects · {{ (float) $proposal->items->sum('units_snapshot') }} units · Saving subject changes releases current class places and requires new confirmation.</x-slot:description>
+        <x-enrollment-proposal-explanation :enrollment="$case" :proposal="$proposal" audience="registrar" />
+        @include('filament.admin.enrollments.subjects', ['sourceKey' => 'waiting'])
+        @foreach ($proposal->items->where('scheduling_treatment_snapshot', \App\Models\CourseSpecification::SchedulingExternallyArranged) as $item)
+            <p class="registrar-case-meta">{{ $item->course_code_snapshot }} is externally arranged and has no recurring meeting.</p>
+        @endforeach
+    </x-filament::section>
+
+    <x-filament::section icon="heroicon-o-calendar-days" icon-color="primary" compact>
+        <x-slot:heading>Schedule</x-slot:heading>
         @if ($schedule && $schedule['meetings'] !== [])
             <x-enrollment-schedule :presentation="$schedule" :source-key="'registrar-waiting-'.$proposal->id" />
         @else
             <p class="registrar-case-meta">No recurring meetings are recorded for these subjects.</p>
         @endif
-    </section>
-    <a class="registrar-case-history-link" {{ \Filament\Support\generate_href_html($this->enrollmentUrl(['view' => 'history'])) }}>
-        <x-filament::icon icon="heroicon-o-clock" />
-        <span><strong>Enrollment history</strong><span>Activity and supporting records</span></span>
-        <x-filament::icon icon="heroicon-m-chevron-right" />
-    </a>
-    <section class="registrar-waiting-cancellation" aria-labelledby="waiting-cancellation-heading">
-        <div><h2 id="waiting-cancellation-heading">Cancel this enrollment</h2><p>Release its class places and stop enrollment. Existing payments and history stay recorded; this does not issue a refund.</p></div>
-        {{ $this->getAction('cancelCase', isMounting: false) }}
-    </section>
+    </x-filament::section>
 </div>

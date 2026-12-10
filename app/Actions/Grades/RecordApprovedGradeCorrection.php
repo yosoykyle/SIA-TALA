@@ -4,6 +4,7 @@ namespace App\Actions\Grades;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\IrregularStudentReasons;
+use App\Actions\Academics\ReconcileStudentAcademicStanding;
 use App\Actions\Completion\CompletionReadinessProjection;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\GradeOutcomeEvent;
@@ -24,6 +25,7 @@ class RecordApprovedGradeCorrection
         private readonly AcademicRecordNotificationService $notifications,
         private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
         private readonly CompletionReadinessProjection $completionReadiness,
+        private readonly ReconcileStudentAcademicStanding $reconcileStanding,
     ) {}
 
     public function execute(GradeRosterRow $row, string $correctedCode, string $reason, User $actor, ?string $commandKey = null, ?int $expectedEventId = null): GradeRosterRow
@@ -100,6 +102,11 @@ class RecordApprovedGradeCorrection
             if ($student !== null) {
                 $this->transcriptSupersession->execute($student, $actor, '', $reason);
                 $this->completionReadiness->persist($student, $actor);
+                $this->reconcileStanding->execute(
+                    $student,
+                    $actor,
+                    'Standing automatically reconciled to Regular after posted grade correction resolved all deficiencies.',
+                );
             }
 
             return $locked->fresh('outcomeEvents');

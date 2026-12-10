@@ -25,16 +25,7 @@
             </section>
         </div>
     @elseif (in_array($this->viewTab, ['grade-review', 'inc-corrections', 'academic-progress'], true))
-        @if ($this->viewTab === 'academic-progress')
-            <section class="tala-scoped-directory" aria-label="Student directory" x-data="{}">
-                <x-filament-tables::search-field label="Search students" placeholder="Student name or number" />
-                {{ $this->table }}
-            </section>
-        @elseif ($this->viewTab === 'grade-review')
-            @include('filament.admin.grade-rosters.class-queue')
-        @else
-            {{ $this->table }}
-        @endif
+        {{ $this->table }}
         @if ($this->viewTab === 'inc-corrections')
             <x-supporting-details summary="INC completion and grade correction are different tasks">
                 <p><strong>INC means incomplete.</strong> Faculty records completion of the remaining course requirement; Registrar reviews and releases the result.</p>
@@ -42,14 +33,5 @@
                 <p>One student may appear more than once when different courses need attention. Search by student, course or class, or choose a term.</p>
             </x-supporting-details>
         @endif
-    @else
-        @php($area = $this->activeWorkArea())
-        <x-filament::section :icon="$area['icon']">
-            <x-slot name="heading">{{ $area['title'] }}</x-slot>
-            <x-slot name="description">{{ $area['description'] }}</x-slot>
-            <x-filament::button :href="$area['url']" tag="a" icon="heroicon-m-arrow-right" icon-position="after">
-                {{ $area['action'] }}
-            </x-filament::button>
-        </x-filament::section>
     @endif
 </x-filament-panels::page>

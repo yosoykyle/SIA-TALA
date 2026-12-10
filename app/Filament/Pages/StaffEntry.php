@@ -3,7 +3,6 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Models\AdmissionApplication;
 use App\Models\User;
@@ -59,9 +58,8 @@ class StaffEntry extends Dashboard
                 }
             }
 
-            // No specific application to deep-link to: land on the Admissions dashboard, not
-            // straight into the Application queue (#80).
-            $this->redirect(Admissions::getUrl());
+            // No specific application to deep-link to: land on Registrar Overview.
+            $this->redirect(RegistrarOverview::getUrl());
 
             return;
         }

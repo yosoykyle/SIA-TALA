@@ -5,7 +5,7 @@
         $hasExternallyArranged = ($externallyArrangedClasses ?? []) !== [];
         $currentTab = ($activeTab ?? 'schedule') === 'calendar' ? 'calendar' : 'schedule';
     @endphp
-    <div class="learner-enrollment student-schedule-reading space-y-4">
+    <div class="learner-enrollment student-schedule-reading space-y-4" wire:loading.class.delay.default="tala-live-pending" wire:loading.attr="aria-busy" wire:target="setActiveTab,selectTerm">
         <div class="student-schedule-nav-bar">
             <x-tala-navigation label="Schedule sections" stretch>
                 <x-filament::tabs.item
@@ -44,16 +44,10 @@
 
         @if ($currentTab === 'schedule')
             @if (($recentScheduleRevisions ?? []) !== [])
-                <section class="tala-warning-banner" role="status" aria-labelledby="student-schedule-changes-heading">
-                    <div class="space-y-1">
-                        <h2 id="student-schedule-changes-heading" class="flex items-center gap-2 text-sm font-semibold">
-                            <x-filament::icon icon="heroicon-o-exclamation-triangle" class="h-5 w-5" aria-hidden="true" />
-                            <span>Affected by recent change</span>
-                        </h2>
-                        <p class="text-sm">
-                            {{ count($recentScheduleRevisions) === 1 ? '1 of your classes has a recent schedule update.' : count($recentScheduleRevisions).' of your classes have recent schedule updates.' }}
-                        </p>
-                    </div>
+                <x-tala-access-alert variant="warning" title="Affected by recent change">
+                    <p class="text-sm">
+                        {{ count($recentScheduleRevisions) === 1 ? '1 of your classes has a recent schedule update.' : count($recentScheduleRevisions).' of your classes have recent schedule updates.' }}
+                    </p>
                     <ul class="student-schedule-revisions mt-1">
                         @foreach ($recentScheduleRevisions as $revision)
                             <li class="student-schedule-revision">
@@ -68,7 +62,7 @@
                             </li>
                         @endforeach
                     </ul>
-                </section>
+                </x-tala-access-alert>
             @endif
 
             @if ($hasOfficialEnrollment && ($termTeachingRange !== null || $examinationPeriod !== null || ($upcomingHolidays ?? []) !== []))
@@ -133,7 +127,7 @@
                     <div class="flex flex-wrap items-baseline justify-between gap-2">
                         <div>
                             <h2 id="student-externally-arranged-heading" class="text-base font-semibold">Externally arranged classes</h2>
-                            <p class="text-sm text-gray-500 dark:text-gray-400">
+                            <p class="text-sm text-[var(--tala-muted)]">
                                 Practicum, OJT, or externally arranged subjects with no fixed weekly classroom slot.
                             </p>
                         </div>

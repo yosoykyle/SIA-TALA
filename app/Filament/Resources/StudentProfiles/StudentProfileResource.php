@@ -474,17 +474,7 @@ class StudentProfileResource extends Resource
                     ->badge()
                     ->color(fn (?string $state): string => StudentProfile::lifecycleStatusColor($state))
                     ->formatStateUsing(fn (?string $state): string => StudentProfile::lifecycleStatusLabel((string) $state))
-                    ->description(function (StudentProfile $record): ?string {
-                        $parts = [];
-                        if (StudentAccountActivation::canResendActivation($record)) {
-                            $parts[] = 'Pending setup';
-                        }
-                        if ($record->academic_standing === StudentProfile::StandingIrregular) {
-                            $parts[] = 'Irregular';
-                        }
-
-                        return $parts !== [] ? implode(' · ', $parts) : null;
-                    })
+                    ->description(fn (StudentProfile $record): ?string => StudentAccountActivation::canResendActivation($record) ? 'Pending setup' : null)
                     ->sortable()
                     ->wrapHeader(),
                 TextColumn::make('irregular_status')
@@ -658,7 +648,7 @@ class StudentProfileResource extends Resource
     public static function academicQueueParameters(array $parameters): array
     {
         $safe = [];
-        foreach (['program' => ['value'], 'entry_year' => ['value'], 'enrollment_scope' => ['term_id', 'student_section_id']] as $filter => $fields) {
+        foreach (['program' => ['value'], 'entry_year' => ['value'], 'enrollment_scope' => ['academic_year_id', 'term_id', 'program_id', 'student_section_id']] as $filter => $fields) {
             foreach ($fields as $field) {
                 $value = data_get($parameters, 'filters.'.$filter.'.'.$field);
                 if (is_scalar($value) && ctype_digit((string) $value) && (int) $value > 0) {
@@ -712,106 +702,178 @@ class StudentProfileResource extends Resource
     }
 
     /** @return list<Filter|SelectFilter> */
-    public static function academicBrowsingFilters(): array
+    public static function academicBrowsingFilters(?SelectFilter $standingQueueFilter = null): array
     {
-        return [
-            SelectFilter::make('program')->label('Current program')->relationship('program', 'name')->searchable(['name', 'code'])->preload()
-                ->getOptionLabelFromRecordUsing(fn (Program $record): string => self::academicProgramLabel($record)),
-            Filter::make('enrollment_scope')->label('Enrollment')
+        $filters = [
+            Filter::make('enrollment_scope')->label('Academic scope')
+                ->columnSpanFull()
+                ->columns(2)
                 ->schema([
-                    Select::make('term_id')->label('Enrolled term')->placeholder('All enrolled terms')->searchable()
-                        ->options(fn (): array => Term::query()->with('academicYear')->orderByDesc('starts_on')->get()
-                            ->mapWithKeys(fn (Term $term): array => [$term->id => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ')])->all())
-                        ->live()->afterStateUpdated(fn (Set $set) => $set('student_section_id', null)),
-                    Select::make('student_section_id')->label('Recorded student section')->placeholder('All recorded sections')->searchable()
-                        ->options(fn (Get $get): array => self::studentSectionFilterOptions($get('term_id')))
-                        ->getSearchResultsUsing(fn (Get $get, string $search): array => self::studentSectionFilterOptions($get('term_id'), $search))
+                    Select::make('academic_year_id')
+                        ->label('Academic Year')
+                        ->placeholder('All academic years')
+                        ->searchable()
+                        ->options(fn (): array => AcademicYear::query()
+                            ->orderByDesc('starts_on')
+                            ->orderByDesc('id')
+                            ->pluck('label', 'id')
+                            ->all())
+                        ->live()
+                        ->afterStateUpdated(function (Set $set): void {
+                            $set('term_id', null);
+                            $set('student_section_id', null);
+                        }),
+                    Select::make('term_id')
+                        ->label('Term')
+                        ->placeholder('All terms')
+                        ->searchable()
+                        ->options(fn (Get $get): array => Term::query()
+                            ->with('academicYear')
+                            ->when(filled($get('academic_year_id')), fn (Builder $query): Builder => $query->where('academic_year_id', (int) $get('academic_year_id')))
+                            ->orderByDesc('starts_on')
+                            ->get()
+                            ->mapWithKeys(fn (Term $term): array => [$term->id => collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ')])
+                            ->all())
+                        ->live()
+                        ->afterStateUpdated(fn (Set $set) => $set('student_section_id', null)),
+                    Select::make('program_id')
+                        ->label('Program')
+                        ->placeholder('All programs')
+                        ->searchable()
+                        ->options(fn (): array => Program::query()
+                            ->orderBy('code')
+                            ->get()
+                            ->mapWithKeys(fn (Program $program): array => [$program->id => self::academicProgramLabel($program)])
+                            ->all())
+                        ->live()
+                        ->afterStateUpdated(fn (Set $set) => $set('student_section_id', null)),
+                    Select::make('student_section_id')
+                        ->label('Section')
+                        ->placeholder('All sections')
+                        ->searchable()
+                        ->options(fn (Get $get): array => self::studentSectionFilterOptions(
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            filled($get('program_id')) ? (int) $get('program_id') : null,
+                            filled($get('academic_year_id')) ? (int) $get('academic_year_id') : null,
+                        ))
+                        ->getSearchResultsUsing(fn (Get $get, string $search): array => self::studentSectionFilterOptions(
+                            filled($get('term_id')) ? (int) $get('term_id') : null,
+                            filled($get('program_id')) ? (int) $get('program_id') : null,
+                            filled($get('academic_year_id')) ? (int) $get('academic_year_id') : null,
+                            $search,
+                        ))
                         ->getOptionLabelUsing(function (mixed $value): ?string {
                             $section = TermCohort::query()->with(['term.academicYear', 'program'])->find($value);
 
                             return $section instanceof TermCohort ? self::studentSectionFilterLabel($section) : null;
                         }),
                 ])
-                ->query(fn (Builder $query, array $data): Builder => $query->when(
-                    filled($data['term_id'] ?? null) || filled($data['student_section_id'] ?? null),
-                    fn (Builder $profiles): Builder => $profiles->whereHas('enrollments', fn (Builder $enrollments): Builder => $enrollments
-                        ->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
-                        ->when($data['term_id'] ?? null, fn (Builder $scope, mixed $termId): Builder => $scope->where('term_id', $termId))
-                        ->when($data['student_section_id'] ?? null, fn (Builder $scope, mixed $sectionId): Builder => $scope->where('student_section_id', $sectionId))),
-                ))
+                ->query(function (Builder $query, array $data): Builder {
+                    $query->when(
+                        filled($data['program_id'] ?? null),
+                        fn (Builder $profiles): Builder => $profiles->where('program_id', (int) $data['program_id']),
+                    );
+
+                    return $query->when(
+                        filled($data['academic_year_id'] ?? null) || filled($data['term_id'] ?? null) || filled($data['student_section_id'] ?? null),
+                        fn (Builder $profiles): Builder => $profiles->whereHas('enrollments', fn (Builder $enrollments): Builder => $enrollments
+                            ->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
+                            ->when(filled($data['academic_year_id'] ?? null) && blank($data['term_id'] ?? null), fn (Builder $scope): Builder => $scope->whereHas('term', fn (Builder $termQuery): Builder => $termQuery->where('academic_year_id', (int) $data['academic_year_id'])))
+                            ->when(filled($data['term_id'] ?? null), fn (Builder $scope): Builder => $scope->where('term_id', (int) $data['term_id']))
+                            ->when(filled($data['student_section_id'] ?? null), fn (Builder $scope): Builder => $scope->where('student_section_id', (int) $data['student_section_id']))),
+                    );
+                })
                 ->indicateUsing(function (array $data): array {
                     $indicators = [];
+                    $ay = filled($data['academic_year_id'] ?? null) ? AcademicYear::query()->find($data['academic_year_id']) : null;
+                    if ($ay instanceof AcademicYear) {
+                        $indicators[] = 'Academic Year: '.$ay->label;
+                    }
                     $term = filled($data['term_id'] ?? null) ? Term::query()->with('academicYear')->find($data['term_id']) : null;
                     if ($term instanceof Term) {
-                        $indicators[] = 'Enrolled term: '.collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ');
+                        $indicators[] = 'Term: '.collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ');
+                    }
+                    $program = filled($data['program_id'] ?? null) ? Program::query()->find($data['program_id']) : null;
+                    if ($program instanceof Program) {
+                        $indicators[] = 'Program: '.self::academicProgramLabel($program);
                     }
                     $section = filled($data['student_section_id'] ?? null) ? TermCohort::query()->find($data['student_section_id']) : null;
                     if ($section instanceof TermCohort) {
-                        $indicators[] = 'Student section: '.$section->reference;
+                        $indicators[] = 'Section: '.$section->reference;
                     }
 
                     return $indicators;
                 }),
-            SelectFilter::make('entry_year')->label('Entry academic year')
-                ->options(function (): array {
-                    $directIds = StudentProfile::query()
-                        ->whereNotNull('entry_academic_year_id')
-                        ->distinct()
-                        ->pluck('entry_academic_year_id');
-                    $termYearIds = Term::query()
-                        ->whereIn('id', StudentProfile::query()->whereNotNull('entry_term_id')->select('entry_term_id'))
-                        ->whereNotNull('academic_year_id')
-                        ->distinct()
-                        ->pluck('academic_year_id');
-
-                    $yearIds = $directIds->concat($termYearIds)->filter()->unique()->values();
-                    if ($yearIds->isEmpty()) {
-                        return [];
-                    }
-
-                    return AcademicYear::query()
-                        ->whereIn('id', $yearIds)
-                        ->orderByDesc('starts_on')
-                        ->orderByDesc('id')
-                        ->pluck('label', 'id')
-                        ->all();
-                })
-                ->query(fn (Builder $query, array $data): Builder => $query->when(
-                    $data['value'] ?? null,
-                    fn (Builder $scope, mixed $yearId): Builder => $scope->where(function (Builder $nested) use ($yearId): void {
-                        $nested->where('entry_academic_year_id', (int) $yearId)
-                            ->orWhereHas('entryTerm', fn (Builder $terms): Builder => $terms->where('academic_year_id', (int) $yearId));
-                    }),
-                )),
-            SelectFilter::make('activation_status')
-                ->label('Account activation')
-                ->options([
-                    'pending' => 'Pending password setup',
-                    'activated' => 'Activated',
-                ])
-                ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
-                    'pending' => $query->whereHas('user', fn (Builder $users): Builder => $users
-                        ->whereNull('password')
-                        ->orWhere('password', '')
-                        ->orWhere(fn (Builder $unverified): Builder => $unverified
-                            ->whereNull('email_verified_at')
-                            ->whereNull('last_successful_sign_in_at'))),
-                    'activated' => $query->whereHas('user', fn (Builder $users): Builder => $users
-                        ->whereNotNull('password')
-                        ->where('password', '!=', '')
-                        ->where(fn (Builder $verified): Builder => $verified
-                            ->whereNotNull('email_verified_at')
-                            ->orWhereNotNull('last_successful_sign_in_at'))),
-                    default => $query,
-                }),
         ];
+
+        if ($standingQueueFilter instanceof SelectFilter) {
+            $filters[] = $standingQueueFilter;
+        }
+
+        $filters[] = SelectFilter::make('activation_status')
+            ->label('Account activation')
+            ->options([
+                'pending' => 'Pending password setup',
+                'activated' => 'Activated',
+            ])
+            ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                'pending' => $query->whereHas('user', fn (Builder $users): Builder => $users
+                    ->whereNull('password')
+                    ->orWhere('password', '')
+                    ->orWhere(fn (Builder $unverified): Builder => $unverified
+                        ->whereNull('email_verified_at')
+                        ->whereNull('last_successful_sign_in_at'))),
+                'activated' => $query->whereHas('user', fn (Builder $users): Builder => $users
+                    ->whereNotNull('password')
+                    ->where('password', '!=', '')
+                    ->where(fn (Builder $verified): Builder => $verified
+                        ->whereNotNull('email_verified_at')
+                        ->orWhereNotNull('last_successful_sign_in_at'))),
+                default => $query,
+            });
+
+        $filters[] = SelectFilter::make('entry_year')->label('Entry academic year (Batch)')
+            ->options(function (): array {
+                $directIds = StudentProfile::query()
+                    ->whereNotNull('entry_academic_year_id')
+                    ->distinct()
+                    ->pluck('entry_academic_year_id');
+                $termYearIds = Term::query()
+                    ->whereIn('id', StudentProfile::query()->whereNotNull('entry_term_id')->select('entry_term_id'))
+                    ->whereNotNull('academic_year_id')
+                    ->distinct()
+                    ->pluck('academic_year_id');
+
+                $yearIds = $directIds->concat($termYearIds)->filter()->unique()->values();
+                if ($yearIds->isEmpty()) {
+                    return [];
+                }
+
+                return AcademicYear::query()
+                    ->whereIn('id', $yearIds)
+                    ->orderByDesc('starts_on')
+                    ->orderByDesc('id')
+                    ->pluck('label', 'id')
+                    ->all();
+            })
+            ->query(fn (Builder $query, array $data): Builder => $query->when(
+                $data['value'] ?? null,
+                fn (Builder $scope, mixed $yearId): Builder => $scope->where(function (Builder $nested) use ($yearId): void {
+                    $nested->where('entry_academic_year_id', (int) $yearId)
+                        ->orWhereHas('entryTerm', fn (Builder $terms): Builder => $terms->where('academic_year_id', (int) $yearId));
+                }),
+            ));
+
+        return $filters;
     }
 
     /** @return array<int, string> */
-    private static function studentSectionFilterOptions(?int $termId, string $search = ''): array
+    private static function studentSectionFilterOptions(?int $termId, ?int $programId = null, ?int $academicYearId = null, string $search = ''): array
     {
         return TermCohort::query()->with(['term.academicYear', 'program'])
             ->when($termId, fn (Builder $query): Builder => $query->where('term_id', $termId))
+            ->when(! $termId && $academicYearId, fn (Builder $query): Builder => $query->whereHas('term', fn (Builder $termQuery): Builder => $termQuery->where('academic_year_id', $academicYearId)))
+            ->when($programId, fn (Builder $query): Builder => $query->where('program_id', $programId))
             ->when($search !== '', fn (Builder $query): Builder => $query->where('reference', 'like', '%'.$search.'%'))
             ->orderBy('reference')->limit(50)->get()
             ->mapWithKeys(fn (TermCohort $section): array => [$section->id => self::studentSectionFilterLabel($section)])->all();

@@ -31,13 +31,12 @@ class AcademicProgressionService
      */
     public function evaluate(StudentProfile $studentProfile, ?Term $targetTerm = null): array
     {
-        $entries = CurriculumEntry::query()
-            ->with(['courseSpecification.course', 'courseSpecification.requirements.relatedCourse'])
-            ->where('curriculum_version_id', $studentProfile->curriculum_version_id)
-            ->orderBy('year_level')
-            ->orderBy('term_label')
-            ->orderBy('sequence')
-            ->get();
+        $entries = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()
+                ->with(['courseSpecification.course', 'courseSpecification.requirements.relatedCourse'])
+                ->where('curriculum_version_id', $studentProfile->curriculum_version_id)
+                ->get()
+        );
 
         if ($entries->isEmpty()) {
             return $this->missingBaselineResult($studentProfile);

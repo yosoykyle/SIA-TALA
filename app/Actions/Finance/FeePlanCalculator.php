@@ -2,6 +2,7 @@
 
 namespace App\Actions\Finance;
 
+use App\Actions\Academics\StudentYearLevelResolver;
 use App\Actions\Academics\YearLevelStanding;
 use App\Models\AcademicYear;
 use App\Models\CurriculumEntry;
@@ -166,6 +167,11 @@ class FeePlanCalculator
                     $levels[] = $level;
                 }
             }
+        }
+
+        if ($enrollment->studentProfile !== null) {
+            return app(StudentYearLevelResolver::class)
+                ->forStudent($enrollment->studentProfile, $levels)['year_number'];
         }
 
         return YearLevelStanding::highest($levels);

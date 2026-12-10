@@ -5,9 +5,13 @@
         <p>Paid {{ \App\Actions\Finance\AccountingDisplay::dateTime($proof->paid_at) }}</p>
         <p>Targets: {{ collect($proof->obligation_snapshot)->pluck('label')->join(', ') }}</p>
         @if ($proof->possible_duplicate)
-            <p class="tala-warning-banner accounting-proof-warning" role="status">Possible duplicate receipt. Check the existing payment history before recording a payment.</p>
+            <x-tala-access-alert variant="warning" class="accounting-proof-warning">
+                <p>Possible duplicate receipt. Check the existing payment history before recording a payment.</p>
+            </x-tala-access-alert>
         @endif
     </div>
 @else
-    <p class="tala-warning-banner accounting-proof-warning" role="status">This receipt is no longer awaiting review. Close this form and refresh the account.</p>
+    <x-tala-access-alert variant="warning" class="accounting-proof-warning">
+        <p>This receipt is no longer awaiting review. Close this form and refresh the account.</p>
+    </x-tala-access-alert>
 @endif

@@ -1,10 +1,16 @@
 <div class="accounting-export accounting-payment-export">
     <p class="accounting-export-note">Dates filter when Accounting verified the entry.</p>
     @if ($error)
-        <p role="status" class="tala-warning-banner accounting-export-notice">{{ $error }}</p>
+        <x-tala-access-alert variant="warning" class="accounting-export-notice">
+            <p>{{ $error }}</p>
+        </x-tala-access-alert>
     @else
         @if ($count > 0)<h3>{{ number_format($count) }} matching {{ str('entry')->plural($count) }}</h3>@endif
-        @if ($count > 10000)<p role="status" class="tala-warning-banner accounting-export-notice">More than 10,000 entries match. Narrow the verified dates or entry type before downloading.</p>@endif
+        @if ($count > 10000)
+            <x-tala-access-alert variant="warning" class="accounting-export-notice">
+                <p>More than 10,000 entries match. Narrow the verified dates or entry type before downloading.</p>
+            </x-tala-access-alert>
+        @endif
         @if ($rows === [])
             <div class="accounting-export-empty"><h3>No matching payment entries</h3><p>Change the entry type or verified dates to find entries. No CSV file will be created for an empty result.</p></div>
         @else

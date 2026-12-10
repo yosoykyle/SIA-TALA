@@ -21,7 +21,7 @@
         @if ($isStudent)
             <div class="student-card__footer">
                 <div class="student-card__actions">
-                    <x-filament::link :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::link>
+                    <x-filament::button tag="a" size="sm" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
                 </div>
             </div>
         @endif

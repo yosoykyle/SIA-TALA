@@ -25,14 +25,13 @@ class StudentUnitLoadService
     public function positionOptions(Enrollment $enrollment, ?int $selectedCurriculumVersionId = null): array
     {
         $enrollment->loadMissing(['studentProfile', 'admissionApplication', 'term']);
-        $entries = CurriculumEntry::query()
-            ->with('courseSpecification')
-            ->where('curriculum_version_id', $enrollment->studentProfile?->curriculum_version_id ?? $selectedCurriculumVersionId)
-            ->whereHas('curriculumVersion', fn ($query) => $query->where('program_id', $enrollment->studentProfile?->program_id ?? $enrollment->admissionApplication?->program_id))
-            ->orderBy('year_level')
-            ->orderBy('term_label')
-            ->orderBy('sequence')
-            ->get();
+        $entries = CurriculumEntry::sortCollection(
+            CurriculumEntry::query()
+                ->with('courseSpecification')
+                ->where('curriculum_version_id', $enrollment->studentProfile?->curriculum_version_id ?? $selectedCurriculumVersionId)
+                ->whereHas('curriculumVersion', fn ($query) => $query->where('program_id', $enrollment->studentProfile?->program_id ?? $enrollment->admissionApplication?->program_id))
+                ->get()
+        );
 
         $options = $entries
             ->groupBy(fn (CurriculumEntry $entry): string => $this->positionKey(

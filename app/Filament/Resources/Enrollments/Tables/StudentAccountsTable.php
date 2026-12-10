@@ -12,6 +12,7 @@ use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Models\Assessment;
 use App\Models\Enrollment;
 use App\Models\FinanceExport;
+use App\Models\FinancialAccommodation;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
 use App\Models\Term;
@@ -24,6 +25,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
+use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
@@ -137,6 +139,16 @@ class StudentAccountsTable
                             ->whereHas('admissionApplication', fn (Builder $application): Builder => $application->where('program_id', $programId))
                             ->orWhereHas('studentProfile', fn (Builder $profile): Builder => $profile->where('program_id', $programId))),
                     )),
+                Filter::make('pending_promissory_notes')
+                    ->label('Pending promissory notes')
+                    ->query(fn (Builder $query): Builder => $query->whereExists(function ($sub): void {
+                        $sub->selectRaw('1')
+                            ->from('financial_accommodations')
+                            ->whereColumn('financial_accommodations.student_profile_id', 'enrollments.student_profile_id')
+                            ->whereColumn('financial_accommodations.term_id', 'enrollments.term_id')
+                            ->where('financial_accommodations.promissory_required', true)
+                            ->where('financial_accommodations.status', FinancialAccommodation::StatusPending);
+                    })),
             ])
             ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->recordUrl(fn (Enrollment $record, $livewire): string => self::accountUrl($record, $livewire))
@@ -473,6 +485,24 @@ class StudentAccountsTable
             ];
         }
 
+        $hasPendingPromissory = $inList
+            ? self::hasPendingPromissoryNote($record)
+            : ($record->relationLoaded('studentProfile')
+                && $record->studentProfile !== null
+                && $record->studentProfile->relationLoaded('financialAccommodations')
+                && $record->studentProfile->financialAccommodations->contains(
+                    fn (FinancialAccommodation $item): bool => (bool) $item->promissory_required
+                        && $item->status === FinancialAccommodation::StatusPending
+                        && (int) $item->term_id === (int) $record->term_id
+                ));
+        if ($hasPendingPromissory) {
+            return [
+                'label' => 'Promissory note pending',
+                'color' => 'warning',
+                'detail' => 'Review request',
+            ];
+        }
+
         $assessment = $record->termAccount?->assessments->where('state', Assessment::StateActive)->sortByDesc('version')->first();
         $position = self::termAccountPosition($record);
         $sources = self::assessmentSources($record);
@@ -798,5 +828,26 @@ class StudentAccountsTable
             },
             'program' => AccountingDisplay::learnerProgram($case),
         ];
+    }
+
+    /** @var ?array<string, true> */
+    private static ?array $pendingPromissoryNoteKeys = null;
+
+    public static function hasPendingPromissoryNote(Enrollment $record): bool
+    {
+        if ($record->student_profile_id === null || $record->term_id === null) {
+            return false;
+        }
+
+        if (self::$pendingPromissoryNoteKeys === null) {
+            self::$pendingPromissoryNoteKeys = FinancialAccommodation::query()
+                ->where('promissory_required', true)
+                ->where('status', FinancialAccommodation::StatusPending)
+                ->get(['student_profile_id', 'term_id'])
+                ->mapWithKeys(fn (FinancialAccommodation $item): array => ["{$item->student_profile_id}:{$item->term_id}" => true])
+                ->all();
+        }
+
+        return isset(self::$pendingPromissoryNoteKeys["{$record->student_profile_id}:{$record->term_id}"]);
     }
 }

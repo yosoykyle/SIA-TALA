@@ -160,7 +160,7 @@ final class Issue111OverviewFinanceAndTourTest extends TestCase
             ->test(StudentFinance::class)
             ->assertSee('Pay Online')
             ->assertSee('Print / Export Statement')
-            ->assertSee('This week:')
+            ->assertSee('How to pay')
             ->assertSee('Finance Window 2')
             ->assertDontSee("What you're paying for")
             ->assertDontSee('Cashier monthly operating calendar');

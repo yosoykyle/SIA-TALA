@@ -90,18 +90,18 @@
             </div>
         @endif
 
-        <dl class="tala-kpi-tray" aria-label="Account highlights">
+        <dl class="tala-metric-bar__grid tala-metric-bar__grid--divided tala-metric-bar--flush" aria-label="Account highlights">
             @foreach ($profile['kpi_tray'] as $cell)
-                <div class="tala-kpi-tray__cell">
-                    <dt class="tala-kpi-tray__label">{{ $cell['label'] }}</dt>
+                <div class="tala-metric-bar__cell">
+                    <dt class="tala-metric-bar__label">{{ $cell['label'] }}</dt>
                     <dd class="m-0 grid gap-0.5">
                         <p @class([
-                            'tala-kpi-tray__value',
-                            'tala-kpi-tray__value--'.$cell['tone'] => ($cell['tone'] ?? 'default') !== 'default',
+                            'tala-metric-bar__value',
+                            'tala-metric-bar__value--'.$cell['tone'] => ($cell['tone'] ?? 'default') !== 'default',
                         ])>
                             {{ $cell['value'] }}
                         </p>
-                        <p class="tala-kpi-tray__note">{{ $cell['note'] }}</p>
+                        <p class="tala-metric-bar__note">{{ $cell['note'] }}</p>
                     </dd>
                 </div>
             @endforeach

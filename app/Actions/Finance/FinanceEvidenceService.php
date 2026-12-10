@@ -281,6 +281,7 @@ class FinanceEvidenceService
             ->whereHas('enrollment', fn ($query) => $query->where('student_profile_id', $profile->id))
             ->where('state', Assessment::StateActive)
             ->with(['enrollment.studentProfile.user', 'enrollment.studentProfile.program', 'enrollment.term', 'lines', 'paymentScheduleRows'])
+            ->latest('enrollment_id')
             ->latest('version')
             ->latest('id')
             ->first();

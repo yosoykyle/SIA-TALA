@@ -7,14 +7,16 @@ use App\Actions\StudentLifecycle\StudentLifecycleService;
 use App\Filament\Resources\StudentLifecycleChanges\Pages\ListStudentLifecycleChanges;
 use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResource;
 use App\Models\StudentLifecycleChange;
-use App\Models\StudentProfile;
 use App\Models\Term;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Notifications\Notification;
+use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -30,35 +32,13 @@ class StudentLifecycleChangesTable
                 'applicationAudit.causer',
                 'term.academicYear', 'targetProgram', 'targetCurriculumVersion', 'expectedReturnTerm.academicYear',
             ]))
-            ->view('filament.admin.student-lifecycle.workspace')
+            ->filtersLayout(FiltersLayout::Dropdown)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->deferFilters(false)
             ->columns([
-                TextColumn::make('studentProfile.student_number')
+                ViewColumn::make('studentProfile.student_number')
                     ->label('Student')
-                    ->formatStateUsing(function (StudentLifecycleChange $record): string {
-                        $profile = $record->studentProfile;
-
-                        if (! $profile instanceof StudentProfile) {
-                            return 'Student record unavailable';
-                        }
-
-                        return collect([
-                            $profile->last_name,
-                            $profile->first_name,
-                        ])->filter()->implode(', ');
-                    })
-                    ->description(function (StudentLifecycleChange $record): string {
-                        $profile = $record->studentProfile;
-
-                        if (! $profile instanceof StudentProfile) {
-                            return 'Student identity unavailable';
-                        }
-
-                        return collect([
-                            $profile->student_number,
-                            $profile->program?->name,
-                        ])->filter()->implode(' · ');
-                    })
+                    ->view('filament.components.student-record-label')
                     ->searchable(
                         query: fn (Builder $query, string $search): Builder => $query->whereHas(
                             'studentProfile',
@@ -120,6 +100,14 @@ class StudentLifecycleChangesTable
                     ->when($data['until'] ?? null, fn (Builder $query, string $date): Builder => $query->whereDate('effective_on', '<=', $date))),
             ])
             ->recordActions([
+                Action::make('open')
+                    ->label('Open')
+                    ->icon('heroicon-m-arrow-right')
+                    ->button()
+                    ->outlined()
+                    ->size(Size::Small)
+                    ->color('gray')
+                    ->action(fn (StudentLifecycleChange $record, ListStudentLifecycleChanges $livewire) => $livewire->selectChange($record->id)),
                 Action::make('apply')
                     ->label(fn (StudentLifecycleChange $record): string => $record->type === StudentLifecycleChange::TypeProgramShift ? 'Apply program shift' : 'Apply change')
                     ->authorize('apply')

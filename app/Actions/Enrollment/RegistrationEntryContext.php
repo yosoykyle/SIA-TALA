@@ -4,6 +4,7 @@ namespace App\Actions\Enrollment;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
+use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\AdmissionApplication;
 use App\Models\Enrollment;
 use App\Models\StudentProfile;
@@ -178,6 +179,17 @@ class RegistrationEntryContext
 
             $basis = $this->selectionBasis->forContinuingStudent($profile, $candidate);
             app(RegistrationWindowApplicability::class)->assertPermitted($candidate, $basis, false);
+
+            $blockingMessage = app(HoldEvaluationService::class)
+                ->blockingEnrollmentMessage($profile, term: $candidate);
+            if ($blockingMessage !== null) {
+                return [
+                    'keep' => true,
+                    'context_state' => 'blocked_financial',
+                    'reason' => $blockingMessage,
+                    'readiness' => null,
+                ];
+            }
 
             $readiness = $this->startReadiness->evaluate($candidate, $profile->program, checkEnrollmentWindow: false);
             if (! $readiness['ready']) {

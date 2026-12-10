@@ -4,6 +4,7 @@ namespace App\Actions\Enrollment;
 
 use App\Actions\Academics\AcademicEnrollmentEffect;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
+use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\AcademicDecision;
 use App\Models\AdmissionApplication;
 use App\Models\CurriculumVersion;
@@ -76,6 +77,10 @@ class RegistrationReadinessQuery
         }
         if ($finance['state'] !== 'Cleared') {
             $blockers[] = 'Accounting clearance';
+        }
+        if ($enrollment->studentProfile instanceof StudentProfile
+            && app(HoldEvaluationService::class)->blockingEnrollmentMessage($enrollment->studentProfile, $enrollment) !== null) {
+            $blockers[] = 'Financial or enrollment hold';
         }
         if (! $eligibilityReady) {
             $blockers[] = $enrollment->admissionApplication?->application_path === AdmissionApplication::PathTransferee

@@ -11,6 +11,7 @@ use App\Filament\Pages\FacultySchedule;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermPlanningWorkbench;
+use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
@@ -43,7 +44,13 @@ class WorkspaceNavigationSearchProvider implements GlobalSearchProvider
 
         foreach (Filament::getResources() as $resource) {
             $cluster = $resource::getCluster();
-            if ($cluster !== null && in_array($cluster::getUrl(), $workspaceUrls, true) && $resource::shouldRegisterNavigation() && $cluster::canAccess() && $resource::canAccess()) {
+            $clusterInWorkspace = $cluster !== null && (
+                in_array($cluster::getUrl(), $workspaceUrls, true)
+                || collect($workspaceUrls)->contains(
+                    fn (?string $url): bool => is_string($url) && str_starts_with($url, rtrim($cluster::getUrl(), '/').'/')
+                )
+            );
+            if ($clusterInWorkspace && $resource::shouldRegisterNavigation() && $cluster::canAccess() && $resource::canAccess()) {
                 $items = [...$items, ...$this->visibleItems($resource::getNavigationItems())];
             }
         }
@@ -107,6 +114,7 @@ class WorkspaceNavigationSearchProvider implements GlobalSearchProvider
         $items = [];
 
         foreach ([
+            AdmissionApplicationResource::class,
             CalendarEventResource::class,
             ScheduleGenerationRunResource::class,
             ProgramResource::class,

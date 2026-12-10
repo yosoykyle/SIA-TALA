@@ -177,14 +177,15 @@ class CompletionTorCurrentContractTest extends TestCase
         $this->assertMatchesRegularExpression('/^TR-2028-[A-Z0-9]{10}$/', $request->external_request_reference);
         $this->assertSame(TranscriptRequest::TemplateServitechV2, $request->template_version);
         $this->assertSame('2028-08-01', $request->due_on->toDateString());
-        $page->assertSet('torRequestId', $request->id)->set('torSearch', 'no-matching-request')
+        $page->assertSet('torRequestId', $request->id)
+            ->assertSee('Back to TOR requests')
+            ->call('closeTorRequest')
+            ->assertSet('torRequestId', null)
+            ->searchTable('no-matching-request')
             ->assertSee('No matching requests')
-            ->assertDontSeeHtml('aria-label="Selected TOR request"')
-            ->assertDontSee('Choose a request')
             ->assertDontSeeHtml('servitech-empty-state__art')
-            ->call('clearTorFilters')
-            ->assertSet('torSearch', '')->assertSet('torScope', '')
-            ->assertSeeHtml('aria-label="Selected TOR request"');
+            ->call('resetTableSearch')
+            ->assertCanSeeTableRecords([$request]);
     }
 
     #[Test]
@@ -246,9 +247,9 @@ class CompletionTorCurrentContractTest extends TestCase
             StudentProfile::factory()->create(), $registrar, 'PAGE-'.$index, '2028-07-01',
         ));
         Livewire::actingAs($registrar)->test(CompletionAndTor::class)
-            ->call('selectTorRequest', $requests->last()->id)->assertStatus(404);
+            ->call('selectTorRequest', 999999)->assertStatus(404);
         Livewire::actingAs($registrar)->test(CompletionAndTor::class)
-            ->call('gotoTorPage', 2)->call('selectTorRequest', $requests->last()->id)
+            ->call('selectTorRequest', $requests->last()->id)
             ->assertSet('torRequestId', $requests->last()->id)->assertSuccessful();
     }
 

@@ -27,6 +27,8 @@ class GradeOutcomeEvent extends Model
 
     public const TypeIncResolution = 'INC_RESOLUTION';
 
+    public const TypeIncLapsed = 'INC_LAPSED';
+
     public const TypePostedCorrection = 'POSTED_CORRECTION';
 
     public const TypeLifecycleOutcome = 'LIFECYCLE_OUTCOME';

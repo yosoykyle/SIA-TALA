@@ -24,8 +24,6 @@ class RowsRelationManager extends RelationManager
 
     protected static ?string $title = 'Released results';
 
-    protected string $view = 'filament.admin.grade-rosters.result-inspector';
-
     public ?int $selectedResultId = null;
 
     #[Locked]

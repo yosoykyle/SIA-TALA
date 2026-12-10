@@ -6,7 +6,9 @@
         <p @class(['accounting-correction-identity', 'tala-context-inset' => ! filled($unavailable) && ! filled($lead) && $facts === []])>{{ $identity }}</p>
     @endif
     @if (filled($unavailable))
-        <p class="tala-warning-banner accounting-correction-unavailable" role="status">{{ $unavailable }}</p>
+        <x-tala-access-alert variant="warning" class="accounting-correction-unavailable">
+            <p>{{ $unavailable }}</p>
+        </x-tala-access-alert>
     @else
         @if (filled($lead))<p class="tala-context-inset accounting-correction-lead">{{ $lead }}</p>@endif
         @if ($facts !== [])

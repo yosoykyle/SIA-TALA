@@ -16,6 +16,7 @@ use App\Models\Assessment;
 use App\Models\CourseDropRecord;
 use App\Models\Enrollment;
 use App\Models\FaqEntry;
+use App\Models\FinancialAccommodation;
 use App\Models\GradeRoster;
 use App\Models\IncCompletionSubmission;
 use App\Models\PaymentEvidenceVersion;
@@ -95,8 +96,20 @@ class NavigationBadgeCounts
         $paymentIds = $this->accountingAwaitingPaymentIds(
             array_values(array_unique([...$assessmentIds, ...$proofIds])),
         );
+        $promissoryNoteEnrollmentIds = FinancialAccommodation::query()
+            ->where('financial_accommodations.promissory_required', true)
+            ->where('financial_accommodations.status', FinancialAccommodation::StatusPending)
+            ->join('enrollments', function ($join): void {
+                $join->on('enrollments.student_profile_id', '=', 'financial_accommodations.student_profile_id')
+                    ->on('enrollments.term_id', '=', 'financial_accommodations.term_id');
+            })
+            ->pluck('enrollments.id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
 
-        $uniqueTotal = collect([...$assessmentIds, ...$proofIds, ...$paymentIds, ...$studentChangeIds])
+        $uniqueTotal = collect([...$assessmentIds, ...$proofIds, ...$paymentIds, ...$studentChangeIds, ...$promissoryNoteEnrollmentIds])
             ->unique()
             ->count();
 
@@ -105,6 +118,7 @@ class NavigationBadgeCounts
             'proof' => count($proofIds),
             'payment' => count($paymentIds),
             'student_changes' => count($studentChangeIds),
+            'promissory_notes' => count($promissoryNoteEnrollmentIds),
             'unique_total' => $uniqueTotal,
         ];
     }
@@ -117,6 +131,7 @@ class NavigationBadgeCounts
             $counts['proof'] > 0 ? $counts['proof'].' '.Str::plural('receipt', $counts['proof']) : null,
             $counts['payment'] > 0 ? $counts['payment'].' waiting for payment' : null,
             $counts['student_changes'] > 0 ? $counts['student_changes'].' '.Str::plural('status change', $counts['student_changes']) : null,
+            $counts['promissory_notes'] > 0 ? $counts['promissory_notes'].' promissory '.Str::plural('note', $counts['promissory_notes']) : null,
         ]));
 
         return $parts !== [] ? implode(', ', $parts) : null;
@@ -315,8 +330,9 @@ class NavigationBadgeCounts
             return $this->studentFinanceMemo[$user->id];
         }
 
-        $account = TermAccount::query()
+        $accounts = TermAccount::query()
             ->with([
+                'term',
                 'enrollment',
                 'assessments' => fn ($query) => $query->where('state', Assessment::StateActive)->latest('version'),
                 'assessments.obligations.paymentAllocations.payment',
@@ -325,19 +341,34 @@ class NavigationBadgeCounts
             ])
             ->where('credential_user_id', $user->id)
             ->latest('id')
-            ->first();
+            ->get();
 
-        if (! $account instanceof TermAccount) {
+        if ($accounts->isEmpty()) {
             return $this->studentFinanceMemo[$user->id] = 0;
         }
 
-        if ($account->latestPaymentEvidenceVersion?->state === PaymentEvidenceVersion::StateRejected) {
-            return $this->studentFinanceMemo[$user->id] = 1;
+        $projection = app(TermAccountProjection::class);
+        $count = 0;
+
+        foreach ($accounts as $account) {
+            if ($account->enrollment instanceof Enrollment
+                && in_array($account->enrollment->canonical_outcome, Enrollment::cancelledOutcomes(), true)) {
+                continue;
+            }
+
+            if ($account->latestPaymentEvidenceVersion?->state === PaymentEvidenceVersion::StateRejected) {
+                $count++;
+
+                continue;
+            }
+
+            $position = $projection->forAccount($account, useLoadedRelations: true);
+            if ($position['state'] === 'ActionNeeded') {
+                $count++;
+            }
         }
 
-        $position = app(TermAccountProjection::class)->forAccount($account, useLoadedRelations: true);
-
-        return $this->studentFinanceMemo[$user->id] = ($position['state'] === 'ActionNeeded' ? 1 : 0);
+        return $this->studentFinanceMemo[$user->id] = $count;
     }
 
     public function applicantActionCount(?User $user): int

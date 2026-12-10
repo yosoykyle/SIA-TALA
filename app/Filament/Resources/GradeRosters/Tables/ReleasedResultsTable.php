@@ -27,9 +27,8 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
-use Filament\Tables\Columns\Layout\Split;
-use Filament\Tables\Columns\Layout\Stack;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
@@ -48,45 +47,42 @@ class ReleasedResultsTable
                 'outcomeEvents.completionSubmissions', 'outcomeEvents.deadlineAmendments',
                 ...($includeClass ? ['roster.section', 'roster.termOffering.term.academicYear', 'roster.termOffering.curriculumEntry.courseSpecification.course'] : []),
             ]))
-            ->contentGrid($includeClass ? ['default' => 1] : null)
-            ->columns($includeClass ? [
-                Split::make([
-                    Stack::make([
-                        TextColumn::make('courseEnrollment.enrollment.studentProfile.last_name')->label('Student')->weight('semibold')->size('lg')
-                            ->searchable(['last_name', 'first_name', 'student_number'])->wrap()
-                            ->formatStateUsing(fn (GradeRosterRow $record): string => collect([$record->courseEnrollment?->enrollment?->studentProfile?->last_name, $record->courseEnrollment?->enrollment?->studentProfile?->first_name])->filter()->implode(', '))
-                            ->description(fn (GradeRosterRow $record): ?string => $record->courseEnrollment?->enrollment?->studentProfile?->student_number),
-                        TextColumn::make('roster.termOffering.curriculumEntry.courseSpecification.title')->label('Course / class')->wrap()
-                            ->description(fn (GradeRosterRow $record): string => collect([$record->roster?->section?->code, $record->roster?->termOffering?->term?->label, $record->roster?->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))
-                            ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('roster', fn (Builder $rosters): Builder => $rosters
-                                ->whereHas('section', fn (Builder $classes): Builder => $classes->where('code', 'like', '%'.$search.'%'))
-                                ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $courses): Builder => $courses->where('title', 'like', '%'.$search.'%')
-                                    ->orWhereHas('course', fn (Builder $codes): Builder => $codes->where('code', 'like', '%'.$search.'%'))))),
-                    ])->space(2),
-                    Stack::make([
-                        TextColumn::make('current_outcome_code')->label('Result')->weight('semibold')->size('lg')
-                            ->description(fn (GradeRosterRow $record): string => $record->current_outcome_code === 'INC' ? 'Incomplete grade' : 'Released grade'),
-                        TextColumn::make('inc_state')->label('INC status')
-                            ->state(fn (GradeRosterRow $record): ?string => self::followUp($record)['completion_status'] ?? null)
-                            ->description(fn (GradeRosterRow $record): ?string => ($followUp = self::followUp($record)) ? $followUp['state'].' · Until '.$followUp['deadline'] : null)
-                            ->wrap(),
-                    ])->grow(false)->space(2),
-                ])->from('sm'),
-            ] : [
-                TextColumn::make('courseEnrollment.enrollment.studentProfile.student_number')->label('Student no.')->searchable(),
-                TextColumn::make('courseEnrollment.enrollment.studentProfile.last_name')->label('Student')->searchable(['last_name', 'first_name'])
-                    ->formatStateUsing(fn (GradeRosterRow $record): string => collect([$record->courseEnrollment?->enrollment?->studentProfile?->last_name, $record->courseEnrollment?->enrollment?->studentProfile?->first_name])->filter()->implode(', '))->wrap(),
+            ->columns([
+                ViewColumn::make('courseEnrollment.enrollment.studentProfile.last_name')
+                    ->label('Student')
+                    ->view('filament.components.student-record-label')
+                    ->searchable(['last_name', 'first_name', 'student_number']),
+                TextColumn::make('roster.termOffering.curriculumEntry.courseSpecification.title')
+                    ->label('Subject & class')
+                    ->weight('medium')
+                    ->wrap()
+                    ->visible($includeClass)
+                    ->description(fn (GradeRosterRow $record): string => collect([$record->roster?->section?->code, $record->roster?->termOffering?->term?->label, $record->roster?->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))
+                    ->wrap()
+                    ->extraCellAttributes(['class' => 'max-w-xs whitespace-normal'])
+                    ->searchable(query: fn (Builder $query, string $search): Builder => $query->whereHas('roster', fn (Builder $rosters): Builder => $rosters
+                        ->whereHas('section', fn (Builder $classes): Builder => $classes->where('code', 'like', '%'.$search.'%'))
+                        ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $courses): Builder => $courses->where('title', 'like', '%'.$search.'%')
+                            ->orWhereHas('course', fn (Builder $codes): Builder => $codes->where('code', 'like', '%'.$search.'%'))))),
                 TextColumn::make('final_result')->label('Submitted result')->badge()->visible(! $includeClass),
-                TextColumn::make('current_outcome_code')->label('Result')->weight('semibold')->size('lg'),
+                TextColumn::make('current_outcome_code')
+                    ->label('Result')
+                    ->badge()
+                    ->color(fn (?string $state): string => match (strtoupper((string) $state)) {
+                        'INC' => 'warning',
+                        '5.00', 'DRP', 'FAILED' => 'danger',
+                        default => 'success',
+                    }),
                 TextColumn::make('inc_state')
                     ->label('INC status')
                     ->state(fn (GradeRosterRow $record): ?string => self::followUp($record)['completion_status'] ?? null)
                     ->description(fn (GradeRosterRow $record): ?string => ($followUp = self::followUp($record)) ? $followUp['state'].' · Until '.$followUp['deadline'] : null)
-                    ->placeholder('Not applicable'),
+                    ->placeholder('—')
+                    ->wrap(),
                 TextColumn::make('released_at')->label('Released')->dateTime()->visible(! $includeClass),
             ])
             ->recordActions([
-                ViewAction::make('viewClass')->label('View class')->color('gray')->link()->visible($includeClass)
+                ViewAction::make('viewClass')->label('View class')->color('gray')->link()->size('sm')->visible($includeClass)
                     ->url($recordUrl ?? fn (GradeRosterRow $record): string => GradeRosterResource::getUrl('view', ['record' => $record->grade_roster_id, 'viewTab' => 'inc-corrections', 'result' => $record->id])),
                 Action::make('releaseIncCompletion')
                     ->label('Release INC completion')

@@ -19,8 +19,8 @@ use Filament\Actions\BulkAction;
 use Filament\Actions\ViewAction;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Width;
-use Filament\Tables\Columns\Layout\View as RecordView;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
@@ -30,16 +30,15 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
-use WeakMap;
 
 class EnrollmentsTable
 {
-    /** @var WeakMap<Enrollment, array{fingerprint: string, stage: string}>|null */
-    private static ?WeakMap $stageMemo = null;
+    /** @var array<string, string> */
+    private static array $stageMemo = [];
 
     public static function clearStageMemo(): void
     {
-        self::$stageMemo = null;
+        self::$stageMemo = [];
     }
 
     public static function configure(Table $table): Table
@@ -52,9 +51,10 @@ class EnrollmentsTable
 
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([
-                'credentialUser',
+                'credentialUser.termAccounts',
                 'admissionApplication.program',
                 'studentProfile.program',
+                'studentProfile.holds',
                 'term.academicYear',
                 'currentProposalVersion.curriculumVersion.program',
                 'currentProposalVersion.confirmation',
@@ -65,13 +65,13 @@ class EnrollmentsTable
                 'termAccount.assessments.obligations.coverages',
             ]))
             ->defaultSort('updated_at', 'desc')
-            ->columns($registrar ? [RecordView::make('filament.admin.enrollments.record-row')] : [
-                TextColumn::make('learner')
+            ->stackedOnMobile()
+            ->deferFilters(false)
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
+            ->columns([
+                ViewColumn::make('learner')
                     ->label('Student or applicant')
-                    ->state(fn (Enrollment $record): string => $record->credentialUser?->getFilamentName() ?? 'Identity unavailable')
-                    ->description(fn (Enrollment $record): ?string => $record->studentProfile?->student_number
-                        ?? $record->admissionApplication?->application_reference)
-                    ->wrap(),
+                    ->view('filament.components.student-record-label'),
                 self::studentTypeColumn(),
                 TextColumn::make('case_reference')
                     ->label('Registration reference')
@@ -80,12 +80,17 @@ class EnrollmentsTable
                     ->searchable(),
                 TextColumn::make('program_term')
                     ->label('Program & term')
-                    ->state(fn (Enrollment $record): string => $record->currentProposalVersion?->curriculumVersion?->program?->name
+                    ->state(fn (Enrollment $record): string => $record->currentProposalVersion?->curriculumVersion?->program?->code
+                        ?? $record->admissionApplication?->program?->code
+                        ?? $record->studentProfile?->program?->code
+                        ?? $record->currentProposalVersion?->curriculumVersion?->program?->name
                         ?? $record->admissionApplication?->program?->name
                         ?? $record->studentProfile?->program?->name
                         ?? 'Program not assigned')
+                    ->weight('semibold')
                     ->description(fn (Enrollment $record): ?string => $record->term?->label)
-                    ->wrap(),
+                    ->wrap()
+                    ->extraCellAttributes(['class' => 'whitespace-normal']),
                 TextColumn::make('selection_basis')
                     ->label('Selection basis')
                     ->toggleable(isToggledHiddenByDefault: true)
@@ -103,7 +108,8 @@ class EnrollmentsTable
                         'Placement required', 'Source review required' => 'warning',
                         default => 'gray',
                     })
-                    ->wrap(),
+                    ->wrap()
+                    ->extraCellAttributes(['class' => 'whitespace-normal']),
                 TextColumn::make('updated_at')
                     ->label('Last activity')
                     ->toggleable(isToggledHiddenByDefault: true)
@@ -111,6 +117,39 @@ class EnrollmentsTable
                     ->sortable(),
             ])
             ->filters([
+                SelectFilter::make('stage_filter')
+                    ->label('Enrollment stage')
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->activeTab === 'all_cases')
+                    ->options([
+                        'prepare' => 'Prepare subjects',
+                        'waiting' => 'Waiting for confirmation',
+                        'issues' => 'Issues & exceptions',
+                        'finance' => 'Waiting for payment or fee review',
+                        'ready' => 'Ready to finalize',
+                        'adjustments_drops' => 'Changes and drops',
+                        'official' => 'Officially enrolled',
+                        'closed' => 'Cancelled / Not enrolled',
+                    ])
+                    ->query(function (Builder $query, array $data, $livewire): Builder {
+                        $value = $data['value'] ?? null;
+                        if (! filled($value) || ! $livewire instanceof ListEnrollments) {
+                            return $query;
+                        }
+
+                        return match ($value) {
+                            'prepare', 'waiting', 'issues', 'finance', 'ready' => $query->whereIn('id', $livewire->currentCaseIds($value)),
+                            'adjustments_drops' => $query->where(function (Builder $q): void {
+                                $q->whereHas('proposalVersions', fn (Builder $p): Builder => $p->where('purpose', RegistrationProposalVersion::PurposeAdjustment))
+                                    ->orWhereHas('courseEnrollments', fn (Builder $c): Builder => $c->where('status', 'dropped'));
+                            }),
+                            'official' => $query->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled),
+                            'closed' => $query->whereIn('canonical_outcome', [
+                                ...Enrollment::cancelledOutcomes(),
+                                Enrollment::OutcomeNotEnrolled,
+                            ]),
+                            default => $query,
+                        };
+                    }),
                 SelectFilter::make('term')
                     ->relationship('term', 'label')
                     ->searchable()
@@ -170,9 +209,23 @@ class EnrollmentsTable
             ])
             ->searchable([fn (Builder $query, string $search): Builder => self::searchLearner($query, $search)])
             ->searchPlaceholder('Name or number')
-            ->recordActions($registrar ? [] : [ViewAction::make()])
-            ->when($registrar, fn (Table $table): Table => $table->recordUrl(null)->recordAction(null))
-            ->selectable(fn ($livewire): bool => $registrar && $livewire->activeTab === 'ready_to_finalize')
+            ->recordActions($registrar ? [
+                Action::make('openEnrollment')
+                    ->button()
+                    ->size('sm')
+                    ->label('Open')
+                    ->icon('heroicon-o-eye')
+                    ->color('gray')
+                    ->url(fn (Enrollment $record, $livewire): string => EnrollmentResource::getUrl('view', array_filter([
+                        'record' => $record,
+                        'queue' => $livewire instanceof ListEnrollments ? $livewire->activeTab : null,
+                    ]))),
+            ] : [ViewAction::make()])
+            ->recordUrl(fn (Enrollment $record, $livewire): string => EnrollmentResource::getUrl('view', array_filter([
+                'record' => $record,
+                'queue' => $livewire instanceof ListEnrollments ? $livewire->activeTab : null,
+            ])))
+            ->selectable(fn ($livewire): bool => $registrar && in_array($livewire->activeTab, ['ready_to_finalize', 'placement_shortages'], true))
             ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading(fn ($livewire): string => filled($livewire->getTableSearch()) || count($livewire->getTable()->getFilterIndicators()) > 0 ? 'No matching enrollments' : match ($livewire->activeTab) {
                 'ready_to_prepare' => 'No subjects waiting to be prepared',
@@ -198,7 +251,8 @@ class EnrollmentsTable
             ])
             ->toolbarActions([
                 BulkAction::make('finalizeSelected')->label('Finalize selected cases')->icon('heroicon-o-check-badge')
-                    ->visible(fn (): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false)
+                    ->visible(fn ($livewire): bool => (auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false)
+                        && (! $livewire instanceof ListEnrollments || in_array($livewire->activeTab, ['ready_to_finalize', 'placement_shortages'], true)))
                     ->requiresConfirmation()->modalHeading('Make selected enrollments official')
                     ->modalWidth(Width::TwoExtraLarge)
                     ->stickyModalHeader()
@@ -251,9 +305,62 @@ class EnrollmentsTable
             'termAccount.assessments.obligations.coverages',
         ]))
             ->defaultSort('updated_at', 'desc')
-            ->columns([RecordView::make('filament.admin.enrollments.head-record-row')])
+            ->columns([
+                ViewColumn::make('learner')
+                    ->label('Student or applicant')
+                    ->view('filament.components.student-record-label'),
+                TextColumn::make('program_term')
+                    ->label('Program & term')
+                    ->state(fn (Enrollment $record): string => self::headProgram($record)?->name ?? 'Program not assigned')
+                    ->description(fn (Enrollment $record): ?string => $record->term?->label)
+                    ->wrap(),
+                TextColumn::make('canonical_outcome')
+                    ->label('Outcome')
+                    ->badge()
+                    ->formatStateUsing(fn (?string $state): string => filled($state) ? Str::headline($state) : 'In progress')
+                    ->color(fn (?string $state): string => match ($state) {
+                        Enrollment::OutcomeOfficiallyEnrolled => 'success',
+                        Enrollment::OutcomeNotEnrolled, Enrollment::OutcomeCancelled, Enrollment::OutcomeCancelledByLearner, Enrollment::OutcomeCancelledByRegistrar => 'danger',
+                        default => 'gray',
+                    })
+                    ->description(fn (Enrollment $record): ?string => self::headProgress($record))
+                    ->wrap(),
+            ])
             ->recordUrl(null)->recordAction(null)->recordActions([])->toolbarActions([])
             ->filters([
+                SelectFilter::make('stage_filter')
+                    ->label('Enrollment stage')
+                    ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->activeTab === 'all_cases')
+                    ->options([
+                        'prepare' => 'Prepare subjects',
+                        'waiting' => 'Waiting for confirmation',
+                        'issues' => 'Issues & exceptions',
+                        'finance' => 'Waiting for payment or fee review',
+                        'ready' => 'Ready to finalize',
+                        'adjustments_drops' => 'Changes and drops',
+                        'official' => 'Officially enrolled',
+                        'closed' => 'Cancelled / Not enrolled',
+                    ])
+                    ->query(function (Builder $query, array $data, $livewire): Builder {
+                        $value = $data['value'] ?? null;
+                        if (! filled($value) || ! $livewire instanceof ListEnrollments) {
+                            return $query;
+                        }
+
+                        return match ($value) {
+                            'prepare', 'waiting', 'issues', 'finance', 'ready' => $query->whereIn('id', $livewire->currentCaseIds($value)),
+                            'adjustments_drops' => $query->where(function (Builder $q): void {
+                                $q->whereHas('proposalVersions', fn (Builder $p): Builder => $p->where('purpose', RegistrationProposalVersion::PurposeAdjustment))
+                                    ->orWhereHas('courseEnrollments', fn (Builder $c): Builder => $c->where('status', 'dropped'));
+                            }),
+                            'official' => $query->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled),
+                            'closed' => $query->whereIn('canonical_outcome', [
+                                ...Enrollment::cancelledOutcomes(),
+                                Enrollment::OutcomeNotEnrolled,
+                            ]),
+                            default => $query,
+                        };
+                    }),
                 SelectFilter::make('term')->relationship('term', 'label')->searchable()->preload(),
                 SelectFilter::make('program')->options(fn (): array => Program::query()->orderBy('name')->pluck('name', 'id')->all())
                     ->searchable()->preload()
@@ -341,18 +448,14 @@ class EnrollmentsTable
 
     public static function stage(Enrollment $enrollment): string
     {
-        self::$stageMemo ??= new WeakMap;
         $fingerprint = self::stageFingerprint($enrollment);
-        $cached = self::$stageMemo[$enrollment] ?? null;
-        if ($cached !== null && $cached['fingerprint'] === $fingerprint) {
-            return $cached['stage'];
+        if (isset(self::$stageMemo[$fingerprint])) {
+            return self::$stageMemo[$fingerprint];
         }
 
         $stage = self::resolveStage($enrollment);
-        self::$stageMemo[$enrollment] = [
-            'fingerprint' => self::stageFingerprint($enrollment),
-            'stage' => $stage,
-        ];
+        self::$stageMemo[$fingerprint] = $stage;
+        self::$stageMemo[self::stageFingerprint($enrollment)] = $stage;
 
         return $stage;
     }
@@ -442,14 +545,14 @@ class EnrollmentsTable
     private static function nextAction(Enrollment $enrollment): string
     {
         return match (self::stage($enrollment)) {
-            'Prepare subjects' => 'Prepare subjects for learner confirmation.',
-            'Waiting for learner' => 'Subjects issued for confirmation.',
-            'Placement required' => 'Assign available classes from the published schedule.',
-            'Payment or fee review' => 'Accounting reviews the required fees and payment; auto-enrolls once cleared.',
-            'Source review required' => 'Review the changed enrollment requirements or paid-blocked issue.',
-            'Ready to finalize' => 'Review and finalize using the manual fallback.',
+            'Prepare subjects' => 'Prepare subjects for student.',
+            'Waiting for learner' => 'Waiting for student confirmation.',
+            'Placement required' => 'Assign available classes.',
+            'Payment or fee review' => 'Waiting for Accounting payment review.',
+            'Source review required' => 'Review changed requirements.',
+            'Ready to finalize' => 'Ready to finalize enrollment.',
             'Officially enrolled' => 'View subjects and registration.',
-            default => 'View enrollment history and available actions.',
+            default => 'View enrollment history.',
         };
     }
 }

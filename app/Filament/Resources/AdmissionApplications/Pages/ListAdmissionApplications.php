@@ -2,7 +2,6 @@
 
 namespace App\Filament\Resources\AdmissionApplications\Pages;
 
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AssistedAdmissionApplication;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Models\AdmissionApplication;
@@ -14,6 +13,7 @@ use Filament\Forms\Components\Select;
 use Filament\Resources\Pages\ListRecords;
 use Filament\Schemas\Components\Component;
 use Filament\Schemas\Components\Tabs\Tab;
+use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\ValidationException;
@@ -48,10 +48,7 @@ class ListAdmissionApplications extends ListRecords
      */
     public function getBreadcrumbs(): array
     {
-        return [
-            ...(Admissions::canAccess() ? [Admissions::getUrl() => 'Admissions'] : []),
-            'Application queue',
-        ];
+        return ['Admissions'];
     }
 
     protected function getHeaderActions(): array
@@ -151,7 +148,7 @@ class ListAdmissionApplications extends ListRecords
     {
         $queues = app(AdmissionQueueCounts::class);
 
-        return collect(AdmissionQueueCounts::labels())->mapWithKeys(fn (string $label, string $queue): array => [
+        $tabs = collect(AdmissionQueueCounts::labels())->mapWithKeys(fn (string $label, string $queue): array => [
             $queue => Tab::make($label)
                 ->badge(fn (): ?int => $queues->count($queue) ?: null)
                 ->badgeColor(match ($queue) {
@@ -164,25 +161,35 @@ class ListAdmissionApplications extends ListRecords
                 })
                 ->modifyQueryUsing(fn (Builder $query): Builder => $queues->scope($query, $queue)),
         ])->all();
+
+        $tabs[AdmissionQueueCounts::ClosedArchive] = Tab::make('Closed & expired')
+            ->badge(fn (): ?int => $queues->count(AdmissionQueueCounts::ClosedArchive) ?: null)
+            ->badgeColor('gray')
+            ->modifyQueryUsing(fn (Builder $query): Builder => $queues->scope($query, AdmissionQueueCounts::ClosedArchive));
+
+        return $tabs;
     }
 
-    /**
-     * The sidebar's Admissions sub-items switch queues, so the tab bar is hidden while its tabs still filter the list (#61 F101).
-     */
     public function getTabsContentComponent(): Component
     {
-        return parent::getTabsContentComponent()->hidden();
+        return SchemaView::make('filament.admin.admission-applications.queue-stage-bar');
     }
 
     public function getHeading(): string
     {
-        return AdmissionQueueCounts::labels()[$this->activeTab ?? AdmissionQueueCounts::NeedsReview] ?? 'Admissions';
+        $tab = $this->activeTab ?? AdmissionQueueCounts::NeedsReview;
+
+        if ($tab === AdmissionQueueCounts::ClosedArchive) {
+            return 'Closed & expired';
+        }
+
+        return AdmissionQueueCounts::labels()[$tab] ?? 'Admissions';
     }
 
     public function getSubheading(): ?string
     {
-        if ($this->activeTab === AdmissionQueueCounts::Closed) {
-            return 'Final applications: withdrawn, rejected, or closed when the admission period ended. For an individual application audit trail, view Record history within that application.';
+        if (in_array($this->activeTab, [AdmissionQueueCounts::Closed, AdmissionQueueCounts::ClosedArchive], true)) {
+            return 'Final and expired applications: withdrawn, rejected, expired, or closed when the admission period ended.';
         }
 
         if ($this->activeTab === AdmissionQueueCounts::Expired) {

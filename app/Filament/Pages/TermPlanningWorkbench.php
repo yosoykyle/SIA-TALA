@@ -2,6 +2,7 @@
 
 namespace App\Filament\Pages;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Calendar\ActivateTermCalendarPackage;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\TermCalendarPackageReadinessService;
@@ -1684,14 +1685,14 @@ class TermPlanningWorkbench extends Page
                             ->implode(', ');
 
                         return new HtmlString(
-                            '<div class="tala-warning-banner" role="status">'
+                            '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body">'
                             .'<p><strong>Fee plans pending in Accounting:</strong> Active '
                             .(count($missing) === 1 ? 'program ' : 'programs ')
                             .e($programLabels)
                             .' '.(count($missing) === 1 ? 'has' : 'have')
                             .' no published Fee Plan for '.e($termLabel).' yet. '
                             .'You can still save and activate these calendar dates, and self-service enrollment for '.(count($missing) === 1 ? 'that program' : 'those programs').' will open automatically once Accounting publishes its Fee Plan.</p>'
-                            .'</div>'
+                            .'</div></div></div>'
                         );
                     })
                     ->columnSpanFull(),
@@ -2409,7 +2410,7 @@ class TermPlanningWorkbench extends Page
         }
 
         $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
-        $isAcademicHead = (bool) auth()->user()?->hasRole(User::StaffRoleAcademicHead);
+        $isAcademicHead = app(WorkspaceContextResolver::class)->activeRole(auth()->user()) === User::StaffRoleAcademicHead;
         $blockers = [];
 
         foreach ($readiness['blockers'] as $blocker) {
@@ -3037,10 +3038,10 @@ class TermPlanningWorkbench extends Page
         $url = route('filament.admin.term-planning.pages.resources', ['termId' => (int) $this->selectedTerm()->id]);
 
         return new HtmlString(
-            '<div class="tala-warning-banner" role="status"><p class="text-sm font-semibold">'
+            '<div class="tala-access-alert tala-access-alert--warning" role="status"><div class="tala-access-alert__content"><div class="tala-access-alert__body"><p class="text-sm font-semibold">'
             .$count.' '.Str::plural('teacher', $count).' never sent availability, so '.($count === 1 ? 'they have' : 'they all have').' no classes in this timetable.</p>'
             .'<p class="text-sm">'.$shown.$more.'. You can still publish, or first remind them or set their hours in '
-            .'<a class="fi-link" href="'.e($url).'">Faculty &amp; rooms</a> and generate again.</p></div>'
+            .'<a class="fi-link" href="'.e($url).'">Faculty &amp; rooms</a> and generate again.</p></div></div></div>'
         );
     }
 

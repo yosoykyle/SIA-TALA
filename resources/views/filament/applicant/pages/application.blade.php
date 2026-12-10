@@ -60,7 +60,7 @@
             </x-filament::callout>
         @elseif ($activeCorrection)
             @include('filament.applicant.components.correction-request', ['correctionSteps' => $this->correctionSteps()])
-        @elseif ($this->isSubmittedEdit())
+        @elseif ($this->isSubmittedEdit() && ! $this->preparesDraftForApplicant())
             <x-filament::callout color="info" icon="heroicon-m-pencil-square">
                 <x-slot name="heading">You can still change this</x-slot>
                 <x-slot name="description">
@@ -71,7 +71,7 @@
             <x-filament::callout color="warning" icon="heroicon-m-lock-closed">
                 <x-slot name="heading">This draft is read-only</x-slot>
                 <x-slot name="description">
-                    <p>This intake is no longer open. You can view or discard your draft. Contact the Registrar if you need intake guidance.</p>
+                    <p>{{ $this->preparesDraftForApplicant() ? 'This admission cycle is no longer open. Open Admission Cycles to review or reopen an intake window.' : 'This intake is no longer open. You can view or discard your draft. Contact the Registrar if you need intake guidance.' }}</p>
                 </x-slot>
             </x-filament::callout>
         @endif

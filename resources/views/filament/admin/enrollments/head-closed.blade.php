@@ -1,6 +1,6 @@
 @assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
 <div class="head-enrollment-detail">
-    <div class="head-enrollment-context"><p>{{ \App\Filament\Resources\Enrollments\Tables\EnrollmentsTable::headProgram($case)?->name ?? 'Program unavailable' }}</p><div><x-filament::badge color="gray">{{ $outcome }}</x-filament::badge><p>Read-only · Registrar maintains this record</p></div></div>
+    @include('filament.admin.enrollments.record-header', ['readOnlyHead' => true, 'stageLabelOverride' => $outcome])
     <section class="head-enrollment-closed-message" aria-labelledby="head-closed-enrollment">
         <x-heroicon-o-information-circle aria-hidden="true" /><div><h2 id="head-closed-enrollment">{{ $knownOutcome ? 'Closed enrollment' : 'Enrollment outcome needs review' }}</h2><p>{{ $knownOutcome ? 'This case is not an active enrollment task. Its recorded activity and source history remain available below.' : 'The recorded outcome is unavailable. Registrar must review the source; no current enrollment state is inferred.' }}</p>@if (filled($case->status_reason))<p>Recorded reason: {{ $case->status_reason }}</p>@endif</div>
     </section>

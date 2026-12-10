@@ -2,6 +2,7 @@
 
 namespace App\Actions\Enrollment;
 
+use App\Actions\Academics\StudentYearLevelResolver;
 use App\Actions\Academics\YearLevelStanding;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
@@ -180,7 +181,11 @@ class EnrollmentAcademicContextResolver
             'curriculum_version_id' => $curriculum?->getKey() !== null ? (int) $curriculum->getKey() : null,
             'curriculum_name' => $curriculum?->name,
             'curriculum_levels' => $curriculumLevels->all(),
-            'curriculum_level_label' => $this->curriculumLevelLabel($curriculumLevels),
+            'curriculum_level_label' => $profile instanceof StudentProfile
+                ? ($curriculumLevels->isEmpty()
+                    ? 'Not recorded'
+                    : app(StudentYearLevelResolver::class)->forStudent($profile, $curriculumLevels)['display_label'])
+                : $this->curriculumLevelLabel($curriculumLevels),
             'student_section_id' => $enrollment->student_section_id,
             'student_section_label' => $enrollment->studentSection?->reference ?? 'Not assigned',
             'section_ids' => $sections->map(fn (Section $section): int => (int) $section->getKey())->all(),

@@ -23,6 +23,8 @@ class AdmissionQueueCounts
 
     public const Closed = 'history';
 
+    public const ClosedArchive = 'closed_archive';
+
     /** @var list<int>|null */
     private ?array $readyApplicationIds = null;
 
@@ -77,6 +79,9 @@ class AdmissionQueueCounts
             self::Closed => $query->where(fn (Builder $closedQuery): Builder => $closedQuery
                 ->whereIn('application_state', [AdmissionApplication::StateNotAdmitted, AdmissionApplication::StateWithdrawn])
                 ->orWhereIn('id', $closed)),
+            self::ClosedArchive => $query->where(fn (Builder $archiveQuery): Builder => $archiveQuery
+                ->whereIn('application_state', [AdmissionApplication::StateNotAdmitted, AdmissionApplication::StateWithdrawn])
+                ->orWhereIn('id', [...$closed, ...$expired])),
             default => $query,
         };
     }

@@ -491,7 +491,7 @@ class Issue93Checkpoint2PrereqAndExplainTest extends TestCase
             ->withQueryParams(['recordTab' => 'academic', 'fromEnrollment' => $case->id])
             ->test(ViewStudentProfile::class, ['record' => $student->id])
             ->assertSee('Curriculum progress')
-            ->assertSee('Year 1')
+            ->assertSee('First Year')
             ->assertSee('First Semester')
             ->assertSee('Second Semester')
             ->assertSee('Prerequisite: IT-101')

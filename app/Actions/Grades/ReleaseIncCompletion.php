@@ -4,6 +4,7 @@ namespace App\Actions\Grades;
 
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Academics\IrregularStudentReasons;
+use App\Actions\Academics\ReconcileStudentAcademicStanding;
 use App\Actions\Completion\CompletionReadinessProjection;
 use App\Actions\Completion\SupersedeTranscriptSnapshots;
 use App\Models\GradeOutcomeEvent;
@@ -26,6 +27,7 @@ class ReleaseIncCompletion
         private readonly AcademicRecordNotificationService $notifications,
         private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
         private readonly CompletionReadinessProjection $completionReadiness,
+        private readonly ReconcileStudentAcademicStanding $reconcileStanding,
     ) {}
 
     public function execute(IncCompletionSubmission $submission, User $registrar): GradeOutcomeEvent
@@ -124,6 +126,11 @@ class ReleaseIncCompletion
                     filled($submission->completion_note) ? (string) $submission->completion_note : 'INC completion released',
                 );
                 $this->completionReadiness->persist($student, $registrar);
+                $this->reconcileStanding->execute(
+                    $student,
+                    $registrar,
+                    'Standing automatically reconciled to Regular after INC completion was released.',
+                );
             }
 
             return $event;

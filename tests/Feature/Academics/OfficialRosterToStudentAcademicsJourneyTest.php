@@ -140,11 +140,11 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
 
         $this->assertSame(GradeRoster::StateReleased, $released->state);
         $this->assertSame('INC', $event->result_code);
-        $this->assertSame('2029-02-28', $event->deadline->toDateString());
+        $this->assertSame('2028-03-21', $event->deadline->toDateString());
         $this->assertSame('2028-02-29', $event->source_term_ends_on->toDateString());
         $this->assertSame('Complete the remaining practical evidence.', $event->inc_completion_note);
-        $this->assertSame(IncDeadlineService::StateCompletionOpen, app(IncDeadlineService::class)->state($event, Carbon::parse('2029-02-28', 'Asia/Manila')));
-        $this->assertSame(IncDeadlineService::StateCompletionOverdue, app(IncDeadlineService::class)->state($event, Carbon::parse('2029-03-01', 'Asia/Manila')));
+        $this->assertSame(IncDeadlineService::StateCompletionOpen, app(IncDeadlineService::class)->state($event, Carbon::parse('2028-03-21', 'Asia/Manila')));
+        $this->assertSame(IncDeadlineService::StateCompletionOverdue, app(IncDeadlineService::class)->state($event, Carbon::parse('2028-03-22', 'Asia/Manila')));
 
         app(PostAndReleaseGradeRoster::class)->execute($released, $fixture['registrar'], 'REG-G02-RELEASE-001');
         $this->assertSame(1, GradeOutcomeEvent::query()->where('grade_roster_row_id', $event->grade_roster_row_id)->count());
@@ -369,7 +369,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     #[Test]
     public function inc_completion_amendment_and_correction_append_successors(): void
     {
-        $fixture = $this->fixture(termEndsOn: today()->subMonth()->toDateString());
+        $fixture = $this->fixture(termEndsOn: today()->subDays(5)->toDateString());
         $nextCase = $this->pendingRegistrationCaseFor($fixture);
         $event = $this->releaseResult($fixture, 'INC', 'Complete the missing laboratory demonstration.');
         $this->assertImpactReviewCount($nextCase, 1);
@@ -747,7 +747,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     #[Test]
     public function only_a_released_passing_attempt_settles_an_open_inc_across_course_revisions(): void
     {
-        $this->travelTo(Carbon::parse('2026-10-26 12:00:00', 'Asia/Manila'));
+        $this->travelTo(Carbon::parse('2026-06-10 12:00:00', 'Asia/Manila'));
         $inc = $this->fixture(termEndsOn: '2026-05-31');
         $event = $this->releaseResult($inc, 'INC', 'Complete the outstanding authorized work.');
         $numeric = $this->fixture(term: $inc['term'], student: $inc['student']);
@@ -1104,7 +1104,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     #[Test]
     public function readiness_academic_effect_and_authorized_decision_successors_are_deterministic(): void
     {
-        $fixture = $this->fixture(termEndsOn: today()->subMonth()->toDateString());
+        $fixture = $this->fixture(termEndsOn: today()->subDays(5)->toDateString());
         $unreleased = app(TermWeightedAverageProjection::class)->forStudentAndTerm($fixture['student'], $fixture['term']);
         $this->assertSame(AcademicAverageReadiness::GradesNotComplete, $unreleased['state']);
         $this->assertNull($unreleased['value']);
@@ -1112,7 +1112,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $this->releaseResult($fixture, 'INC', 'Complete the remaining authorized work.');
         $incomplete = app(TermWeightedAverageProjection::class)->forStudentAndTerm($fixture['student'], $fixture['term']);
         $this->assertSame(AcademicAverageReadiness::IncompleteResultPending, $incomplete['state']);
-        $this->assertSame(AcademicDecision::EffectAdvisingRequired, app(AcademicEnrollmentEffect::class)->forStudent($fixture['student'])['effect']);
+        // Within the 21-day grace period, an open INC is warning-only (not yet Irregular / AdvisingRequired).
+        $this->assertSame(AcademicDecision::EffectAllowed, app(AcademicEnrollmentEffect::class)->forStudent($fixture['student'])['effect']);
 
         $first = app(RecordAcademicDecision::class)->execute(
             $fixture['student'], $fixture['term'], AcademicDecision::EffectBlocked,
@@ -1485,9 +1486,9 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $fixture = $this->fixture(termEndsOn: '2028-02-29');
         $incEvent = $this->releaseResult($fixture, 'INC', 'Complete laboratory demonstration.');
         $this->assertSame('2028-02-29', $incEvent->source_term_ends_on->toDateString());
-        $this->assertSame('2029-02-28', $incEvent->deadline->toDateString());
-        $this->assertSame(IncDeadlineService::StateCompletionOpen, app(IncDeadlineService::class)->state($incEvent, Carbon::parse('2029-02-28', 'Asia/Manila')));
-        $this->assertSame(IncDeadlineService::StateCompletionOverdue, app(IncDeadlineService::class)->state($incEvent, Carbon::parse('2029-03-01', 'Asia/Manila')));
+        $this->assertSame('2028-03-21', $incEvent->deadline->toDateString());
+        $this->assertSame(IncDeadlineService::StateCompletionOpen, app(IncDeadlineService::class)->state($incEvent, Carbon::parse('2028-03-21', 'Asia/Manila')));
+        $this->assertSame(IncDeadlineService::StateCompletionOverdue, app(IncDeadlineService::class)->state($incEvent, Carbon::parse('2028-03-22', 'Asia/Manila')));
 
         app(AmendIncDeadline::class)->execute(
             $incEvent, today()->addMonths(6),
@@ -1505,7 +1506,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     public function stale_inc_completion_is_blocked_by_intervening_correction_deadline_change_or_expiry(): void
     {
         // Scenario A: Intervening correction blocks release of earlier INC submission
-        $fixtureA = $this->fixture(termEndsOn: today()->subMonth()->toDateString());
+        $fixtureA = $this->fixture(termEndsOn: today()->subDays(5)->toDateString());
         $incEventA = $this->releaseResult($fixtureA, 'INC', 'Complete laboratory requirements.');
         $submissionA = app(SubmitIncCompletion::class)->execute(
             $incEventA, '2.25', 'Completed lab requirements.', $fixtureA['faculty'],
@@ -1521,7 +1522,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         }
 
         // Scenario B: Deadline change after submission blocks release
-        $fixtureB = $this->fixture(termEndsOn: today()->subMonth()->toDateString());
+        $fixtureB = $this->fixture(termEndsOn: today()->subDays(5)->toDateString());
         $incEventB = $this->releaseResult($fixtureB, 'INC', 'Complete practical requirements.');
         $submissionB = app(SubmitIncCompletion::class)->execute(
             $incEventB, '2.25', 'Completed practicals.', $fixtureB['faculty'],
@@ -1549,7 +1550,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         }
 
         // Scenario D: Repeated/concurrent release on an already released submission is idempotent
-        $fixtureD = $this->fixture(termEndsOn: today()->subMonth()->toDateString());
+        $fixtureD = $this->fixture(termEndsOn: today()->subDays(5)->toDateString());
         $incEventD = $this->releaseResult($fixtureD, 'INC', 'Complete project.');
         $submissionD = app(SubmitIncCompletion::class)->execute(
             $incEventD, '2.00', 'Project completed.', $fixtureD['faculty'],
@@ -2432,8 +2433,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
 
         Livewire::withQueryParams(['filters' => ['result_scope' => ['value' => 'all']]])
             ->actingAs($pending['registrar'])->test(GradesAndCompletion::class, ['viewTab' => 'inc-corrections'])
-            ->assertSeeHtml('wire:key="inc-result-'.$inc->row->id.'"')
-            ->assertSeeHtml('wire:key="inc-result-'.$numeric->row->id.'"');
+            ->assertCanSeeTableRecords([$inc->row, $numeric->row]);
         Livewire::withQueryParams(['filters' => ['state' => ['value' => GradeRoster::StateSubmitted]]])
             ->actingAs($pending['registrar'])->test(GradesAndCompletion::class, ['viewTab' => 'grade-review'])
             ->assertCanSeeTableRecords([$submitted])
@@ -2443,26 +2443,22 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->assertCanSeeTableRecords([$submitted])
             ->assertCanNotSeeTableRecords([$releasedRoster]);
         Livewire::actingAs($pending['registrar'])->test(GradesAndCompletion::class, ['viewTab' => 'inc-corrections'])
-            ->assertSeeHtml('wire:key="inc-result-'.$inc->row->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$submitted->rows->sole()->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$draft->rows->sole()->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$numeric->row->id.'"')
+            ->assertCanSeeTableRecords([$inc->row])
+            ->assertCanNotSeeTableRecords([$submitted->rows->sole(), $draft->rows->sole(), $numeric->row])
             ->assertTableActionVisible('amendIncDeadline', $inc->row)
             ->filterTable('result_scope', 'all')
-            ->assertSeeHtml('wire:key="inc-result-'.$inc->row->id.'"')
-            ->assertSeeHtml('wire:key="inc-result-'.$numeric->row->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$submitted->rows->sole()->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$draft->rows->sole()->id.'"')
+            ->assertCanSeeTableRecords([$inc->row, $numeric->row])
+            ->assertCanNotSeeTableRecords([$submitted->rows->sole(), $draft->rows->sole()])
             ->assertTableActionVisible('recordCorrection', $numeric->row)
             ->searchTable($inc->row->roster->section->code)
-            ->assertSeeHtml('wire:key="inc-result-'.$inc->row->id.'"')
-            ->assertDontSeeHtml('wire:key="inc-result-'.$numeric->row->id.'"')
+            ->assertCanSeeTableRecords([$inc->row])
+            ->assertCanNotSeeTableRecords([$numeric->row])
             ->searchTable('no-matching-released-result')
             ->assertSee('No released course results match')
             ->assertDontSeeHtml('aria-label="Selected course result"')
             ->assertDontSeeHtml('servitech-empty-state__art')
             ->call('resetTableSearch')
-            ->assertSeeHtml('wire:key="inc-result-'.$inc->row->id.'"');
+            ->assertCanSeeTableRecords([$inc->row]);
         Livewire::actingAs($pending['registrar'])->test(GradesAndCompletion::class, ['viewTab' => 'academic-progress'])
             ->assertCanSeeTableRecords([$pending['student'], $incomplete['student']])
             ->assertTableActionVisible('viewAcademicRecord', $pending['student']);
@@ -2578,7 +2574,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     public function faculty_inc_completion_action_follows_the_inclusive_deadline_and_current_assignment(): void
     {
         $this->travelTo(Carbon::parse('2026-10-26 12:00:00', 'Asia/Manila'));
-        $fixture = $this->fixture(termEndsOn: '2025-10-26');
+        $fixture = $this->fixture(termEndsOn: '2026-10-05');
         $inc = $this->releaseResult($fixture, 'INC', 'Complete the remaining practical work.');
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::actingAs($fixture['faculty'])->test(FacultyGradeRoster::class)

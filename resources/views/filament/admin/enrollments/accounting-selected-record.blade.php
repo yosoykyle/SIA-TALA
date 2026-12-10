@@ -216,12 +216,43 @@
                 <div class="accounting-balance-bar__actions accounting-balance-bar__actions--balanced">
                     @if ($canRecordOnsite){{ $this->getAction('recordOnsitePayment', isMounting: false) }}@endif
                     @if ($canRecordCoverage){{ $this->getAction('recordApprovedCoverage', isMounting: false)->color('gray') }}@endif
+                    @if ($this->getAction('recordPromissoryNote', isMounting: false)?->isVisible()){{ $this->getAction('recordPromissoryNote', isMounting: false)->color('gray')->outlined(false) }}@endif
                     @if ($recordedAssessment)
                         <x-filament::button tag="a" color="gray" icon="heroicon-o-document-text" :href="route('finance.statement', $recordedAssessment)" target="_blank" rel="noopener">Open account statement</x-filament::button>
                     @endif
                 </div>
             @endif
         </section>
+    @endif
+
+    @php
+        $activeOrPendingPn = $this->activeOrPendingPromissoryNote();
+    @endphp
+    @if ($activeOrPendingPn instanceof \App\Models\FinancialAccommodation)
+        @php
+            $pnIsPending = $activeOrPendingPn->status === \App\Models\FinancialAccommodation::StatusPending;
+            $pnNote = collect([
+                'Maker: '.($activeOrPendingPn->promissory_maker ?? 'Student'),
+                'Covered balance: '.\App\Actions\Finance\AccountingDisplay::money($activeOrPendingPn->covered_amount),
+                'Due: '.($activeOrPendingPn->expires_on?->format('M j, Y') ?? 'Not set'),
+            ])->implode(' · ');
+        @endphp
+        <x-servitech-task-state
+            :attention="$pnIsPending"
+            :success="! $pnIsPending"
+            :heading="$pnIsPending ? 'Promissory note request pending review' : 'Active promissory note'"
+            :badge="$pnIsPending ? 'Pending review' : 'Active'"
+            :badge-color="$pnIsPending ? 'warning' : 'success'"
+            :description="filled($activeOrPendingPn->authority) ? $activeOrPendingPn->authority : ($pnIsPending ? 'Student requested a promissory note to unlock next-term enrollment while settling this balance.' : 'Approved promissory note allows next-term enrollment while this balance is settled.')"
+            note-label="Promissory note details"
+            :note="$pnNote"
+        >
+            <x-slot:footer>
+                @if ($this->getAction('approvePromissoryNote', isMounting: false)?->isVisible()){{ $this->getAction('approvePromissoryNote', isMounting: false) }}@endif
+                @if ($this->getAction('declinePromissoryNote', isMounting: false)?->isVisible()){{ $this->getAction('declinePromissoryNote', isMounting: false) }}@endif
+                @if ($this->getAction('markPromissoryNoteDefaulted', isMounting: false)?->isVisible()){{ $this->getAction('markPromissoryNoteDefaulted', isMounting: false) }}@endif
+            </x-slot:footer>
+        </x-servitech-task-state>
     @endif
 
     @foreach ($workSections as $section => $sectionData)
@@ -232,15 +263,18 @@
 
     @if ($account && $paymentsMissingOr->isNotEmpty())
         @php($latestMissingOr = $paymentsMissingOr->first())
-        <div class="tala-notice-card tala-notice-card--warning accounting-or-cue" role="status">
-            <div class="accounting-or-cue__copy">
-                <h3>{{ $paymentsMissingOr->count() === 1 ? 'Official Receipt (OR) needed' : $paymentsMissingOr->count().' verified payments need an Official Receipt (OR)' }}</h3>
+        <x-tala-access-alert
+            variant="warning"
+            :title="$paymentsMissingOr->count() === 1 ? 'Official Receipt (OR) needed' : $paymentsMissingOr->count().' verified payments need an Official Receipt (OR)'"
+            class="accounting-or-cue"
+        >
+            <div class="flex flex-wrap items-center justify-between gap-3">
                 <p>{{ \App\Actions\Finance\AccountingDisplay::money($latestMissingOr->amount) }} verified payment on {{ \App\Actions\Finance\AccountingDisplay::date($latestMissingOr->paid_at) }} has no OR number yet.</p>
+                <div class="accounting-or-cue__actions">
+                    {{ ($this->getAction('mapOfficialReceipt', isMounting: false))(['payment' => $latestMissingOr->id])->button() }}
+                </div>
             </div>
-            <div class="accounting-or-cue__actions">
-                {{ ($this->getAction('mapOfficialReceipt', isMounting: false))(['payment' => $latestMissingOr->id])->button() }}
-            </div>
-        </div>
+        </x-tala-access-alert>
     @endif
 
     @if ($account)

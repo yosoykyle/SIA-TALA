@@ -310,13 +310,14 @@ class GraduationEligibilitySnapshotService
     /** @return EloquentCollection<int, CurriculumEntry> */
     private function curriculumEntries(StudentProfile $profile): EloquentCollection
     {
-        return CurriculumEntry::query()
-            ->with(['courseSpecification.course'])
-            ->where('curriculum_version_id', $profile->curriculum_version_id)
-            ->orderBy('year_level')
-            ->orderBy('term_label')
-            ->orderBy('sequence')
-            ->get();
+        return new EloquentCollection(
+            CurriculumEntry::sortCollection(
+                CurriculumEntry::query()
+                    ->with(['courseSpecification.course'])
+                    ->where('curriculum_version_id', $profile->curriculum_version_id)
+                    ->get()
+            )->all()
+        );
     }
 
     /** @return Collection<int, GradeRosterRow> */

@@ -132,62 +132,62 @@
                                 </div>
                             </div>
                         </div>
+                        @if ($totals = $curriculum['checklist_totals'] ?? null)
+                            @php
+                                $completedCount = (int) $totals['passed'] + (int) ($totals['pre_tala'] ?? 0) + (int) ($totals['credited'] ?? 0);
+                                $followUpCount = (int) $totals['failed'] + (int) $totals['dropped'];
+                                $completedMeta = ($totals['pre_tala'] ?? 0) > 0
+                                    ? 'SIA: '.$totals['passed'].' · Pre-TALA: '.$totals['pre_tala'].' · Credited: '.($totals['credited'] ?? 0)
+                                    : 'SIA: '.$totals['passed'].' · Credited: '.($totals['credited'] ?? 0);
+                                $remainingMeta = ($totals['in_progress'] ?? 0) > 0
+                                    ? 'In progress: '.$totals['in_progress'].' · Not taken: '.$totals['not_taken']
+                                    : 'Not yet taken: '.$totals['not_taken'];
+                                $followUpMeta = $followUpCount > 0
+                                    ? 'Failed: '.$totals['failed'].' · Dropped/INC: '.$totals['dropped']
+                                    : 'No retakes or open INC';
+                                $planSummaryItems = [
+                                    [
+                                        'label' => 'Total subjects',
+                                        'value' => $totals['total'],
+                                        'meta' => 'Full checklist',
+                                        'tone' => 'default',
+                                    ],
+                                    [
+                                        'label' => 'Completed',
+                                        'value' => $completedCount,
+                                        'meta' => $completedMeta,
+                                        'tone' => $completedCount > 0 ? 'success' : 'default',
+                                    ],
+                                    [
+                                        'label' => 'Remaining',
+                                        'value' => $totals['remaining'],
+                                        'meta' => $remainingMeta,
+                                        'tone' => 'default',
+                                    ],
+                                    [
+                                        'label' => 'Needs follow-up',
+                                        'value' => $followUpCount,
+                                        'meta' => $followUpMeta,
+                                        'tone' => $followUpCount > 0 ? ($totals['failed'] > 0 ? 'danger' : 'warning') : 'default',
+                                    ],
+                                ];
+                            @endphp
+                            <div class="student-card__footer student-plan-summary-band" aria-label="Subject checklist summary">
+                                <dl class="student-plan-summary-strip__grid">
+                                    @foreach ($planSummaryItems as $summaryItem)
+                                        <div @class([
+                                            'student-plan-summary-item',
+                                            'student-plan-summary-item--'.$summaryItem['tone'] => $summaryItem['tone'] !== 'default',
+                                        ])>
+                                            <dt class="student-plan-summary-item__label">{{ $summaryItem['label'] }}</dt>
+                                            <dd class="student-plan-summary-item__value">{{ $summaryItem['value'] }}</dd>
+                                            <dd class="student-plan-summary-item__meta">{{ $summaryItem['meta'] }}</dd>
+                                        </div>
+                                    @endforeach
+                                </dl>
+                            </div>
+                        @endif
                     </section>
-                    @if ($totals = $curriculum['checklist_totals'] ?? null)
-                        @php
-                            $completedCount = (int) $totals['passed'] + (int) ($totals['pre_tala'] ?? 0) + (int) ($totals['credited'] ?? 0);
-                            $followUpCount = (int) $totals['failed'] + (int) $totals['dropped'];
-                            $completedMeta = ($totals['pre_tala'] ?? 0) > 0
-                                ? 'SIA: '.$totals['passed'].' · Pre-TALA: '.$totals['pre_tala'].' · Credited: '.($totals['credited'] ?? 0)
-                                : 'SIA: '.$totals['passed'].' · Credited: '.($totals['credited'] ?? 0);
-                            $remainingMeta = ($totals['in_progress'] ?? 0) > 0
-                                ? 'In progress: '.$totals['in_progress'].' · Not taken: '.$totals['not_taken']
-                                : 'Not yet taken: '.$totals['not_taken'];
-                            $followUpMeta = $followUpCount > 0
-                                ? 'Failed: '.$totals['failed'].' · Dropped/INC: '.$totals['dropped']
-                                : 'No retakes or open INC';
-                            $planSummaryItems = [
-                                [
-                                    'label' => 'Total subjects',
-                                    'value' => $totals['total'],
-                                    'meta' => 'Full checklist',
-                                    'tone' => 'default',
-                                ],
-                                [
-                                    'label' => 'Completed',
-                                    'value' => $completedCount,
-                                    'meta' => $completedMeta,
-                                    'tone' => $completedCount > 0 ? 'success' : 'default',
-                                ],
-                                [
-                                    'label' => 'Remaining',
-                                    'value' => $totals['remaining'],
-                                    'meta' => $remainingMeta,
-                                    'tone' => 'default',
-                                ],
-                                [
-                                    'label' => 'Needs follow-up',
-                                    'value' => $followUpCount,
-                                    'meta' => $followUpMeta,
-                                    'tone' => $followUpCount > 0 ? ($totals['failed'] > 0 ? 'danger' : 'warning') : 'default',
-                                ],
-                            ];
-                        @endphp
-                        <section class="tala-task-surface student-plan-summary-strip" aria-label="Subject checklist summary">
-                            <dl class="student-plan-summary-strip__grid">
-                                @foreach ($planSummaryItems as $summaryItem)
-                                    <div @class([
-                                        'student-plan-summary-item',
-                                        'student-plan-summary-item--'.$summaryItem['tone'] => $summaryItem['tone'] !== 'default',
-                                    ])>
-                                        <dt class="student-plan-summary-item__label">{{ $summaryItem['label'] }}</dt>
-                                        <dd class="student-plan-summary-item__value">{{ $summaryItem['value'] }}</dd>
-                                        <dd class="student-plan-summary-item__meta">{{ $summaryItem['meta'] }}</dd>
-                                    </div>
-                                @endforeach
-                            </dl>
-                        </section>
-                    @endif
                     <div class="student-plan-years" x-data="{ planYear: {{ $planOpenIndex }} }">
                         @if (! $planHasProgress)
                             <p class="student-plan-lead">
@@ -196,16 +196,26 @@
                             </p>
                         @endif
                         @if ($planYears->count() > 1)
-                            <ol class="student-plan-year-tabs" aria-label="Curriculum years" role="tablist">
+                            <ol
+                                class="student-plan-year-tabs"
+                                aria-label="Curriculum years"
+                                role="tablist"
+                                x-on:keydown.arrow-right.prevent="planYear = (planYear + 1) % {{ $planYears->count() }}; $nextTick(() => document.getElementById('student-plan-year-tab-' + planYear)?.focus())"
+                                x-on:keydown.arrow-left.prevent="planYear = (planYear - 1 + {{ $planYears->count() }}) % {{ $planYears->count() }}; $nextTick(() => document.getElementById('student-plan-year-tab-' + planYear)?.focus())"
+                                x-on:keydown.home.prevent="planYear = 0; $nextTick(() => document.getElementById('student-plan-year-tab-0')?.focus())"
+                                x-on:keydown.end.prevent="planYear = {{ $planYears->count() - 1 }}; $nextTick(() => document.getElementById('student-plan-year-tab-{{ $planYears->count() - 1 }}')?.focus())"
+                            >
                                 @foreach ($planYears as $planIndex => $planYear)
                                     <li>
                                         <button
+                                            id="student-plan-year-tab-{{ $planIndex }}"
                                             type="button"
                                             role="tab"
                                             @class(['student-plan-year-tab', 'is-active' => $planIndex === $planOpenIndex])
                                             x-on:click="planYear = {{ $planIndex }}; $el.scrollIntoView({ block: 'nearest', inline: 'nearest' })"
                                             x-bind:class="{ 'is-active': planYear === {{ $planIndex }} }"
                                             x-bind:aria-selected="planYear === {{ $planIndex }} ? 'true' : 'false'"
+                                            x-bind:tabindex="planYear === {{ $planIndex }} ? 0 : -1"
                                             aria-selected="{{ $planIndex === $planOpenIndex ? 'true' : 'false' }}"
                                             aria-controls="student-plan-year-panel-{{ $planIndex }}"
                                         >
@@ -229,7 +239,7 @@
                                 id="student-plan-year-panel-{{ $loop->index }}"
                                 class="student-plan-year"
                                 role="tabpanel"
-                                aria-labelledby="student-plan-year-{{ $loop->index }}"
+                                aria-labelledby="{{ $planYears->count() > 1 ? 'student-plan-year-tab-'.$loop->index : 'student-plan-year-'.$loop->index }}"
                                 x-show="planYear === {{ $loop->index }}"
                                 @if ($loop->index !== $planOpenIndex) x-cloak @endif
                             >
@@ -276,7 +286,7 @@
                                                                 $badgeColor = match ($checklistState) {
                                                                     'passed', 'pre_tala' => 'success',
                                                                     'credited', 'incomplete', 'dropped' => 'warning',
-                                                                    'in_progress' => 'primary',
+                                                                    'in_progress' => 'info',
                                                                     'failed' => 'danger',
                                                                     default => 'gray',
                                                                 };
@@ -291,15 +301,15 @@
                                                                     default => 'heroicon-o-minus-circle',
                                                                 };
                                                                 $badgeLabel = match ($checklistState) {
-                                                                    'passed' => 'Passed at SIA (TALA)',
-                                                                    'pre_tala' => ($row['credit']['label'] ?? 'Pre-TALA Servitech record'),
-                                                                    'credited' => ($row['credit']['label'] ?? 'Transfer credit (External)'),
+                                                                    'passed' => 'Passed',
+                                                                    'pre_tala' => 'Pre-TALA',
+                                                                    'credited' => 'Credited',
                                                                     'in_progress' => 'In progress',
-                                                                    'failed' => 'Failed – need to retake',
-                                                                    'incomplete' => 'INC – complete or retake',
-                                                                    'dropped' => 'Dropped – need to take',
-                                                                    'locked' => 'Locked – prerequisite not passed'.(($row['locked_by'] ?? []) !== [] ? ' ('.implode(', ', $row['locked_by']).')' : ''),
-                                                                    default => 'Not yet taken',
+                                                                    'failed' => 'Failed',
+                                                                    'incomplete' => 'INC',
+                                                                    'dropped' => 'Dropped',
+                                                                    'locked' => 'Locked',
+                                                                    default => 'Not taken',
                                                                 };
                                                             @endphp
                                                             <tr>
@@ -499,7 +509,7 @@
                                         @if ($recordIncomplete->count() === 1 && ($recordIncomplete->first()['inc_deadline'] ?? null))
                                             <span class="student-record-inc-deadline"><x-filament::icon icon="heroicon-o-calendar-days" aria-hidden="true" /><span class="sr-only">Deadline: </span><time datetime="{{ $recordIncomplete->first()['inc_deadline']->toDateString() }}">{{ $recordIncomplete->first()['inc_deadline']->format('M j, Y') }}</time></span>
                                         @endif
-                                        <span class="student-record-inc-toggle">View INC details<x-filament::icon icon="heroicon-m-chevron-down" aria-hidden="true" /></span>
+                                        <span class="student-record-inc-toggle">View INC details</span>
                                     </x-slot:summary>
                                     @foreach ($recordIncomplete as $incomplete)
                                         @if ($recordIncomplete->count() > 1)<h3>{{ $incomplete['course_specification']?->title }}</h3>@endif
@@ -540,7 +550,24 @@
                                     <section class="student-record-term">
                                         <header class="student-record-term-heading">
                                             <div><h3>{{ $period['label'] }}</h3>@if (filled($period['subtitle']))<p>{{ $period['subtitle'] }}</p>@endif</div>
-                                            <div class="student-record-term-average"><x-academic-average :$average compact /></div>
+                                            <div class="student-record-term-average">
+                                                <x-academic-average :$average compact />
+                                                @if (filled($period['cog_url'] ?? null))
+                                                    <x-filament::button
+                                                        tag="a"
+                                                        :href="$period['cog_url']"
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        color="gray"
+                                                        outlined
+                                                        size="sm"
+                                                        icon="heroicon-o-document-text"
+                                                        :aria-label="'Open grade slip (Certificate of Grades) for '.$period['label']"
+                                                    >
+                                                        Grade slip (COG)
+                                                    </x-filament::button>
+                                                @endif
+                                            </div>
                                         </header>
                                         <div class="tala-data-table-scroll student-academic-table-wrap" role="region" aria-label="{{ $period['label'] }} grades" tabindex="0"><table class="tala-data-table student-academic-table"><thead><tr><th scope="col">Subject</th><th scope="col">Units</th><th scope="col">Grades</th></tr></thead><tbody>
                                             @foreach ($period['rows'] as $result)

@@ -264,22 +264,19 @@
         @endif
 
         @if ($correctionHistory !== [])
-            <section class="student-profile-card tala-task-surface" aria-labelledby="student-profile-corrections">
-                <h2 class="sr-only" id="student-profile-corrections">Recorded corrections</h2>
-                <x-supporting-details
-                    prominent
-                    icon="heroicon-o-clipboard-document-list"
-                    summary="Recorded corrections"
-                    description="Applied updates to your student profile."
-                    :badge="count($correctionHistory).' '.\Illuminate\Support\Str::plural('entry', count($correctionHistory))"
-                >
-                    <ol class="student-profile-corrections-list divide-y divide-[var(--tala-edge)]">
-                        @foreach ($correctionHistory as $event)
-                            <li><strong>{{ $event['event'] }}</strong><p>{{ $event['effective_at'] }} · {{ $event['reason'] }}</p></li>
-                        @endforeach
-                    </ol>
-                </x-supporting-details>
-            </section>
+            <x-supporting-details
+                prominent
+                icon="heroicon-o-clipboard-document-list"
+                summary="Recorded corrections"
+                description="Applied updates to your student profile."
+                :badge="count($correctionHistory).' '.\Illuminate\Support\Str::plural('entry', count($correctionHistory))"
+            >
+                <ol class="student-profile-corrections-list divide-y divide-[var(--tala-edge)]">
+                    @foreach ($correctionHistory as $event)
+                        <li><strong>{{ $event['event'] }}</strong><p>{{ $event['effective_at'] }} · {{ $event['reason'] }}</p></li>
+                    @endforeach
+                </ol>
+            </x-supporting-details>
         @endif
     </div>
 </x-filament-panels::page>
