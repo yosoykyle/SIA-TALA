@@ -64,7 +64,7 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
         $this->assertSame($fixture['program']->code, $context['program_code']);
         $this->assertSame($fixture['profile']->curriculumVersion->name, $context['curriculum_name']);
         $this->assertSame(['1', '2'], $context['curriculum_levels']);
-        $this->assertSame('Second Year (mixed levels)', $context['curriculum_level_label']);
+        $this->assertSame('First Year (mixed load)', $context['curriculum_level_label']);
         $this->assertSame(['D3-1', 'D3-2'], $context['section_labels']);
         $this->assertSame(['D3 Cohort 1', 'D3 Cohort 2'], $context['cohort_labels']);
         $this->assertSame('Mixed', $context['course_delivery_mix']);
@@ -89,7 +89,7 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
         $context = app(EnrollmentAcademicContextResolver::class)->forEnrollment($fixture['enrollment']);
 
         $this->assertSame(['2'], $context['curriculum_levels']);
-        $this->assertSame('Level 2', $context['curriculum_level_label']);
+        $this->assertSame('Second Year', $context['curriculum_level_label']);
         $this->assertSame('Online', $context['course_delivery_mix']);
     }
 
@@ -128,7 +128,7 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
         $this->assertGreaterThan($fixture['enrollment']->id, $historicalEnrollment->id);
         $this->assertSame($fixture['enrollment']->id, $dashboard['enrollment']['current']['enrollment_id']);
         $this->assertSame($fixture['term']->label, $dashboard['enrollment']['current']['term_name']);
-        $this->assertSame('Third Year (mixed levels)', $dashboard['enrollment']['current']['curriculum_level']);
+        $this->assertSame('First Year (mixed load)', $dashboard['enrollment']['current']['curriculum_level']);
         $this->assertSame('Mixed', $dashboard['enrollment']['current']['course_delivery_mix']);
         $this->assertSame(['D3-1', 'D3-2'], $dashboard['enrollment']['current']['sections']);
         $this->assertArrayNotHasKey('year_level', $dashboard['enrollment']['current']);
@@ -136,7 +136,7 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
         $this->assertArrayNotHasKey('lis_status', $dashboard['enrollment']['current']);
 
         $this->assertTrue($cor['available']);
-        $this->assertSame('Third Year (mixed levels)', $cor['state']['curriculum_level']);
+        $this->assertSame('First Year (mixed load)', $cor['state']['curriculum_level']);
         $this->assertSame(
             'Published timetable version #'.$fixture['timetable']->id,
             $cor['state']['course_delivery_mix'],
@@ -159,7 +159,7 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
             ->assertSee('Prepare subjects')
             ->assertDontSee('Waiting for subject confirmation')
             ->assertSee('Resolve enrollment issues')
-            ->assertSee('Students Payment in Queue')
+            ->assertSee('Waiting for payment or fee review')
             ->assertSee('Open payment queue')
             ->assertDontSee('Waiting on others')
             ->assertDontSee('Import continuing students')
@@ -258,9 +258,9 @@ final class TAL96D5E1D3EnrollmentCorJourneyClosureTest extends TestCase
             ->assertTableColumnExists('current_enrollment_status')
             ->assertTableColumnExists('current_enrollment_type')
             ->assertTableColumnExists('curriculum_level')
-            ->assertTableFilterExists('program')
+            ->assertTableFilterExists('enrollment_scope')
             ->assertTableFilterExists('current_enrollment_status')
-            ->filterTable('program', $target['program']->id)
+            ->filterTable('enrollment_scope', ['program_id' => $target['program']->id])
             ->assertCanSeeTableRecords([$target['profile']])
             ->assertCanNotSeeTableRecords([$other['profile']])
             ->assertSee($newerActiveTerm->label)

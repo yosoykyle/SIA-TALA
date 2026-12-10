@@ -1161,8 +1161,7 @@ class ListEnrollments extends ListRecords
                     ->label('Start enrollment')
                     ->icon(Heroicon::OutlinedPlus)
                     ->color('primary')
-                    ->button()
-                    ->visible(fn (): bool => $this->activeTab !== 'overview'),
+                    ->button(),
             ];
         }
 

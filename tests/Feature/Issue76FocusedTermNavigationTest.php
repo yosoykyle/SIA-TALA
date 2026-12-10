@@ -55,9 +55,10 @@ class Issue76FocusedTermNavigationTest extends TestCase
 
         $groups = $this->staffNavigation()->getNavigation();
 
-        $this->assertSame(['Learner work', 'Academic setup'], array_map(fn ($group): ?string => $group->getLabel(), $groups));
-        $this->assertSame(['Admissions', 'Students & Enrollment', 'Students Record'], array_map(fn ($item): string => $item->getLabel(), $groups[0]->getItems()));
-        $this->assertSame(['Programs & Curricula', 'School Resources', 'Term Planning', 'Admission cycles'], array_map(fn ($item): string => $item->getLabel(), $groups[1]->getItems()));
+        $this->assertSame([null, 'Learner work', 'Academic setup'], array_map(fn ($group): ?string => $group->getLabel(), $groups));
+        $this->assertSame(['Overview'], array_map(fn ($item): string => $item->getLabel(), $groups[0]->getItems()));
+        $this->assertSame(['Admissions', 'Enrollment', 'Grades & Records'], array_map(fn ($item): string => $item->getLabel(), $groups[1]->getItems()));
+        $this->assertSame(['Programs & Curricula', 'School Resources', 'Term Planning', 'Admission Cycles'], array_map(fn ($item): string => $item->getLabel(), $groups[2]->getItems()));
         $items = $this->planningChildren();
         $this->assertSame(['1. Calendar', '2. Sections & classes', '3. Faculty & rooms', '4. Timetable'], array_map(fn ($item): string => $item->getLabel(), $items));
         foreach ($items as $item) {
@@ -82,7 +83,7 @@ class Issue76FocusedTermNavigationTest extends TestCase
         // Terms Directory (TermOverview without termId) highlights Term Planning and expands the 4 steps for the default term, matching Programs & Curricula.
         $this->resolveCurrentPage(TermOverview::class, []);
         $groups = $this->staffNavigation()->getNavigation();
-        $parent = $groups[1]->getItems()[2];
+        $parent = $groups[2]->getItems()[2];
         $this->assertSame('Term Planning', $parent->getLabel());
         $this->assertTrue($parent->isActive());
         $this->assertSame([
@@ -96,7 +97,7 @@ class Issue76FocusedTermNavigationTest extends TestCase
         // Opening a Term (Calendar or any stage) expands the four linear workflow steps with that termId.
         $this->resolveCurrentPage(TermCalendar::class, ['termId' => $term->id]);
         $groups = $this->staffNavigation()->getNavigation();
-        $parent = $groups[1]->getItems()[2];
+        $parent = $groups[2]->getItems()[2];
         $this->assertSame('Term Planning', $parent->getLabel());
         $this->assertTrue($parent->isActive());
         $childLabels = array_map(fn ($item): string => $item->getLabel(), $parent->getChildItems());
@@ -129,7 +130,7 @@ class Issue76FocusedTermNavigationTest extends TestCase
         $groups = $this->staffNavigation()->getNavigation();
 
         $this->assertCount(1, $groups);
-        $this->assertSame(['Academic Oversight'], array_map(fn ($item): string => $item->getLabel(), $groups[0]->getItems()));
+        $this->assertSame(['Academic Oversight', 'School Resources'], array_map(fn ($item): string => $item->getLabel(), $groups[0]->getItems()));
         $planningItems = $this->planningChildren();
         $this->assertSame(['1. Calendar', '2. Sections & classes', '3. Faculty & rooms', '4. Timetable'], array_map(fn ($item): string => $item->getLabel(), $planningItems));
         $this->assertTrue($planningItems[1]->isActive());
@@ -142,7 +143,7 @@ class Issue76FocusedTermNavigationTest extends TestCase
         }
 
         $otherItems = $groups[0]->getItems();
-        $this->assertSame(['Academic Oversight'], array_map(fn ($item): string => $item->getLabel(), $otherItems));
+        $this->assertSame(['Academic Oversight', 'School Resources'], array_map(fn ($item): string => $item->getLabel(), $otherItems));
         $this->assertStringContainsString('termId='.$term->id, $otherItems[0]->getUrl());
         $this->assertSame(AcademicApprovals::getUrl(['termId' => $term->id]), $otherItems[0]->getUrl());
     }
@@ -160,7 +161,7 @@ class Issue76FocusedTermNavigationTest extends TestCase
         foreach ($sources as [$page, $query, $activeIndex]) {
             $this->resolveCurrentPage($page, ['termId' => $term->id, ...$query]);
             $groups = $this->staffNavigation()->getNavigation();
-            $this->assertSame(['Learner work', 'Academic setup'], array_map(fn ($group): ?string => $group->getLabel(), $groups));
+            $this->assertSame([null, 'Learner work', 'Academic setup'], array_map(fn ($group): ?string => $group->getLabel(), $groups));
             $items = $this->planningChildren();
             $this->assertTrue($items[$activeIndex]->isActive());
             foreach ($items as $item) {

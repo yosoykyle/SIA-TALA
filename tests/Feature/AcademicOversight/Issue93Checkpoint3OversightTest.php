@@ -344,7 +344,7 @@ class Issue93Checkpoint3OversightTest extends TestCase
         // 1. StudentProfileResource::academicRecordUrl() + ViewStudentProfile
         $studentList = Livewire::actingAs($head)
             ->test(ListStudentProfiles::class, ['oversightTermId' => $term->id, 'viewTab' => 'academic-progress'])
-            ->filterTable('program', $program->id)
+            ->filterTable('enrollment_scope', ['program_id' => $program->id])
             ->searchTable('Elena')
             ->assertCanSeeTableRecords([$student]);
 

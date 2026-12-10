@@ -38,7 +38,7 @@ class AdmissionsStudentTypeTabsTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $page = Livewire::actingAs($this->registrar())->test(Admissions::class)
-            ->assertSeeInOrder(['Student type', 'All types', 'Freshmen', 'Transferees', 'Returnees', 'Soon', 'Applications to review'])
+            ->assertSeeInOrder(['Student type', 'All types', 'Freshmen', 'Transferees', 'Needs review'])
             ->assertSet('type', null)
             ->call('selectStudentType', AdmissionApplication::PathTransferee)
             ->assertSet('type', AdmissionApplication::PathTransferee)

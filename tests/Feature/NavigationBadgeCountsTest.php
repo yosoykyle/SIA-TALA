@@ -249,8 +249,8 @@ class NavigationBadgeCountsTest extends TestCase
         $this->resolveCurrentAdminPage(ListAdmissionApplications::getRouteName(), ['tab' => AdmissionQueueCounts::NeedsReview]);
         $baselineAdmissions = $this->flattenNavigationItems($this->staffNavigation());
         $baselineNeedsReview = (int) ($baselineAdmissions['Needs review']->getBadge() ?? 0);
-        $baselineEnrollments = (int) ($baselineAdmissions['Students & Enrollment']->getBadge() ?? 0);
-        $baselineGrades = (int) ($baselineAdmissions['Students Record']->getBadge() ?? 0);
+        $baselineEnrollments = (int) ($baselineAdmissions['Enrollment']->getBadge() ?? 0);
+        $baselineGrades = (int) ($baselineAdmissions['Grades & Records']->getBadge() ?? 0);
 
         AdmissionApplication::factory()->submitted()->create();
         AdmissionApplication::factory()->create([
@@ -295,10 +295,10 @@ class NavigationBadgeCountsTest extends TestCase
         $this->assertSame((string) ($baselineNeedsReview + 1), $admissionsItems['Needs review']->getBadge());
         $this->assertArrayNotHasKey('Closed applications', $admissionsItems);
         $this->assertArrayNotHasKey('Expired applications', $admissionsItems);
-        $this->assertSame((string) ($baselineEnrollments + 1), $admissionsItems['Students & Enrollment']->getBadge());
-        $this->assertSame('warning', $admissionsItems['Students & Enrollment']->getBadgeColor());
-        $this->assertSame((string) ($baselineGrades + 3), $admissionsItems['Students Record']->getBadge());
-        $this->assertSame('warning', $admissionsItems['Students Record']->getBadgeColor());
+        $this->assertSame((string) ($baselineEnrollments + 1), $admissionsItems['Enrollment']->getBadge());
+        $this->assertSame('warning', $admissionsItems['Enrollment']->getBadgeColor());
+        $this->assertSame((string) ($baselineGrades + 3), $admissionsItems['Grades & Records']->getBadge());
+        $this->assertSame('warning', $admissionsItems['Grades & Records']->getBadgeColor());
 
         $this->resolveCurrentAdminPage(GradesAndCompletion::getRouteName(), ['viewTab' => 'grade-review']);
         $gradesItems = $this->flattenNavigationItems($this->staffNavigation());

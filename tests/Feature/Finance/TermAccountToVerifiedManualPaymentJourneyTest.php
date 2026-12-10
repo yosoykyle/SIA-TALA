@@ -1760,14 +1760,14 @@ final class TermAccountToVerifiedManualPaymentJourneyTest extends TestCase
 
         Livewire::withQueryParams(['view' => 'history'])->actingAs($past['learner'])->test(StudentFinance::class)
             ->assertSee('Past synthetic term')->assertDontSee('Current synthetic term')
-            ->assertActionHidden('submitEvidence');
+            ->assertActionVisible('submitEvidence');
         $history = Livewire::withQueryParams(['view' => 'history', 'account' => (string) $past['account']->id])
             ->actingAs($past['learner'])->test(StudentFinance::class)
             ->assertSee('past-private-proof.png')->assertSee('Past note <script>unsafe()</script>')
             ->assertDontSeeHtml('<script>unsafe()</script>')->assertDontSee('current-private-proof.png')
             ->assertSee(route('finance.statement', $past['assessment']))
             ->assertSee(route('finance.payment-evidence.download', $proof))
-            ->assertActionHidden('statement')->assertActionHidden('submitEvidence');
+            ->assertActionHidden('statement')->assertActionVisible('submitEvidence');
         $this->assertSame($current['account']->id, $history->get('finance')['account']->id);
         $profile = StudentProfile::factory()->create(['user_id' => $past['learner']->id, 'lifecycle_status' => StudentProfile::LifecycleCompleted]);
         $current['account']->enrollment->update(['student_profile_id' => $profile->id]);

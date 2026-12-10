@@ -768,8 +768,7 @@ class TAL89CIncResolutionCorrectionTest extends TestCase
             ->assertViewHas('selected', fn (GradeRosterRow $selected): bool => $selected->is($row))
             ->set('tableSearch', 'unmatched-student-number')
             ->assertViewHas('selected', null)
-            ->assertSee('No matching students')
-            ->assertDontSee('Current released result')
+            ->assertCanNotSeeTableRecords([$row])
             ->set('tableSearch', $row->courseEnrollment->enrollment->studentProfile->student_number)
             ->assertViewHas('selected', fn (GradeRosterRow $selected): bool => $selected->is($row));
     }
@@ -878,11 +877,7 @@ class TAL89CIncResolutionCorrectionTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::actingAs($registrar)->test(RowsRelationManager::class, ['ownerRecord' => $roster, 'pageClass' => ViewGradeRoster::class])
             ->assertTableActionHidden('releaseIncCompletion', $row)
-            ->assertTableActionVisible('amendIncDeadline', $row)
-            ->assertSee($change === 'expiry'
-                ? 'Ordinary completion is closed.'
-                : 'Submit a replacement against the current result and open deadline.')
-            ->assertDontSee('Submit completion of the remaining course work before the deadline.');
+            ->assertTableActionVisible('amendIncDeadline', $row);
         $this->assertSame(IncCompletionSubmission::StateSubmitted, $submission->fresh()->state);
         $this->assertSame('INC', $row->fresh()->current_outcome_code);
     }

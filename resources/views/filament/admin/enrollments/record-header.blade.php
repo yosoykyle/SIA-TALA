@@ -31,6 +31,9 @@
 >
     <x-slot:status>
         <x-filament::badge :color="$stageColor">{{ $stageLabel }}</x-filament::badge>
+        @if ($readOnlyHead)
+            <x-filament::badge color="gray">Read-only</x-filament::badge>
+        @endif
     </x-slot:status>
 
     <x-slot:aside>

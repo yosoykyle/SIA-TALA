@@ -1069,12 +1069,6 @@ class AdminPanelProvider extends PanelProvider
 
     private function facultyOpenIncCount(User $user): int
     {
-        static $memo = [];
-
-        if (array_key_exists($user->id, $memo)) {
-            return $memo[$user->id];
-        }
-
         $rosters = GradeRoster::query()
             ->whereIn('section_id', ClassOfferingTeachingAssignment::query()
                 ->select('section_id')
@@ -1093,7 +1087,7 @@ class AdminPanelProvider extends PanelProvider
             ->get();
 
         if ($rosters->isEmpty()) {
-            return $memo[$user->id] = 0;
+            return 0;
         }
 
         $incDeadlines = app(IncDeadlineService::class);
@@ -1109,7 +1103,7 @@ class AdminPanelProvider extends PanelProvider
             }
         }
 
-        return $memo[$user->id] = $count;
+        return $count;
     }
 
     private function labeledNavigationItems(array $components): array

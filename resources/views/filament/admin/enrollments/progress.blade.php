@@ -80,7 +80,7 @@
                 <dt>Required for enrollment</dt>
                 <dd>
                     {{ $requirement['state'] === 'Unavailable' ? 'Unavailable' : 'PHP '.number_format((float) $requirement['total'], 2) }}
-                    <span class="accounting-kpi-sub">{{ $assessment !== null ? 'Total charges: PHP '.number_format((float) $assessment->total, 2) : 'Pending assessment' }}</span>
+                    <span class="accounting-kpi-sub">{{ $assessment !== null ? 'Total term charges: PHP '.number_format((float) $assessment->total, 2) : 'Pending assessment' }}</span>
                 </dd>
             </div>
             <div class="accounting-balance-bar__metric">

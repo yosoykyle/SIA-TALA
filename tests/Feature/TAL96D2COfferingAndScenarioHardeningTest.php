@@ -5,7 +5,7 @@ namespace Tests\Feature;
 use App\Actions\Scheduling\SectionDeliveryGroupService;
 use App\Actions\Scheduling\SectionPlanningService;
 use App\Actions\SystemAdministration\CanonicalTalaSchedulingDataset;
-use App\Filament\Clusters\Admissions;
+use App\Filament\Pages\RegistrarOverview;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\CurriculumVersions\Pages\ReviewCurriculumVersion;
 use App\Models\AcademicYear;
@@ -171,10 +171,10 @@ final class TAL96D2COfferingAndScenarioHardeningTest extends TestCase
         $this->actingAs($registrar);
 
         $this->get('/admin')
-            ->assertRedirect(Admissions::getUrl(panel: 'admin'));
+            ->assertRedirect(RegistrarOverview::getUrl(panel: 'admin'));
         $this->get(AdmissionApplicationResource::getUrl(panel: 'admin'))
             ->assertOk()
-            ->assertSee('Application queue');
+            ->assertSee('Admissions');
     }
 
     public function test_curriculum_review_presents_the_source_order_and_course_facts_in_a_readable_table(): void

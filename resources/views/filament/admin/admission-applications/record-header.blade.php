@@ -43,6 +43,9 @@
             : ($stateBadge[$focusStep['state']] ?? ['In progress', 'gray']))
         : [str((string) $application->application_state)->headline()->toString(), 'gray'];
     $hasActionChoices = $focusStep && (in_array($focusStep['state'], ['current', 'expired'], true) || ($focusStep['persistent_action'] ?? false));
+    $persistentStepActions = collect($steps)
+        ->filter(fn (array $step): bool => ($step['persistent_action'] ?? false) && filled($step['action'] ?? null) && ($focusStep === null || $step['key'] !== $focusStep['key']))
+        ->values();
 @endphp
 
 <div class="tala-student-profile">
@@ -121,19 +124,26 @@
             :note="$focusStep['blocker'] ?? null"
             note-label="Action needed"
         >
-            @if ($hasActionChoices && (($focusStep['choices'] ?? []) !== [] || ($focusStep['action'] ?? null)))
+            @if (($hasActionChoices && (($focusStep['choices'] ?? []) !== [] || ($focusStep['action'] ?? null))) || $persistentStepActions->isNotEmpty())
                 <x-slot:footer>
-                    @if (($focusStep['choices'] ?? []) !== [])
-                        @foreach ($focusStep['choices'] as $choice)
-                            <x-filament::button size="sm" :color="$choice['color']" :icon="$choice['icon']" wire:click="mountAction('{{ $choice['action'] }}')">
-                                {{ $choice['label'] }}
+                    @if ($hasActionChoices)
+                        @if (($focusStep['choices'] ?? []) !== [])
+                            @foreach ($focusStep['choices'] as $choice)
+                                <x-filament::button size="sm" :color="$choice['color']" :icon="$choice['icon']" wire:click="mountAction('{{ $choice['action'] }}')">
+                                    {{ $choice['label'] }}
+                                </x-filament::button>
+                            @endforeach
+                        @elseif ($focusStep['action'] ?? null)
+                            <x-filament::button size="sm" wire:click="mountAction('{{ $focusStep['action'] }}')">
+                                {{ $focusStep['action_label'] }}
                             </x-filament::button>
-                        @endforeach
-                    @elseif ($focusStep['action'] ?? null)
-                        <x-filament::button size="sm" wire:click="mountAction('{{ $focusStep['action'] }}')">
-                            {{ $focusStep['action_label'] }}
-                        </x-filament::button>
+                        @endif
                     @endif
+                    @foreach ($persistentStepActions as $persistentStep)
+                        <x-filament::button size="sm" color="gray" outlined wire:click="mountAction('{{ $persistentStep['action'] }}')">
+                            {{ $persistentStep['action_label'] }}
+                        </x-filament::button>
+                    @endforeach
                 </x-slot:footer>
             @endif
         </x-servitech-task-state>

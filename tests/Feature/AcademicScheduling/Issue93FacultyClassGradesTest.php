@@ -104,8 +104,8 @@ class Issue93FacultyClassGradesTest extends TestCase
         $priorIncTermOpen = $this->termWithGradeWindow(
             open: true,
             label: 'First Semester 2025',
-            startsOn: now()->subMonths(12)->toDateString(),
-            endsOn: now()->subMonths(8)->toDateString(),
+            startsOn: now()->subMonths(4)->toDateString(),
+            endsOn: now()->subDays(5)->toDateString(),
             state: Term::StateActive,
         );
         $priorIncClass = $this->classRosterFixture($registrar, $faculty, $priorIncTermOpen, 'CLS-PRIOR-INC', 'Compiler Design', 1);

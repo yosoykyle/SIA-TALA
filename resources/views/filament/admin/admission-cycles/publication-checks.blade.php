@@ -3,10 +3,10 @@
         @foreach ($findings as $finding)
             <x-tala-access-alert variant="warning" :title="$finding['reason']">
                 @if (filled($finding['owner'] ?? null))
-                    <p><strong>Owner:</strong> {{ $finding['owner'] }}</p>
+                    <p>Owner: {{ $finding['owner'] }}</p>
                 @endif
                 @if (filled($finding['next_action'] ?? null))
-                    <p><strong>To fix:</strong> {{ $finding['next_action'] }}</p>
+                    <p>To fix: {{ $finding['next_action'] }}</p>
                 @endif
                 @if ($finding['fix'] ?? null)
                     <div class="mt-2">

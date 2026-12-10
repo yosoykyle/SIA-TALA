@@ -132,13 +132,13 @@ final class StudentMigrationEngineHardeningTest extends TestCase
 
         // Resource table filter must query last_successful_sign_in_at without SQLSTATE crash.
         Livewire::test(ListStudentProfiles::class)
-            ->filterTable('program', (string) $fixture['program']->id)
+            ->filterTable('enrollment_scope', ['program_id' => (string) $fixture['program']->id])
             ->filterTable('activation_status', 'activated')
             ->assertCanSeeTableRecords([$signedIn])
             ->assertCanNotSeeTableRecords([$pending]);
 
         Livewire::test(ListStudentProfiles::class)
-            ->filterTable('program', (string) $fixture['program']->id)
+            ->filterTable('enrollment_scope', ['program_id' => (string) $fixture['program']->id])
             ->filterTable('activation_status', 'pending')
             ->assertCanSeeTableRecords([$pending])
             ->assertCanNotSeeTableRecords([$signedIn]);

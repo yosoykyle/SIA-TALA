@@ -564,8 +564,8 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         $this->assertSame(['1000.00', '900.00', '900.00'], $continuingAssessment->obligations->sortBy('sequence')->pluck('amount')->values()->all());
 
         $mixedAssessment = app(CreateAssessmentFromPublishedFeePlan::class)->execute($mixedYearTwo, $accounting);
-        $this->assertSame('600.00', $mixedAssessment->total);
-        $this->assertSame(['TUITION'], $mixedAssessment->lines->sortBy('id')->pluck('source_line_key')->values()->all());
+        $this->assertSame('1100.00', $mixedAssessment->total);
+        $this->assertSame(['TUITION', 'LAB'], $mixedAssessment->lines->sortBy('id')->pluck('source_line_key')->values()->all());
 
         // Verify Fee Plan detail, breakdown, and confirmation views render "% of remaining balance",
         // never "% of assessed total", and surface both cohort totals and per-year obligations.

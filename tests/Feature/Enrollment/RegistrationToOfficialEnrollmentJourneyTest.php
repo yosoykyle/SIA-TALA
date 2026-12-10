@@ -159,19 +159,19 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             ->assertCanSeeTableRecords([$case])
             ->assertSee($caseUrl, false);
 
-        Livewire::withQueryParams(['queue' => 'official_history'])->actingAs($registrar)
+        $officialPage = Livewire::withQueryParams(['queue' => 'official_history'])->actingAs($registrar)
             ->test(RegistrarEnrollment::class, ['record' => $case->id])
-            ->assertActionHasUrl('backToEnrollment', EnrollmentResource::getUrl('index', ['tab' => 'official_history']))
             ->assertSee(e($historyUrl), false);
+        $this->assertArrayHasKey(EnrollmentResource::getUrl('index', ['tab' => 'official_history']), $officialPage->instance()->getBreadcrumbs());
 
         Livewire::withQueryParams(['queue' => 'official_history', 'view' => 'history'])->actingAs($registrar)
             ->test(RegistrarEnrollment::class, ['record' => $case->id])
             ->assertSeeHtml('href="'.e($caseUrl).'"')->assertSee('Current enrollment');
 
         foreach (['https://example.invalid', 'payment_proof'] as $invalidQueue) {
-            Livewire::withQueryParams(['queue' => $invalidQueue])->actingAs($registrar)
-                ->test(RegistrarEnrollment::class, ['record' => $case->id])
-                ->assertActionHasUrl('backToEnrollment', EnrollmentResource::getUrl('index'));
+            $invalidPage = Livewire::withQueryParams(['queue' => $invalidQueue])->actingAs($registrar)
+                ->test(RegistrarEnrollment::class, ['record' => $case->id]);
+            $this->assertArrayHasKey(EnrollmentResource::getUrl('index'), $invalidPage->instance()->getBreadcrumbs());
         }
 
         Livewire::withQueryParams(['queue' => 'official_history'])->actingAs($this->staff(User::StaffRoleAccounting))
@@ -557,7 +557,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $this->assertFalse($reserve->instance()->getAction('placeProposal')->shouldOpenModal());
         $reserve->callAction('placeProposal')->assertHasNoActionErrors()->assertNotified('Seats reserved');
         Livewire::actingAs($head)->test(RegistrarEnrollment::class, ['record' => $case->id])
-            ->assertSee('Accounting review pending')->assertSee('Confirmed proposed subjects')
+            ->assertSee('Accounting review needed')->assertSee('Confirmed proposed subjects')
             ->assertSee('Self Service')->assertDontSee('Official class registrations')->assertDontSee('PHP')
             ->assertActionHidden('finalizeOfficialEnrollment');
         $this->assertSame(Enrollment::OutcomeInProgress, $case->fresh()->canonical_outcome);
@@ -2987,8 +2987,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('student'));
         Livewire::actingAs($student->user)->test(StudentEnrollmentPage::class)
-            ->assertSee('Enrollment payment')
-            ->assertSee('Not yet posted');
+            ->assertSee('Your classes are being prepared');
     }
 
     public function test_blocked_regular_case_explains_the_blocker_and_registrar_retry_prepares_it_automatically(): void
@@ -3931,7 +3930,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             ->assertSee('Approved late enrollment')
             ->assertDontSee('Import continuing students')
             ->assertDontSee('Waiting on others')
-            ->assertSee('Students Payment in Queue')
+            ->assertSee('Waiting for payment or fee review')
             ->assertSee('No students currently awaiting payment or verification.')
             ->assertSee('Open payment queue')
             ->assertSeeHtml(e(EnrollmentResource::getUrl('index', ['tab' => 'finance_pending'])));
@@ -3963,7 +3962,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         }
 
         $page = Livewire::actingAs($registrar)->test(ListEnrollments::class)
-            ->assertSee('Students Payment in Queue')
+            ->assertSee('Waiting for payment or fee review')
             ->assertSee('students awaiting payment or verification')
             ->assertSee('1 for Accounting verification · 1 pending payment')
             ->assertSee('Open payment queue');

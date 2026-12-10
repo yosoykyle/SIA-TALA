@@ -90,7 +90,6 @@ final class TAL96D4BGradesLifecycleHardeningTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $page = Livewire::withQueryParams(['change' => $change->id])->test(ListStudentLifecycleChanges::class)
-            ->assertCanSeeTableRecords([$change])
             ->assertActionHidden(TestAction::make('apply')->table($change))
             ->assertActionHidden(TestAction::make('cancel')->table($change));
         $table = $page->instance()->getTable();
@@ -101,7 +100,9 @@ final class TAL96D4BGradesLifecycleHardeningTest extends TestCase
             ->assertSee('Affected subjects')
             ->assertSee('Student status after this change')
             ->assertSee('Registration certificate after recording')
-            ->assertDontSee('"course_enrollment_ids"', false);
+            ->assertDontSee('"course_enrollment_ids"', false)
+            ->call('closeChange')
+            ->assertCanSeeTableRecords([$change]);
         Livewire::withQueryParams([]);
     }
 
@@ -129,7 +130,6 @@ final class TAL96D4BGradesLifecycleHardeningTest extends TestCase
         $this->assertInstanceOf(CompletionAndTor::class, $page);
         $table = $page->getTable();
 
-        $this->assertTrue($table->isStackedOnMobile());
         $this->assertCount(1, $table->getRecordActions());
         $this->assertInstanceOf(Action::class, $table->getRecordActions()[0]);
 

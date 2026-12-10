@@ -274,7 +274,7 @@ final class EnrollmentContinuationSummaryTest extends TestCase
             ->assertSee('1 did not proceed')
             ->assertSee('1st → 2nd')
             ->assertSee('View breakdown')
-            ->assertSee('Students Payment in Queue')
+            ->assertSee('Waiting for payment or fee review')
             ->assertSee('Open payment queue')
             ->assertDontSee('Waiting on others')
             ->assertDontSee('Import continuing students')

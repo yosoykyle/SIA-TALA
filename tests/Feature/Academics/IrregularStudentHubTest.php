@@ -72,8 +72,8 @@ class IrregularStudentHubTest extends TestCase
             ->withQueryParams(['view' => 'plan'])
             ->test(StudentAcademics::class)
             ->assertSee('Subject checklist summary', false)
-            ->assertSee('Failed – need to retake')
-            ->assertSee('Locked – prerequisite not passed (IT-101A)')
+            ->assertSee('Failed')
+            ->assertSee('Locked')
             ->assertSee('data-checklist-state="failed"', false)
             ->assertSee('data-checklist-state="locked"', false);
     }

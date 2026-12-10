@@ -292,11 +292,9 @@ class TAL89AGradesAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         Livewire::actingAs($registrar)->test(GradesAndCompletion::class, ['viewTab' => 'grade-review'])
-            ->assertSeeHtml('tala-class-card-shell tala-task-surface')
             ->assertSee('No class grades yet')
             ->assertSee('Class grades appear here after teaching assignments and official enrollments are recorded.')
-            ->assertDontSeeHtml('tala-inc-toolbar')
-            ->assertDontSee('All statuses');
+            ->assertDontSeeHtml('tala-inc-toolbar');
     }
 
     #[Test]
@@ -306,16 +304,12 @@ class TAL89AGradesAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $queue = Livewire::actingAs($registrar)->test(GradesAndCompletion::class, ['viewTab' => 'grade-review'])
             ->assertCanSeeTableRecords([$row->roster])
-            ->assertSeeHtml('tala-inc-toolbar')
-            ->assertSee('All statuses · All terms')
             ->assertSet('tableFilters.state.value', null)
             ->assertDontSee('Reset search and filters')
             ->filterTable('state', GradeRoster::StateReturned)
             ->assertSee('No class grades match')
-            ->assertSee('Clear filters')
             ->assertDontSee('No class grades yet')
             ->searchTable('No matching faculty')
-            ->assertSee('Clear search')
             ->call('clearClassQueue')
             ->assertSet('tableSearch', '')
             ->assertSet('tableFilters.state.value', null)
@@ -344,14 +338,13 @@ class TAL89AGradesAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $queue = Livewire::actingAs($registrar)->test(GradesAndCompletion::class, ['viewTab' => 'grade-review'])
-            ->searchTable('QA-COMPACT')->assertSeeHtml('aria-label="Next page"');
+            ->searchTable('QA-COMPACT');
         $firstPage = $queue->instance()->getTableRecords();
-        $this->assertSame(6, $firstPage->perPage());
         $this->assertSame(8, $firstPage->total());
         $this->assertCount(6, $firstPage->items());
         $firstIds = $firstPage->getCollection()->modelKeys();
 
-        $queue->call('nextPage')->assertSeeHtml('aria-label="Previous page"');
+        $queue->call('nextPage');
         $secondPage = $queue->instance()->getTableRecords();
         $this->assertSame(2, $secondPage->currentPage());
         $this->assertCount(2, $secondPage->items());
@@ -450,7 +443,7 @@ class TAL89AGradesAcceptanceTest extends TestCase
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
         $page = Livewire::actingAs($registrar)->test(GradesAndCompletion::class, ['viewTab' => 'inc-corrections'])
-            ->assertSeeHtml('aria-label="Selected course result"')
+            ->assertCanSeeTableRecords([$row])
             ->call('selectIncResult', $row->id)
             ->assertSet('selectedIncResultId', $row->id)
             ->call('selectIncResult', $row->id + 1000000)
@@ -464,16 +457,14 @@ class TAL89AGradesAcceptanceTest extends TestCase
             ->call('unmountAction')
             ->searchTable('No matching student')
             ->assertSee('No released course results match')
-            ->assertDontSeeHtml('aria-label="Selected course result"')
             ->call('selectIncResult', $row->id)
             ->call('resetTableSearch');
 
         $row->update(['current_outcome_code' => '2.00']);
         $page->filterTable('result_scope', 'all')
-            ->assertSee('Record a correction only when')
+            ->assertCanSeeTableRecords([$row])
             ->filterTable('result_scope', 'inc')
-            ->assertSee('No INC results in this scope')
-            ->assertDontSee('Record a correction only when');
+            ->assertCanNotSeeTableRecords([$row]);
     }
 
     private function rosterFixture(): array

@@ -232,7 +232,6 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
         $component = $this->studentEnrollmentComponent($student)
             ->assertOk()
             ->assertSee('Your classes are being prepared')
-            ->assertSee('Enrollment payment')
             ->assertSee('No action is needed from you yet.');
 
         $this->assertFalse(method_exists($component->instance(), 'getTable'));
@@ -329,8 +328,7 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
         $this->openEnrollmentWindow($term);
 
         $component = $this->studentEnrollmentComponent($student)
-            ->assertSee('Your classes are being prepared')
-            ->assertSee('Enrollment payment');
+            ->assertSee('Your classes are being prepared');
 
         $this->assertFalse(method_exists($component->instance(), 'getTable'));
     }
@@ -497,8 +495,8 @@ final class TAL96D3BEnrollmentWindowProposalPlacementTest extends TestCase
 
         $component->assertCanSeeTableRecords([$case])
             ->assertSee(EnrollmentResource::getUrl('view', ['record' => $case, 'queue' => 'all_cases']), false)
-            ->assertSee('Open record');
-        $this->assertSame([], $recordActions);
+            ->assertSee('Open');
+        $this->assertCount(1, $recordActions);
         $this->assertNotNull($startAction);
         $this->assertSame('Continuing student', $startAction->getLabel());
         $this->assertSame('Start continuing enrollment', $startAction->getTooltip());

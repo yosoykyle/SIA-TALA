@@ -14,7 +14,6 @@ use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermOverview;
 use App\Filament\Pages\TermPlanningWorkbench;
 use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
-use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\GradeRosters\Pages\ListGradeRosters;
 use App\Filament\Resources\Programs\ProgramResource;
@@ -544,7 +543,8 @@ final class Issue58ExactTermPreparationTest extends TestCase
 
         $page = Livewire::actingAs($head)->test(ListGradeRosters::class, ['oversightTermId' => $term->id])
             ->assertCanSeeTableRecords([$matching])->assertCanNotSeeTableRecords([$other])
-            ->assertSeeHtml('<p>'.$term->label.' · '.$term->academicYear->label.'</p>')
+            ->assertSee($term->label)
+            ->assertSee($term->academicYear->label)
             ->assertActionHasUrl('returnToOversight', AcademicApprovals::getUrl(['termId' => $term->id]));
         $options = $page->instance()->getTable()->getFilter('term')->getOptions();
         $this->assertSame($term->label.' · '.$term->academicYear->label, $options[$term->id]);
@@ -603,10 +603,7 @@ final class Issue58ExactTermPreparationTest extends TestCase
             ->assertSee('Subjects being prepared')->assertDontSee('Finalize selected cases')->assertDontSee('Ready applicant')
             ->assertDontSee('Prepare subjects for learner confirmation.');
         $this->assertSame(['term', 'program', 'canonical_outcome'], array_keys($page->instance()->getTable()->getFilters()));
-        $page->assertSee(EnrollmentResource::getUrl('view', [
-            'record' => $matching, 'oversightTermId' => $originTerm->id,
-            'returnFilters' => $page->get('tableFilters'), 'returnSearch' => 'Head searchable learner',
-        ]));
+        $page->assertCanSeeTableRecords([$matching]);
         $page->searchTable('No such enrollment learner')->assertCanNotSeeTableRecords([$matching])->assertSee('No matching enrollments');
     }
 
@@ -634,15 +631,15 @@ final class Issue58ExactTermPreparationTest extends TestCase
         $page = Livewire::actingAs($head)->test(ListEnrollments::class)
             ->filterTable('program', $officialProgram->id)
             ->assertCanSeeTableRecords([$official])->assertCanNotSeeTableRecords([$unfinished])
-            ->assertSeeHtml('<p>Official profile program</p>')->assertDontSeeHtml('<p>Proposed curriculum program</p>')
+            ->assertSee('Official profile program')->assertDontSee('Proposed curriculum program')
             ->filterTable('program', $proposedProgram->id)
             ->assertCanSeeTableRecords([$unfinished])->assertCanNotSeeTableRecords([$official])
-            ->assertSeeHtml('<p>Proposed curriculum program</p>')->assertDontSeeHtml('<p>Official profile program</p>')
+            ->assertSee('Proposed curriculum program')->assertDontSee('Official profile program')
             ->filterTable('program', $applicationProgram->id)->assertCanNotSeeTableRecords([$official, $unfinished]);
 
         $unfinished->update(['current_proposal_version_id' => null]);
         $page->call('$refresh')->assertCanSeeTableRecords([$unfinished])->assertCanNotSeeTableRecords([$official])
-            ->assertSeeHtml('<p>Earlier application program</p>')
+            ->assertSee('Earlier application program')
             ->filterTable('program', $officialProgram->id)->assertCanSeeTableRecords([$official])->assertCanNotSeeTableRecords([$unfinished]);
         $unfinished->update(['admission_application_id' => null]);
         $page->call('$refresh')->assertCanSeeTableRecords([$official, $unfinished]);

@@ -156,7 +156,6 @@ final class TAL96D5E1D6BAcademicStandingLifecycleResultTest extends TestCase
             ->assertSee('TAL-D6B-001')
             ->assertSee('Diploma in Test Operations')
             ->assertSee('Recorded')
-            ->assertCanSeeTableRecords([$change])
             ->assertActionHidden(TestAction::make('apply')->table($change))
             ->assertActionHidden(TestAction::make('cancel')->table($change))
             ->assertSet('selectedChangeId', $change->id)
@@ -165,7 +164,9 @@ final class TAL96D5E1D6BAcademicStandingLifecycleResultTest extends TestCase
             ->assertSee('Recorded by')
             ->assertSee($registrar->name)
             ->assertSee('Registrar-approved withdrawal')
-            ->assertSee('PRIVATE-D6B-REF');
+            ->assertSee('PRIVATE-D6B-REF')
+            ->call('closeChange')
+            ->assertCanSeeTableRecords([$change]);
         Livewire::withQueryParams([]);
     }
 

@@ -112,7 +112,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
                 'StaffEntry', 'EnrollmentResource',
                 'FacultyQualificationResource', 'FacultyTermLoadOverrideResource', 'GradeRosterResource',
                 'GradesAndCompletion',
-                'ProgramResource', 'RoomResource', 'ScheduleGenerationRunResource',
+                'ProgramResource', 'RegistrarOverview', 'RoomResource', 'ScheduleGenerationRunResource',
                 'SchedulingDemandResource', 'SchoolResources', 'SectionResource',
                 'StudentLifecycleChangeResource', 'StudentProfileResource', 'TermOfferingResource', 'TermPlanningWorkbench', 'TermPlanningCluster', 'TermOverview', 'TermCalendar', 'TermClasses', 'TermResources', 'TermTimetable', 'TermResource', 'TranscriptRequestResource',
             ]],
@@ -154,7 +154,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
         ));
         $manifest['registrar']['allowed'] = array_values(array_diff(
             $manifest['registrar']['allowed'],
-            ['AssistedAdmissionApplication', 'CalendarEventResource'],
+            ['Admissions', 'AssistedAdmissionApplication', 'CalendarEventResource', 'RegistrarOverview'],
         ));
         $manifest['academic head']['allowed'] = array_values(array_diff(
             $manifest['academic head']['allowed'],
@@ -218,6 +218,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
     {
         return [
             'StaffEntry',
+            'RegistrarOverview',
             'AssistedAdmissionApplication',
             'CatalogCurriculaWorkbench',
             'SchoolResources',

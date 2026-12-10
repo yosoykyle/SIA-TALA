@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Filament\Clusters\Admissions;
+use App\Filament\Pages\RegistrarOverview;
 use App\Http\Responses\ApplicantRegistrationResponse;
 use App\Http\Responses\RoleAwareLoginResponse;
 use App\Models\StudentProfile;
@@ -133,12 +133,12 @@ class EmailVerificationBoundaryTest extends TestCase
 
         if ($panel === 'admin') {
             $this->actingAs($user)->get('/admin')
-                ->assertRedirect(Admissions::getUrl(panel: 'admin'));
+                ->assertRedirect(RegistrarOverview::getUrl(panel: 'admin'));
         }
 
         $this->actingAs($user)
             ->get($panel === 'admin'
-                ? Admissions::getUrl(panel: 'admin')
+                ? RegistrarOverview::getUrl(panel: 'admin')
                 : "/{$panel}")
             ->assertOk();
     }

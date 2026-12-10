@@ -58,13 +58,13 @@ final class MigratedStudentFirstRunTest extends TestCase
 
         $this->assertFalse($context['is_official']);
         $this->assertSame(['2'], $context['curriculum_levels']);
-        $this->assertSame('Year 2', $context['study_level_label']);
+        $this->assertSame('Second Year', $context['study_level_label']);
         $this->assertSame($fixture['program']->name, $context['program_name']);
 
         $this->signInStudent($profile);
 
         Livewire::test(Profile::class)
-            ->assertSee('Year 2')
+            ->assertSee('Second Year')
             ->assertSee('Provisional year standing based on your recorded prior credits.');
 
         // Completing Year 2 advances provisional standing to Year 3.
@@ -73,7 +73,7 @@ final class MigratedStudentFirstRunTest extends TestCase
 
         $thirdYearContext = app(StudentStudyContext::class)->forStudent($profile->user);
         $this->assertSame(['3'], $thirdYearContext['curriculum_levels']);
-        $this->assertSame('Year 3', $thirdYearContext['study_level_label']);
+        $this->assertSame('Third Year', $thirdYearContext['study_level_label']);
     }
 
     public function test_revoked_prior_credits_do_not_produce_provisional_year_standing(): void
@@ -113,7 +113,7 @@ final class MigratedStudentFirstRunTest extends TestCase
         Livewire::test(Dashboard::class)
             ->assertSee('Welcome back, '.$profile->first_name)
             ->assertSee($fixture['program']->name)
-            ->assertSee('Year 2 (provisional)')
+            ->assertSee('Second Year (provisional)')
             ->assertSee('2 subjects (6 units)')
             ->assertSee('Review your study plan')
             ->assertSee('View grades')
@@ -170,7 +170,7 @@ final class MigratedStudentFirstRunTest extends TestCase
         Livewire::test(Academics::class)
             ->assertSet('academicView', 'record')
             ->assertSee($fixture['program']->name)
-            ->assertSee('Year 2 (provisional)')
+            ->assertSee('Second Year (provisional)')
             ->assertSee('Pre-TALA Servitech record')
             ->assertDontSee('Current subjects unavailable');
 
@@ -264,9 +264,9 @@ final class MigratedStudentFirstRunTest extends TestCase
 
         Livewire::withQueryParams(['view' => 'plan'])
             ->test(Academics::class)
-            ->assertSee('Passed at SIA (TALA)')
-            ->assertSee('Pre-TALA Servitech record')
-            ->assertSee('Transfer credit (External)')
+            ->assertSee('Passed')
+            ->assertSee('Pre-TALA')
+            ->assertSee('Credited')
             ->assertSee('From External State College');
 
         Livewire::withQueryParams(['view' => 'record'])

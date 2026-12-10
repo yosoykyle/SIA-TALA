@@ -626,8 +626,8 @@ class FacultyUxPolishTest extends TestCase
         $staleReturnedWizard = $returnedWizard->test(ImportClassGrades::class)
             ->set('uploadedFile', $returnedCsv)
             ->call('goToStep', 2)
-            ->call('goToStep', 3)
-            ->assertSet('editableRowIds', [$rowOne->id, $rowTwo->id]);
+            ->call('goToStep', 3);
+        $this->assertEqualsCanonicalizing([$rowOne->id, $rowTwo->id], $staleReturnedWizard->get('editableRowIds'));
 
         $freshRoster->update(['state' => GradeRoster::StateReturned]);
         $rowOne->fresh()->update(['returned_at' => now()]);

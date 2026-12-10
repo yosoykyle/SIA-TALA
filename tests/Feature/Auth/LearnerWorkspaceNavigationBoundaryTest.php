@@ -112,10 +112,10 @@ class LearnerWorkspaceNavigationBoundaryTest extends TestCase
     public static function staffNavigation(): array
     {
         return [
-            'Registrar' => [User::StaffRoleRegistrar, ['Admissions', 'Students & Enrollment', 'Students Record', 'Programs & Curricula', 'School Resources', 'Term Planning', 'Admission cycles']],
+            'Registrar' => [User::StaffRoleRegistrar, ['Overview', 'Admissions', 'Enrollment', 'Grades & Records', 'Programs & Curricula', 'School Resources', 'Term Planning', 'Admission Cycles']],
             'Accounting' => [User::StaffRoleAccounting, ['Overview', 'Fee plans', 'Student accounts', 'Payment channels']],
             'Faculty' => [User::StaffRoleFaculty, ['Overview', 'My schedule', 'Academic calendar', 'My availability', 'Class list & grades']],
-            'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight']],
+            'Academic Head' => [User::StaffRoleAcademicHead, ['Academic Oversight', 'School Resources']],
             'System Administrator' => [User::StaffRoleSystemSuperAdmin, ['Users & Access', 'Public Content', 'System Health', 'Governance & Audit']],
         ];
     }

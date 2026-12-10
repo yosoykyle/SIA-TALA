@@ -62,7 +62,7 @@ class StudentStudyContextTest extends TestCase
         $this->assertSame([
             'program_name' => 'Bachelor of Science in Information Technology',
             'curriculum_levels' => ['2'],
-            'study_level_label' => 'Year 2',
+            'study_level_label' => 'Second Year',
             'semester' => 'Second Semester',
             'academic_year' => $enrollment->term->academicYear->label,
             'term_label' => 'Current official term',
@@ -92,7 +92,7 @@ class StudentStudyContextTest extends TestCase
 
         $this->assertSame($enrollment->id, $context['enrollment_id']);
         $this->assertSame(['1', '2'], $context['curriculum_levels']);
-        $this->assertSame('Second Year (mixed levels)', $context['study_level_label']);
+        $this->assertSame('First Year (mixed load)', $context['study_level_label']);
     }
 
     public function test_named_subject_level_keeps_its_recorded_case(): void
@@ -211,7 +211,7 @@ class StudentStudyContextTest extends TestCase
             ->assertSee('2.25')
             ->assertSee('Term GPA')
             ->assertSee('Information Technology')
-            ->assertSee('Year 2')
+            ->assertSee('First Year')
             ->assertSee('Second Semester')
             ->assertSee($enrollment->term->academicYear->label)
             ->assertSee('Historical completed subject')
@@ -355,8 +355,8 @@ class StudentStudyContextTest extends TestCase
         @$document->loadHTML($page->html());
         $xpath = new \DOMXPath($document);
         $this->assertSame(4, $xpath->query('//ol[@aria-label="Curriculum years"]/li/button')->length);
-        $this->assertSame(3, $xpath->query('//section[@aria-labelledby="student-plan-year-1"]//h3')->length);
-        $this->assertSame(1, $xpath->query('//section[@aria-labelledby="student-plan-year-1"]//h3[normalize-space(.)="Summer"]')->length);
+        $this->assertSame(3, $xpath->query('//section[@id="student-plan-year-panel-1"]//h3')->length);
+        $this->assertSame(1, $xpath->query('//section[@id="student-plan-year-panel-1"]//h3[normalize-space(.)="Summer"]')->length);
     }
 
     private function signInStudent(StudentProfile $profile): void

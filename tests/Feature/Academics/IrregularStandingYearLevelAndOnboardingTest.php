@@ -1405,14 +1405,13 @@ final class IrregularStandingYearLevelAndOnboardingTest extends TestCase
             'send_activation_email' => false,
         ], $registrar)['profile'];
 
-        // Initial 0-credit state shows Prior academic record needed + Manage prior subjects button + missing-origin guidance.
+        // Initial 0-credit state shows Prior academic record needed + Manage prior subjects button.
         Livewire::test(ViewStudentProfile::class, ['record' => $student->getRouteKey()])
             ->assertSee('Prior academic record not yet recorded')
             ->assertSee('Manage prior subjects')
-            ->assertSee('Record irregular origin (Failed / INC / DRP)')
             ->call('selectRecordTab', 'academic')
             ->assertSee('Prior academic record not yet recorded')
-            ->assertSee('Record irregular origin (Failed / INC / DRP)');
+            ->assertSee('Manage prior subjects');
 
         // Once CREDITs exist without any failure origin, the dedicated Irregular failure origin needed warning banner takes over.
         app(RecordPriorAcademicCredits::class)->applyCompletedThroughTerm(

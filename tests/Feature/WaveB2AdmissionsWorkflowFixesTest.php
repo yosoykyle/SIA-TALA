@@ -257,7 +257,7 @@ class WaveB2AdmissionsWorkflowFixesTest extends TestCase
         $expectedQueueUrl = ListAdmissionApplications::getUrl(['tab' => 'expired']);
         $breadcrumbs = $page->instance()->getBreadcrumbs();
         $this->assertArrayHasKey($expectedQueueUrl, $breadcrumbs);
-        $this->assertSame('Application queue', $breadcrumbs[$expectedQueueUrl]);
+        $this->assertSame('Admissions', $breadcrumbs[$expectedQueueUrl]);
 
         $page->assertActionHasUrl('acknowledgment', route('admissions.application.acknowledgment', [
             'application' => $application,

@@ -2410,7 +2410,8 @@ class TermPlanningWorkbench extends Page
         }
 
         $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
-        $isAcademicHead = app(WorkspaceContextResolver::class)->activeRole(auth()->user()) === User::StaffRoleAcademicHead;
+        $user = auth()->user();
+        $isAcademicHead = $user instanceof User && app(WorkspaceContextResolver::class)->isSelected($user, User::StaffRoleAcademicHead);
         $blockers = [];
 
         foreach ($readiness['blockers'] as $blocker) {

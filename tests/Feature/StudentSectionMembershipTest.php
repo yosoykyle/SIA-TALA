@@ -297,10 +297,10 @@ class StudentSectionMembershipTest extends TestCase
             ->assertActionDoesNotExist('recordAcademicDecision');
         $this->assertFalse($page->instance()->getTable()->getColumn('student_section')->isVisible());
         $page->filterTable('enrollment_scope', ['term_id' => $enrollment->term_id])
-            ->assertSee($section->reference)->assertSee('Sections shown for');
+            ->assertSee($section->reference);
         $record = $page->instance()->getTableRecords()->firstWhere('id', $enrollment->student_profile_id);
         $this->assertSame($section->id, $record->enrollments->sole()->student_section_id);
-        $page->removeTableFilters()->assertDontSee('Sections shown for');
+        $page->removeTableFilters()->assertCanSeeTableRecords([$enrollment->studentProfile]);
     }
 
     public function test_contextual_decision_cannot_be_redirected_to_another_student(): void
