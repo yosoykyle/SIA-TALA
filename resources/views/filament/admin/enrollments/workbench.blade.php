@@ -3,7 +3,8 @@
 @endassets
 @php
     $queueUrl = fn (string $key): string => \App\Filament\Resources\Enrollments\EnrollmentResource::getUrl('index', ['tab' => $key]);
-    $featuredKey = $counts['prepare'] > 0 ? 'prepare' : ($counts['issues'] > 0 ? 'issues' : 'prepare');
+    $issuesAndReadyCount = (int) ($counts['issues'] ?? 0) + (int) ($counts['ready'] ?? 0);
+    $featuredKey = $counts['prepare'] > 0 ? 'prepare' : ($issuesAndReadyCount > 0 ? 'issues' : 'prepare');
     $continuation = $continuation ?? [
         'active_term' => null,
         'prior_term' => null,
@@ -40,11 +41,11 @@
         <p class="tala-workspace-launcher__scope">Current enrollment cases across all terms</p>
         <nav class="tala-workspace-launcher__main" aria-label="Registrar enrollment work">
             @foreach ([
-                ['ready_to_prepare', 'prepare', 'heroicon-o-document-text', 'New enrollments to prepare', 'Review these and send the student their class schedule.', 'Prepare subjects'],
-                ['placement_shortages', 'issues', 'heroicon-o-exclamation-circle', 'Resolve enrollment issues', 'Review current classes or requirements that need attention.', 'Review issues'],
-            ] as [$queue, $countKey, $icon, $label, $description, $action])
+                ['ready_to_prepare', 'prepare', $counts['prepare'], 'heroicon-o-document-text', 'New enrollments to prepare', 'Review these and send the student their class schedule.', 'Prepare subjects'],
+                ['placement_shortages', 'issues', $issuesAndReadyCount, 'heroicon-o-exclamation-circle', 'Resolve enrollment issues', 'Review current classes or requirements that need attention.', 'Review issues'],
+            ] as [$queue, $countKey, $figureCount, $icon, $label, $description, $action])
                 <x-workspace-card :featured="$countKey === $featuredKey" :action-color="$countKey === $featuredKey ? 'primary' : 'gray'" :href="$queueUrl($queue)" :icon="$icon" :label="$label" :description="$description"
-                    :figure="$counts[$countKey]" :figure-label="\Illuminate\Support\Str::plural('enrollment case', $counts[$countKey])" :action="$action" :heading-level="3" />
+                    :figure="$figureCount" :figure-label="\Illuminate\Support\Str::plural('enrollment case', $figureCount)" :action="$action" :heading-level="3" />
             @endforeach
             <section class="tala-task-surface tala-workspace-feature tala-workspace-feature--neutral registrar-continuation-card" aria-labelledby="registrar-continuation-heading">
                 <div class="tala-workspace-feature__body">

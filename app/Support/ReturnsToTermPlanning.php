@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\TermOverview;
@@ -46,8 +47,9 @@ trait ReturnsToTermPlanning
     public function getBreadcrumbs(): array
     {
         $termId = $this->termPlanningContextTermId();
+        $user = auth()->user();
         $breadcrumbs = [
-            ...(auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? [AcademicApprovals::getUrl(['termId' => $termId]) => 'Academic oversight'] : []),
+            ...(app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null) ? [AcademicApprovals::getUrl(['termId' => $termId]) => 'Academic oversight'] : []),
             TermOverview::getUrl(['chooseTerm' => true]) => 'Term planning',
         ];
 

@@ -165,10 +165,10 @@ if [ ! -x "$SOLVER_VENV/bin/gunicorn" ]; then
 fi
 sudo -u "$APP_USER" -H "$SOLVER_VENV/bin/pip" install --quiet -r "$APP_DIR/cloud/scheduler-solver/requirements.txt"
 cp "$VPS_DIR/supervisor-tala.conf" /etc/supervisor/conf.d/tala.conf
-chmod 750 "$VPS_DIR/backup.sh"
+install -o root -g root -m 0750 "$VPS_DIR/backup.sh" /usr/local/sbin/tala-backup
 cat > /etc/cron.d/tala <<CRON
 * * * * * ${APP_USER} cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1
-0 */6 * * * root ${VPS_DIR}/backup.sh >> /var/log/tala-backup.log 2>&1
+0 */6 * * * root /usr/local/sbin/tala-backup >> /var/log/tala-backup.log 2>&1
 CRON
 chmod 644 /etc/cron.d/tala
 # Lets deploy.sh restart the solver and nothing else.

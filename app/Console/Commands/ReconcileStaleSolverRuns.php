@@ -41,8 +41,9 @@ class ReconcileStaleSolverRuns extends Command
                 "Scheduling solver run exceeded {$timeoutMinutes} minutes without reporting a result.",
             );
 
-            $lifecycleService->finalizeUnhandledFailure((int) $run->id, $attempt, $exception);
-            $reconciled++;
+            if ($lifecycleService->finalizeUnhandledFailure((int) $run->id, $attempt, $exception, staleBefore: $cutoff)) {
+                $reconciled++;
+            }
         }
 
         $this->components->info("Reconciled {$reconciled} stale scheduling solver run(s).");

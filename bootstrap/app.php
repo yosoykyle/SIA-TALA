@@ -66,9 +66,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->booting(function (Application $app) use ($resolveTrustedProxies): void {
         $trustedProxies = $resolveTrustedProxies($app->make('config')->get('app.trusted_proxies'));
 
-        if ($trustedProxies !== null) {
-            TrustProxies::at($trustedProxies);
-        }
+        TrustProxies::at($trustedProxies ?? []);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

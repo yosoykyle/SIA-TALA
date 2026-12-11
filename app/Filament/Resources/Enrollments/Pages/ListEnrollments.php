@@ -485,8 +485,7 @@ class ListEnrollments extends ListRecords
 
     private function isHeadReader(): bool
     {
-        return (auth()->user()?->hasRole(User::StaffRoleAcademicHead) ?? false)
-            && ! $this->isRegistrar() && ! $this->isAccounting();
+        return $this->isAcademicHeadReader();
     }
 
     public function getExtraBodyAttributes(): array
@@ -1714,12 +1713,14 @@ class ListEnrollments extends ListRecords
 
     public function isAccounting(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleAccounting) ?? false;
+        return (auth()->user()?->hasRole(User::StaffRoleAccounting) ?? false)
+            && ! $this->isHeadReader();
     }
 
     private function isRegistrar(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false;
+        return (auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false)
+            && ! $this->isHeadReader();
     }
 
     public function startRegistrationForApplicant(int $applicationId, ?int $termId = null): void

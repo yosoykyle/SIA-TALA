@@ -4588,6 +4588,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
         $page = Livewire::actingAs($registrar)->test(ListEnrollments::class);
         $this->assertSame(1, $page->instance()->workCounts()['ready']);
         $this->assertSame(1, $page->instance()->workCounts()['issues']);
+        $page->assertSee('Resolve enrollment issues')->assertSee('2')->assertSee('enrollment cases');
         $page->set('activeTab', 'placement_shortages')->assertCanSeeTableRecords([$blocked, $ready]);
         $page->set('activeTab', 'ready_to_finalize')->assertCanSeeTableRecords([$ready])->assertCanNotSeeTableRecords([$blocked]);
         $page->set('activeTab', 'all_cases')

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Enrollments\Tables;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\FinalizeOfficialEnrollment;
 use App\Actions\Enrollment\RegistrationPlacementValidator;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
@@ -43,11 +44,12 @@ class EnrollmentsTable
 
     public static function configure(Table $table): Table
     {
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead)
-            && ! auth()->user()->hasAnyRole([User::StaffRoleRegistrar, User::StaffRoleAccounting])) {
+        $user = auth()->user();
+
+        if (app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null)) {
             return self::headTable($table);
         }
-        $registrar = auth()->user()?->hasRole(User::StaffRoleRegistrar) ?? false;
+        $registrar = $user?->hasRole(User::StaffRoleRegistrar) ?? false;
 
         return $table
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with([

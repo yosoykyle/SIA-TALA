@@ -7,6 +7,7 @@ use App\Models\OperationalEvent;
 use App\Models\ScheduleGenerationRun;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterface;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
@@ -216,12 +217,19 @@ final class ScheduleSolverDispatchLifecycleService
         int $scheduleGenerationRunId,
         int $attempt,
         SchedulingSolverTransportException $exception,
-    ): void {
-        $context = DB::transaction(function () use ($scheduleGenerationRunId, $attempt): ?array {
+        ?CarbonInterface $staleBefore = null,
+    ): bool {
+        $context = DB::transaction(function () use ($scheduleGenerationRunId, $attempt, $staleBefore): ?array {
             /** @var ScheduleGenerationRun|null $run */
             $run = ScheduleGenerationRun::query()->lockForUpdate()->find($scheduleGenerationRunId);
 
             if (! $run instanceof ScheduleGenerationRun) {
+                return null;
+            }
+
+            if ($staleBefore !== null
+                && $run->updated_at !== null
+                && $run->updated_at->greaterThan($staleBefore)) {
                 return null;
             }
 
@@ -271,7 +279,7 @@ final class ScheduleSolverDispatchLifecycleService
         }, 3);
 
         if ($context === null) {
-            return;
+            return false;
         }
 
         $this->markFailed(
@@ -281,6 +289,8 @@ final class ScheduleSolverDispatchLifecycleService
             durationMs: 0,
             final: true,
         );
+
+        return true;
     }
 
     private function closeAbandonedAttempts(

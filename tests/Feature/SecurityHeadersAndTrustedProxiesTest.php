@@ -193,6 +193,25 @@ class SecurityHeadersAndTrustedProxiesTest extends TestCase
         $this->assertTrue(request()->isSecure());
     }
 
+    public function test_unconfigured_boot_clears_stale_static_trusted_proxies_without_manual_flush(): void
+    {
+        TrustProxies::flushState();
+        $this->bootFreshApplicationWithTrustedProxies('127.0.0.1');
+
+        // Deliberately skip TrustProxies::flushState() before rebooting with null TRUSTED_PROXIES.
+        $this->bootFreshApplicationWithTrustedProxies(null);
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '127.0.0.1',
+        ])->withHeaders([
+            'X-Forwarded-For' => '203.0.113.50',
+            'X-Forwarded-Proto' => 'https',
+        ])->get('http://localhost/')->assertOk();
+
+        $this->assertSame('127.0.0.1', request()->ip());
+        $this->assertFalse(request()->isSecure());
+    }
+
     public function test_mark_late_grade_rosters_command_is_scheduled_without_overlapping(): void
     {
         $schedule = app(Schedule::class);

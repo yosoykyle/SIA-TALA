@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\GradeRosters\Schemas;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Grades\CurrentClassRosterOutput;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
@@ -18,7 +19,9 @@ class GradeRosterInfolist
 {
     public static function configure(Schema $schema): Schema
     {
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead) && ! auth()->user()->hasRole(User::StaffRoleRegistrar)) {
+        $user = auth()->user();
+
+        if (app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null)) {
             return $schema->components([
                 SchemaView::make('filament.admin.grade-rosters.head-membership')->columnSpanFull()
                     ->viewData(function (GradeRoster $record): array {

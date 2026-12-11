@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Enrollments\Pages;
 
 use App\Actions\Academics\IrregularStudentReasons;
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Calendar\Exceptions\CalendarGateViolation;
 use App\Actions\Enrollment\AdvisedSubjectSuggestion;
@@ -260,8 +261,7 @@ class ViewEnrollment extends ViewRecord
 
     public function isHeadReader(): bool
     {
-        return $this->actor()->hasRole(User::StaffRoleAcademicHead)
-            && ! $this->actor()->hasAnyRole([User::StaffRoleRegistrar, User::StaffRoleAccounting]);
+        return app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($this->actor());
     }
 
     public function getExtraBodyAttributes(): array

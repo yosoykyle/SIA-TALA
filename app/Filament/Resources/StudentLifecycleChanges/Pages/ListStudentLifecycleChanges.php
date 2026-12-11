@@ -156,7 +156,7 @@ class ListStudentLifecycleChanges extends ListRecords
             return 'Read the academic source. Record its Accounting result in Student accounts.';
         }
 
-        return auth()->user()?->hasRole(User::StaffRoleAcademicHead) && ! auth()->user()->hasRole(User::StaffRoleRegistrar)
+        return $this->isAcademicHeadReader()
             ? 'All terms. Inspect recorded changes or filter by term. Back to Academic Oversight returns to your selected term.'
             : 'Browse a change and inspect its original record.';
     }
@@ -174,12 +174,11 @@ class ListStudentLifecycleChanges extends ListRecords
                 'Original student change',
             ];
         }
-        if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
-            return [GradesAndCompletion::getUrl() => 'Grades & Records', 'Lifecycle'];
-        }
-
         if ($this->isAcademicHeadReader()) {
             return [$this->oversightReturnUrl() => 'Academic Oversight', 'Student lifecycle changes'];
+        }
+        if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
+            return [GradesAndCompletion::getUrl() => 'Grades & Records', 'Lifecycle'];
         }
 
         return parent::getBreadcrumbs();

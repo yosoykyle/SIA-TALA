@@ -6,6 +6,8 @@ use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Completion\RecordTranscriptRequest;
 use App\Actions\Completion\TranscriptPreview;
+use App\Actions\Integrations\SchedulingSolver\SchedulingSolverTransportException;
+use App\Actions\Scheduling\ScheduleSolverDispatchLifecycleService;
 use App\Actions\SystemAdministration\SystemHealthPresenter;
 use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\GradesAndCompletion;
@@ -15,7 +17,11 @@ use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
+use App\Filament\Resources\GradeRosters\Pages\ListGradeRosters;
+use App\Filament\Resources\Rooms\Pages\ListRooms;
 use App\Filament\Resources\Rooms\RoomResource;
+use App\Filament\Resources\StudentLifecycleChanges\Pages\ListStudentLifecycleChanges;
+use App\Filament\Resources\Terms\Pages\ViewTerm;
 use App\Http\Middleware\NoStoreSensitiveOutput;
 use App\Models\AcademicYear;
 use App\Models\CorVersion;
@@ -174,6 +180,9 @@ final class Issue94BatchAHardeningRegressionTest extends TestCase
     {
         $accounting = $this->mfaStaff(User::StaffRoleAccounting);
         $registrar = $this->mfaStaff(User::StaffRoleRegistrar);
+        Permission::query()->firstOrCreate(['name' => 'approve-documents', 'guard_name' => 'web']);
+        $registrar->givePermissionTo('approve-documents');
+        $registrar = $registrar->fresh();
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $student = StudentProfile::factory()->create();
 
@@ -211,23 +220,45 @@ final class Issue94BatchAHardeningRegressionTest extends TestCase
         $this->assertStringNotContainsString('activeTab=all_cases', $accountingHtml);
         $this->assertStringNotContainsString('tableFilters%5B', $accountingHtml);
 
+        // Following the Accounting CTA preserves tab, all-terms scope, and the pending promissory filter in Filament 5.
+        Livewire::actingAs($accounting)
+            ->withQueryParams([
+                'tab' => 'accounts',
+                'scope' => 'all',
+                'filters' => ['pending_promissory_notes' => ['isActive' => true]],
+            ])
+            ->test(ListEnrollments::class)
+            ->assertSuccessful()
+            ->assertSet('activeTab', 'accounts')
+            ->assertSet('accountingScope', 'all')
+            ->assertSet('tableFilters.pending_promissory_notes.isActive', true);
+
         session()->put(WorkspaceContextResolver::SessionKey, User::StaffRoleRegistrar);
         Livewire::actingAs($registrar)
             ->test(RegistrarOverview::class)
+            ->assertSuccessful()
             ->set('lookupSearch', 'APP-999999')
             ->call('searchLearner')
             ->assertRedirect(ListAdmissionApplications::getUrl(['search' => 'APP-999999']));
 
         Livewire::actingAs($registrar)
             ->test(RegistrarOverview::class)
+            ->assertSuccessful()
             ->set('lookupSearch', 'Dela Cruz')
             ->call('searchLearner')
             ->assertRedirect(GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', 'search' => 'Dela Cruz']));
 
         // Target pages honor the `search` URL query parameter.
         Livewire::actingAs($registrar)
+            ->withQueryParams(['search' => 'APP-999999'])
+            ->test(ListAdmissionApplications::class)
+            ->assertSuccessful()
+            ->assertSet('tableSearch', 'APP-999999');
+
+        Livewire::actingAs($registrar)
             ->withQueryParams(['viewTab' => 'academic-progress', 'search' => 'Dela Cruz'])
             ->test(GradesAndCompletion::class)
+            ->assertSuccessful()
             ->assertSet('tableSearch', 'Dela Cruz');
     }
 
@@ -357,7 +388,19 @@ final class Issue94BatchAHardeningRegressionTest extends TestCase
             ->test(TermCalendar::class);
         $this->assertFalse($registrarWorkbench->instance()->isReadOnlyOversight());
 
-        // 2. Dual-role user switched to Academic Head workspace IS read-only.
+        // Term Planning sub-resources and Term pages must not prepend Academic Oversight breadcrumbs in Registrar workspace.
+        $registrarRooms = Livewire::actingAs($dualRole)
+            ->withQueryParams(['termId' => $term->id])
+            ->test(ListRooms::class)
+            ->assertSuccessful();
+        $this->assertNotContains('Academic Oversight', array_values($registrarRooms->instance()->getBreadcrumbs()));
+
+        $registrarTerm = Livewire::actingAs($dualRole)
+            ->test(ViewTerm::class, ['record' => $term->getRouteKey()])
+            ->assertSuccessful();
+        $this->assertNotContains('Academic oversight', array_values($registrarTerm->instance()->getBreadcrumbs()));
+
+        // 2. Dual-role user switched to Academic Head workspace IS read-only across oversight surfaces.
         session()->put(WorkspaceContextResolver::SessionKey, User::StaffRoleAcademicHead);
         $this->assertTrue($resolver->isAcademicHeadWorkspace($dualRole));
         $this->assertSame('Academic Head', RoomResource::getNavigationGroup());
@@ -365,8 +408,35 @@ final class Issue94BatchAHardeningRegressionTest extends TestCase
 
         $headWorkbench = Livewire::actingAs($dualRole)
             ->withQueryParams(['termId' => $term->id])
-            ->test(TermCalendar::class);
+            ->test(TermCalendar::class)
+            ->assertSuccessful();
         $this->assertTrue($headWorkbench->instance()->isReadOnlyOversight());
+
+        $headRooms = Livewire::actingAs($dualRole)
+            ->withQueryParams(['termId' => $term->id])
+            ->test(ListRooms::class)
+            ->assertSuccessful();
+        $this->assertContains('Academic Oversight', array_values($headRooms->instance()->getBreadcrumbs()));
+
+        $headTerm = Livewire::actingAs($dualRole)
+            ->test(ViewTerm::class, ['record' => $term->getRouteKey()])
+            ->assertSuccessful();
+        $this->assertContains('Academic oversight', array_values($headTerm->instance()->getBreadcrumbs()));
+
+        $headLifecycle = Livewire::actingAs($dualRole)
+            ->test(ListStudentLifecycleChanges::class)
+            ->assertSuccessful();
+        $this->assertContains('Academic Oversight', array_values($headLifecycle->instance()->getBreadcrumbs()));
+
+        $headEnrollments = Livewire::actingAs($dualRole)
+            ->test(ListEnrollments::class)
+            ->assertSuccessful();
+        $this->assertSame([], $headEnrollments->instance()->getTabs());
+
+        $headGradeRosters = Livewire::actingAs($dualRole)
+            ->test(ListGradeRosters::class)
+            ->assertSuccessful();
+        $this->assertSame('Course, class, term or faculty', $headGradeRosters->instance()->getTable()->getSearchPlaceholder());
 
         // 3. Single-role Academic Head remains read-only even without an explicit session workspace.
         $this->actingAs($headOnly);
@@ -407,6 +477,19 @@ final class Issue94BatchAHardeningRegressionTest extends TestCase
 
         $this->assertSame(ScheduleGenerationRun::StatusFailed, $staleQueued->fresh()->status);
         $this->assertSame(ScheduleGenerationRun::StatusFailed, $staleDispatching->fresh()->status);
+        $this->assertSame(ScheduleGenerationRun::StatusQueued, $freshQueued->fresh()->status);
+
+        // Guard against race: if a worker claims/refreshes a run before the sweeper acquires the lock, staleBefore prevents killing it.
+        $claimedBeforeSweep = app(ScheduleSolverDispatchLifecycleService::class)->finalizeUnhandledFailure(
+            (int) $freshQueued->id,
+            1,
+            SchedulingSolverTransportException::permanent(
+                SchedulingSolverTransportException::ClassificationTimeout,
+                'Simulated late sweeper attempt',
+            ),
+            staleBefore: now()->subMinutes(20),
+        );
+        $this->assertFalse($claimedBeforeSweep);
         $this->assertSame(ScheduleGenerationRun::StatusQueued, $freshQueued->fresh()->status);
 
         $schedule = app(Schedule::class);

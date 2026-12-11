@@ -11,7 +11,6 @@ APP_USER="${APP_USER:-tala}"
 APP_DIR="${APP_DIR:-/var/www/tala}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/tala}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
-SECRETS_FILE="${SECRETS_FILE:-/root/tala-secrets.txt}"
 DB_NAME="${DB_NAME:-tala}"
 
 if [ -f /etc/default/tala-backup ]; then
@@ -39,21 +38,29 @@ else
 fi
 
 if mysqldump --single-transaction --routines --triggers --quick --hex-blob "$DB_NAME" | gzip -9 > "${RUN_DIR}/database.sql.gz" \
+  && [ -s "${RUN_DIR}/database.sql.gz" ] \
   && gzip -t "${RUN_DIR}/database.sql.gz"; then
   DB_EXPORT_RESULT="PASSED"
+else
+  rm -f "${RUN_DIR}/database.sql.gz"
 fi
 
 if [ -d "${APP_DIR}/storage/app/private" ]; then
   if tar -C "${APP_DIR}/storage/app" -czf "${RUN_DIR}/private-files.tar.gz" private \
+    && [ -s "${RUN_DIR}/private-files.tar.gz" ] \
     && gzip -t "${RUN_DIR}/private-files.tar.gz"; then
     PRIVATE_FILES_RESULT="PASSED"
+  else
+    rm -f "${RUN_DIR}/private-files.tar.gz"
   fi
 else
   PRIVATE_FILES_RESULT="PASSED"
 fi
 
-if (cd "$RUN_DIR" && sha256sum ./*.gz > manifest.sha256 && sha256sum -c manifest.sha256 >/dev/null); then
-  MANIFEST_RESULT="PASSED"
+if [ "$DB_EXPORT_RESULT" = "PASSED" ] && [ "$PRIVATE_FILES_RESULT" = "PASSED" ]; then
+  if (cd "$RUN_DIR" && sha256sum ./*.gz > manifest.sha256 && sha256sum -c manifest.sha256 >/dev/null); then
+    MANIFEST_RESULT="PASSED"
+  fi
 fi
 
 if [ "$DB_EXPORT_RESULT" = "PASSED" ] && [ "$PRIVATE_FILES_RESULT" = "PASSED" ] && [ "$MANIFEST_RESULT" = "PASSED" ]; then
@@ -68,8 +75,10 @@ if [ -n "${BACKUP_OFFHOST_CMD:-}" ]; then
   fi
 fi
 
-# Enforce 14-day retention on completed backup snapshots.
-find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime "+${RETENTION_DAYS}" -exec rm -rf {} +
+# Enforce 14-day retention only after a verified backup snapshot succeeds, so a failure streak cannot wipe the last good backup.
+if [ "$INTEGRITY_RESULT" = "PASSED" ]; then
+  find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -mtime "+${RETENTION_DAYS}" -exec rm -rf {} +
+fi
 
 COMPLETED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 APP_REV="$(sudo -u "$APP_USER" -H git -C "$APP_DIR" rev-parse --short HEAD 2>/dev/null || echo 'unknown')"

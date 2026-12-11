@@ -27,15 +27,20 @@ class ReturnIrregularEnrollmentRequest
         }
 
         return DB::transaction(function () use ($request, $actor, $trimmedReason): IrregularEnrollmentRequest {
-            /** @var IrregularEnrollmentRequest $lockedRequest */
-            $lockedRequest = IrregularEnrollmentRequest::query()
-                ->lockForUpdate()
-                ->findOrFail($request->id);
+            $enrollmentId = $request->enrollment_id
+                ?? IrregularEnrollmentRequest::query()->whereKey($request->id)->value('enrollment_id');
 
             /** @var Enrollment $lockedCase */
             $lockedCase = Enrollment::query()
                 ->lockForUpdate()
-                ->findOrFail($lockedRequest->enrollment_id);
+                ->findOrFail($enrollmentId);
+
+            /** @var IrregularEnrollmentRequest $lockedRequest */
+            $lockedRequest = IrregularEnrollmentRequest::query()
+                ->whereKey($request->id)
+                ->where('enrollment_id', $lockedCase->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
             SeparationOfDuties::authorizeNotSelfEnrollment($actor, $lockedCase);
 

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\GradeRosters\Tables;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Models\GradeRoster;
@@ -18,7 +19,9 @@ class GradeRostersTable
 {
     public static function configure(Table $table, ?string $defaultState = null): Table
     {
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead) && ! auth()->user()->hasRole(User::StaffRoleRegistrar)) {
+        $user = auth()->user();
+
+        if (app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null)) {
             return self::headTable($table);
         }
 
