@@ -11,6 +11,7 @@ use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Facade;
 use Tests\TestCase;
 
@@ -221,6 +222,10 @@ class SecurityHeadersAndTrustedProxiesTest extends TestCase
             putenv('TRUSTED_PROXIES='.$trustedProxies);
         }
 
+        // Reset Dotenv's static repository cache so each simulated boot behaves like a fresh PHP process
+        // even when .env defines an empty TRUSTED_PROXIES= entry.
+        Env::enablePutenv();
+
         try {
             $freshApp = require base_path('bootstrap/app.php');
             $freshApp->make(ConsoleKernel::class)->bootstrap();
@@ -247,6 +252,8 @@ class SecurityHeadersAndTrustedProxiesTest extends TestCase
             } else {
                 putenv('TRUSTED_PROXIES='.$previousGetenv);
             }
+
+            Env::enablePutenv();
         }
     }
 }

@@ -63,8 +63,8 @@ return Application::configure(basePath: dirname(__DIR__))
             prepend: RedirectGraduatedApplicantToStudentHub::class,
         );
     })
-    ->booting(function () use ($resolveTrustedProxies): void {
-        $trustedProxies = $resolveTrustedProxies(config('app.trusted_proxies'));
+    ->booting(function (Application $app) use ($resolveTrustedProxies): void {
+        $trustedProxies = $resolveTrustedProxies($app->make('config')->get('app.trusted_proxies'));
 
         if ($trustedProxies !== null) {
             TrustProxies::at($trustedProxies);

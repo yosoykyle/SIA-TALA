@@ -104,7 +104,8 @@ class Issue57AdmissionsPresentationTest extends TestCase
 
         $response = $this->actingAs($actor)->get($url)->assertOk();
 
-        $script = '<script src="'.e(asset('js/tala-wizard.js')).'"></script>';
+        $version = (string) filemtime(public_path('js/tala-wizard.js'));
+        $script = '<script src="'.e(asset('js/tala-wizard.js').'?v='.$version).'"></script>';
         $this->assertSame(1, substr_count($response->getContent(), $script));
         $response->assertSeeInOrder([$script, '</head>', 'window.talaResumableWizard('], false);
     }
