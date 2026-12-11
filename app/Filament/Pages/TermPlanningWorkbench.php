@@ -578,6 +578,37 @@ class TermPlanningWorkbench extends Page
         return TermPlanningStepState::evaluate($term, $this->isReadOnlyOversight(), $preloaded);
     }
 
+    protected function isStepLocked(string $stepKey, ?Term $term = null): bool
+    {
+        $resolved = $term ?? $this->selectedTerm();
+
+        if (! $resolved instanceof Term) {
+            return false;
+        }
+
+        $state = $this->stepState($resolved);
+
+        return (bool) ($state['steps'][$stepKey]['locked'] ?? false);
+    }
+
+    protected function assertStepUnlocked(string $stepKey, ?Term $term = null): void
+    {
+        $resolved = $term ?? $this->selectedTerm();
+
+        if (! $resolved instanceof Term) {
+            return;
+        }
+
+        $state = $this->stepState($resolved);
+        $step = $state['steps'][$stepKey] ?? null;
+
+        if (is_array($step) && ! empty($step['locked'])) {
+            throw ValidationException::withMessages([
+                'step' => (string) ($step['locked_reason'] ?? 'Complete the previous planning step first.'),
+            ]);
+        }
+    }
+
     public function termLifecycleMode(?Term $term = null): string
     {
         $resolved = $term ?? ($this->termId !== null ? Term::query()->find($this->termId) : null);
@@ -2462,6 +2493,29 @@ class TermPlanningWorkbench extends Page
         );
 
         if (! (clone $demands)->exists()) {
+            $activeClasses = Section::query()
+                ->whereHas('termOffering', fn ($query) => $query
+                    ->where('term_id', $term->id)
+                    ->where('state', '!=', TermOffering::StateCancelled))
+                ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                ->with([
+                    'courseRevision:id,course_id,scheduling_treatment',
+                    'termOffering.curriculumEntry.courseSpecification:id,course_id,scheduling_treatment',
+                ])
+                ->get(['id', 'term_offering_id', 'course_specification_id', 'confirmed_at', 'state']);
+
+            $allClassesExternallyArranged = $activeClasses->isNotEmpty()
+                && $activeClasses->every(fn (Section $section): bool => $section->isExternallyArranged());
+
+            if ($allClassesExternallyArranged && ! $hasClassesNotConfirmed) {
+                return [
+                    'ready' => false,
+                    'externally_arranged_only' => true,
+                    'reason' => 'All confirmed classes in this term are externally arranged (OJT / practicum) and do not require a weekly classroom timetable.',
+                    'blockers' => [],
+                ];
+            }
+
             if (! $hasClassesNotConfirmed) {
                 $blockers[] = [
                     'code' => 'scheduling_demands_missing',
@@ -2577,6 +2631,7 @@ class TermPlanningWorkbench extends Page
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('timetable')
                 && ! ($this->hasPublishedTimetable() && $this->hasOfficialStudentEnrollments())
                 && $this->retainedCandidateNextStep() === null
                 && ! $this->canRecoverActiveRun())
@@ -2590,6 +2645,8 @@ class TermPlanningWorkbench extends Page
                 try {
 
                     $term = Term::query()->findOrFail($this->termId);
+
+                    $this->assertStepUnlocked('timetable', $term);
 
                     if ($this->isTermClosed($term)) {
                         throw ValidationException::withMessages([
@@ -3643,7 +3700,9 @@ class TermPlanningWorkbench extends Page
         $rooms = Room::query()->where('is_active', true)->orderBy('code')->get();
 
         $needsAttention = [];
-        $missingQualifications = $courseIds->diff($qualifications->pluck('course_id')->unique())->count();
+        $missingQualifications = $term instanceof Term
+            ? TermPlanningStepState::missingQualificationsCount($term, $isLiveTerm)
+            : 0;
         $missingDeclarations = $availabilityProjection['no_response_count'] ?? 0;
 
         if (! $isLiveTerm && ! $isClosedTerm) {
@@ -3655,11 +3714,11 @@ class TermPlanningWorkbench extends Page
                 $needsAttention[] = ['tab' => 'classes', 'title' => $sourceClasses->isEmpty() ? 'Choose subjects and add classes' : 'Complete class preparation', 'detail' => 'Each class needs its approved subject details and confirmed students.'];
             }
 
-            if ($missingQualifications > 0 || ($sourceClasses->contains(fn (Section $class): bool => $class->termOffering->modality === TermOffering::ModalityFaceToFace) && $rooms->isEmpty())) {
+            if ($missingQualifications > 0 || ($sourceClasses->contains(fn (Section $class): bool => ! $class->isExternallyArranged() && $class->termOffering->modality === TermOffering::ModalityFaceToFace) && $rooms->isEmpty())) {
                 $needsAttention[] = ['tab' => 'resources', 'title' => 'Review faculty and rooms', 'detail' => $missingQualifications.' subject(s) without an eligible faculty record.'];
             }
 
-            if ($demands->isEmpty() && $sourceClasses->isNotEmpty()) {
+            if ($demands->isEmpty() && $sourceClasses->contains(fn (Section $class): bool => ! $class->isExternallyArranged())) {
                 $needsAttention[] = ['tab' => 'classes', 'title' => 'Prepare the meeting requirements', 'detail' => 'Requirements connect each class to the meetings that generation must place.'];
             }
         }

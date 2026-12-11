@@ -412,8 +412,12 @@ final class ReadyTermPlanningProjection
             : [];
         $invalidCountLabels = [];
 
+        $hasRecurringClasses = $classes->contains(fn (Section $section): bool => ! $section->isExternallyArranged());
+
         if ($activeRooms->isEmpty()) {
-            $blockers[] = $this->blocker('rooms_unavailable', 'Faculty & rooms', 'Registrar', 'No active room is available for on-campus classes.', 'Add or activate rooms with seat capacity and room type in Faculty & rooms.', 'Activate at least one room in Faculty & rooms and check readiness again.');
+            if ($classes->isEmpty() || $hasRecurringClasses) {
+                $blockers[] = $this->blocker('rooms_unavailable', 'Faculty & rooms', 'Registrar', 'No active room is available for on-campus classes.', 'Add or activate rooms with seat capacity and room type in Faculty & rooms.', 'Activate at least one room in Faculty & rooms and check readiness again.');
+            }
         } else {
             $unmatchedRoomNeeds = [];
             $roomTypeLabels = Room::typeOptions();

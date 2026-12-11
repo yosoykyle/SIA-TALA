@@ -230,7 +230,7 @@ final class AcademicSetupAndTermPlanningHolisticUxTest extends TestCase
             ->assertSee('Complete Step 3 first')
             ->assertSee('Go to 3. Faculty & rooms');
 
-        // Stage 3: Qualify active faculty for the offered subject -> Step 4 unlocks.
+        // Stage 3: Qualify active faculty for the offered subject -> Step 4 stays locked until faculty availability is also declared.
         FacultyQualification::factory()->create([
             'faculty_user_id' => $faculty->id,
             'course_id' => $course->id,
@@ -238,8 +238,18 @@ final class AcademicSetupAndTermPlanningHolisticUxTest extends TestCase
             'recorded_by' => $registrar->id,
         ]);
         $stateAfterQualification = TermPlanningStepState::evaluate($term->fresh(), readOnly: false);
-        $this->assertTrue($stateAfterQualification['steps']['timetable']['unlocked']);
-        $this->assertFalse($stateAfterQualification['steps']['timetable']['locked']);
+        $this->assertTrue($stateAfterQualification['steps']['timetable']['locked']);
+        $this->assertSame(3, $stateAfterQualification['steps']['timetable']['required_step_number']);
+
+        app(RecordFacultyAvailabilityDeclaration::class)->execute(
+            term: $term,
+            faculty: $faculty,
+            actor: $faculty,
+            availabilityMode: FacultyAvailabilityDeclaration::ModeAnyApproved,
+        );
+        $stateAfterAvailability = TermPlanningStepState::evaluate($term->fresh(), readOnly: false);
+        $this->assertTrue($stateAfterAvailability['steps']['timetable']['unlocked']);
+        $this->assertFalse($stateAfterAvailability['steps']['timetable']['locked']);
 
         // Academic Head ($readOnly = true) is NEVER locked out even on a brand-new draft term with no calendar or classes.
         $emptyTerm = Term::factory()->create(['state' => Term::StateDraft]);

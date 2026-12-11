@@ -195,15 +195,8 @@ final class Issue66TermPreparationTest extends TestCase
         Livewire::actingAs($actor)->test(TermResources::class, ['termId' => $term->id])
             ->assertSee('Complete Step 2 first');
 
-        $offering = TermOffering::factory()->for($term)->create([
-            'curriculum_entry_id' => $entry->id,
-        ]);
-        Section::factory()->for($offering, 'termOffering')->create([
-            'term_calendar_package_id' => $term->calendarPackages()->where('state', 'Active')->value('id'),
-            'course_specification_id' => $entry->course_specification_id,
-            'confirmed_at' => now(),
-            'confirmed_by' => $actor->id,
-        ]);
+        $service = app(PrepareTermClassProposal::class);
+        $service->confirm($term, $actor, [$this->row($entry, $cohort, 'SYNTH66-RES')], $service->preview($term)['token']);
 
         Livewire::actingAs($actor)->test(TermResources::class, ['termId' => $term->id])
             ->filterTable('faculty_scope', 'all')

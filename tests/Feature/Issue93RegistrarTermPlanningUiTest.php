@@ -30,6 +30,7 @@ use App\Models\Program;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
 use App\Models\SectionDeliveryGroup;
 use App\Models\SectionMeeting;
@@ -288,10 +289,12 @@ final class Issue93RegistrarTermPlanningUiTest extends TestCase
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $calendar = $this->activeCalendar($term);
         [$course, $offering] = $this->courseAndCohort($term, 'CC 101', 'Computing 1', 'BSIT 1-A');
-        Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $calendar->id,
             'confirmed_at' => now(),
         ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
 
         $windowsFaculty = $this->faculty('Clara Windows');
         $anyFaculty = $this->faculty('Bram Any');
@@ -532,10 +535,12 @@ final class Issue93RegistrarTermPlanningUiTest extends TestCase
         $term = Term::factory()->create(['state' => Term::StateActive]);
         $calendar = $this->activeCalendar($term);
         [$course, $offering] = $this->courseAndCohort($term, 'CS 301', 'Algorithms', 'BSCS 3-A');
-        Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $calendar->id,
             'confirmed_at' => now(),
         ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
 
         $faculty = $this->faculty('Marta Request');
         FacultyQualification::factory()->create(['faculty_user_id' => $faculty->id, 'course_id' => $course->id]);

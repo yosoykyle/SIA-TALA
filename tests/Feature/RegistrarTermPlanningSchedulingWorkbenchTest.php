@@ -21,6 +21,7 @@ use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
+use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
@@ -30,6 +31,7 @@ use App\Models\Section;
 use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
@@ -73,12 +75,26 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
         ]);
 
         $offering = $this->createTermOffering($term);
+        TermCohort::factory()->for($term)->create(['confirmed_at' => now()]);
         $class = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id, 'confirmed_at' => now(),
         ]);
         $group = SectionDeliveryGroup::factory()->for($class, 'section')->create();
         SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
         Room::factory()->create(['is_active' => true]);
+        $teacher = User::factory()->create(['status' => User::StatusActive]);
+        $teacher->assignRole(User::StaffRoleFaculty);
+        FacultyQualification::factory()->create([
+            'faculty_user_id' => $teacher->id,
+            'course_id' => $offering->course()->id,
+            'is_active' => true,
+        ]);
+        FacultyAvailabilityDeclaration::factory()->create([
+            'term_id' => $term->id,
+            'faculty_user_id' => $teacher->id,
+            'availability_mode' => FacultyAvailabilityDeclaration::ModeAnyApproved,
+            'declaration' => FacultyAvailabilityDeclaration::DeclarationAvailable,
+        ]);
         $mockRun = ScheduleGenerationRun::factory()->make([
             'term_id' => $term->id,
             'status' => ScheduleGenerationRun::StatusQueued,
@@ -117,12 +133,26 @@ final class RegistrarTermPlanningSchedulingWorkbenchTest extends TestCase
         ]);
 
         $offering = $this->createTermOffering($term);
+        TermCohort::factory()->for($term)->create(['confirmed_at' => now()]);
         $class = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id, 'confirmed_at' => now(),
         ]);
         $group = SectionDeliveryGroup::factory()->for($class, 'section')->create();
         SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
         Room::factory()->create(['is_active' => true]);
+        $teacher = User::factory()->create(['status' => User::StatusActive]);
+        $teacher->assignRole(User::StaffRoleFaculty);
+        FacultyQualification::factory()->create([
+            'faculty_user_id' => $teacher->id,
+            'course_id' => $offering->course()->id,
+            'is_active' => true,
+        ]);
+        FacultyAvailabilityDeclaration::factory()->create([
+            'term_id' => $term->id,
+            'faculty_user_id' => $teacher->id,
+            'availability_mode' => FacultyAvailabilityDeclaration::ModeAnyApproved,
+            'declaration' => FacultyAvailabilityDeclaration::DeclarationAvailable,
+        ]);
 
         $this->mock(ScheduleGenerationService::class)
             ->shouldReceive('generate')

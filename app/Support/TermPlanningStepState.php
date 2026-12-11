@@ -14,11 +14,13 @@ use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
 use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 
 final class TermPlanningStepState
@@ -48,6 +50,8 @@ final class TermPlanningStepState
      *   resources_done: bool,
      *   timetable_done: bool,
      *   has_confirmed_class: bool,
+     *   has_only_externally_arranged_classes: bool,
+     *   all_externally_arranged_opened: bool,
      *   steps: array<string, array{
      *     number: int,
      *     key: string,
@@ -78,12 +82,31 @@ final class TermPlanningStepState
         $calendarDone = $isLiveOrClosed || ($hasActiveCalendar && ! $hasDraftCalendar);
 
         $cohortCount = self::resolveCohortCount($term, $preloaded);
-        [$recordedClassesCount, $confirmedClassesCount, $contextConfirmedCount] = self::resolveClassCounts($term, $activePackage, $preloaded);
+        $classBreakdown = self::resolveClassBreakdown($term, $activePackage, $preloaded);
+        $recordedClassesCount = $classBreakdown['recorded'];
+        $confirmedClassesCount = $classBreakdown['confirmed'];
+        $contextConfirmedCount = $classBreakdown['context_confirmed'];
+        $recurringConfirmedCount = $classBreakdown['recurring_confirmed'];
+        $externallyArrangedConfirmedCount = $classBreakdown['externally_arranged_confirmed'];
+        $externallyArrangedOpenCount = $classBreakdown['externally_arranged_open'];
+        $recurringMissingDemandsCount = $classBreakdown['recurring_missing_demands'];
         $demandsCount = self::resolveDemandsCount($term, $preloaded);
         $unreadyClasses = $isLiveOrClosed ? 0 : max(0, $recordedClassesCount - $contextConfirmedCount);
 
         $hasConfirmedClass = $confirmedClassesCount >= 1;
-        $classesDone = $isLiveOrClosed || ($cohortCount > 0 && $recordedClassesCount > 0 && $unreadyClasses === 0 && $demandsCount > 0);
+        $hasOnlyExternallyArrangedClasses = $recordedClassesCount > 0
+            && $unreadyClasses === 0
+            && $recurringConfirmedCount === 0
+            && $externallyArrangedConfirmedCount > 0;
+        $allExternallyArrangedOpened = $hasOnlyExternallyArrangedClasses
+            && $externallyArrangedOpenCount === $externallyArrangedConfirmedCount;
+
+        $classesDone = $isLiveOrClosed || (
+            $cohortCount > 0
+            && $recordedClassesCount > 0
+            && $unreadyClasses === 0
+            && ($hasOnlyExternallyArrangedClasses || ($demandsCount > 0 && $recurringMissingDemandsCount === 0))
+        );
 
         $hasRooms = self::resolveHasRooms($preloaded);
         $hasOfferings = self::resolveHasOfferings($term, $preloaded);
@@ -96,14 +119,14 @@ final class TermPlanningStepState
         if (! $isLiveOrClosed) {
             if ($preloaded !== null && array_key_exists('readiness', $preloaded)) {
                 $resourceBlockerCodes = self::extractResourceBlockerCodes($preloaded['readiness']);
-            } elseif ($calendarDone && $classesDone && $hasRooms && $effectiveMissingQualifications === 0) {
+            } elseif ($calendarDone && $classesDone && ($hasOnlyExternallyArrangedClasses || $hasRooms) && $effectiveMissingQualifications === 0) {
                 $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
                 $resourceBlockerCodes = self::extractResourceBlockerCodes($readiness);
             }
 
             if ($preloaded !== null && array_key_exists('availabilityProjection', $preloaded)) {
                 $totalFaculty = (int) ($preloaded['availabilityProjection']['total_faculty'] ?? 0);
-            } elseif ($calendarDone && $classesDone && $hasRooms && $effectiveMissingQualifications === 0 && $resourceBlockerCodes === [] && ! $hasOfferings) {
+            } elseif ($calendarDone && $classesDone && ($hasOnlyExternallyArrangedClasses || $hasRooms) && $effectiveMissingQualifications === 0 && $resourceBlockerCodes === [] && ! $hasOfferings) {
                 $availabilityProjection = app(FacultyAvailabilityStatusProjection::class)->forTerm($term, includeOfficialAssignments: false);
                 $totalFaculty = (int) ($availabilityProjection['total_faculty'] ?? 0);
             }
@@ -112,13 +135,13 @@ final class TermPlanningStepState
         $resourcesDone = $isLiveOrClosed || (
             $calendarDone
             && $classesDone
-            && $hasRooms
+            && ($hasOnlyExternallyArrangedClasses || $hasRooms)
             && $effectiveMissingQualifications === 0
             && $resourceBlockerCodes === []
-            && ($totalFaculty > 0 || $hasOfferings)
+            && ($hasOnlyExternallyArrangedClasses || $totalFaculty > 0 || $hasOfferings)
         );
 
-        $timetableDone = $hasPublishedVersion || $isClosedMode;
+        $timetableDone = $hasPublishedVersion || $isClosedMode || $allExternallyArrangedOpened;
         $hasRunsOrPublished = $hasPublishedVersion || self::resolveHasRuns($term, $preloaded);
 
         $bypassLocks = $readOnly || $isLiveOrClosed;
@@ -127,13 +150,12 @@ final class TermPlanningStepState
         $classesUrl = TermClasses::getUrl(['termId' => $term->id]);
         $resourcesUrl = TermResources::getUrl(['termId' => $term->id]);
 
-        $classesUnlocked = $bypassLocks || $hasActiveCalendar;
-        $resourcesUnlocked = $bypassLocks || ($hasActiveCalendar && $confirmedClassesCount >= 1);
+        $classesUnlocked = $bypassLocks || $calendarDone;
+        $resourcesUnlocked = $bypassLocks || ($calendarDone && $classesDone);
         $timetableUnlocked = $bypassLocks || $hasRunsOrPublished || (
-            $hasActiveCalendar
-            && $confirmedClassesCount >= 1
-            && $missingQualificationsCount === 0
-            && $hasRooms
+            $calendarDone
+            && $classesDone
+            && $resourcesDone
         );
 
         $classesStep = [
@@ -146,14 +168,16 @@ final class TermPlanningStepState
             'locked' => ! $classesUnlocked,
             'locked_reason' => $classesUnlocked
                 ? null
-                : 'Activate the term calendar first before setting up student sections and classes.',
+                : ($hasDraftCalendar
+                    ? 'Activate the pending term calendar draft first before setting up student sections and classes.'
+                    : 'Activate the term calendar first before setting up student sections and classes.'),
             'required_step_key' => $classesUnlocked ? null : 'calendar',
             'required_step_number' => $classesUnlocked ? null : 1,
             'required_step_label' => $classesUnlocked ? null : '1. Calendar',
             'required_step_url' => $classesUnlocked ? null : $calendarUrl,
         ];
 
-        $resourcesRequiredIsCalendar = ! $hasActiveCalendar;
+        $resourcesRequiredIsCalendar = ! $calendarDone;
         $resourcesStep = [
             'number' => 3,
             'key' => 'resources',
@@ -165,8 +189,10 @@ final class TermPlanningStepState
             'locked_reason' => $resourcesUnlocked
                 ? null
                 : ($resourcesRequiredIsCalendar
-                    ? 'Activate the term calendar first before assigning faculty and rooms.'
-                    : 'Add at least one student section and confirm its classes before assigning faculty and rooms.'),
+                    ? ($hasDraftCalendar
+                        ? 'Activate the pending term calendar draft first before assigning faculty and rooms.'
+                        : 'Activate the term calendar first before assigning faculty and rooms.')
+                    : 'Finish confirming all student sections, classes, and weekly meeting requirements before assigning faculty and rooms.'),
             'required_step_key' => $resourcesUnlocked ? null : ($resourcesRequiredIsCalendar ? 'calendar' : 'classes'),
             'required_step_number' => $resourcesUnlocked ? null : ($resourcesRequiredIsCalendar ? 1 : 2),
             'required_step_label' => $resourcesUnlocked ? null : ($resourcesRequiredIsCalendar ? '1. Calendar' : '2. Sections & classes'),
@@ -179,20 +205,27 @@ final class TermPlanningStepState
             $timetableRequiredNumber = null;
             $timetableRequiredLabel = null;
             $timetableRequiredUrl = null;
-        } elseif (! $hasActiveCalendar) {
-            $timetableLockedReason = 'Activate the term calendar first before opening Timetable.';
+        } elseif (! $calendarDone) {
+            $timetableLockedReason = $hasDraftCalendar
+                ? 'Activate the pending term calendar draft first before opening Timetable.'
+                : 'Activate the term calendar first before opening Timetable.';
             $timetableRequiredKey = 'calendar';
             $timetableRequiredNumber = 1;
             $timetableRequiredLabel = '1. Calendar';
             $timetableRequiredUrl = $calendarUrl;
-        } elseif ($confirmedClassesCount < 1) {
-            $timetableLockedReason = 'Add at least one student section and confirm its classes before opening Timetable.';
+        } elseif (! $classesDone) {
+            $timetableLockedReason = 'Finish confirming all student sections, classes, and weekly meeting requirements before opening Timetable.';
             $timetableRequiredKey = 'classes';
             $timetableRequiredNumber = 2;
             $timetableRequiredLabel = '2. Sections & classes';
             $timetableRequiredUrl = $classesUrl;
         } else {
-            $timetableLockedReason = 'Make sure every offered subject has a qualified teacher and at least one active room is available before opening Timetable.';
+            $timetableLockedReason = match (true) {
+                $effectiveMissingQualifications > 0 => 'Make sure every offered subject has an active qualified teacher before opening Timetable.',
+                ! $hasRooms || in_array('rooms_unavailable', $resourceBlockerCodes, true) || in_array('rooms_unsuitable', $resourceBlockerCodes, true) => 'Make sure active rooms match the required room types and capacities before opening Timetable.',
+                $resourceBlockerCodes !== [] => 'Resolve the remaining faculty availability and room readiness requirements before opening Timetable.',
+                default => 'Complete Faculty & rooms readiness checks before opening Timetable.',
+            };
             $timetableRequiredKey = 'resources';
             $timetableRequiredNumber = 3;
             $timetableRequiredLabel = '3. Faculty & rooms';
@@ -222,6 +255,8 @@ final class TermPlanningStepState
             'resources_done' => $resourcesDone,
             'timetable_done' => $timetableDone,
             'has_confirmed_class' => $hasConfirmedClass,
+            'has_only_externally_arranged_classes' => $hasOnlyExternallyArrangedClasses,
+            'all_externally_arranged_opened' => $allExternallyArrangedOpened,
             'steps' => [
                 'calendar' => [
                     'number' => 1,
@@ -322,53 +357,123 @@ final class TermPlanningStepState
         return TermCohort::query()->where('term_id', $term->id)->count();
     }
 
+    public static function missingQualificationsCount(Term $term, bool $isLiveMode = false): int
+    {
+        return self::resolveMissingQualificationsCount($term, $isLiveMode, null);
+    }
+
     /**
      * @param  array<string, mixed>|null  $preloaded
-     * @return array{0: int, 1: int, 2: int} [recordedClassesCount, confirmedClassesCount, contextConfirmedCount]
+     * @return array{
+     *   recorded: int,
+     *   confirmed: int,
+     *   context_confirmed: int,
+     *   recurring_confirmed: int,
+     *   externally_arranged_confirmed: int,
+     *   externally_arranged_open: int,
+     *   recurring_missing_demands: int
+     * }
      */
-    private static function resolveClassCounts(Term $term, ?TermCalendarPackage $activePackage, ?array $preloaded): array
+    private static function resolveClassBreakdown(Term $term, ?TermCalendarPackage $activePackage, ?array $preloaded): array
     {
+        $sourceClasses = null;
+        $contextIds = null;
+
         if ($preloaded !== null && array_key_exists('sourceClasses', $preloaded) && $preloaded['sourceClasses'] instanceof Collection) {
             /** @var Collection<int, Section> $sourceClasses */
             $sourceClasses = $preloaded['sourceClasses'];
-            $recordedCount = $sourceClasses->count();
-            $confirmedCount = $sourceClasses
-                ->filter(fn (Section $section): bool => $section->confirmed_at !== null
-                    && $section->termOffering?->state !== TermOffering::StateCancelled)
-                ->count();
+            if ($sourceClasses instanceof EloquentCollection) {
+                $sourceClasses->loadMissing([
+                    'termOffering.curriculumEntry.courseSpecification:id,course_id,scheduling_treatment',
+                    'courseRevision:id,course_id,scheduling_treatment',
+                    'deliveryGroups.schedulingDemands:id,section_delivery_group_id,validation_state',
+                ]);
+            }
 
-            $contextConfirmedCount = array_key_exists('contextClasses', $preloaded) && $preloaded['contextClasses'] instanceof Collection
-                ? $preloaded['contextClasses']->whereNotNull('confirmed_at')->count()
-                : $confirmedCount;
-
-            return [$recordedCount, $confirmedCount, $contextConfirmedCount];
+            if (array_key_exists('contextClasses', $preloaded) && $preloaded['contextClasses'] instanceof Collection) {
+                $contextIds = $preloaded['contextClasses']->whereNotNull('confirmed_at')->pluck('id')->flip()->all();
+            }
+        } else {
+            $sourceClasses = Section::query()
+                ->whereHas('termOffering', fn ($query) => $query
+                    ->where('term_id', $term->id)
+                    ->where('state', '!=', TermOffering::StateCancelled))
+                ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                ->with([
+                    'termOffering.curriculumEntry.courseSpecification:id,course_id,scheduling_treatment',
+                    'courseRevision:id,course_id,scheduling_treatment',
+                    'deliveryGroups.schedulingDemands:id,section_delivery_group_id,validation_state',
+                ])
+                ->get(['id', 'term_offering_id', 'term_calendar_package_id', 'course_specification_id', 'confirmed_at', 'state']);
         }
 
-        $baseQuery = Section::query()
-            ->whereHas('termOffering', fn ($query) => $query
-                ->where('term_id', $term->id)
-                ->where('state', '!=', TermOffering::StateCancelled))
-            ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed]);
-
-        $recordedCount = (clone $baseQuery)->count();
+        $recordedCount = $sourceClasses->count();
         if ($recordedCount === 0) {
-            return [0, 0, 0];
+            return [
+                'recorded' => 0,
+                'confirmed' => 0,
+                'context_confirmed' => 0,
+                'recurring_confirmed' => 0,
+                'externally_arranged_confirmed' => 0,
+                'externally_arranged_open' => 0,
+                'recurring_missing_demands' => 0,
+            ];
         }
 
-        $confirmedCount = (clone $baseQuery)->whereNotNull('confirmed_at')->count();
-        if ($confirmedCount === 0 || ! $activePackage instanceof TermCalendarPackage) {
-            return [$recordedCount, $confirmedCount, 0];
+        $compatiblePackageIds = $activePackage instanceof TermCalendarPackage
+            ? $activePackage->compatibleCoreSourceIds()
+            : [];
+
+        $confirmedCount = 0;
+        $contextConfirmedCount = 0;
+        $recurringConfirmedCount = 0;
+        $externallyArrangedConfirmedCount = 0;
+        $externallyArrangedOpenCount = 0;
+        $recurringMissingDemandsCount = 0;
+
+        foreach ($sourceClasses as $section) {
+            if ($section->confirmed_at === null || $section->termOffering?->state === TermOffering::StateCancelled) {
+                continue;
+            }
+
+            $confirmedCount++;
+
+            if ($contextIds !== null) {
+                if (isset($contextIds[$section->id])) {
+                    $contextConfirmedCount++;
+                }
+            } elseif ($compatiblePackageIds !== [] && in_array((int) $section->term_calendar_package_id, $compatiblePackageIds, true)) {
+                $contextConfirmedCount++;
+            }
+
+            if ($section->isExternallyArranged()) {
+                $externallyArrangedConfirmedCount++;
+                if ($section->state === Section::StateOpen && $section->termOffering?->state === TermOffering::StateScheduled) {
+                    $externallyArrangedOpenCount++;
+                }
+
+                continue;
+            }
+
+            $recurringConfirmedCount++;
+            $sectionDemands = $section->deliveryGroups
+                ->whereNotIn('state', [SectionDeliveryGroup::StateClosed, SectionDeliveryGroup::StateCancelled])
+                ->flatMap(fn (SectionDeliveryGroup $group) => $group->schedulingDemands);
+
+            if ($sectionDemands->isEmpty()) {
+                $recurringMissingDemandsCount++;
+            }
         }
 
-        $compatiblePackageIds = $activePackage->compatibleCoreSourceIds();
-        $contextConfirmedCount = $compatiblePackageIds === []
-            ? 0
-            : (clone $baseQuery)
-                ->whereNotNull('confirmed_at')
-                ->whereIn('term_calendar_package_id', $compatiblePackageIds)
-                ->count();
-
-        return [$recordedCount, $confirmedCount, $contextConfirmedCount];
+        return [
+            'recorded' => $recordedCount,
+            'confirmed' => $confirmedCount,
+            'context_confirmed' => $contextConfirmedCount,
+            'recurring_confirmed' => $recurringConfirmedCount,
+            'externally_arranged_confirmed' => $externallyArrangedConfirmedCount,
+            'externally_arranged_open' => $externallyArrangedOpenCount,
+            'recurring_missing_demands' => $recurringMissingDemandsCount,
+        ];
     }
 
     /**

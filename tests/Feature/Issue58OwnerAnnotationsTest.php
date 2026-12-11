@@ -32,6 +32,7 @@ use App\Models\RoomFeature;
 use App\Models\ScheduleGenerationRun;
 use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCohort;
@@ -633,12 +634,15 @@ class Issue58OwnerAnnotationsTest extends TestCase
             'state' => TermCalendarPackage::StateActive,
             'activated_at' => now(),
         ]);
+        TermCohort::factory()->for($term)->create(['confirmed_at' => now()]);
         $offering = TermOffering::factory()->for($term)->create();
-        Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id,
             'state' => Section::StateOpen,
             'confirmed_at' => now(),
         ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
     }
 
     private function staff(string $name = User::StaffRoleRegistrar): void

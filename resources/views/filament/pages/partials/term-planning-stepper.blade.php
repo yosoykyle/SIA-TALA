@@ -22,6 +22,11 @@
     $classesDone = (bool) ($resolvedStepState['classes_done'] ?? false);
     $resourcesDone = (bool) ($resolvedStepState['resources_done'] ?? false);
     $timetableDone = (bool) ($resolvedStepState['timetable_done'] ?? false);
+    $hasOnlyExternallyArranged = (bool) ($resolvedStepState['has_only_externally_arranged_classes'] ?? false);
+    $allExternallyArrangedOpened = (bool) ($resolvedStepState['all_externally_arranged_opened'] ?? false);
+    $evaluatedSteps = $resolvedStepState['steps'] ?? [];
+    $resourcesLocked = ! $isLiveOrClosed && (bool) ($evaluatedSteps['resources']['locked'] ?? false);
+    $timetableLocked = ! $isLiveOrClosed && (bool) ($evaluatedSteps['timetable']['locked'] ?? false);
 
     $resourceBlockers = $isLiveOrClosed
         ? collect()
@@ -49,7 +54,8 @@
         $cohortCount === 0 => 'Add student sections',
         $recordedCount === 0 => 'Add classes',
         $unreadyClasses > 0 => $unreadyClasses.' to confirm',
-        $demandsCount === 0 => 'Requirements pending',
+        $hasOnlyExternallyArranged && $classesDone => $confirmedCount.' confirmed · external',
+        ! $classesDone => 'Requirements pending',
         default => $confirmedCount.' confirmed',
     };
 
@@ -58,14 +64,13 @@
         $isLiveMode && $lateImpactCount > 0 => $lateImpactCount.' late '.\Illuminate\Support\Str::plural('update', $lateImpactCount),
         $isLiveMode && $totalFaculty > 0 => $repliedFaculty.'/'.$totalFaculty.' faculty replied',
         $isLiveMode => 'Faculty & rooms active',
-        ! $calendarDone => 'Complete Step 1 first',
-        ! $classesDone && ! ($resolvedStepState['has_confirmed_class'] ?? false) => 'Complete Step 2 first',
+        $resourcesLocked => 'Complete Step '.($evaluatedSteps['resources']['required_step_number'] ?? 2).' first',
+        $hasOnlyExternallyArranged && $resourcesDone => 'No weekly rooms needed',
         $effectiveMissingQualifications > 0 => $effectiveMissingQualifications.' '.\Illuminate\Support\Str::plural('subject', $effectiveMissingQualifications).' '.($effectiveMissingQualifications === 1 ? 'needs' : 'need').' faculty',
         ! $hasRooms => 'Add active room',
         $resourceBlockers->contains('code', 'rooms_unsuitable') || $resourceBlockers->contains('code', 'rooms_unavailable') => 'Add matching room',
         $resourceBlockers->isNotEmpty() && $totalFaculty > 0 => $repliedFaculty.'/'.$totalFaculty.' faculty replied',
         $resourceBlockers->isNotEmpty() => 'Availability needed',
-        ! $classesDone => 'Confirm remaining classes',
         $totalFaculty > 0 => $repliedFaculty.'/'.$totalFaculty.' faculty replied',
         default => 'Faculty & rooms ready',
     };
@@ -73,14 +78,15 @@
     $timetableSummary = match (true) {
         $isClosedMode => $currentVersion !== null ? 'Archived' : 'Closed',
         $currentVersion !== null => 'Published',
+        $allExternallyArrangedOpened => 'Open for enrollment',
+        $timetableLocked => 'Complete Step '.($evaluatedSteps['timetable']['required_step_number'] ?? 3).' first',
+        $hasOnlyExternallyArranged => 'Ready to open',
         $activeRun && $activeRun->status === \App\Models\ScheduleGenerationRun::StatusUnderReview => 'Draft ready for review',
         $activeRun && in_array($activeRun->status, [\App\Models\ScheduleGenerationRun::StatusQueued, \App\Models\ScheduleGenerationRun::StatusDispatching], true) => 'Generating...',
         $activeRun !== null => 'Needs attention',
         (bool) ($readiness['ready'] ?? false) => 'Ready to generate',
         default => 'Complete steps 1-3',
     };
-
-    $evaluatedSteps = $resolvedStepState['steps'] ?? [];
 
     $steps = [
         [
@@ -102,7 +108,7 @@
             'done' => $classesDone,
             'locked' => (bool) ($evaluatedSteps['classes']['locked'] ?? false),
             'required_step_number' => $evaluatedSteps['classes']['required_step_number'] ?? null,
-            'has_attention' => ! $isLiveOrClosed && ! $classesDone && ($unreadyClasses > 0 || ($recordedCount > 0 && ($cohortCount === 0 || $demandsCount === 0))),
+            'has_attention' => ! $isLiveOrClosed && ! $classesDone && ($unreadyClasses > 0 || ($recordedCount > 0 && ($cohortCount === 0 || ! $hasOnlyExternallyArranged))),
             'summary' => $classesSummary,
         ],
         [

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Database\Factories\SectionFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -144,5 +145,44 @@ class Section extends Model
     public function hasCapacityFor(int $expectedCount): bool
     {
         return $expectedCount >= 0 && $expectedCount <= $this->capacity;
+    }
+
+    public function isExternallyArranged(): bool
+    {
+        $specification = $this->courseRevision ?? $this->termOffering?->courseSpecification();
+
+        return $specification instanceof CourseSpecification
+            && $specification->scheduling_treatment === CourseSpecification::SchedulingExternallyArranged;
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeExternallyArranged(Builder $query): Builder
+    {
+        return $query->where(function (Builder $externalQuery): void {
+            $externalQuery
+                ->whereHas('courseRevision', fn (Builder $revision): Builder => $revision->where('scheduling_treatment', CourseSpecification::SchedulingExternallyArranged))
+                ->orWhere(fn (Builder $fallback): Builder => $fallback
+                    ->whereNull('course_specification_id')
+                    ->whereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $spec): Builder => $spec->where('scheduling_treatment', CourseSpecification::SchedulingExternallyArranged)));
+        });
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     * @return Builder<self>
+     */
+    public function scopeRequiresWeeklyMeetings(Builder $query): Builder
+    {
+        return $query->where(function (Builder $recurringQuery): void {
+            $recurringQuery
+                ->whereHas('courseRevision', fn (Builder $revision): Builder => $revision->where('scheduling_treatment', '!=', CourseSpecification::SchedulingExternallyArranged))
+                ->orWhere(fn (Builder $fallback): Builder => $fallback
+                    ->whereNull('course_specification_id')
+                    ->where(fn (Builder $offeringSpec): Builder => $offeringSpec
+                        ->whereDoesntHave('termOffering.curriculumEntry.courseSpecification', fn (Builder $spec): Builder => $spec->where('scheduling_treatment', CourseSpecification::SchedulingExternallyArranged))));
+        });
     }
 }

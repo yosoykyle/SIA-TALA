@@ -43,6 +43,7 @@ use App\Models\TermOffering;
 use App\Models\TimetableRevision;
 use App\Models\User;
 use App\Support\PlanningTableRecords;
+use App\Support\TermPlanningStepState;
 use App\Support\TimetablePresentation;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -218,10 +219,107 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('timetable')
                 && ! ($this->hasPublishedTimetable() && $this->hasOfficialStudentEnrollments())
                 && $this->retainedCandidateNextStep() === null
                 && ($this->timetableState === 'official' || ! $this->canRecoverActiveRun()))
+            ->before(fn (): mixed => $this->assertStepUnlocked('timetable'))
             ->hidden(fn (): bool => $this->isTermClosed());
+    }
+
+    public function openExternallyArrangedClassesAction(): Action
+    {
+        return Action::make('openExternallyArrangedClasses')
+            ->label('Open classes for enrollment')
+            ->icon(Heroicon::OutlinedCheckCircle)
+            ->color('primary')
+            ->requiresConfirmation()
+            ->modalHeading('Open externally arranged classes for enrollment?')
+            ->modalDescription('All confirmed classes in this term are externally arranged (OJT / practicum) and do not need a weekly classroom timetable. Opening them marks their offerings scheduled and sections open so students and the Registrar can enroll.')
+            ->modalSubmitActionLabel('Open for enrollment')
+            ->visible(function (): bool {
+                $actor = auth()->user();
+                $term = $this->selectedTerm();
+
+                if (! $actor instanceof User
+                    || ! $actor->hasRole(User::StaffRoleRegistrar)
+                    || ! $term instanceof Term
+                    || $this->isTermClosed($term)
+                    || $this->isStepLocked('timetable', $term)) {
+                    return false;
+                }
+
+                $state = $this->stepState($term);
+
+                return (bool) ($state['has_only_externally_arranged_classes'] ?? false)
+                    && ! (bool) ($state['all_externally_arranged_opened'] ?? false);
+            })
+            ->action(function (): void {
+                $actor = auth()->user();
+                abort_unless($actor instanceof User, 403);
+                Gate::forUser($actor)->authorize('manage-schedules');
+
+                $term = Term::query()->findOrFail($this->termId);
+                $this->assertStepUnlocked('timetable', $term);
+
+                if ($this->isTermClosed($term)) {
+                    throw ValidationException::withMessages([
+                        'term' => 'Closed terms cannot open classes for enrollment.',
+                    ]);
+                }
+
+                $openedCount = DB::transaction(function () use ($term, $actor): int {
+                    $externalSections = Section::query()
+                        ->whereHas('termOffering', fn ($query) => $query
+                            ->where('term_id', $term->id)
+                            ->where('state', '!=', TermOffering::StateCancelled))
+                        ->whereNotNull('confirmed_at')
+                        ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+                        ->externallyArranged()
+                        ->lockForUpdate()
+                        ->get(['id', 'term_offering_id', 'state']);
+
+                    if ($externalSections->isEmpty()) {
+                        return 0;
+                    }
+
+                    $offeringIds = $externalSections
+                        ->pluck('term_offering_id')
+                        ->filter()
+                        ->unique()
+                        ->values();
+
+                    TermOffering::query()
+                        ->whereKey($offeringIds)
+                        ->where('state', TermOffering::StatePendingScheduling)
+                        ->update(['state' => TermOffering::StateScheduled]);
+
+                    Section::query()
+                        ->whereKey($externalSections->pluck('id'))
+                        ->where('state', Section::StatePlanned)
+                        ->update(['state' => Section::StateOpen]);
+
+                    activity()
+                        ->causedBy($actor)
+                        ->performedOn($term)
+                        ->withProperties([
+                            'term_id' => $term->id,
+                            'section_count' => $externalSections->count(),
+                            'section_ids' => $externalSections->pluck('id')->values()->all(),
+                        ])
+                        ->log('externally_arranged_classes_opened');
+
+                    return $externalSections->count();
+                });
+
+                $this->meetingDetailsViewData = [];
+
+                Notification::make()
+                    ->title('Classes opened for enrollment')
+                    ->body($openedCount.' externally arranged '.Str::plural('class', $openedCount).' '.($openedCount === 1 ? 'is' : 'are').' now open for student enrollment.')
+                    ->success()
+                    ->send();
+            });
     }
 
     private function renderGenerationScopeContent(): HtmlString
@@ -332,8 +430,10 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     {
         return parent::acceptCandidateAction()
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                && ! $this->isStepLocked('timetable')
                 && $this->canReviewActiveRun()
                 && $this->activeScheduleRun()?->candidate_state !== 'Accepted')
+            ->before(fn (): mixed => $this->assertStepUnlocked('timetable'))
             ->hidden(fn (): bool => $this->isTermClosed());
     }
 
@@ -355,12 +455,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     public function rejectCandidateAction(): Action
     {
         return parent::rejectCandidateAction()
+            ->before(fn (): mixed => $this->assertStepUnlocked('timetable'))
             ->hidden(fn (): bool => $this->isTermClosed());
     }
 
     public function retrySolverRunAction(): Action
     {
         return parent::retrySolverRunAction()
+            ->before(fn (): mixed => $this->assertStepUnlocked('timetable'))
             ->hidden(fn (): bool => $this->isTermClosed());
     }
 
@@ -368,6 +470,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     {
         return parent::publishOfficialTimetableAction()
             ->label('Publish official')
+            ->before(fn (): mixed => $this->assertStepUnlocked('timetable'))
             ->hidden(fn (): bool => $this->isTermClosed() || ($this->hasPublishedTimetable() && $this->hasOfficialStudentEnrollments()));
     }
 
@@ -1158,8 +1261,15 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $sourceClasses = Section::query()
                 ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))
                 ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
-                ->with(['termOffering:id,term_id,state,modality,curriculum_entry_id', 'calendarPackage.teachingGridRows', 'calendarPackage.datedExceptions'])
-                ->get(['id', 'term_offering_id', 'term_calendar_package_id', 'delivery_mode', 'confirmed_at', 'state']);
+                ->with([
+                    'termOffering:id,term_id,state,modality,curriculum_entry_id',
+                    'termOffering.curriculumEntry.courseSpecification:id,course_id,scheduling_treatment',
+                    'courseRevision:id,course_id,scheduling_treatment',
+                    'deliveryGroups.schedulingDemands:id,section_delivery_group_id,validation_state',
+                    'calendarPackage.teachingGridRows',
+                    'calendarPackage.datedExceptions',
+                ])
+                ->get(['id', 'term_offering_id', 'term_calendar_package_id', 'course_specification_id', 'delivery_mode', 'confirmed_at', 'state']);
             $contextClasses = $sourceClasses->filter(
                 fn (Section $section): bool => $activePackage instanceof TermCalendarPackage
                     && $section->calendarPackage instanceof TermCalendarPackage
@@ -1177,24 +1287,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 ->with(['curriculumEntry.courseSpecification:id,course_id,scheduling_treatment', 'sections:id,term_offering_id,state,confirmed_at'])
                 ->get();
             $isLiveTerm = $this->hasPublishedTimetable($term);
-            $qualificationScopeOfferings = $offerings;
-            if ($isLiveTerm) {
-                $confirmedOfferings = $offerings->filter(fn (TermOffering $offering): bool => $offering->sections
-                    ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
-                    ->whereNotNull('confirmed_at')
-                    ->isNotEmpty());
-                if ($confirmedOfferings->isNotEmpty()) {
-                    $qualificationScopeOfferings = $confirmedOfferings;
-                }
-            }
-            $offeringCourseIds = $qualificationScopeOfferings
-                ->map(fn (TermOffering $offering): ?int => $offering->curriculumEntry?->courseSpecification?->course_id)
-                ->filter()
-                ->unique();
-            $qualifiedCourseIds = $offeringCourseIds->isNotEmpty()
-                ? FacultyQualification::query()->active()->whereIn('course_id', $offeringCourseIds)->pluck('course_id')->unique()
-                : collect();
-            $missingQualifications = $offeringCourseIds->diff($qualifiedCourseIds)->count();
+            $missingQualifications = TermPlanningStepState::missingQualificationsCount($term, $isLiveTerm);
             $availabilityProjection ??= app(FacultyAvailabilityStatusProjection::class)->forTerm($term, includeOfficialAssignments: $official);
 
             $stepState = $this->stepState($term, [
@@ -1213,6 +1306,9 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 'readiness' => $readiness,
             ]);
 
+            $allExternallyArranged = (bool) ($stepState['has_only_externally_arranged_classes'] ?? false);
+            $allExternallyArrangedOpened = (bool) ($stepState['all_externally_arranged_opened'] ?? false);
+
             $stepperData = [
                 'readiness' => $readiness,
                 'stepState' => $stepState,
@@ -1226,6 +1322,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 'rooms' => $activeRooms,
                 'missingQualifications' => $missingQualifications,
                 'availabilityProjection' => $availabilityProjection,
+                'allExternallyArranged' => $allExternallyArranged,
+                'allExternallyArrangedOpened' => $allExternallyArrangedOpened,
                 'viewTab' => $this->viewTab,
             ];
         }

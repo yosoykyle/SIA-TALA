@@ -44,6 +44,7 @@ use App\Models\SectionMeeting;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\TimetableRevision;
@@ -221,7 +222,15 @@ final class Issue93FacultyAvailabilityAndTimetableExpansionTest extends TestCase
             'modality' => TermOffering::ModalityFaceToFace,
             'state' => TermOffering::StatePendingScheduling,
         ]);
-        $this->createConfirmedSection($offering, $package, $newSpec, 'DIT93-1A');
+        $section = $this->createConfirmedSection($offering, $package, $newSpec, 'DIT93-1A');
+        TermCohort::factory()->create([
+            'term_id' => $term->id,
+            'program_id' => $program->id,
+            'curriculum_version_id' => $activeCurriculum->id,
+            'confirmed_at' => now(),
+        ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
 
         $page = Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class);
 

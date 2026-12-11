@@ -203,7 +203,7 @@ class SchedulePublishService
                 ]);
             }
 
-            $this->activatePublishedSources($candidateRows);
+            $this->activatePublishedSources($candidateRows, (int) $lockedRun->term_id);
 
             $lockedRun->forceFill([
                 'status' => ScheduleGenerationRun::StatusPublished,
@@ -323,16 +323,27 @@ class SchedulePublishService
     /**
      * @param  Collection<int, CandidateScheduleRow>  $candidateRows
      */
-    private function activatePublishedSources(Collection $candidateRows): void
+    private function activatePublishedSources(Collection $candidateRows, int $termId): void
     {
+        $externalSections = Section::query()
+            ->whereHas('termOffering', fn ($query) => $query
+                ->where('term_id', $termId)
+                ->where('state', '!=', TermOffering::StateCancelled))
+            ->whereNotNull('confirmed_at')
+            ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+            ->externallyArranged()
+            ->get(['id', 'term_offering_id']);
+
         $termOfferingIds = $candidateRows
             ->pluck('schedulingDemand.term_offering_id')
+            ->merge($externalSections->pluck('term_offering_id'))
             ->filter()
             ->map(fn (mixed $id): int => (int) $id)
             ->unique()
             ->values();
         $sectionIds = $candidateRows
             ->pluck('schedulingDemand.sectionDeliveryGroup.section_id')
+            ->merge($externalSections->pluck('id'))
             ->filter()
             ->map(fn (mixed $id): int => (int) $id)
             ->unique()

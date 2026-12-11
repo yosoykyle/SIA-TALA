@@ -126,6 +126,15 @@
                                 <span>{{ $draftValidated ? 'Verified · 0 conflicts' : ($draftConflictCount > 0 ? $draftConflictCount.' '.\Illuminate\Support\Str::plural('conflict', $draftConflictCount) : 'Needs check') }}</span>
                             </button>
                         @endif
+                    @elseif (! empty($allExternallyArranged))
+                        <span @class([
+                            'tala-timetable-status-pill',
+                            'is-official' => ! empty($allExternallyArrangedOpened),
+                            'is-archived' => empty($allExternallyArrangedOpened),
+                        ])>
+                            <x-filament::icon :icon="! empty($allExternallyArrangedOpened) ? 'heroicon-m-check-circle' : 'heroicon-o-academic-cap'" aria-hidden="true" />
+                            <span>{{ ! empty($allExternallyArrangedOpened) ? 'Open for enrollment' : 'No weekly timetable needed' }}</span>
+                        </span>
                     @else
                         <span class="tala-timetable-status-pill is-archived">
                             <x-filament::icon icon="heroicon-o-table-cells" aria-hidden="true" />
@@ -552,11 +561,15 @@
                             || $isInPlaceSolverError;
                         $emptyDescription = $isDraftEmptyHero
                             ? ($plainFailure['explanation'] ?? $reviewEvidence['meaning'] ?? 'Inspect the recorded findings and adjust the inputs before trying again.')
-                            : ($readiness['ready']
-                                ? 'All term inputs are ready for timetable generation.'
-                                : (count($readinessBlockers) > 1
-                                    ? 'Resolve '.count($readinessBlockers).' remaining prerequisites below before generating a whole-term timetable.'
-                                    : ($readiness['reason'] ?? 'Complete the remaining prerequisite before generating a timetable.')));
+                            : (! empty($allExternallyArranged)
+                                ? (! empty($allExternallyArrangedOpened)
+                                    ? 'All confirmed classes in this term are externally arranged (OJT / practicum) and are open for student enrollment without weekly classroom slots.'
+                                    : 'All confirmed classes in this term are externally arranged (OJT / practicum) and do not require a weekly classroom timetable. Open these classes now so students and the Registrar can enroll.')
+                                : ($readiness['ready']
+                                    ? 'All term inputs are ready for timetable generation.'
+                                    : (count($readinessBlockers) > 1
+                                        ? 'Resolve '.count($readinessBlockers).' remaining prerequisites below before generating a whole-term timetable.'
+                                        : ($readiness['reason'] ?? 'Complete the remaining prerequisite before generating a timetable.'))));
                         $stageFailureMessage = $isInPlaceSolverError
                             ? trim($emptyDescription.' '.(($plainFailure !== null && ($plainFailure['nextStep'] ?? '') !== '' && ! str_contains($emptyDescription, (string) $plainFailure['nextStep'])) ? $plainFailure['nextStep'] : ''))
                             : null;
@@ -730,7 +743,9 @@
                             $solverJsUrl = asset('js/tala-solver-stage.js').'?v='.(is_file($solverJsPath) ? filemtime($solverJsPath) : '1');
                             $emptyHeroHeading = $isDraftEmptyHero
                                 ? ($isCancelledRun ? 'Generation was cancelled' : 'No timetable was created')
-                                : 'No timetable yet';
+                                : (! empty($allExternallyArranged)
+                                    ? (! empty($allExternallyArrangedOpened) ? 'Classes are open for enrollment' : 'No weekly timetable needed')
+                                    : 'No timetable yet');
                         @endphp
                         <div
                             class="tala-studio-stage__layer is-empty tala-guide-empty-work tala-timetable-empty-stage"
@@ -792,7 +807,22 @@
                                         :heading="$emptyHeroHeading"
                                         :description="$emptyDescription"
                                     >
-                                        @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready']){{ $this->generateTimetableAction }}@endif
+                                        @if (! empty($allExternallyArranged))
+                                            @if (! empty($allExternallyArrangedOpened))
+                                                <x-filament::button
+                                                    tag="a"
+                                                    color="primary"
+                                                    icon="heroicon-o-clipboard-document-list"
+                                                    :href="\App\Filament\Resources\Enrollments\EnrollmentResource::getUrl()"
+                                                >
+                                                    Open enrollments
+                                                </x-filament::button>
+                                            @elseif (! $readOnly && ! $this->isTermClosed() && $this->openExternallyArrangedClassesAction->isVisible())
+                                                {{ $this->openExternallyArrangedClassesAction }}
+                                            @endif
+                                        @elseif ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && $readiness['ready'])
+                                            {{ $this->generateTimetableAction }}
+                                        @endif
                                     </x-servitech-empty-state>
                                 @endif
 

@@ -8,6 +8,8 @@
             $currentStepState = $resolvedStepState['steps']['resources'] ?? null;
             $isStepLocked = (bool) ($currentStepState['locked'] ?? false);
             $timetableUnlocked = (bool) ($resolvedStepState['steps']['timetable']['unlocked'] ?? false);
+            $hasOnlyExternallyArranged = (bool) ($resolvedStepState['has_only_externally_arranged_classes'] ?? false);
+            $allExternallyArrangedOpened = (bool) ($resolvedStepState['all_externally_arranged_opened'] ?? false);
             $isLiveOrClosed = $this->isTermClosed() || $this->hasPublishedTimetable();
             $canEditResources = ! $readOnly && ! $this->isTermClosed();
             $formattedDefaultMaxUnits = ($term->default_max_units === null
@@ -113,6 +115,11 @@
                                     Term availability and load limits live here; subject assignments sync with
                                     <a {{ \Filament\Support\generate_href_html($schoolFacultyUrl) }} class="underline">School Resources</a>.
                                 </p>
+                                @if ($hasOnlyExternallyArranged && ! $isLiveOrClosed)
+                                    <p class="tala-resource-readiness-bar__meta">
+                                        All confirmed classes in this term are externally arranged (OJT / practicum) — weekly availability replies and campus room assignments are optional.
+                                    </p>
+                                @endif
                             </div>
                             @if (! $readOnly && ! $isLiveOrClosed)
                                 <div class="tala-resource-readiness-bar__actions">
@@ -359,26 +366,31 @@
                             ['key' => 'replied', 'label' => 'Replied', 'count' => $facultyTriageCounts['replied'], 'tone' => 'neutral'],
                         ]));
                     @endphp
-                    <div class="tala-triage-track-wrap">
-                        <div class="tala-triage-chips" role="toolbar" aria-label="Filter faculty by status">
+                    <div class="tala-work-tabs tala-work-tabs--full">
+                        <x-tala-navigation label="Filter faculty by status" compact stretch class="tala-work-tabs__nav">
                             @foreach ($facultyChips as $chip)
-                                @php $isChipActive = $activeFacultyStatusFilter === $chip['key']; @endphp
-                                <button
-                                    type="button"
+                                @php
+                                    $isChipActive = $activeFacultyStatusFilter === $chip['key'];
+                                    $chipBadgeColor = $isChipActive
+                                        ? 'primary'
+                                        : match ($chip['tone']) {
+                                            'danger' => 'danger',
+                                            'warning' => 'warning',
+                                            default => 'gray',
+                                        };
+                                @endphp
+                                <x-filament::tabs.item
+                                    :active="$isChipActive"
+                                    :badge="$chip['count']"
+                                    :badge-color="$chipBadgeColor"
                                     wire:click="applyFacultyTriageFilter('{{ $chip['key'] }}')"
-                                    @class([
-                                        'tala-triage-chip',
-                                        'is-active' => $isChipActive,
-                                        'tala-triage-chip--danger' => $chip['tone'] === 'danger',
-                                        'tala-triage-chip--warning' => $chip['tone'] === 'warning',
-                                    ])
-                                    aria-pressed="{{ $isChipActive ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="applyFacultyTriageFilter"
                                 >
-                                    <span>{{ $chip['label'] }}</span>
-                                    <span class="tala-triage-chip__count">{{ $chip['count'] }}</span>
-                                </button>
+                                    {{ $chip['label'] }}
+                                </x-filament::tabs.item>
                             @endforeach
-                        </div>
+                        </x-tala-navigation>
                     </div>
                 @else
                     @php
@@ -450,25 +462,27 @@
                             ['key' => 'inactive', 'label' => 'Inactive', 'count' => $resolvedRoomTriageCounts['inactive'], 'tone' => 'neutral'],
                         ];
                     @endphp
-                    <div class="tala-triage-track-wrap">
-                        <div class="tala-triage-chips" role="toolbar" aria-label="Filter rooms by status or type">
+                    <div class="tala-work-tabs tala-work-tabs--full">
+                        <x-tala-navigation label="Filter rooms by status or type" compact stretch class="tala-work-tabs__nav">
                             @foreach ($roomChips as $chip)
-                                @php $isChipActive = $activeRoomPreset === $chip['key']; @endphp
-                                <button
-                                    type="button"
+                                @php
+                                    $isChipActive = $activeRoomPreset === $chip['key'];
+                                    $chipBadgeColor = $isChipActive
+                                        ? 'primary'
+                                        : ($chip['tone'] === 'warning' ? 'warning' : 'gray');
+                                @endphp
+                                <x-filament::tabs.item
+                                    :active="$isChipActive"
+                                    :badge="$chip['count']"
+                                    :badge-color="$chipBadgeColor"
                                     wire:click="applyRoomTriageFilter('{{ $chip['key'] }}')"
-                                    @class([
-                                        'tala-triage-chip',
-                                        'is-active' => $isChipActive,
-                                        'tala-triage-chip--warning' => $chip['tone'] === 'warning',
-                                    ])
-                                    aria-pressed="{{ $isChipActive ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="applyRoomTriageFilter"
                                 >
-                                    <span>{{ $chip['label'] }}</span>
-                                    <span class="tala-triage-chip__count">{{ $chip['count'] }}</span>
-                                </button>
+                                    {{ $chip['label'] }}
+                                </x-filament::tabs.item>
                             @endforeach
-                        </div>
+                        </x-tala-navigation>
                     </div>
                 @endif
 
@@ -483,8 +497,16 @@
                 @if (! $readOnly && ! $isLiveOrClosed && $timetableUnlocked)
                     <div class="tala-stage-next">
                         <div class="tala-stage-next__copy">
-                            <strong>Faculty and rooms are ready for scheduling.</strong>
-                            <span>Continue to Timetable to generate and review the schedule draft.</span>
+                            @if ($allExternallyArrangedOpened)
+                                <strong>Externally arranged classes are open for enrollment.</strong>
+                                <span>No weekly timetable generation is needed for this term.</span>
+                            @elseif ($hasOnlyExternallyArranged)
+                                <strong>No weekly classroom or faculty timetable slots needed.</strong>
+                                <span>Continue to Timetable to open your confirmed OJT / practicum classes for student enrollment.</span>
+                            @else
+                                <strong>Faculty and rooms are ready for scheduling.</strong>
+                                <span>Continue to Timetable to generate and review the schedule draft.</span>
+                            @endif
                         </div>
                         <x-filament::button
                             tag="a"
@@ -494,7 +516,7 @@
                             icon-position="after"
                             :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id])"
                         >
-                            Next: 4. Timetable
+                            {{ $allExternallyArrangedOpened ? 'View 4. Timetable' : 'Next: 4. Timetable' }}
                         </x-filament::button>
                     </div>
                 @endif

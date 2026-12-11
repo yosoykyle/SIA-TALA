@@ -332,7 +332,8 @@ final class TermCoverageProjection
         $findings = $demands->flatMap(fn (SchedulingDemand $demand): array => $demand->readinessFindings())->values()->all();
         $incomplete = $classes->contains(fn (Section $class): bool => $class->confirmed_at === null
             || $class->cohorts->where('term_id', $term->id)->isEmpty()
-            || $class->deliveryGroups->flatMap(fn (SectionDeliveryGroup $group) => $group->schedulingDemands)->isEmpty());
+            || (! $class->isExternallyArranged()
+                && $class->deliveryGroups->flatMap(fn (SectionDeliveryGroup $group) => $group->schedulingDemands)->isEmpty()));
         $requiresReview = $incomplete || $findings !== [] || $demands->contains(fn (SchedulingDemand $demand): bool => $demand->validation_state !== SchedulingDemand::ValidationReadyForReview);
         $ambiguous = $cohorts->contains(fn (TermCohort $cohort): bool => count(array_unique($observedYears[$cohort->id] ?? [])) > 1);
 

@@ -26,7 +26,9 @@ use App\Models\OperationalEvent;
 use App\Models\Program;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCohort;
@@ -95,10 +97,13 @@ class Issue76TermOverviewTasksTest extends TestCase
             app(RecordFacultyAvailabilityDeadline::class)->execute($term, auth()->user(), now()->addWeek()->toDateTimeString(), 'Approved deadline', null, 0);
         }
         $offering = TermOffering::factory()->for($term)->create();
-        Section::factory()->for($offering, 'termOffering')->create([
+        TermCohort::factory()->for($term)->create(['confirmed_at' => now()]);
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id,
             'confirmed_at' => now(),
         ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
         $faculty = User::factory()->create(['status' => User::StatusActive]);
         Role::findOrCreate(User::StaffRoleFaculty, 'web');
         $faculty->assignRole(User::StaffRoleFaculty);
@@ -370,10 +375,13 @@ class Issue76TermOverviewTasksTest extends TestCase
         $term = Term::factory()->create();
         $package = TermCalendarPackage::factory()->for($term)->create(['state' => TermCalendarPackage::StateActive, 'activated_at' => now()]);
         $offering = TermOffering::factory()->for($term)->create();
-        Section::factory()->for($offering, 'termOffering')->create([
+        TermCohort::factory()->for($term)->create(['confirmed_at' => now()]);
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id,
             'confirmed_at' => now(),
         ]);
+        $group = SectionDeliveryGroup::factory()->for($section, 'section')->create();
+        SchedulingDemand::factory()->for($offering, 'termOffering')->for($group, 'sectionDeliveryGroup')->create();
         $faculty = User::factory()->create(['name' => 'AAA-CATALOG-ONLY-FACULTY', 'status' => User::StatusActive]);
         $faculty->assignRole(User::StaffRoleFaculty);
 

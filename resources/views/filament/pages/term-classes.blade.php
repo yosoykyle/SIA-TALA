@@ -7,7 +7,14 @@
             $resourcesUnlocked = (bool) ($resolvedStepState['steps']['resources']['unlocked'] ?? false);
             $isLiveOrClosed = (bool) ($resolvedStepState['is_live_or_closed'] ?? ($this->hasPublishedTimetable() || $this->isTermClosed()));
             $hasOfficialEnrollments = (bool) ($hasOfficialEnrollments ?? $this->hasOfficialStudentEnrollments($term));
-            $hideCapacityHeadroom = $this->isTermClosed($term) || ($this->hasPublishedTimetable($term) && $hasOfficialEnrollments);
+            $hasOnlyExternallyArranged = (bool) ($resolvedStepState['has_only_externally_arranged_classes'] ?? false);
+            $allExternallyArrangedOpened = (bool) ($resolvedStepState['all_externally_arranged_opened'] ?? false);
+            $resourcesDone = (bool) ($resolvedStepState['resources_done'] ?? false);
+            $timetableUnlocked = (bool) ($resolvedStepState['steps']['timetable']['unlocked'] ?? false);
+            $skipDirectlyToTimetable = $hasOnlyExternallyArranged && $resourcesDone && $timetableUnlocked;
+            $hideCapacityHeadroom = $this->isTermClosed($term)
+                || ($this->hasPublishedTimetable($term) && $hasOfficialEnrollments)
+                || $hasOnlyExternallyArranged;
             $confirmedCohortsCount = $cohorts->whereNotNull('confirmed_at')->count();
             $confirmedClassesCount = (int) ($counts['confirmed'] ?? $contextClasses->whereNotNull('confirmed_at')->count());
         @endphp
@@ -286,87 +293,94 @@
                 @endphp
 
                 @if ($showSectionTriage)
-                    <div class="tala-triage-track-wrap">
-                        <div class="tala-triage-chips" role="toolbar" aria-label="Quick filters for student sections">
-                            <button
-                                type="button"
+                    <div class="tala-work-tabs tala-work-tabs--full">
+                        <x-tala-navigation label="Quick filters for student sections" compact stretch class="tala-work-tabs__nav">
+                            <x-filament::tabs.item
+                                :active="$sectionTriage === 'all'"
+                                :badge="(int) ($secCounts['all'] ?? 0)"
+                                :badge-color="$sectionTriage === 'all' ? 'primary' : 'gray'"
                                 wire:click="setSectionTriage('all')"
-                                @class(['tala-triage-chip', 'is-active' => $sectionTriage === 'all'])
-                                aria-pressed="{{ $sectionTriage === 'all' ? 'true' : 'false' }}"
+                                wire:loading.attr="aria-disabled"
+                                wire:target="setSectionTriage"
                             >
-                                <span>All</span>
-                                <span class="tala-triage-chip__count">{{ (int) ($secCounts['all'] ?? 0) }}</span>
-                            </button>
+                                All
+                            </x-filament::tabs.item>
                             @if (($secCounts['no_classes'] ?? 0) > 0 || $sectionTriage === 'no_classes')
-                                <button
-                                    type="button"
+                                <x-filament::tabs.item
+                                    :active="$sectionTriage === 'no_classes'"
+                                    :badge="(int) ($secCounts['no_classes'] ?? 0)"
+                                    :badge-color="$sectionTriage === 'no_classes' ? 'primary' : 'gray'"
                                     wire:click="setSectionTriage('no_classes')"
-                                    @class(['tala-triage-chip', 'is-active' => $sectionTriage === 'no_classes'])
-                                    aria-pressed="{{ $sectionTriage === 'no_classes' ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="setSectionTriage"
                                 >
-                                    <span>No classes linked</span>
-                                    <span class="tala-triage-chip__count">{{ (int) ($secCounts['no_classes'] ?? 0) }}</span>
-                                </button>
+                                    No classes linked
+                                </x-filament::tabs.item>
                             @endif
                             @if (($secCounts['no_subjects'] ?? 0) > 0 || $sectionTriage === 'no_subjects')
-                                <button
-                                    type="button"
+                                <x-filament::tabs.item
+                                    :active="$sectionTriage === 'no_subjects'"
+                                    :badge="(int) ($secCounts['no_subjects'] ?? 0)"
+                                    :badge-color="$sectionTriage === 'no_subjects' ? 'primary' : (($secCounts['no_subjects'] ?? 0) > 0 ? 'warning' : 'gray')"
                                     wire:click="setSectionTriage('no_subjects')"
-                                    @class(['tala-triage-chip', 'tala-triage-chip--warning' => ($secCounts['no_subjects'] ?? 0) > 0, 'is-active' => $sectionTriage === 'no_subjects'])
-                                    aria-pressed="{{ $sectionTriage === 'no_subjects' ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="setSectionTriage"
                                 >
-                                    <span>No curriculum subjects</span>
-                                    <span class="tala-triage-chip__count">{{ (int) ($secCounts['no_subjects'] ?? 0) }}</span>
-                                </button>
+                                    No curriculum subjects
+                                </x-filament::tabs.item>
                             @endif
-                        </div>
+                        </x-tala-navigation>
                     </div>
                 @elseif ($showClassTriage)
-                    <div class="tala-triage-track-wrap">
-                        <div class="tala-triage-chips" role="toolbar" aria-label="Quick filters for classes">
-                            <button
-                                type="button"
+                    <div class="tala-work-tabs tala-work-tabs--full">
+                        <x-tala-navigation label="Quick filters for classes" compact stretch class="tala-work-tabs__nav">
+                            <x-filament::tabs.item
+                                :active="$classTriage === 'all'"
+                                :badge="(int) ($clsCounts['all'] ?? 0)"
+                                :badge-color="$classTriage === 'all' ? 'primary' : 'gray'"
                                 wire:click="setClassTriage('all')"
-                                @class(['tala-triage-chip', 'is-active' => $classTriage === 'all'])
-                                aria-pressed="{{ $classTriage === 'all' ? 'true' : 'false' }}"
+                                wire:loading.attr="aria-disabled"
+                                wire:target="setClassTriage"
                             >
-                                <span>All active</span>
-                                <span class="tala-triage-chip__count">{{ (int) ($clsCounts['all'] ?? 0) }}</span>
-                            </button>
+                                All active
+                            </x-filament::tabs.item>
                             @if (($clsCounts['needs_preparation'] ?? 0) > 0 || $classTriage === 'needs_preparation')
-                                <button
-                                    type="button"
+                                <x-filament::tabs.item
+                                    :active="$classTriage === 'needs_preparation'"
+                                    :badge="(int) ($clsCounts['needs_preparation'] ?? 0)"
+                                    :badge-color="$classTriage === 'needs_preparation' ? 'primary' : (($clsCounts['needs_preparation'] ?? 0) > 0 ? 'warning' : 'gray')"
                                     wire:click="setClassTriage('needs_preparation')"
-                                    @class(['tala-triage-chip', 'tala-triage-chip--warning' => ($clsCounts['needs_preparation'] ?? 0) > 0, 'is-active' => $classTriage === 'needs_preparation'])
-                                    aria-pressed="{{ $classTriage === 'needs_preparation' ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="setClassTriage"
                                 >
-                                    <span>Needs preparation</span>
-                                    <span class="tala-triage-chip__count">{{ (int) ($clsCounts['needs_preparation'] ?? 0) }}</span>
-                                </button>
+                                    Needs preparation
+                                </x-filament::tabs.item>
                             @endif
                             @if (($clsCounts['no_teacher'] ?? 0) > 0 || $classTriage === 'no_teacher')
-                                <button
-                                    type="button"
+                                <x-filament::tabs.item
+                                    :active="$classTriage === 'no_teacher'"
+                                    :badge="(int) ($clsCounts['no_teacher'] ?? 0)"
+                                    :badge-color="$classTriage === 'no_teacher' ? 'primary' : (($clsCounts['no_teacher'] ?? 0) > 0 ? 'warning' : 'gray')"
                                     wire:click="setClassTriage('no_teacher')"
-                                    @class(['tala-triage-chip', 'tala-triage-chip--warning' => ($clsCounts['no_teacher'] ?? 0) > 0, 'is-active' => $classTriage === 'no_teacher'])
-                                    aria-pressed="{{ $classTriage === 'no_teacher' ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="setClassTriage"
                                 >
-                                    <span>No qualified teacher</span>
-                                    <span class="tala-triage-chip__count">{{ (int) ($clsCounts['no_teacher'] ?? 0) }}</span>
-                                </button>
+                                    No qualified teacher
+                                </x-filament::tabs.item>
                             @endif
                             @if (($clsCounts['cancelled'] ?? 0) > 0 || $classTriage === 'cancelled')
-                                <button
-                                    type="button"
+                                <x-filament::tabs.item
+                                    :active="$classTriage === 'cancelled'"
+                                    :badge="(int) ($clsCounts['cancelled'] ?? 0)"
+                                    :badge-color="$classTriage === 'cancelled' ? 'primary' : 'gray'"
                                     wire:click="setClassTriage('cancelled')"
-                                    @class(['tala-triage-chip', 'is-active' => $classTriage === 'cancelled'])
-                                    aria-pressed="{{ $classTriage === 'cancelled' ? 'true' : 'false' }}"
+                                    wire:loading.attr="aria-disabled"
+                                    wire:target="setClassTriage"
                                 >
-                                    <span>Cancelled</span>
-                                    <span class="tala-triage-chip__count">{{ (int) ($clsCounts['cancelled'] ?? 0) }}</span>
-                                </button>
+                                    Cancelled
+                                </x-filament::tabs.item>
                             @endif
-                        </div>
+                        </x-tala-navigation>
                     </div>
                 @endif
 
@@ -443,13 +457,42 @@
                                             size="sm"
                                             icon="heroicon-o-arrow-right"
                                             icon-position="after"
-                                            :href="\App\Filament\Pages\TermResources::getUrl(['termId' => $term->id])"
+                                            :href="$skipDirectlyToTimetable ? \App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id]) : \App\Filament\Pages\TermResources::getUrl(['termId' => $term->id])"
                                         >
-                                            Next: 3. Faculty &amp; rooms
+                                            {{ $skipDirectlyToTimetable ? ($allExternallyArrangedOpened ? 'View 4. Timetable' : 'Next: 4. Timetable') : 'Next: 3. Faculty & rooms' }}
                                         </x-filament::button>
                                     @endif
                                 </div>
                             @endif
+                        @elseif ($skipDirectlyToTimetable)
+                            <p class="tala-stage-next__copy m-0 text-sm tabular-nums">
+                                <strong>{{ $confirmedClassesCount }} confirmed externally arranged {{ \Illuminate\Support\Str::plural('class', $confirmedClassesCount) }}</strong>
+                                @if ($allExternallyArrangedOpened)
+                                    are open for student enrollment.
+                                @else
+                                    — no weekly classroom slots needed. Continue to Timetable to open them for enrollment.
+                                @endif
+                            </p>
+                            <div class="tala-stage-next__actions flex flex-wrap items-center gap-2">
+                                <x-filament::button
+                                    tag="a"
+                                    color="gray"
+                                    size="sm"
+                                    :href="\App\Filament\Pages\TermResources::getUrl(['termId' => $term->id])"
+                                >
+                                    Review faculty (optional)
+                                </x-filament::button>
+                                <x-filament::button
+                                    tag="a"
+                                    color="primary"
+                                    size="sm"
+                                    icon="heroicon-o-arrow-right"
+                                    icon-position="after"
+                                    :href="\App\Filament\Pages\TermTimetable::getUrl(['termId' => $term->id])"
+                                >
+                                    {{ $allExternallyArrangedOpened ? 'View 4. Timetable' : 'Next: 4. Timetable' }}
+                                </x-filament::button>
+                            </div>
                         @else
                             <p class="tala-stage-next__copy m-0 text-sm tabular-nums">
                                 <strong>{{ $confirmedClassesCount }} confirmed {{ \Illuminate\Support\Str::plural('class', $confirmedClassesCount) }}</strong>

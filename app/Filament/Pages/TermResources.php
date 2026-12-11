@@ -478,7 +478,9 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->isTermClosed()
-                && ! $this->hasPublishedTimetable());
+                && ! $this->hasPublishedTimetable()
+                && ! $this->isStepLocked('resources'))
+            ->before(fn (): mixed => $this->assertStepUnlocked('resources'));
     }
 
     public function assignSubjectsAction(): Action
@@ -497,7 +499,9 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->modalCancelActionLabel('Cancel')
             ->visible(fn (): bool => $this->termId !== null
                 && ! ($this->getViewData()['readOnly'] ?? false)
-                && ! $this->isTermClosed())
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('resources'))
+            ->before(fn (): mixed => $this->assertStepUnlocked('resources'))
             ->schema([
                 Hidden::make('retained_course_ids')
                     ->default([]),
@@ -673,7 +677,9 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->modalCancelActionLabel('Cancel')
             ->visible(fn (): bool => $this->termId !== null
                 && ! ($this->getViewData()['readOnly'] ?? false)
-                && ! $this->isTermClosed())
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('resources'))
+            ->before(fn (): mixed => $this->assertStepUnlocked('resources'))
             ->fillForm(function (array $arguments): array {
                 $courseId = isset($arguments['courseId']) ? (int) $arguments['courseId'] : 0;
                 if ($courseId === 0) {
@@ -831,10 +837,13 @@ class TermResources extends TermPlanningWorkbench implements HasTable
             ->schema(fn (Schema $schema): Schema => RoomForm::configure($schema))
             ->authorize(fn (): bool => ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('resources')
                 && RoomResource::canCreate())
             ->visible(fn (): bool => ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('resources')
                 && RoomResource::canCreate())
+            ->before(fn (): mixed => $this->assertStepUnlocked('resources'))
             ->after(function (): void {
                 $actor = auth()->user();
                 if ($actor instanceof User) {

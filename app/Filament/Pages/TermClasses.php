@@ -484,7 +484,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 ->whereNotIn('state', [Section::StateClosed, Section::StateCancelled])
                 ->where(fn (Builder $query) => $query->whereNull('confirmed_at')
                     ->orWhereNotIn('id', $this->getViewData()['contextClasses']->pluck('id'))
-                    ->orWhereDoesntHave('cohorts')->orWhereDoesntHave('deliveryGroups.schedulingDemands')
+                    ->orWhereDoesntHave('cohorts')
+                    ->orWhere(fn (Builder $missingDemand): Builder => $missingDemand
+                        ->requiresWeeklyMeetings()
+                        ->whereDoesntHave('deliveryGroups.schedulingDemands'))
                     ->orWhereHas('deliveryGroups.schedulingDemands', fn (Builder $demands) => $demands->where('validation_state', SchedulingDemand::ValidationActionRequired)));
         } elseif ($this->classTriage === 'no_teacher') {
             $noTeacherIds = $this->classIdsWithoutQualifiedTeacher(
@@ -506,7 +509,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     ->orWhereHas('courseRevision', fn (Builder $course): Builder => $course->where('title', 'like', '%'.$search.'%'))
                     ->orWhereHas('termOffering.curriculumEntry.courseSpecification', fn (Builder $course): Builder => $course->where('title', 'like', '%'.$search.'%'))))->sortable()->weight('bold')
                     ->formatStateUsing(fn (string $state, Section $record): string => ($record->courseRevision?->title ?? $record->termOffering?->curriculumEntry?->courseSpecification?->title) ?: $state)
-                    ->description(fn (Section $record): string => $this->roomRequirementSummary($record))
+                    ->description(fn (Section $record): HtmlString => new HtmlString('<span class="inline-block whitespace-nowrap">'.e($this->roomRequirementSummary($record)).'</span>'))
                     ->wrap(),
                 TextColumn::make('source_code')->label('Class code')->state(fn (Section $record): string => $record->code)->wrap()->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('termOffering.curriculumEntry.curriculumVersion.program.code')
@@ -570,8 +573,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     })
                     ->extraCellAttributes(['class' => 'whitespace-nowrap tabular-nums']),
                 TextColumn::make('weekly_meetings')->label('Weekly meetings')
-                    ->state(fn (Section $record): int => (int) $this->demands($record)->sum('meeting_count'))
-                    ->description(fn (Section $record): string => $this->demands($record)->map(fn (SchedulingDemand $demand): string => $demand->meeting_count.' × '.$demand->required_duration_minutes.' min')->unique()->implode(' · '))->toggleable(isToggledHiddenByDefault: true),
+                    ->state(fn (Section $record): string|int => $record->isExternallyArranged()
+                        ? 'Externally arranged'
+                        : (int) $this->demands($record)->sum('meeting_count'))
+                    ->description(fn (Section $record): string => $record->isExternallyArranged()
+                        ? 'No recurring weekly meetings'
+                        : $this->demands($record)->map(fn (SchedulingDemand $demand): string => $demand->meeting_count.' × '.$demand->required_duration_minutes.' min')->unique()->implode(' · '))->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('teacher_options')->label('Qualified faculty')
                     ->state(function (Section $record): string {
                         $course = $record->courseRevision?->course?->code ?? $record->termOffering?->curriculumEntry?->courseSpecification?->course?->code;
@@ -606,10 +613,11 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     ->formatStateUsing(fn (string $state): string => match ($state) {
                         'Needs active calendar source' => 'Needs preparation',
                         'Confirmed; requirements recorded' => 'Confirmed',
+                        'Confirmed; externally arranged' => 'Confirmed (External)',
                         default => $state,
                     })->badge()
                     ->color(fn (string $state): string => match ($state) {
-                        'Confirmed; requirements recorded' => 'success',
+                        'Confirmed; requirements recorded', 'Confirmed; externally arranged' => 'success',
                         'Review recorded findings', 'Needs active subject revision' => 'danger',
                         'Outside generation' => 'gray',
                         default => 'warning',
@@ -627,7 +635,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     ->whereNotIn('state', [Section::StateClosed, Section::StateCancelled])
                     ->where(fn (Builder $query) => $query->whereNull('confirmed_at')
                         ->orWhereNotIn('id', $this->getViewData()['contextClasses']->pluck('id'))
-                        ->orWhereDoesntHave('cohorts')->orWhereDoesntHave('deliveryGroups.schedulingDemands')
+                        ->orWhereDoesntHave('cohorts')
+                        ->orWhere(fn (Builder $missingDemand): Builder => $missingDemand
+                            ->requiresWeeklyMeetings()
+                            ->whereDoesntHave('deliveryGroups.schedulingDemands'))
                         ->orWhereHas('deliveryGroups.schedulingDemands', fn (Builder $demands) => $demands->where('validation_state', SchedulingDemand::ValidationActionRequired)))),
                 SelectFilter::make('lifecycle_status')
                     ->label('Class status')
@@ -805,7 +816,9 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 && ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->hasPublishedTimetable()
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes')
                 && (bool) auth()->user()?->can('create', TermOffering::class))
+            ->before(fn (): mixed => $this->assertStepUnlocked('classes'))
             ->extraAttributes(fn (): array => $this->hasClassCreationPrerequisites()
                 ? []
                 : [
@@ -1179,7 +1192,9 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 && ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->hasPublishedTimetable()
                 && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes')
                 && (bool) auth()->user()?->can('create', TermOffering::class))
+            ->before(fn (): mixed => $this->assertStepUnlocked('classes'))
             ->extraAttributes(fn (): array => $this->hasClassCreationPrerequisites()
                 ? []
                 : [
@@ -1408,10 +1423,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->hasPublishedTimetable()
-                && ! $this->isTermClosed())
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes'))
             ->action(function (array $data, Schema $schema): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User, 403);
+                $this->assertStepUnlocked('classes');
                 if ($this->hasPublishedTimetable() || $this->isTermClosed()) {
                     throw ValidationException::withMessages([$schema->getStatePath().'.cohorts' => 'Classes cannot be confirmed after the official timetable is published or when the term is closed.']);
                 }
@@ -1528,8 +1545,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                         ->required()
                         ->live(),
                 ]),
+                Placeholder::make('externally_arranged_notice')
+                    ->label('Externally arranged subject')
+                    ->content('This subject (OJT / practicum) does not use recurring weekly classroom meetings or room assignments.')
+                    ->visible(fn (): bool => $record->isExternallyArranged()),
                 Grid::make(['default' => 1, 'md' => 2])
-                    ->visible(fn (Get $get): bool => $get('delivery_mode') === TermOffering::ModalityFaceToFace)
+                    ->visible(fn (Get $get): bool => ! $record->isExternallyArranged() && $get('delivery_mode') === TermOffering::ModalityFaceToFace)
                     ->schema([
                         Select::make('lecture_room_type')
                             ->label('Lecture room requirement')
@@ -1549,7 +1570,8 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     ]),
                 Hidden::make('room_type_override')
                     ->dehydrated()
-                    ->visible(fn (Get $get): bool => $get('delivery_mode') !== TermOffering::ModalityFaceToFace
+                    ->visible(fn (Get $get): bool => $record->isExternallyArranged()
+                        || $get('delivery_mode') !== TermOffering::ModalityFaceToFace
                         || $this->hasComponentType($record, CourseComponent::TypeLecture)
                         || $this->hasComponentType($record, CourseComponent::TypeLaboratory)),
                 Checkbox::make('sync_latest_curriculum')
@@ -1593,6 +1615,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 $actor = auth()->user();
                 abort_unless($actor instanceof User, 403);
                 Gate::forUser($actor)->authorize('update', $record);
+                $this->assertStepUnlocked('classes');
 
                 try {
                     $summary = DB::transaction(function () use ($actor, $record, $data): array {
@@ -1739,7 +1762,8 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                         $labRoom = filled($data['laboratory_room_type'] ?? null) ? trim((string) $data['laboratory_room_type']) : null;
                         $rawOverride = filled($data['room_type_override'] ?? null) ? trim((string) $data['room_type_override']) : null;
 
-                        if ($deliveryMode !== TermOffering::ModalityFaceToFace) {
+                        if (($spec instanceof CourseSpecification && $spec->scheduling_treatment === CourseSpecification::SchedulingExternallyArranged)
+                            || $deliveryMode !== TermOffering::ModalityFaceToFace) {
                             $roomTypeOverride = null;
                         } elseif ($hasLecture && $hasLab) {
                             $overrideMap = array_filter([
@@ -2992,6 +3016,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
 
     private function roomRequirementSummary(Section $class): string
     {
+        if ($class->isExternallyArranged()) {
+            return 'Externally arranged';
+        }
+
         $modality = $class->delivery_mode ?: $class->termOffering?->modality;
 
         if ($modality === TermOffering::ModalityOnline) {
@@ -3139,6 +3167,9 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
         if ($class->cohorts->isEmpty()) {
             return 'Needs student sections';
         }
+        if ($class->isExternallyArranged()) {
+            return 'Confirmed; externally arranged';
+        }
         $demands = $this->demands($class);
         if ($demands->isEmpty()) {
             return 'Needs meeting requirements';
@@ -3152,18 +3183,32 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
 
     public function recordCohortAction(): Action
     {
-        return parent::recordCohortAction()->after(function (): void {
-            $this->autoSyncSchedulingDemands();
-            $this->resetClassCaches();
-        });
+        return parent::recordCohortAction()
+            ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                && $this->termId !== null
+                && ! $this->hasPublishedTimetable()
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes'))
+            ->before(fn (): mixed => $this->assertStepUnlocked('classes'))
+            ->after(function (): void {
+                $this->autoSyncSchedulingDemands();
+                $this->resetClassCaches();
+            });
     }
 
     public function prepareClassOfferingAction(): Action
     {
-        return parent::prepareClassOfferingAction()->after(function (): void {
-            $this->autoSyncSchedulingDemands(force: true);
-            $this->resetClassCaches();
-        });
+        return parent::prepareClassOfferingAction()
+            ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                && $this->termId !== null
+                && ! $this->hasPublishedTimetable()
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes'))
+            ->before(fn (): mixed => $this->assertStepUnlocked('classes'))
+            ->after(function (): void {
+                $this->autoSyncSchedulingDemands(force: true);
+                $this->resetClassCaches();
+            });
     }
 
     private function resetClassCaches(): void
@@ -3525,6 +3570,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     return true;
                 }
 
+                if ($section->isExternallyArranged()) {
+                    return false;
+                }
+
                 $demands = $section->deliveryGroups->flatMap->schedulingDemands;
 
                 return $demands->isEmpty()
@@ -3565,6 +3614,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
 
         return $sourceClasses
             ->filter(function (Section $section) use ($qualifiedCourses): bool {
+                if ($section->isExternallyArranged()) {
+                    return false;
+                }
+
                 $courseCode = $section->courseRevision?->course?->code
                     ?? $section->termOffering?->curriculumEntry?->courseSpecification?->course?->code;
 
