@@ -21,7 +21,9 @@ use App\Models\OperationalEvent;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
@@ -175,7 +177,7 @@ class Issue58SuccessorRecoveryTest extends TestCase
         $registrar = $this->staff();
         $package = $this->activePackage($registrar);
         [$section] = $this->classAndCohort($package);
-        $section->forceFill(['confirmed_at' => now(), 'confirmed_by' => $registrar->id])->save();
+        $this->confirmSectionWithDemand($section, $registrar);
         $prior = app(RecordFacultyAvailabilityDeadline::class)->execute($package->term, $registrar, '2026-10-31 17:00:00', 'Approved deadline', null, 0);
         $packageBefore = $package->fresh()->getAttributes();
 
@@ -225,6 +227,8 @@ class Issue58SuccessorRecoveryTest extends TestCase
         $registrar = $this->staff();
         $faculty = $this->staff(User::StaffRoleFaculty);
         $package = $this->activePackage($registrar);
+        [$section] = $this->classAndCohort($package);
+        $this->confirmSectionWithDemand($section, $registrar);
         $deadline = app(RecordFacultyAvailabilityDeadline::class)->execute($package->term, $registrar, '2026-08-15 09:00:00', 'Approved memo', null, 0);
         $component = Livewire::actingAs($registrar)->test(TermResources::class, ['termId' => $package->term_id])
             ->mountAction('sendAvailabilityReminder')->setActionData(['faculty_user_ids' => [$faculty->id]]);
@@ -670,6 +674,16 @@ class Issue58SuccessorRecoveryTest extends TestCase
         ]);
 
         return [$section, $cohort];
+    }
+
+    private function confirmSectionWithDemand(Section $section, User $registrar): void
+    {
+        $section->forceFill(['confirmed_at' => now(), 'confirmed_by' => $registrar->id])->save();
+        $deliveryGroup = SectionDeliveryGroup::factory()->for($section)->create();
+        SchedulingDemand::factory()
+            ->for($section->termOffering, 'termOffering')
+            ->for($deliveryGroup, 'sectionDeliveryGroup')
+            ->create();
     }
 
     /** @param list<array{day_of_week:int,starts_at:string,ends_at:string,breaks:array}>|null $gridRows */

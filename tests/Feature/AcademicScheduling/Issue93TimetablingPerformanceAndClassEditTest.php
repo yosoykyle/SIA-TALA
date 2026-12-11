@@ -710,6 +710,15 @@ final class Issue93TimetablingPerformanceAndClassEditTest extends TestCase
 
         // 3. TermResources: unlocks once a class is confirmed, uses compact tala-navigation tabs, keeps key inline actions, and removes static inline card styling.
         $unconfirmedSection->update(['confirmed_at' => now()]);
+        $deliveryGroup = SectionDeliveryGroup::factory()->for($unconfirmedSection)->create([
+            'modality' => TermOffering::ModalityOnline,
+        ]);
+        SchedulingDemand::factory()
+            ->for($offering, 'termOffering')
+            ->for($deliveryGroup, 'sectionDeliveryGroup')
+            ->create([
+                'modality' => TermOffering::ModalityOnline,
+            ]);
         $resourcesPage = Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)
             ->assertSeeHtml('tala-navigation tala-navigation-compact')
             ->assertSee('Assign subjects')

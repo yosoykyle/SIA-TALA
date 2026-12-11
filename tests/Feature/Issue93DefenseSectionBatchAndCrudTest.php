@@ -25,7 +25,9 @@ use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
 use App\Models\SchedulingCommitment;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
@@ -66,7 +68,7 @@ final class Issue93DefenseSectionBatchAndCrudTest extends TestCase
             'ends_on' => '2026-12-18',
             'state' => Term::StateActive,
         ]);
-        TermCalendarPackage::factory()->for($term)->create([
+        $package = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateActive,
             'activated_at' => now(),
         ]);
@@ -359,7 +361,7 @@ final class Issue93DefenseSectionBatchAndCrudTest extends TestCase
             'ends_on' => '2026-12-18',
             'state' => Term::StateActive,
         ]);
-        TermCalendarPackage::factory()->for($term)->create([
+        $package = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateActive,
             'activated_at' => now(),
         ]);
@@ -629,7 +631,7 @@ final class Issue93DefenseSectionBatchAndCrudTest extends TestCase
             'ends_on' => '2025-12-18',
             'state' => Term::StateActive,
         ]);
-        TermCalendarPackage::factory()->for($term)->create([
+        $package = TermCalendarPackage::factory()->for($term)->create([
             'state' => TermCalendarPackage::StateActive,
             'activated_at' => now(),
         ]);
@@ -644,6 +646,23 @@ final class Issue93DefenseSectionBatchAndCrudTest extends TestCase
 
         $entry = $this->createCurriculumSubject($curriculumA, 'DIT-101', 'Intro to Computing', 1, $term->type);
         $courseId = $entry->courseSpecification->course_id;
+        TermCohort::factory()->for($term)->create([
+            'program_id' => $dit->id,
+            'curriculum_version_id' => $curriculumA->id,
+        ]);
+        $offering = TermOffering::factory()->for($term)->for($entry, 'curriculumEntry')->create([
+            'state' => TermOffering::StatePendingScheduling,
+        ]);
+        $section = Section::factory()->for($offering, 'termOffering')->create([
+            'term_calendar_package_id' => $package->id,
+            'course_specification_id' => $entry->course_specification_id,
+            'confirmed_at' => now(),
+        ]);
+        $deliveryGroup = SectionDeliveryGroup::factory()->for($section)->create();
+        SchedulingDemand::factory()
+            ->for($offering, 'termOffering')
+            ->for($deliveryGroup, 'sectionDeliveryGroup')
+            ->create();
 
         $facultyRole = Role::findOrCreate(User::StaffRoleFaculty, 'web');
         $facultyOne = User::factory()->create(['name' => 'Faculty Alpha', 'status' => User::StatusActive]);

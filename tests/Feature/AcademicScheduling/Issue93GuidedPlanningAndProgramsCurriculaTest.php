@@ -30,11 +30,14 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Program;
 use App\Models\Room;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
@@ -252,11 +255,17 @@ final class Issue93GuidedPlanningAndProgramsCurriculaTest extends TestCase
             'state' => TermCalendarPackage::StateActive,
             'activated_at' => now(),
         ]);
+        TermCohort::factory()->for($term)->create();
         $offering = TermOffering::factory()->for($term)->create();
-        Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id,
             'confirmed_at' => now(),
         ]);
+        $deliveryGroup = SectionDeliveryGroup::factory()->for($section)->create();
+        SchedulingDemand::factory()
+            ->for($offering, 'termOffering')
+            ->for($deliveryGroup, 'sectionDeliveryGroup')
+            ->create();
         Room::factory()->create(['is_active' => true]);
 
         Livewire::withQueryParams(['termId' => $term->id, 'resourceView' => 'faculty'])->test(TermResources::class)

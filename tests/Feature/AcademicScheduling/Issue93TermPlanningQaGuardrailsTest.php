@@ -22,7 +22,9 @@ use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCohort;
@@ -197,15 +199,31 @@ class Issue93TermPlanningQaGuardrailsTest extends TestCase
         $curriculum = CurriculumVersion::factory()->for($program)->create(['state' => CurriculumVersion::StateActive]);
         $course = Course::factory()->create(['code' => 'IT 202']);
         $spec = CourseSpecification::factory()->for($course)->create(['state' => CourseSpecification::StateActive]);
+        $component = CourseComponent::factory()->for($spec)->create([
+            'component_type' => CourseComponent::TypeLecture,
+            'weekly_contact_hours' => 3.0,
+            'meeting_pattern' => '2x90',
+        ]);
         $entry = CurriculumEntry::factory()->for($curriculum)->for($spec, 'courseSpecification')->create([
             'year_level' => 'Second Year',
             'term_type' => Term::TypeFirstSemester,
         ]);
+        TermCohort::factory()->for($term)->create([
+            'program_id' => $program->id,
+            'curriculum_version_id' => $curriculum->id,
+        ]);
         $offering = TermOffering::factory()->for($term)->for($entry, 'curriculumEntry')->create(['state' => TermOffering::StatePendingScheduling]);
-        Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'term_calendar_package_id' => $package->id,
+            'course_specification_id' => $spec->id,
             'confirmed_at' => now(),
         ]);
+        $deliveryGroup = SectionDeliveryGroup::factory()->for($section)->create();
+        SchedulingDemand::factory()
+            ->for($offering, 'termOffering')
+            ->for($deliveryGroup, 'sectionDeliveryGroup')
+            ->for($component, 'courseComponent')
+            ->create();
         FacultyQualification::factory()->create(['faculty_user_id' => $faculty->id, 'course_id' => $course->id, 'is_active' => true]);
 
         $component = Livewire::withQueryParams(['termId' => $term->id])->test(TermResources::class)

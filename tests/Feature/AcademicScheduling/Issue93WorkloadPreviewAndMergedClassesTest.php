@@ -37,6 +37,7 @@ use App\Models\Section;
 use App\Models\SectionDeliveryGroup;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
@@ -77,8 +78,8 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             ->for($term)
             ->for($exclusiveEntry, 'curriculumEntry')
             ->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        $this->createConfirmedSection($exclusiveOffering, $package, $exclusiveSpec, 'IT301-A');
-        $this->createConfirmedSection($exclusiveOffering, $package, $exclusiveSpec, 'IT301-B');
+        $this->createConfirmedSection($exclusiveOffering, $package, $exclusiveSpec, 'IT301-A', withDemand: true);
+        $this->createConfirmedSection($exclusiveOffering, $package, $exclusiveSpec, 'IT301-B', withDemand: true);
 
         // Shared-pool course: 1 section x (3 units, 3 hrs/week = 2x90) where backupFaculty is already qualified.
         [$sharedCourse, $sharedSpec] = $this->createCourseWithComponent('IT 302', 'Software Engineering', 3.0, 3.0, '2x90');
@@ -90,7 +91,7 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             ->for($term)
             ->for($sharedEntry, 'curriculumEntry')
             ->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        $this->createConfirmedSection($sharedOffering, $package, $sharedSpec, 'IT302-A');
+        $this->createConfirmedSection($sharedOffering, $package, $sharedSpec, 'IT302-A', withDemand: true);
 
         FacultyQualification::factory()->create([
             'faculty_user_id' => $backupFaculty->id,
@@ -210,18 +211,18 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
         [$labCourse, $labSpec] = $this->createCourseWithComponent('CS 210', 'Operating Systems Lab', 3.0, 3.0, '1x180');
         $labEntry = CurriculumEntry::factory()->for($curriculum, 'curriculumVersion')->for($labSpec, 'courseSpecification')->create(['year_level' => 'Second Year', 'term_type' => $term->type]);
         $labOffering = TermOffering::factory()->for($term)->for($labEntry, 'curriculumEntry')->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        $this->createConfirmedSection($labOffering, $package, $labSpec, 'CS210-A');
+        $this->createConfirmedSection($labOffering, $package, $labSpec, 'CS210-A', withDemand: true);
 
         [$lecCourse, $lecSpec] = $this->createCourseWithComponent('CS 211', 'Discrete Structures', 3.0, 3.0, '2x90');
         $lecEntry = CurriculumEntry::factory()->for($curriculum, 'curriculumVersion')->for($lecSpec, 'courseSpecification')->create(['year_level' => 'Second Year', 'term_type' => $term->type]);
         $lecOffering = TermOffering::factory()->for($term)->for($lecEntry, 'curriculumEntry')->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        $this->createConfirmedSection($lecOffering, $package, $lecSpec, 'CS211-A');
+        $this->createConfirmedSection($lecOffering, $package, $lecSpec, 'CS211-A', withDemand: true);
 
         // Unconfirmed section should NOT inflate Nora's MyAvailability target (confirmedOnly: true).
         [$draftCourse, $draftSpec] = $this->createCourseWithComponent('CS 299', 'Unconfirmed Elective', 3.0, 4.0, '1x240');
         $draftEntry = CurriculumEntry::factory()->for($curriculum, 'curriculumVersion')->for($draftSpec, 'courseSpecification')->create(['year_level' => 'Second Year', 'term_type' => $term->type]);
         $draftOffering = TermOffering::factory()->for($term)->for($draftEntry, 'curriculumEntry')->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        Section::factory()->for($draftOffering, 'termOffering')->create([
+        $draftSection = Section::factory()->for($draftOffering, 'termOffering')->create([
             'code' => 'CS299-DRAFT',
             'term_calendar_package_id' => $package->id,
             'course_specification_id' => $draftSpec->id,
@@ -233,7 +234,7 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
         [$metCourse, $metSpec] = $this->createCourseWithComponent('CS 105', 'Intro Computing', 3.0, 3.0, '2x90');
         $metEntry = CurriculumEntry::factory()->for($curriculum, 'curriculumVersion')->for($metSpec, 'courseSpecification')->create(['year_level' => 'First Year', 'term_type' => $term->type]);
         $metOffering = TermOffering::factory()->for($term)->for($metEntry, 'curriculumEntry')->create(['modality' => TermOffering::ModalityFaceToFace, 'state' => TermOffering::StatePendingScheduling]);
-        $this->createConfirmedSection($metOffering, $package, $metSpec, 'CS105-A');
+        $this->createConfirmedSection($metOffering, $package, $metSpec, 'CS105-A', withDemand: true);
 
         foreach ([$labCourse, $lecCourse, $draftCourse] as $course) {
             FacultyQualification::factory()->create([
@@ -302,6 +303,9 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             ->where('faculty_user_id', $shortFaculty->id)
             ->sole();
         $this->assertSame(FacultyAvailabilityDeclaration::ModeWindows, $savedDeclaration->availability_mode);
+
+        // Cancel the unconfirmed draft class so Step 2 is complete and Step 3 unlocks cleanly.
+        $draftSection->update(['state' => Section::StateCancelled]);
 
         // Registrar Step 3 TermResources surfaces Nora under Needs review (triage count, notice, row cue, and filter).
         $this->actingAsRegistrar();
@@ -843,8 +847,9 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
         TermCalendarPackage $package,
         CourseSpecification $spec,
         string $code,
+        bool $withDemand = false,
     ): Section {
-        return Section::factory()->for($offering, 'termOffering')->create([
+        $section = Section::factory()->for($offering, 'termOffering')->create([
             'code' => $code,
             'term_calendar_package_id' => $package->id,
             'course_specification_id' => $spec->id,
@@ -852,5 +857,32 @@ final class Issue93WorkloadPreviewAndMergedClassesTest extends TestCase
             'state' => Section::StatePlanned,
             'confirmed_at' => now(),
         ]);
+
+        if ($withDemand) {
+            if (! TermCohort::query()->where('term_id', $offering->term_id)->exists()) {
+                $curriculum = $offering->curriculumEntry->curriculumVersion;
+                TermCohort::factory()->for($offering->term)->create([
+                    'program_id' => $curriculum->program_id,
+                    'curriculum_version_id' => $curriculum->id,
+                ]);
+            }
+
+            $deliveryGroup = SectionDeliveryGroup::factory()->for($section)->create([
+                'modality' => $offering->modality,
+            ]);
+            $component = $spec->components()->first();
+            $demandAttributes = [
+                'modality' => $offering->modality,
+            ];
+            if ($component !== null) {
+                $demandAttributes['course_component_id'] = $component->id;
+            }
+            SchedulingDemand::factory()
+                ->for($offering, 'termOffering')
+                ->for($deliveryGroup, 'sectionDeliveryGroup')
+                ->create($demandAttributes);
+        }
+
+        return $section;
     }
 }

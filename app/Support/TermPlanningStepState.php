@@ -220,16 +220,21 @@ final class TermPlanningStepState
             $timetableRequiredLabel = '2. Sections & classes';
             $timetableRequiredUrl = $classesUrl;
         } else {
+            $roomsBlockedOnly = $effectiveMissingQualifications === 0
+                && (! $hasRooms || in_array('rooms_unavailable', $resourceBlockerCodes, true) || in_array('rooms_unsuitable', $resourceBlockerCodes, true));
+
             $timetableLockedReason = match (true) {
                 $effectiveMissingQualifications > 0 => 'Make sure every offered subject has an active qualified teacher before opening Timetable.',
-                ! $hasRooms || in_array('rooms_unavailable', $resourceBlockerCodes, true) || in_array('rooms_unsuitable', $resourceBlockerCodes, true) => 'Make sure active rooms match the required room types and capacities before opening Timetable.',
+                $roomsBlockedOnly => 'Make sure active rooms match the required room types and capacities before opening Timetable.',
                 $resourceBlockerCodes !== [] => 'Resolve the remaining faculty availability and room readiness requirements before opening Timetable.',
                 default => 'Complete Faculty & rooms readiness checks before opening Timetable.',
             };
             $timetableRequiredKey = 'resources';
             $timetableRequiredNumber = 3;
             $timetableRequiredLabel = '3. Faculty & rooms';
-            $timetableRequiredUrl = $resourcesUrl;
+            $timetableRequiredUrl = $roomsBlockedOnly
+                ? TermResources::getUrl(['termId' => $term->id, 'resourceView' => 'rooms'])
+                : $resourcesUrl;
         }
 
         $timetableStep = [
