@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\StudentLifecycleChanges\Pages;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\StudentLifecycle\Exceptions\StudentLifecycleRuleViolation;
 use App\Actions\StudentLifecycle\StudentLifecycleService;
 use App\Filament\Pages\AcademicApprovals;
@@ -64,7 +65,9 @@ class CreateStudentLifecycleChange extends CreateRecord
             return [GradesAndCompletion::getUrl() => 'Students Record', StudentLifecycleChangeResource::getUrl('index') => 'Student lifecycle changes', 'Record change'];
         }
 
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead)) {
+        $user = auth()->user();
+
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return [AcademicApprovals::getUrl() => 'Academic Oversight', StudentLifecycleChangeResource::getUrl('index') => 'Student lifecycle changes', 'Record change'];
         }
 

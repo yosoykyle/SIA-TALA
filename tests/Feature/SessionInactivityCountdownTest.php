@@ -2,13 +2,18 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Components\LiveDatabaseNotifications;
+use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Models\StudentProfile;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
+use Livewire\Finder\Finder;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\TestWith;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -132,6 +137,73 @@ final class SessionInactivityCountdownTest extends TestCase
             ->post(route('session.expire'), ['panel' => 'https://example.test/elsewhere'])
             ->assertRedirect(route('public.sign-in'));
         $this->assertGuest();
+    }
+
+    public function test_all_panels_use_30s_notification_polling_and_persist_session_policy_middleware(): void
+    {
+        $this->assertContains(
+            EnforceCanonicalSessionPolicy::class,
+            Livewire::getPersistentMiddleware(),
+            'Livewire must persist EnforceCanonicalSessionPolicy across Livewire update requests.',
+        );
+
+        foreach (['admin', 'student', 'applicant'] as $panelId) {
+            $panel = Filament::getPanel($panelId);
+
+            $this->assertSame('30s', $panel->getDatabaseNotificationsPollingInterval(), "Panel {$panelId} should poll notifications every 30s.");
+            $this->assertContains(
+                EnforceCanonicalSessionPolicy::class,
+                $panel->getAuthMiddleware(),
+                "Panel {$panelId} must include EnforceCanonicalSessionPolicy in authMiddleware.",
+            );
+        }
+    }
+
+    public function test_passive_notification_poll_does_not_bump_last_activity_and_enforces_expiry(): void
+    {
+        $this->travelTo(now()->startOfMinute());
+        $student = $this->student();
+        $earlier = now()->subMinutes(100)->timestamp;
+        $componentName = app(Finder::class)->normalizeName(LiveDatabaseNotifications::class);
+
+        $passiveRequest = Request::create('/livewire/update', 'POST', [
+            'components' => [[
+                'snapshot' => json_encode(['memo' => ['name' => $componentName]], JSON_THROW_ON_ERROR),
+                'updates' => [],
+                'calls' => [['method' => '$refresh', 'params' => []]],
+            ]],
+        ], server: ['HTTP_X_LIVEWIRE' => '1']);
+        $passiveRequest->setUserResolver(fn (): User => $student);
+        $session = app('session.store');
+        $session->start();
+        $session->put('tala.last_activity_at', $earlier);
+        $passiveRequest->setLaravelSession($session);
+
+        $middleware = app(EnforceCanonicalSessionPolicy::class);
+        $response = $middleware->handle($passiveRequest, fn () => response()->noContent());
+
+        $this->assertSame(204, $response->getStatusCode());
+        $this->assertSame($earlier, $session->get('tala.last_activity_at'));
+
+        // Interactive notification action DOES bump last activity.
+        $interactiveRequest = Request::create('/livewire/update', 'POST', [
+            'components' => [[
+                'snapshot' => json_encode(['memo' => ['name' => $componentName]], JSON_THROW_ON_ERROR),
+                'updates' => ['isOpen' => true],
+                'calls' => [],
+            ]],
+        ], server: ['HTTP_X_LIVEWIRE' => '1']);
+        $interactiveRequest->setUserResolver(fn (): User => $student);
+        $interactiveRequest->setLaravelSession($session);
+
+        $middleware->handle($interactiveRequest, fn () => response()->noContent());
+        $this->assertSame(now()->timestamp, $session->get('tala.last_activity_at'));
+
+        // Passive poll past idle timeout STILL logs out the user.
+        $session->put('tala.last_activity_at', now()->subMinutes(121)->timestamp);
+        $expiredResponse = $middleware->handle($passiveRequest, fn () => response()->noContent());
+        $this->assertSame(302, $expiredResponse->getStatusCode());
+        $this->assertSame(route('public.sign-in'), $expiredResponse->headers->get('Location'));
     }
 
     private function student(): User

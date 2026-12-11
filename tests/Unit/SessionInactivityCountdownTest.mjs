@@ -48,10 +48,17 @@ function countdown() {
     document.getElementById = () => overlay;
     document.activeElement = new Element();
     window.location = { assign: (url) => destinations.push(url) };
+    const storageWrites = [];
+    let commitHook = null;
+    window.Livewire = {
+        hook(name, callback) {
+            if (name === 'commit') commitHook = callback;
+        },
+    };
     const signals = [];
     runInNewContext(source, {
         window, document, Element, CustomEvent, queueMicrotask, Date: { now: () => clock },
-        matchMedia: () => ({ matches: true }), localStorage: { setItem() {} },
+        matchMedia: () => ({ matches: true }), localStorage: { setItem(key, value) { storageWrites.push({ key, value }); } },
         addEventListener: window.addEventListener.bind(window),
         setInterval: (callback) => { tick = callback; },
         AbortSignal: { timeout: (milliseconds) => { signals.push(milliseconds); return {}; } },
@@ -61,6 +68,11 @@ function countdown() {
             return new Promise((resolve, reject) => { respond = { resolve, reject }; });
         },
     });
+    document.dispatchEvent(new Event('livewire:init'));
+    const fireCommit = (component, commit) => {
+        if (!commitHook) return;
+        commitHook({ component, commit, succeed: (cb) => cb() });
+    };
     const dispatch = (type, target, detail = {}) => {
         const event = new Event(type, { cancelable: true });
         Object.defineProperty(event, 'target', { value: target });
@@ -69,7 +81,7 @@ function countdown() {
         return event;
     };
     return {
-        overlay, requests, destinations, events, signals, find, dispatch,
+        overlay, requests, destinations, events, signals, storageWrites, find, dispatch, fireCommit,
         advance: (milliseconds) => { clock += milliseconds; tick(); },
         settle: async (response) => { respond.resolve(response); await new Promise(setImmediate); },
         fail: async () => { respond.reject(new Error('Offline')); await new Promise(setImmediate); },
@@ -147,5 +159,29 @@ test('renewal confirmed in another tab closes this session warning', () => {
     state.advance(61_000);
     state.dispatch('storage', null, { key: 'session-current', newValue: '1061000' });
     state.advance(500);
+    assert.equal(state.overlay.hidden, true);
+});
+
+test('background LiveDatabaseNotifications poll does not reset idle clock or broadcast activity', () => {
+    const state = countdown();
+    state.advance(55_000);
+    state.fireCommit(
+        { name: 'app.filament.components.live-database-notifications' },
+        { updates: {}, calls: [{ method: '$refresh', params: [] }] },
+    );
+    assert.equal(state.storageWrites.length, 0);
+    state.advance(6_000);
+    assert.equal(state.overlay.hidden, false);
+});
+
+test('interactive LiveDatabaseNotifications action resets idle clock and broadcasts activity', () => {
+    const state = countdown();
+    state.advance(55_000);
+    state.fireCommit(
+        { name: 'app.filament.components.live-database-notifications' },
+        { updates: { isOpen: true }, calls: [] },
+    );
+    assert.equal(state.storageWrites.length, 1);
+    state.advance(10_000);
     assert.equal(state.overlay.hidden, true);
 });

@@ -3313,7 +3313,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $run = $this->officialPublishedRun();
 
         return $actor instanceof User
-            && ! $actor->hasRole(User::StaffRoleAcademicHead)
+            && ! $this->isReadOnlyOversight()
             && ! $this->isTermClosed()
             && $run instanceof ScheduleGenerationRun
             && Gate::forUser($actor)->allows('revise', SectionMeeting::class);

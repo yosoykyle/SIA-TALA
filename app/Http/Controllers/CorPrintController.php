@@ -41,12 +41,14 @@ class CorPrintController extends Controller
 
         $output->recordAccess($cor, $actor, BuildCorOutput::ActionPrint, $request);
 
+        $isStaffCopy = $copyContext !== BuildCorOutput::CopyStudent;
+
         return view('cor.print', [
             'cor' => $cor,
-            'backUrl' => $actor->hasRole(User::StaffRoleRegistrar)
+            'backUrl' => $isStaffCopy
                 ? EnrollmentResource::getUrl('view', ['record' => $enrollment])
                 : CorView::getUrl(panel: 'student'),
-            'backLabel' => $actor->hasRole(User::StaffRoleRegistrar) ? 'Back to enrollment' : 'Back to registration',
+            'backLabel' => $isStaffCopy ? 'Back to enrollment' : 'Back to registration',
         ]);
     }
 }

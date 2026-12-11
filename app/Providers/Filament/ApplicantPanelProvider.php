@@ -126,7 +126,7 @@ class ApplicantPanelProvider extends PanelProvider
                 condition: fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute(),
                 livewireComponent: LiveDatabaseNotifications::class,
             )
-            ->databaseNotificationsPolling('8s')
+            ->databaseNotificationsPolling('30s')
             ->brandName('Servitech Institute Asia')
             ->plugin(
                 AuthDesignerPlugin::make()
@@ -271,6 +271,7 @@ class ApplicantPanelProvider extends PanelProvider
             ])
             ->persistentMiddleware([
                 RedirectGraduatedApplicantToStudentHub::class,
+                EnforceCanonicalSessionPolicy::class,
             ]);
     }
 }

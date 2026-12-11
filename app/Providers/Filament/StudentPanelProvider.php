@@ -98,7 +98,7 @@ class StudentPanelProvider extends PanelProvider
                 condition: fn (): bool => ! TalaPanelTheme::isMandatoryMfaSetupRoute(),
                 livewireComponent: LiveDatabaseNotifications::class,
             )
-            ->databaseNotificationsPolling('8s')
+            ->databaseNotificationsPolling('30s')
             ->brandName(fn (): string => ! auth()->check() && original_request()->routeIs('filament.*.auth.*')
                 ? 'Servitech Institute Asia'
                 : 'Servitech Institute Asia — Student Hub')
@@ -173,6 +173,9 @@ class StudentPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
+                EnforceCanonicalSessionPolicy::class,
+            ])
+            ->persistentMiddleware([
                 EnforceCanonicalSessionPolicy::class,
             ]);
     }

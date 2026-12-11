@@ -1052,7 +1052,12 @@ class ListEnrollments extends ListRecords
                 'ready_applicants' => Tab::make('Ready applicants'),
                 'ready_to_prepare' => Tab::make('Prepare subjects')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('id', $this->currentCaseIds('prepare'))),
                 'waiting_for_learner' => Tab::make('Waiting for confirmation')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('id', $this->currentCaseIds('waiting'))),
-                'placement_shortages' => Tab::make('Resolve enrollment issues')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('id', $this->currentCaseIds('issues'))),
+                'placement_shortages' => Tab::make('Resolve enrollment issues')->modifyQueryUsing(
+                    fn (Builder $query): Builder => $query->whereIn('id', array_values(array_unique([
+                        ...$this->currentCaseIds('issues'),
+                        ...$this->currentCaseIds('ready'),
+                    ]))),
+                ),
                 'finance_pending' => Tab::make('Waiting for payment or fee review')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('id', $this->currentCaseIds('finance'))),
                 'ready_to_finalize' => Tab::make('Make enrollment official')->modifyQueryUsing(fn (Builder $query): Builder => $query->whereIn('id', $this->currentCaseIds('ready'))),
                 'adjustments_drops' => Tab::make('Changes and drops history')->modifyQueryUsing(

@@ -110,11 +110,14 @@ if [ ! -f "$APP_DIR/.env" ]; then
   set_env APP_ENV production
   set_env APP_DEBUG false
   set_env APP_URL "https://${DOMAIN}"
+  set_env LOG_STACK daily
+  set_env LOG_DAILY_DAYS 14
   set_env LOG_LEVEL warning
   set_env DB_DATABASE tala
   set_env DB_USERNAME tala
   set_env DB_PASSWORD "$DB_PASSWORD"
   set_env SESSION_SECURE_COOKIE true
+  # Loopback local_http is supported in production because LocalHttpSchedulingSolverClient enforces 127.0.0.1/localhost/::1.
   set_env TALA_SCHEDULING_SOLVER_DRIVER local_http
   set_env TALA_SCHEDULING_SOLVER_URL http://127.0.0.1:8080
   chmod 640 "$APP_DIR/.env"
@@ -123,6 +126,12 @@ if [ ! -f "$APP_DIR/.env" ]; then
 fi
 
 step "9/12 PHP-FPM pool running as '${APP_USER}' (upload limit 20 MB)"
+cat > "/etc/php/${PHP_VERSION}/fpm/conf.d/99-tala.ini" <<INI
+expose_php = Off
+INI
+cat > "/etc/php/${PHP_VERSION}/cli/conf.d/99-tala.ini" <<INI
+expose_php = Off
+INI
 cat > "/etc/php/${PHP_VERSION}/fpm/pool.d/tala.conf" <<CONF
 [tala]
 user = ${APP_USER}
@@ -156,7 +165,11 @@ if [ ! -x "$SOLVER_VENV/bin/gunicorn" ]; then
 fi
 sudo -u "$APP_USER" -H "$SOLVER_VENV/bin/pip" install --quiet -r "$APP_DIR/cloud/scheduler-solver/requirements.txt"
 cp "$VPS_DIR/supervisor-tala.conf" /etc/supervisor/conf.d/tala.conf
-echo "* * * * * ${APP_USER} cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1" > /etc/cron.d/tala
+chmod 750 "$VPS_DIR/backup.sh"
+cat > /etc/cron.d/tala <<CRON
+* * * * * ${APP_USER} cd ${APP_DIR} && php artisan schedule:run >> /dev/null 2>&1
+0 */6 * * * root ${VPS_DIR}/backup.sh >> /var/log/tala-backup.log 2>&1
+CRON
 chmod 644 /etc/cron.d/tala
 # Lets deploy.sh restart the solver and nothing else.
 cat > /etc/sudoers.d/tala-deploy <<SUDO

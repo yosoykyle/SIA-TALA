@@ -2151,7 +2151,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                 : 'No active faculty recorded')
             ->emptyStateDescription(fn (): string => filled($this->getTableSearch())
                 ? 'Try another name or clear the search.'
-                : (auth()->user()?->hasRole(User::StaffRoleAcademicHead)
+                : ($this->isReadOnlyOversight()
                     ? 'The Registrar maintains active faculty accounts and qualified subjects.'
                     : 'Add active faculty accounts or adjust the response status filter above.'))
             ->emptyStateActions([])

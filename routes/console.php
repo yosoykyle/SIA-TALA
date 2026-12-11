@@ -14,7 +14,7 @@ Schedule::command('enrollment:release-expired-reservations')
 
 Schedule::command('enrollment:dispatch-window-notifications')
     ->dailyAt('08:00')
-    ->timezone(config('app.timezone'))
+    ->timezone(config('app.display_timezone', 'Asia/Manila'))
     ->withoutOverlapping();
 
 Schedule::command('grades:mark-late-rosters')
@@ -27,4 +27,13 @@ Schedule::command('grades:notify-grade-entry-open')
 
 Schedule::command('grades:lapse-overdue-inc')
     ->hourly()
+    ->withoutOverlapping();
+
+Schedule::command('scheduling:reconcile-stale-runs')
+    ->everyTenMinutes()
+    ->withoutOverlapping();
+
+Schedule::command('notifications:prune-read')
+    ->dailyAt('02:30')
+    ->timezone(config('app.display_timezone', 'Asia/Manila'))
     ->withoutOverlapping();

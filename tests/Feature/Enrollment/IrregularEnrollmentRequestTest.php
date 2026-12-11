@@ -17,9 +17,11 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Tests\BuildsIrregularStudents;
 use Tests\TestCase;
@@ -132,6 +134,52 @@ class IrregularEnrollmentRequestTest extends TestCase
         $this->assertNull($resubmitted->return_reason);
 
         $this->expectValidationMessage(fn () => app(ReturnIrregularEnrollmentRequest::class)->execute($resubmitted, $this->student->user, 'Nope'), 'Only the Registrar');
+    }
+
+    public function test_return_irregular_enrollment_request_enforces_separation_of_duties_and_writes_activity_log(): void
+    {
+        $request = app(SubmitIrregularEnrollmentRequest::class)->execute(
+            $this->case,
+            $this->student->user,
+            [$this->sections['retake']->id],
+            null,
+        );
+
+        // Dual-role Student + Registrar cannot return their own irregular enrollment request (SoD).
+        $this->student->user->assignRole(User::StaffRoleRegistrar);
+
+        try {
+            app(ReturnIrregularEnrollmentRequest::class)->execute(
+                $request,
+                $this->student->user->fresh(),
+                'Self-return attempt',
+            );
+            $this->fail('Expected Separation of Duties to block self-return.');
+        } catch (AuthorizationException $exception) {
+            $this->assertStringContainsString('cannot review, approve, or process your own', $exception->getMessage());
+        }
+
+        $this->assertSame(IrregularEnrollmentRequest::StateSubmitted, $request->fresh()->state);
+
+        // Another Registrar succeeds and records an activity_log entry.
+        $returned = app(ReturnIrregularEnrollmentRequest::class)->execute(
+            $request,
+            $this->registrar,
+            'Include required GE subject.',
+        );
+
+        $this->assertSame(IrregularEnrollmentRequest::StateReturned, $returned->state);
+
+        $audit = Activity::query()
+            ->where('subject_type', IrregularEnrollmentRequest::class)
+            ->where('subject_id', $returned->id)
+            ->where('event', 'irregular_enrollment_request_returned')
+            ->latest('id')
+            ->first();
+
+        $this->assertNotNull($audit);
+        $this->assertSame($this->registrar->id, $audit->causer_id);
+        $this->assertSame('Include required GE subject.', $audit->properties['return_reason'] ?? null);
     }
 
     private function section(Term $term, CurriculumEntry $entry, string $code): Section

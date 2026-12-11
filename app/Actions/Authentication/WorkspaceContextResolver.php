@@ -112,6 +112,27 @@ class WorkspaceContextResolver
         return $this->selected($user) === $context;
     }
 
+    /**
+     * Whether the authenticated actor is currently operating in the read-only Academic Head workspace.
+     *
+     * Dual-role Registrar + Academic Head users remain writable in the Registrar workspace and
+     * switch to read-only oversight only when the Academic Head workspace is selected.
+     */
+    public function isAcademicHeadWorkspace(?User $user): bool
+    {
+        if (! $user instanceof User || ! $user->hasRole(User::StaffRoleAcademicHead)) {
+            return false;
+        }
+
+        $selected = $this->selected($user);
+
+        if ($selected !== null) {
+            return $selected === User::StaffRoleAcademicHead;
+        }
+
+        return ! $user->hasRole(User::StaffRoleRegistrar);
+    }
+
     private function applicantContextIsCurrent(User $user): bool
     {
         if (! $user->hasAssignedRole('applicant')) {

@@ -475,7 +475,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 ->emptyStateHeading(fn (): string => filled($this->getTableSearch()) || $this->getTable()->getActiveFiltersCount() || $this->sectionTriage !== 'all' ? 'No matching student sections' : 'No student sections added for this term')
                 ->emptyStateDescription(fn (): string => filled($this->getTableSearch()) || $this->getTable()->getActiveFiltersCount() || $this->sectionTriage !== 'all'
                     ? 'Try another name or clear the search and filters.'
-                    : (auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? 'The Registrar adds student sections before linking classes.' : 'Add a student section before linking classes.'))->stackedOnMobile();
+                    : ($this->isReadOnlyOversight() ? 'The Registrar adds student sections before linking classes.' : 'Add a student section before linking classes.'))->stackedOnMobile();
         }
 
         $classesQuery = $this->classesQuery();
@@ -795,7 +795,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
             ->emptyStateHeading(fn (): string => $this->hasActiveClassesFilterOrSearch() ? 'No matching classes' : 'No classes added for this term')
             ->emptyStateDescription(fn (): string => $this->hasActiveClassesFilterOrSearch()
                 ? 'Try another subject or clear the search and filters.'
-                : (auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? 'The Registrar adds student sections and loads classes for this term.' : 'Add student sections first, then load subjects from curriculum or add a class.'))->stackedOnMobile();
+                : ($this->isReadOnlyOversight() ? 'The Registrar adds student sections and loads classes for this term.' : 'Add student sections first, then load subjects from curriculum or add a class.'))->stackedOnMobile();
     }
 
     public function loadCurriculumSubjectsAction(): Action

@@ -1,6 +1,5 @@
 <?php
 
-use App\Filament\Pages\Auth\AccountSecurity;
 use App\Filament\Pages\Auth\StaffActivation;
 use App\Filament\Pages\Auth\WorkspaceChooser;
 use App\Http\Controllers\AcademicCalendarPanelController;
@@ -14,6 +13,7 @@ use App\Http\Controllers\FacultySchedulePrintController;
 use App\Http\Controllers\FinanceExportDownloadController;
 use App\Http\Controllers\FinanceStatementController;
 use App\Http\Controllers\GradeRosterOutputController;
+use App\Http\Controllers\LegacyAccountSecurityRedirectController;
 use App\Http\Controllers\PaymentAcknowledgementController;
 use App\Http\Controllers\PaymentEvidenceDownloadController;
 use App\Http\Controllers\PublicGatewayController;
@@ -30,8 +30,8 @@ use App\Http\Controllers\WorkspaceContextController;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureAccountEmailIsVerified;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
+use App\Http\Middleware\NoStoreSensitiveOutput;
 use Filament\Facades\Filament;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Route;
 use Laravel\Fortify\Http\Controllers\AuthenticatedSessionController;
 
@@ -46,12 +46,7 @@ $applicantPanel = Filament::getPanel('applicant');
 Route::get('/applicant/email-verification/verify/{id}/{hash}', ApplicantEmailVerificationController::class)
     ->middleware([...$applicantPanel->getMiddleware(), 'signed', 'throttle:6,1'])
     ->name('filament.applicant.auth.email-verification.verify');
-Route::get('/application-status/{token?}', fn () => response()->view('admissions.public-entry-recovery')
-    ->withHeaders([
-        'Cache-Control' => 'no-store, private',
-        'Referrer-Policy' => 'no-referrer',
-        'X-Robots-Tag' => 'noindex, nofollow',
-    ]))
+Route::get('/application-status/{token?}', [PublicGatewayController::class, 'applicationStatus'])
     ->middleware('throttle:30,1')
     ->name('applications.status.show');
 
@@ -95,11 +90,9 @@ Route::middleware($protectedRouteMiddleware)->group(function () use ($signInPane
 });
 
 foreach (['admin', 'student', 'applicant'] as $panelId) {
-    Route::get("/{$panelId}/account-security", function () use ($panelId): RedirectResponse {
-        $query = request()->getQueryString();
-
-        return redirect(AccountSecurity::getUrl(panel: $panelId).($query ? '?'.$query : ''));
-    })->name("legacy.{$panelId}.account-security");
+    Route::get("/{$panelId}/account-security", LegacyAccountSecurityRedirectController::class)
+        ->defaults('panelId', $panelId)
+        ->name("legacy.{$panelId}.account-security");
 }
 
 Route::get('/academic-calendar-panel', AcademicCalendarPanelController::class)
@@ -114,10 +107,10 @@ Route::post('/session/expire', [SessionActivityController::class, 'expire'])
     ->name('session.expire');
 
 Route::get('/outputs/cor/{enrollment}', CorPrintController::class)
-    ->middleware([...$protectedRouteMiddleware, 'throttle:60,1'])
+    ->middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 'throttle:60,1'])
     ->name('cor.print');
 
-Route::middleware([...$protectedRouteMiddleware, 'throttle:60,1'])->group(function (): void {
+Route::middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 'throttle:60,1'])->group(function (): void {
     Route::get(
         '/outputs/applications/{application}/acknowledgment/{version}',
         AdmissionApplicationAcknowledgmentController::class,

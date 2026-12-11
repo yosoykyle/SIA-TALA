@@ -53,22 +53,14 @@ trait HasAcademicOversightReturn
     {
         $user = auth()->user();
 
-        return $user instanceof User && $user->hasRole(User::StaffRoleAcademicHead);
+        return app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null);
     }
 
     protected function isAcademicHeadReader(): bool
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $user->hasRole(User::StaffRoleAcademicHead)) {
-            return false;
-        }
-
-        if (! $user->hasRole(User::StaffRoleRegistrar)) {
-            return true;
-        }
-
-        return app(WorkspaceContextResolver::class)->selected($user) === User::StaffRoleAcademicHead;
+        return app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null);
     }
 
     protected function isRegistrarActor(): bool

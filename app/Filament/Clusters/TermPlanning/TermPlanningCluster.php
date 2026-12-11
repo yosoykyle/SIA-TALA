@@ -2,6 +2,7 @@
 
 namespace App\Filament\Clusters\TermPlanning;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermClasses;
 use App\Filament\Pages\TermOverview;
@@ -47,7 +48,7 @@ class TermPlanningCluster extends Cluster
         $term = Term::query()->find($termId);
         $user = auth()->user();
         $readOnly = ! $user instanceof User
-            || $user->hasRole(User::StaffRoleAcademicHead)
+            || app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)
             || ! $user->hasRole(User::StaffRoleRegistrar);
         $stepState = $term instanceof Term
             ? TermPlanningStepState::evaluate($term, $readOnly)

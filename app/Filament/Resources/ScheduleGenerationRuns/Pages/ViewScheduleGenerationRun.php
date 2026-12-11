@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\ScheduleGenerationRuns\Pages;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Scheduling\ScheduleReleaseNotificationService;
 use App\Actions\Scheduling\ScheduleRevisionNotificationService;
 use App\Actions\Scheduling\ScheduleSolverRetryService;
@@ -69,8 +70,10 @@ class ViewScheduleGenerationRun extends ViewRecord
         $run = $this->run();
         $termId = $this->termId ?? $run->term_id;
 
+        $user = auth()->user();
+
         return [
-            ...(auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? [AcademicApprovals::getUrl(['termId' => $termId]) => 'Academic Oversight'] : []),
+            ...($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user) ? [AcademicApprovals::getUrl(['termId' => $termId]) => 'Academic Oversight'] : []),
             TermOverview::getUrl(['termId' => $termId]) => 'Term Planning',
             $this->termPlanningReturnUrl() => 'Timetable',
             $this->getBreadcrumb(),

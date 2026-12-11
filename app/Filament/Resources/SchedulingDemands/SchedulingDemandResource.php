@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\SchedulingDemands;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\SchedulingDemands\Pages\ListSchedulingDemands;
 use App\Filament\Resources\SchedulingDemands\Pages\ViewSchedulingDemand;
@@ -34,7 +35,9 @@ class SchedulingDemandResource extends Resource
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead)) {
+        $user = auth()->user();
+
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return 'Academic Head';
         }
 

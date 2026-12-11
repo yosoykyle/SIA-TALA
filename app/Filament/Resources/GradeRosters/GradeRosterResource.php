@@ -28,7 +28,11 @@ class GradeRosterResource extends Resource
 
     public static function getNavigationGroup(): string|\UnitEnum|null
     {
-        return auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? 'Academic Head' : 'Registrar';
+        $user = auth()->user();
+
+        return $user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)
+            ? 'Academic Head'
+            : 'Registrar';
     }
 
     public static function table(Table $table): Table

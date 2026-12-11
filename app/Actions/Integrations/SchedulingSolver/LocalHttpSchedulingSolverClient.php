@@ -18,7 +18,7 @@ class LocalHttpSchedulingSolverClient implements SchedulingSolverClient
 
     public static function supportsEnvironment(string $environment): bool
     {
-        return in_array($environment, ['local', 'testing'], true);
+        return in_array($environment, ['local', 'testing', 'staging', 'production'], true);
     }
 
     public static function supportsBaseUrl(?string $baseUrl): bool
@@ -131,7 +131,7 @@ class LocalHttpSchedulingSolverClient implements SchedulingSolverClient
         if (! self::supportsEnvironment($this->environment)) {
             throw SchedulingSolverTransportException::permanent(
                 SchedulingSolverTransportException::ClassificationConfiguration,
-                'Local scheduling solver transport is available only in local or testing environments.',
+                'Local scheduling solver transport requires a supported application environment.',
             );
         }
 

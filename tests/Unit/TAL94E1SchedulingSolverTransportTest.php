@@ -123,27 +123,61 @@ final class TAL94E1SchedulingSolverTransportTest extends TestCase
         Http::assertNothingSent();
     }
 
-    public function test_local_http_is_rejected_outside_local_or_testing_environments(): void
+    public function test_local_http_allows_exact_loopback_in_production_and_rejects_non_loopback_or_unsupported_env(): void
     {
         Http::preventStrayRequests();
+        Http::fake([
+            'http://127.0.0.1:8080/health' => Http::response(['status' => 'ok']),
+            'http://localhost:8080/health' => Http::response(['status' => 'ok']),
+            'http://[::1]:8080/health' => Http::response(['status' => 'ok']),
+        ]);
 
-        $client = new LocalHttpSchedulingSolverClient(
-            baseUrl: 'http://localhost:8080',
+        foreach (['http://127.0.0.1:8080', 'http://localhost:8080', 'http://[::1]:8080'] as $loopbackUrl) {
+            $client = new LocalHttpSchedulingSolverClient(
+                baseUrl: $loopbackUrl,
+                timeoutSeconds: 30,
+                connectTimeoutSeconds: 2,
+                environment: 'production',
+            );
+
+            $this->assertSame(200, $client->probe()['status']);
+        }
+
+        Http::assertSentCount(3);
+
+        $remoteInProduction = new LocalHttpSchedulingSolverClient(
+            baseUrl: 'http://10.0.0.5:8080',
             timeoutSeconds: 30,
             connectTimeoutSeconds: 2,
             environment: 'production',
         );
 
         try {
-            $client->probe();
-            $this->fail('The local HTTP transport was accepted in production.');
+            $remoteInProduction->probe();
+            $this->fail('A non-loopback local HTTP URL was accepted in production.');
         } catch (SchedulingSolverTransportException $exception) {
-            $this->assertSame('Local scheduling solver transport is available only in local or testing environments.', $exception->getMessage());
+            $this->assertSame('Local scheduling solver URL must use HTTP on an exact loopback host with no path, credentials, query, or fragment.', $exception->getMessage());
             $this->assertSame(SchedulingSolverTransportException::ClassificationConfiguration, $exception->classification());
             $this->assertFalse($exception->isRetryable());
         }
 
-        Http::assertNothingSent();
+        $unsupportedEnv = new LocalHttpSchedulingSolverClient(
+            baseUrl: 'http://127.0.0.1:8080',
+            timeoutSeconds: 30,
+            connectTimeoutSeconds: 2,
+            environment: 'unrecognized',
+        );
+
+        try {
+            $unsupportedEnv->probe();
+            $this->fail('An unsupported environment was accepted.');
+        } catch (SchedulingSolverTransportException $exception) {
+            $this->assertSame('Local scheduling solver transport requires a supported application environment.', $exception->getMessage());
+            $this->assertSame(SchedulingSolverTransportException::ClassificationConfiguration, $exception->classification());
+            $this->assertFalse($exception->isRetryable());
+        }
+
+        Http::assertSentCount(3);
     }
 
     public function test_local_http_failed_solve_is_sent_only_once(): void

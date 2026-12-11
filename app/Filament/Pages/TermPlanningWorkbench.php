@@ -544,7 +544,8 @@ class TermPlanningWorkbench extends Page
             return true;
         }
 
-        return $user->hasRole(User::StaffRoleAcademicHead) || ! $user->hasRole(User::StaffRoleRegistrar);
+        return app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)
+            || ! $user->hasRole(User::StaffRoleRegistrar);
     }
 
     /**
@@ -798,7 +799,7 @@ class TermPlanningWorkbench extends Page
                     : 'Edit term settings';
             })
             ->modalDescription(function (): string {
-                $readOnly = (bool) auth()->user()?->hasRole(User::StaffRoleAcademicHead);
+                $readOnly = $this->isReadOnlyOversight();
                 if ($readOnly) {
                     return 'Read-only term settings maintained by the Registrar.';
                 }
@@ -813,9 +814,9 @@ class TermPlanningWorkbench extends Page
                     ? 'Term identity and dates are locked while calendar history is active. You can still update the default maximum teaching units.'
                     : 'Update term identity, dates, or the default faculty teaching-unit limit.';
             })
-            ->modalSubmitAction(fn (Action $action): Action|false => auth()->user()?->hasRole(User::StaffRoleAcademicHead) || $this->isTermClosed() ? false : $action)
+            ->modalSubmitAction(fn (Action $action): Action|false => $this->isReadOnlyOversight() || $this->isTermClosed() ? false : $action)
             ->modalSubmitActionLabel('Save changes')
-            ->modalCancelActionLabel(fn (): string => auth()->user()?->hasRole(User::StaffRoleAcademicHead) || $this->isTermClosed() ? 'Close' : 'Cancel')
+            ->modalCancelActionLabel(fn (): string => $this->isReadOnlyOversight() || $this->isTermClosed() ? 'Close' : 'Cancel')
             ->modalWidth(Width::Large)
             ->visible(fn (): bool => $this->termId !== null)
             ->fillForm(function (): array {
@@ -832,7 +833,7 @@ class TermPlanningWorkbench extends Page
             ->schema(function (): array {
                 $term = $this->selectedTerm()->loadMissing('academicYear');
                 $isRegistrar = (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar);
-                $readOnly = (bool) auth()->user()?->hasRole(User::StaffRoleAcademicHead) || $this->isTermClosed($term);
+                $readOnly = $this->isReadOnlyOversight() || $this->isTermClosed($term);
                 $identityLocked = $readOnly || $term->hasActivatedCalendar();
                 $canCloseTerm = $isRegistrar
                     && ! $readOnly
@@ -2442,7 +2443,7 @@ class TermPlanningWorkbench extends Page
 
         $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
         $user = auth()->user();
-        $isAcademicHead = $user instanceof User && app(WorkspaceContextResolver::class)->isSelected($user, User::StaffRoleAcademicHead);
+        $isAcademicHead = app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null);
         $blockers = [];
 
         foreach ($readiness['blockers'] as $blocker) {

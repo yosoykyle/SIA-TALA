@@ -275,9 +275,21 @@
         const timestamp = Number(event.newValue);
         if (event.key === touchKey() && timestamp > serverTouchedAt && timestamp <= Date.now()) serverTouchedAt = timestamp;
     });
+    function isPassiveNotificationPoll(component, commit) {
+        const name = String(component?.name ?? '');
+        if (!name.includes('live-database-notifications') && !name.includes('database-notifications')) return false;
+        const updates = commit?.updates;
+        if (updates && typeof updates === 'object' && Object.keys(updates).length > 0) return false;
+        const calls = Array.isArray(commit?.calls) ? commit.calls : [];
+        return calls.every(call => call?.method === '$refresh');
+    }
+
     document.addEventListener('livewire:navigated', touchServer);
     document.addEventListener('livewire:init', () => {
-        window.Livewire?.hook('commit', ({ succeed }) => succeed(touchServer));
+        window.Livewire?.hook('commit', ({ component, commit, succeed }) => {
+            if (isPassiveNotificationPoll(component, commit)) return;
+            succeed(touchServer);
+        });
     });
 
     serverTouchedAt = Date.now() - Number(overlay()?.dataset.idleAge ?? 0) * 1000;

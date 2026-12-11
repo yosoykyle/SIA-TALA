@@ -96,7 +96,7 @@
                     <div class="accounting-readiness__actions">
                         <x-filament::button
                             tag="a"
-                            :href="\App\Filament\Resources\Enrollments\EnrollmentResource::getUrl('index', ['activeTab' => 'all_cases', 'term' => 'all', 'tableFilters' => ['pending_promissory_notes' => ['isActive' => true]]])"
+                            :href="\App\Filament\Resources\Enrollments\EnrollmentResource::getUrl('index', ['tab' => 'accounts', 'scope' => 'all', 'filters' => ['pending_promissory_notes' => ['isActive' => true]]])"
                             color="warning"
                             size="sm"
                             icon="heroicon-m-arrow-right"

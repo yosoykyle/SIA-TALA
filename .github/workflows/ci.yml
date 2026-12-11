@@ -84,6 +84,9 @@ jobs:
       - name: Check PHP formatting (Pint)
         run: vendor/bin/pint --test app bootstrap/app.php bootstrap/providers.php config database routes tests
 
+      - name: Verify route cacheability
+        run: php artisan route:cache && php artisan route:clear
+
       - name: Run JS unit tests
         run: npm run test:js
 

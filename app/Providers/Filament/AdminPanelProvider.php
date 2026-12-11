@@ -75,12 +75,10 @@ use App\Filament\Resources\Terms\Pages\ViewTerm;
 use App\Filament\Resources\Terms\TermResource;
 use App\Filament\Resources\TranscriptRequests\TranscriptRequestResource;
 use App\Filament\Resources\Users\UserResource;
+use App\Http\Controllers\LegacyAdminRedirectController;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
-use App\Models\AdmissionApplication;
-use App\Models\AdmissionCycle;
 use App\Models\ClassOfferingTeachingAssignment;
-use App\Models\FaqEntry;
 use App\Models\GradeRoster;
 use App\Models\IncCompletionSubmission;
 use App\Models\Term;
@@ -109,10 +107,8 @@ use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Foundation\Vite;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
-use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
@@ -186,7 +182,7 @@ class AdminPanelProvider extends PanelProvider
                 },
                 livewireComponent: LiveDatabaseNotifications::class,
             )
-            ->databaseNotificationsPolling('8s')
+            ->databaseNotificationsPolling('30s')
             ->brandName(fn (): string => ! auth()->check() && original_request()->routeIs(
                 'public.sign-in',
                 'staff-invitations.activate',
@@ -289,95 +285,43 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverClusters(in: app_path('Filament/Clusters'), for: 'App\Filament\Clusters')
             ->authenticatedRoutes(function (): void {
-                foreach ([
-                    'terms' => TermResource::class,
-                    'term-offerings' => TermOfferingResource::class,
-                    'sections' => SectionResource::class,
-                    'scheduling-demands' => SchedulingDemandResource::class,
-                    'rooms' => RoomResource::class,
-                    'faculty-qualifications' => FacultyQualificationResource::class,
-                    'faculty-term-load-overrides' => FacultyTermLoadOverrideResource::class,
-                    'calendar-events' => CalendarEventResource::class,
-                    'schedule-generation-runs' => ScheduleGenerationRunResource::class,
-                ] as $legacySlug => $resource) {
+                foreach (LegacyAdminRedirectController::TermPlanningResources as $legacySlug => $resource) {
                     foreach (['index' => '', 'create' => '/create', 'view' => '/{record}', 'edit' => '/{record}/edit'] as $page => $suffix) {
                         if (! array_key_exists($page, $resource::getPages())) {
                             continue;
                         }
-                        Route::get($legacySlug.$suffix, function (?string $record = null) use ($resource, $page): RedirectResponse {
-                            abort_unless($resource::canAccess(), 403);
-
-                            return redirect($resource::getUrl($page, [...request()->query(), ...($record ? ['record' => $record] : [])]));
-                        })->whereNumber('record')->name('legacy-term-planning.'.$legacySlug.'.'.$page);
+                        Route::get($legacySlug.$suffix, [LegacyAdminRedirectController::class, 'termPlanning'])
+                            ->defaults('legacySlug', $legacySlug)
+                            ->defaults('page', $page)
+                            ->whereNumber('record')
+                            ->name('legacy-term-planning.'.$legacySlug.'.'.$page);
                     }
                 }
 
-                Route::get('faq-entries', function (): RedirectResponse {
-                    Gate::authorize('viewAny', FaqEntry::class);
+                Route::get('faq-entries', [LegacyAdminRedirectController::class, 'faqIndex'])
+                    ->name('legacy-faq.index');
+                Route::get('faq-entries/create', [LegacyAdminRedirectController::class, 'faqCreate'])
+                    ->name('legacy-faq.create');
+                Route::get('faq-entries/{record}/edit', [LegacyAdminRedirectController::class, 'faqEdit'])
+                    ->whereNumber('record')
+                    ->name('legacy-faq.edit');
 
-                    return redirect(FaqEntryResource::getUrl());
-                })->name('legacy-faq.index');
-                Route::get('faq-entries/create', function (): RedirectResponse {
-                    Gate::authorize('create', FaqEntry::class);
+                Route::get('admission-applications', [LegacyAdminRedirectController::class, 'admissionApplicationsIndex'])
+                    ->name('resources.admission-applications.index');
+                Route::get('admission-applications/{record}', [LegacyAdminRedirectController::class, 'admissionApplicationsView'])
+                    ->whereNumber('record')
+                    ->name('resources.admission-applications.view');
 
-                    return redirect(FaqEntryResource::getUrl('create'));
-                })->name('legacy-faq.create');
-                Route::get('faq-entries/{record}/edit', function (string $record): RedirectResponse {
-                    Gate::authorize('viewAny', FaqEntry::class);
-                    $faq = FaqEntry::query()->findOrFail($record);
-                    Gate::authorize('update', $faq);
-
-                    return redirect(FaqEntryResource::getUrl('edit', ['record' => $faq]));
-                })->whereNumber('record')->name('legacy-faq.edit');
-
-                Route::get('admission-applications', function (): RedirectResponse {
-                    Gate::authorize('viewAny', AdmissionApplication::class);
-
-                    $query = request()->getQueryString();
-
-                    return redirect(AdmissionApplicationResource::getUrl().($query ? '?'.$query : ''));
-                })->name('resources.admission-applications.index');
-
-                Route::get('admission-applications/{record}', function (string $record): RedirectResponse {
-                    $application = AdmissionApplication::query()->findOrFail($record);
-                    Gate::authorize('view', $application);
-
-                    $query = request()->getQueryString();
-
-                    return redirect(AdmissionApplicationResource::getUrl('view', ['record' => $application]).($query ? '?'.$query : ''));
-                })->whereNumber('record')->name('resources.admission-applications.view');
-
-                Route::get('admission-cycles', function (): RedirectResponse {
-                    Gate::authorize('viewAny', AdmissionCycle::class);
-
-                    $query = request()->getQueryString();
-
-                    return redirect(AdmissionCycleResource::getUrl().($query ? '?'.$query : ''));
-                })->name('resources.admission-cycles.index');
-
-                Route::get('admission-cycles/create', function (): RedirectResponse {
-                    Gate::authorize('create', AdmissionCycle::class);
-
-                    return redirect(AdmissionCycleResource::getUrl('create'));
-                })->name('resources.admission-cycles.create');
-
-                Route::get('admission-cycles/{record}', function (string $record): RedirectResponse {
-                    $cycle = AdmissionCycle::query()->findOrFail($record);
-                    Gate::authorize('view', $cycle);
-
-                    $query = request()->getQueryString();
-
-                    return redirect(AdmissionCycleResource::getUrl('view', ['record' => $cycle]).($query ? '?'.$query : ''));
-                })->whereNumber('record')->name('resources.admission-cycles.view');
-
-                Route::get('admission-cycles/{record}/edit', function (string $record): RedirectResponse {
-                    $cycle = AdmissionCycle::query()->findOrFail($record);
-                    Gate::authorize('update', $cycle);
-
-                    $query = request()->getQueryString();
-
-                    return redirect(AdmissionCycleResource::getUrl('edit', ['record' => $cycle]).($query ? '?'.$query : ''));
-                })->whereNumber('record')->name('resources.admission-cycles.edit');
+                Route::get('admission-cycles', [LegacyAdminRedirectController::class, 'admissionCyclesIndex'])
+                    ->name('resources.admission-cycles.index');
+                Route::get('admission-cycles/create', [LegacyAdminRedirectController::class, 'admissionCyclesCreate'])
+                    ->name('resources.admission-cycles.create');
+                Route::get('admission-cycles/{record}', [LegacyAdminRedirectController::class, 'admissionCyclesView'])
+                    ->whereNumber('record')
+                    ->name('resources.admission-cycles.view');
+                Route::get('admission-cycles/{record}/edit', [LegacyAdminRedirectController::class, 'admissionCyclesEdit'])
+                    ->whereNumber('record')
+                    ->name('resources.admission-cycles.edit');
             })
             ->navigation(fn (NavigationBuilder $builder): NavigationBuilder => $this->staffNavigation($builder))
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
@@ -397,6 +341,9 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->authMiddleware([
                 Authenticate::class,
+                EnforceCanonicalSessionPolicy::class,
+            ])
+            ->persistentMiddleware([
                 EnforceCanonicalSessionPolicy::class,
             ]);
     }

@@ -26,6 +26,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 
 class PublicGatewayController extends Controller
 {
@@ -202,6 +203,16 @@ class PublicGatewayController extends Controller
         }
 
         return redirect()->route('filament.applicant.auth.register');
+    }
+
+    public function applicationStatus(): Response
+    {
+        return response()->view('admissions.public-entry-recovery')
+            ->withHeaders([
+                'Cache-Control' => 'no-store, private',
+                'Referrer-Policy' => 'no-referrer',
+                'X-Robots-Tag' => 'noindex, nofollow',
+            ]);
     }
 
     /** @return Collection<int, Program> */

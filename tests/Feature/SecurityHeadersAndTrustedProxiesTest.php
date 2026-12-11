@@ -7,6 +7,7 @@ use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Container\Container;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
+use Illuminate\Foundation\Bootstrap\LoadConfiguration;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
@@ -141,6 +142,53 @@ class SecurityHeadersAndTrustedProxiesTest extends TestCase
         ])->get('http://localhost/')->assertOk();
 
         $this->assertSame('203.0.113.50', request()->ip());
+        $this->assertTrue(request()->isSecure());
+    }
+
+    public function test_trusted_proxies_config_value_survives_when_env_is_unavailable_after_config_cache(): void
+    {
+        $config = require base_path('config/app.php');
+        $this->assertArrayHasKey('trusted_proxies', $config);
+
+        TrustProxies::flushState();
+        $previousEnv = $_ENV['TRUSTED_PROXIES'] ?? null;
+        $previousServer = $_SERVER['TRUSTED_PROXIES'] ?? null;
+        $previousGetenv = getenv('TRUSTED_PROXIES');
+
+        unset($_ENV['TRUSTED_PROXIES'], $_SERVER['TRUSTED_PROXIES']);
+        putenv('TRUSTED_PROXIES');
+
+        try {
+            $freshApp = require base_path('bootstrap/app.php');
+            $freshApp->afterBootstrapping(LoadConfiguration::class, static function ($app): void {
+                $app['config']->set('app.trusted_proxies', '127.0.0.1');
+            });
+            $freshApp->make(ConsoleKernel::class)->bootstrap();
+            $freshApp->make(HttpKernel::class);
+        } finally {
+            Container::setInstance($this->app);
+            Facade::setFacadeApplication($this->app);
+            Facade::clearResolvedInstances();
+
+            if ($previousEnv !== null) {
+                $_ENV['TRUSTED_PROXIES'] = $previousEnv;
+            }
+            if ($previousServer !== null) {
+                $_SERVER['TRUSTED_PROXIES'] = $previousServer;
+            }
+            if ($previousGetenv !== false) {
+                putenv('TRUSTED_PROXIES='.$previousGetenv);
+            }
+        }
+
+        $this->withServerVariables([
+            'REMOTE_ADDR' => '127.0.0.1',
+        ])->withHeaders([
+            'X-Forwarded-For' => '203.0.113.77',
+            'X-Forwarded-Proto' => 'https',
+        ])->get('http://localhost/')->assertOk();
+
+        $this->assertSame('203.0.113.77', request()->ip());
         $this->assertTrue(request()->isSecure());
     }
 

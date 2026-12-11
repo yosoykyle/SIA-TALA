@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\FacultyQualifications;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\FacultyQualifications\Pages\CreateFacultyQualification;
 use App\Filament\Resources\FacultyQualifications\Pages\EditFacultyQualification;
@@ -48,7 +49,7 @@ class FacultyQualificationResource extends Resource
             return 'Faculty';
         }
 
-        if ($user?->hasRole(User::StaffRoleAcademicHead)) {
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return 'Academic Head';
         }
 

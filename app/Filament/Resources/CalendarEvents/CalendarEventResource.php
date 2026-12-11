@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CalendarEvents;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\CalendarEvents\Pages\CreateCalendarEvent;
 use App\Filament\Resources\CalendarEvents\Pages\EditCalendarEvent;
@@ -64,7 +65,7 @@ class CalendarEventResource extends Resource
             return 'Faculty';
         }
 
-        if ($user?->hasRole(User::StaffRoleAcademicHead)) {
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return 'Academic Head';
         }
 
@@ -91,11 +92,11 @@ class CalendarEventResource extends Resource
             ->with(['term', 'room', 'faculty']);
         $user = auth()->user();
 
-        if ($user?->hasRole(User::StaffRoleRegistrar)) {
+        if ($user instanceof User && $user->hasRole(User::StaffRoleRegistrar) && ! app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return $query;
         }
 
-        if ($user?->hasRole(User::StaffRoleAcademicHead)) {
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return $query->where('scope_type', CalendarEvent::ScopeFaculty);
         }
 

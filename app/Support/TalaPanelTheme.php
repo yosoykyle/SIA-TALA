@@ -204,7 +204,7 @@ class TalaPanelTheme
                     $bootedPanel->lazyLoadedDatabaseNotifications(false);
                 }
             })
-            ->renderHook(PanelsRenderHook::HEAD_END, fn (): HtmlString => new HtmlString('<script src="'.e(asset('js/tala-wizard.js')).'"></script>'), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): HtmlString => new HtmlString('<script src="'.e(asset('js/tala-wizard.js').'?v='.self::publicAssetVersion('js/tala-wizard.js')).'"></script>'), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
             // The application form opens the same Data Privacy Notice dialog as sign-up instead of leaving for the landing page (#94).
             ->renderHook(PanelsRenderHook::BODY_END, fn (): HtmlString => new HtmlString(view('filament.components.auth-info-modals', ['teleport' => null])->render()), scopes: [ApplicantApplication::class, AssistedAdmissionApplication::class])
             ->renderHook(PanelsRenderHook::BODY_START, fn (): View => view('filament.components.skip-link'))

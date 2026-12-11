@@ -10,9 +10,7 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 
-$resolveTrustedProxies = static function (): array|string|null {
-    $raw = env('TRUSTED_PROXIES');
-
+$resolveTrustedProxies = static function (mixed $raw): array|string|null {
     if (! is_string($raw)) {
         return null;
     }
@@ -42,13 +40,12 @@ return Application::configure(basePath: dirname(__DIR__))
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
     )
-    ->withMiddleware(function (Middleware $middleware) use ($resolveTrustedProxies): void {
+    ->withMiddleware(function (Middleware $middleware): void {
         $middleware->redirectGuestsTo(fn (): string => route('public.sign-in'));
 
         $middleware->append(SecurityHeaders::class);
 
         $middleware->trustProxies(
-            at: $resolveTrustedProxies(),
             headers: Request::HEADER_X_FORWARDED_FOR
                 | Request::HEADER_X_FORWARDED_HOST
                 | Request::HEADER_X_FORWARDED_PORT
@@ -67,7 +64,9 @@ return Application::configure(basePath: dirname(__DIR__))
         );
     })
     ->booting(function () use ($resolveTrustedProxies): void {
-        if (($trustedProxies = $resolveTrustedProxies()) !== null) {
+        $trustedProxies = $resolveTrustedProxies(config('app.trusted_proxies'));
+
+        if ($trustedProxies !== null) {
             TrustProxies::at($trustedProxies);
         }
     })

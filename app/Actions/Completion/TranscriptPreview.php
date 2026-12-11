@@ -5,6 +5,7 @@ namespace App\Actions\Completion;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
+use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
 use App\Models\DegreeConferral;
@@ -96,9 +97,11 @@ class TranscriptPreview
                     'course_title' => $specification->title,
                     'units' => $result['units'],
                     'result' => $result['result'] ?? 'Not released',
-                    'remarks' => $result['course_enrollment'] instanceof CourseEnrollment
-                        ? $result['course_enrollment']->status
-                        : 'Recorded',
+                    'remarks' => match ($result['course_enrollment'] instanceof CourseEnrollment ? $result['course_enrollment']->status : null) {
+                        CourseEnrollment::StatusDropped => 'Dropped',
+                        CourseEnrollment::StatusWithdrawn => 'Withdrawn',
+                        default => 'Recorded',
+                    },
                     'attempt_or_credit' => 'Attempt '.$attemptNumbers[$specification->id],
                     'earned_units' => $earnedUnits,
                     'attempt_event_id' => $event->id,

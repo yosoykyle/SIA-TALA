@@ -98,7 +98,7 @@ class RegistrarOverview extends Page
             }
 
             $this->redirect(
-                ListAdmissionApplications::getUrl(['tableSearch' => $query]),
+                ListAdmissionApplications::getUrl(['search' => $query]),
                 navigate: true,
             );
 
@@ -106,7 +106,7 @@ class RegistrarOverview extends Page
         }
 
         $this->redirect(
-            GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', 'tableSearch' => $query]),
+            GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', 'search' => $query]),
             navigate: true,
         );
     }
@@ -170,7 +170,11 @@ class RegistrarOverview extends Page
             'admissionsAction' => $admissionsAction,
             'admissionsDetail' => ($admissions['needs_review'] ?? 0).' to review · '.($admissions['official_credentials'] ?? 0).' clearance',
             'enrollmentAction' => $enrollmentAction,
-            'enrollmentDetail' => ($enrollment['prepare'] ?? 0).' to prepare · '.($enrollment['issues'] ?? 0).' issues',
+            'enrollmentDetail' => collect([
+                ($enrollment['prepare'] ?? 0).' to prepare',
+                ($enrollment['issues'] ?? 0).' issues',
+                ($enrollment['ready'] ?? 0) > 0 ? ($enrollment['ready'] ?? 0).' ready to finalize' : null,
+            ])->filter()->implode(' · '),
             'gradesAction' => $gradesAction,
             'gradesDetail' => ($grades['grade_review'] ?? 0).' class rosters · '.($grades['inc_corrections'] ?? 0).' INC',
             'torAction' => $torAction,
@@ -179,7 +183,11 @@ class RegistrarOverview extends Page
             'openCycles' => $openCycles,
             'urls' => [
                 'admissions' => ListAdmissionApplications::getUrl(['tab' => 'needs_review']),
-                'enrollment' => EnrollmentResource::getUrl('index', ['tab' => 'ready_to_prepare']),
+                'enrollment' => EnrollmentResource::getUrl('index', [
+                    'tab' => ($enrollment['prepare'] ?? 0) > 0
+                        ? 'ready_to_prepare'
+                        : (((int) ($enrollment['issues'] ?? 0) + (int) ($enrollment['ready'] ?? 0)) > 0 ? 'placement_shortages' : 'ready_to_prepare'),
+                ]),
                 'grades' => GradesAndCompletion::getUrl(['viewTab' => 'grade-review']),
                 'records' => GradesAndCompletion::getUrl(['viewTab' => 'academic-progress']),
                 'tor' => CompletionAndTor::getUrl(),

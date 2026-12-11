@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\CalendarEvents\Pages;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Resources\CalendarEvents\CalendarEventResource;
 use App\Models\CalendarEvent;
 use App\Models\User;
@@ -51,12 +52,17 @@ class CreateCalendarEvent extends CreateRecord
         /** @var User $actor */
         $actor = auth()->user();
 
-        if ($actor->hasAnyRole([User::StaffRoleFaculty, User::StaffRoleAcademicHead])) {
+        $contexts = app(WorkspaceContextResolver::class);
+        $isRegistrarContext = $actor->hasRole(User::StaffRoleRegistrar)
+            && ! $contexts->isAcademicHeadWorkspace($actor)
+            && ! $contexts->isSelected($actor, User::StaffRoleFaculty);
+
+        if (! $isRegistrarContext && $actor->hasAnyRole([User::StaffRoleFaculty, User::StaffRoleAcademicHead])) {
             $data['event_type'] = CalendarEvent::TypeUnavailable;
             $data['scope_type'] = CalendarEvent::ScopeFaculty;
         }
 
-        if ($actor->hasRole(User::StaffRoleFaculty)) {
+        if (! $isRegistrarContext && $actor->hasRole(User::StaffRoleFaculty)) {
             $data['faculty_user_id'] = $actor->id;
             $data['state'] = CalendarEvent::StateActive;
         }

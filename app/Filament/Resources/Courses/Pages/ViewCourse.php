@@ -183,7 +183,7 @@ class ViewCourse extends ViewRecord
                 ->icon(Heroicon::OutlinedArrowLeft)
                 ->color('gray')
                 ->url(AcademicApprovals::getUrl($oversightParameters))
-                ->visible(fn (): bool => auth()->user()?->hasRole(User::StaffRoleAcademicHead) ?? false),
+                ->visible(fn (): bool => $this->isAcademicHeadReader()),
             Action::make('returnToCurriculumSheet')->label('Return to curriculum')
                 ->color('gray')->icon(Heroicon::OutlinedArrowLeft)
                 ->visible(fn (): bool => $this->curriculumVersionId !== null && CurriculumVersion::query()->whereKey($this->curriculumVersionId)->exists())

@@ -1416,6 +1416,6 @@ class TermCalendar extends TermPlanningWorkbench implements HasTable
             ->paginated(false)
             ->emptyState(view('filament.partials.collection-empty-state'))
             ->emptyStateHeading('No approved teaching days recorded')
-            ->emptyStateDescription(fn (): string => auth()->user()?->hasRole(User::StaffRoleAcademicHead) ? 'The Registrar sets the term calendar before classes can be planned.' : 'Set the term calendar before adding classes.');
+            ->emptyStateDescription(fn (): string => $this->isReadOnlyOversight() ? 'The Registrar sets the term calendar before classes can be planned.' : 'Set the term calendar before adding classes.');
     }
 }

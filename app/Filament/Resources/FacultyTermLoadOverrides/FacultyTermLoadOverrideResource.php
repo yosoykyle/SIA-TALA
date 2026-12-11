@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\FacultyTermLoadOverrides;
 
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Resources\FacultyTermLoadOverrides\Pages\CreateFacultyTermLoadOverride;
 use App\Filament\Resources\FacultyTermLoadOverrides\Pages\EditFacultyTermLoadOverride;
@@ -42,7 +43,9 @@ class FacultyTermLoadOverrideResource extends Resource
 
     public static function getNavigationGroup(): string|UnitEnum|null
     {
-        if (auth()->user()?->hasRole(User::StaffRoleAcademicHead)) {
+        $user = auth()->user();
+
+        if ($user instanceof User && app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)) {
             return 'Academic Head';
         }
 

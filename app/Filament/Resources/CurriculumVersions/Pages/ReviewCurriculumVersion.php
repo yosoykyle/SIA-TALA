@@ -6,6 +6,7 @@ use App\Actions\AcademicSetup\AcademicReadinessService;
 use App\Actions\AcademicSetup\CurriculumSpreadsheetExportService;
 use App\Actions\AcademicSetup\CurriculumVersionLifecycleService;
 use App\Actions\AcademicSetup\CurriculumWorkbenchService;
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\CatalogCurriculaWorkbench;
@@ -4173,7 +4174,14 @@ class ReviewCurriculumVersion extends Page
 
     private function isReadOnly(): bool
     {
-        return auth()->user()?->hasRole(User::StaffRoleAcademicHead) ?? true;
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return true;
+        }
+
+        return app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user)
+            || ! $user->hasRole(User::StaffRoleRegistrar);
     }
 
     private function actor(): User
