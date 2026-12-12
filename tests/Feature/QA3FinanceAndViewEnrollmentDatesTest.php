@@ -138,6 +138,7 @@ final class QA3FinanceAndViewEnrollmentDatesTest extends TestCase
 
     public function test_fee_plan_date_validation_successor_exemption_and_jargon_cleanup(): void
     {
+        $this->travelTo(CarbonImmutable::parse('2026-10-15 10:00:00', 'Asia/Manila'));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $accounting = $this->staff(User::StaffRoleAccounting);
         $program = Program::factory()->create(['is_active' => true]);

@@ -170,8 +170,18 @@ class AccountingWorkspaceTest extends TestCase
     {
         $actor = $this->accounting();
         $oldest = Enrollment::factory()->create(['case_reference' => 'SYN-PAGED-WORKSPACE-OLDEST', 'updated_at' => now()->subDay()]);
-        foreach (range(1, 10) as $index) {
-            Enrollment::factory()->create(['case_reference' => 'SYN-PAGED-WORKSPACE-'.$index]);
+        $programId = $oldest->studentProfile->program_id;
+        $curriculumVersionId = $oldest->studentProfile->curriculum_version_id;
+        foreach (range(1, 30) as $index) {
+            $studentProfile = StudentProfile::factory()->create([
+                'program_id' => $programId,
+                'curriculum_version_id' => $curriculumVersionId,
+            ]);
+            Enrollment::factory()->create([
+                'student_profile_id' => $studentProfile->id,
+                'term_id' => $oldest->term_id,
+                'case_reference' => 'SYN-PAGED-WORKSPACE-'.$index,
+            ]);
         }
 
         $page = Livewire::actingAs($actor)->withQueryParams(['tab' => 'accounts', 'search' => 'SYN-PAGED-WORKSPACE-'])

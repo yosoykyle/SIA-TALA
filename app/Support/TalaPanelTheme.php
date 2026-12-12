@@ -156,11 +156,11 @@ class TalaPanelTheme
             ])
             ->maxContentWidth(Width::Full)
             ->unsavedChangesAlerts()
-            ->renderHook(PanelsRenderHook::HEAD_START, fn (): HtmlString => new HtmlString(
-                '<meta name="description" content="'.e(self::panelMetaDescription($panel)).'">'
-                .($panel->auth()->check()
-                    ? view('filament.components.workspace-switch-head-bootstrap')->render()
-                    : ''),
+            ->renderHook(PanelsRenderHook::HEAD_START, fn (): HtmlString => $panel->auth()->check()
+                ? new HtmlString(view('filament.components.workspace-switch-head-bootstrap')->render())
+                : new HtmlString(''))
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): HtmlString => new HtmlString(
+                '<meta name="description" content="'.e(self::panelMetaDescription($panel)).'">',
             ))
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): HtmlString => $panel->auth()->check()
                 ? new HtmlString('<link rel="stylesheet" href="'.e(asset('css/tala-workspace-switch.css').'?v='.self::publicAssetVersion('css/tala-workspace-switch.css')).'">')
