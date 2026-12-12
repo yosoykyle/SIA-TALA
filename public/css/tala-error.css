@@ -787,8 +787,10 @@ svg.error-trinket { overflow: visible; fill: none; stroke: currentColor; stroke-
     cursor: pointer;
     transition: background-color 140ms ease-out, border-color 140ms ease-out, color 140ms ease-out, opacity 140ms ease-out;
 }
-@media (pointer: coarse) {
+@media (pointer: coarse), (max-width: 44rem) {
     .admission-recovery .error-stage .error-motion-toggle {
+        min-inline-size: 2.75rem;
+        min-block-size: 2.75rem;
         inline-size: 2.75rem;
         block-size: 2.75rem;
     }

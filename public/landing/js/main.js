@@ -2875,17 +2875,20 @@ const initPublicLanding = () => {
 
         const toggleEstPinned = () => {
             estPinned = !estPinned;
+            heroEstFact.setAttribute?.('aria-pressed', String(estPinned));
             setEstDisplay(estPinned);
             landingAudio.playQuoteTick();
         };
 
         heroEstFact.addEventListener?.('click', toggleEstPinned);
-        heroEstFact.addEventListener?.('keydown', (event) => {
-            if (event.key === 'Enter' || event.key === ' ') {
-                event.preventDefault?.();
-                toggleEstPinned();
-            }
-        });
+        if (heroEstFact.tagName?.toUpperCase?.() !== 'BUTTON') {
+            heroEstFact.addEventListener?.('keydown', (event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault?.();
+                    toggleEstPinned();
+                }
+            });
+        }
 
         if (hasHoverPointer && allowsMotion) {
             heroEstFact.addEventListener?.('pointerenter', () => {
@@ -4903,18 +4906,263 @@ if (document.readyState && document.readyState !== 'loading') {
     document.addEventListener('DOMContentLoaded', initPublicLanding);
 }
 
-/* Academic calendar: show one month at a time (every month stays visible without JavaScript). */
-document.querySelectorAll('[data-calendar]').forEach((calendar) => {
-    const months = [...calendar.querySelectorAll('[data-calendar-month]')];
-    const nav = calendar.querySelector('[data-calendar-nav]');
-    const label = calendar.querySelector('[data-calendar-label]');
-    let current = Math.max(0, months.findIndex((month) => month.hasAttribute('data-open')));
+/* Academic calendar: render only the active month initially and hydrate other months/terms from the compact JSON island on demand (#94 S5). */
+const WEEKDAY_LABELS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
-    if (!nav || !label || months.length === 0) {
+const createCalendarMonthElement = (month, today, legendIcons) => {
+    const section = document.createElement('section');
+    section.className = 'calendar-month';
+    section.setAttribute('data-calendar-month', '');
+    section.setAttribute('data-month-key', month.key);
+    section.setAttribute('data-label', month.label);
+    section.setAttribute('data-open', '');
+    section.setAttribute('aria-label', month.label);
+
+    const gridWrap = document.createElement('div');
+    gridWrap.className = 'calendar-month__grid';
+
+    const title = document.createElement('h4');
+    title.className = 'calendar-month__title';
+    title.textContent = month.label;
+    gridWrap.appendChild(title);
+
+    const visualGrid = document.createElement('div');
+    visualGrid.setAttribute('aria-hidden', 'true');
+
+    const weekdays = document.createElement('div');
+    weekdays.className = 'calendar-weekdays';
+    WEEKDAY_LABELS.forEach((dayName) => {
+        const span = document.createElement('span');
+        span.textContent = dayName;
+        weekdays.appendChild(span);
+    });
+    visualGrid.appendChild(weekdays);
+
+    (month.weeks ?? []).forEach((week) => {
+        const weekEl = document.createElement('div');
+        weekEl.className = 'calendar-week';
+        weekEl.style.setProperty('--lanes', String(week.lanes ?? 0));
+
+        (week.days ?? []).forEach((day, index) => {
+            const dayEl = document.createElement('div');
+            const dayClasses = ['calendar-day'];
+            if (!day.in_month) {
+                dayClasses.push('calendar-day--outside');
+            } else if (day.iso === today) {
+                dayClasses.push('calendar-day--today');
+            }
+            dayEl.className = dayClasses.join(' ');
+            dayEl.style.gridColumn = String(index + 1);
+
+            if (day.in_month) {
+                const num = document.createElement('span');
+                num.className = 'calendar-day__number';
+                num.textContent = String(day.day);
+                dayEl.appendChild(num);
+            }
+            weekEl.appendChild(dayEl);
+        });
+
+        (week.bars ?? []).forEach((bar) => {
+            const barEl = document.createElement('div');
+            const barClasses = ['calendar-bar', `calendar-kind--${bar.kind}`];
+            if (bar.starts) {
+                barClasses.push('calendar-bar--starts');
+            }
+            if (bar.ends) {
+                barClasses.push('calendar-bar--ends');
+            }
+            barEl.className = barClasses.join(' ');
+            barEl.style.gridColumn = `${bar.column} / span ${bar.span}`;
+            barEl.style.gridRow = String(bar.lane + 1);
+
+            const barLabel = document.createElement('span');
+            barLabel.textContent = bar.label;
+            barEl.appendChild(barLabel);
+            weekEl.appendChild(barEl);
+        });
+
+        visualGrid.appendChild(weekEl);
+    });
+
+    gridWrap.appendChild(visualGrid);
+    section.appendChild(gridWrap);
+
+    const agenda = document.createElement('div');
+    agenda.className = 'calendar-agenda';
+
+    const agendaTitle = document.createElement('h4');
+    agendaTitle.className = 'calendar-agenda__title';
+    agendaTitle.textContent = 'This month';
+    agenda.appendChild(agendaTitle);
+
+    const entries = month.entries ?? [];
+    if (entries.length === 0) {
+        const none = document.createElement('p');
+        none.className = 'calendar-agenda__none';
+        none.textContent = `No dates recorded for ${month.label}.`;
+        agenda.appendChild(none);
+    } else {
+        const list = document.createElement('ol');
+        list.className = 'calendar-list';
+        list.setAttribute('role', 'list');
+
+        entries.forEach((entry) => {
+            const item = document.createElement('li');
+            const itemClasses = ['calendar-entry', `calendar-kind--${entry.kind}`];
+            if (entry.status === 'Ended') {
+                itemClasses.push('calendar-entry--ended');
+            }
+            item.className = itemClasses.join(' ');
+
+            const iconWrap = document.createElement('span');
+            iconWrap.className = 'calendar-entry__icon';
+            iconWrap.setAttribute('aria-hidden', 'true');
+            const templateIcon = legendIcons.get(entry.kind);
+            if (templateIcon) {
+                iconWrap.appendChild(templateIcon.cloneNode(true));
+            }
+            item.appendChild(iconWrap);
+
+            const copy = document.createElement('div');
+            copy.className = 'calendar-entry__copy';
+
+            const entryTitle = document.createElement('p');
+            entryTitle.className = 'calendar-entry__title';
+            entryTitle.textContent = entry.label;
+            copy.appendChild(entryTitle);
+
+            const dateLine = document.createElement('p');
+            dateLine.className = 'calendar-entry__date';
+
+            const startTime = document.createElement('time');
+            startTime.setAttribute('datetime', entry.starts_on);
+            startTime.textContent = entry.starts_label;
+            dateLine.appendChild(startTime);
+
+            if (!entry.same_day) {
+                dateLine.appendChild(document.createTextNode(' – '));
+                const endTime = document.createElement('time');
+                endTime.setAttribute('datetime', entry.ends_on);
+                endTime.textContent = entry.ends_label;
+                dateLine.appendChild(endTime);
+            }
+
+            if (entry.no_classes) {
+                dateLine.appendChild(document.createTextNode(' · No classes'));
+            }
+
+            if (entry.status === 'Ongoing') {
+                dateLine.appendChild(document.createTextNode(` · ${entry.same_day ? 'Today' : 'Ongoing'}`));
+            }
+
+            copy.appendChild(dateLine);
+
+            if (entry.cutoff_label) {
+                const cutoff = document.createElement('p');
+                cutoff.className = 'calendar-entry__date';
+                cutoff.textContent = `${entry.cutoff_label} on the last day, Philippine time`;
+                copy.appendChild(cutoff);
+            }
+
+            item.appendChild(copy);
+            list.appendChild(item);
+        });
+
+        agenda.appendChild(list);
+    }
+
+    section.appendChild(agenda);
+
+    return section;
+};
+
+const hydratePublicCalendar = (calendar) => {
+    if (!calendar || calendar.hasAttribute?.('data-calendar-ready')) {
         return;
     }
 
-    const steps = [...nav.querySelectorAll('[data-calendar-step]')];
+    const nav = calendar.querySelector?.('[data-calendar-nav]') ?? null;
+    const label = calendar.querySelector?.('[data-calendar-label]') ?? null;
+    const stage = calendar.querySelector?.('[data-calendar-stage]') ?? null;
+    const dataScript = calendar.querySelector?.('[data-calendar-data]') ?? null;
+
+    if (!nav || !label) {
+        return;
+    }
+
+    let payload = null;
+    if (dataScript?.textContent) {
+        try {
+            payload = JSON.parse(dataScript.textContent);
+        } catch (_) {
+            payload = null;
+        }
+    }
+
+    const steps = [...(nav.querySelectorAll?.('[data-calendar-step]') ?? [])];
+
+    if (payload && Array.isArray(payload.months) && payload.months.length > 0 && stage) {
+        const months = payload.months;
+        const legendIcons = new Map();
+        calendar.querySelectorAll?.('.calendar-legend li').forEach?.((legendItem) => {
+            const kindClass = [...(legendItem.classList ?? [])].find((name) => name.startsWith('calendar-kind--'));
+            const svg = legendItem.querySelector?.('svg');
+            if (kindClass && svg) {
+                legendIcons.set(kindClass.replace('calendar-kind--', ''), svg);
+            }
+        });
+
+        let current = Math.max(0, months.findIndex((month) => month.key === payload.openKey));
+
+        const show = (index) => {
+            current = Math.min(months.length - 1, Math.max(0, index));
+            const activeMonth = months[current];
+            const rendered = stage.querySelector?.('[data-calendar-month]');
+
+            if (!rendered || rendered.dataset?.monthKey !== activeMonth.key) {
+                const nextEl = createCalendarMonthElement(activeMonth, payload.today ?? '', legendIcons);
+                if (typeof stage.replaceChildren === 'function') {
+                    stage.replaceChildren(nextEl);
+                } else {
+                    stage.textContent = '';
+                    stage.appendChild(nextEl);
+                }
+            }
+
+            label.textContent = activeMonth.label;
+            steps.forEach((step) => {
+                const target = current + Number(step.dataset.calendarStep);
+                step.disabled = target < 0 || target >= months.length;
+            });
+        };
+
+        steps.forEach((step) => step.addEventListener('click', () => {
+            show(current + Number(step.dataset.calendarStep));
+
+            // Keep keyboard focus in the control when the pressed edge button disables itself.
+            if (step.disabled) {
+                steps.find((other) => !other.disabled)?.focus();
+            }
+
+            // Section offsets are cached for the navigation cue; the month height may have changed.
+            window.dispatchEvent(new Event('resize'));
+        }));
+
+        nav.hidden = false;
+        calendar.setAttribute('data-calendar-ready', '');
+        show(current);
+
+        return;
+    }
+
+    const months = [...(calendar.querySelectorAll?.('[data-calendar-month]') ?? [])];
+    let current = Math.max(0, months.findIndex((month) => month.hasAttribute('data-open')));
+
+    if (months.length === 0) {
+        return;
+    }
+
     const show = (index) => {
         current = Math.min(months.length - 1, Math.max(0, index));
         months.forEach((month, position) => month.toggleAttribute('data-open', position === current));
@@ -4940,9 +5188,15 @@ document.querySelectorAll('[data-calendar]').forEach((calendar) => {
     nav.hidden = false;
     calendar.setAttribute('data-calendar-ready', '');
     show(current);
+};
+
+document.querySelectorAll('[data-calendar]').forEach((calendar) => {
+    if (!calendar.closest?.('[data-calendar-term-panel][hidden]')) {
+        hydratePublicCalendar(calendar);
+    }
 });
 
-/* Academic calendar term switch (#94): one term at a time; without JavaScript every term stays visible. */
+/* Academic calendar term switch (#94): one term at a time; inactive terms hydrate on demand. */
 document.querySelectorAll('[data-calendar-terms]').forEach((terms) => {
     const picker = terms.querySelector('[data-calendar-term-switch]');
     const panels = [...terms.querySelectorAll('[data-calendar-term-panel]')];
@@ -4952,7 +5206,13 @@ document.querySelectorAll('[data-calendar-terms]').forEach((terms) => {
     }
 
     const show = (termId) => {
-        panels.forEach((panel) => { panel.hidden = panel.dataset.calendarTermPanel !== termId; });
+        panels.forEach((panel) => {
+            const isTarget = panel.dataset.calendarTermPanel === termId;
+            panel.hidden = !isTarget;
+            if (isTarget) {
+                hydratePublicCalendar(panel.querySelector('[data-calendar]'));
+            }
+        });
         window.dispatchEvent(new Event('resize'));
     };
 

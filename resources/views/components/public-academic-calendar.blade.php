@@ -1,4 +1,4 @@
-@props(['term'])
+@props(['term', 'active' => true])
 
 @php
     $kinds = \App\Support\CalendarEntryKinds::all();
@@ -11,9 +11,54 @@
     $openKey = in_array(substr($today, 0, 7), $monthKeys, true)
         ? substr($today, 0, 7)
         : ($next ? substr($next['starts_on'], 0, 7) : end($monthKeys));
+    $openMonth = collect($months)->firstWhere('key', $openKey) ?? ($months[0] ?? null);
     $usedKinds = array_intersect_key($kinds, array_flip(array_column($entries, 'kind')));
     $nextStarts = $next ? \Carbon\CarbonImmutable::parse($next['starts_on']) : null;
     $daysAway = $next ? (int) \Carbon\CarbonImmutable::parse($today)->diffInDays($nextStarts, false) : null;
+    $calendarPayload = [
+        'today' => $today,
+        'openKey' => $openKey !== false ? $openKey : null,
+        'months' => array_map(static function (array $month): array {
+            return [
+                'key' => $month['key'],
+                'label' => $month['label'],
+                'weeks' => array_map(static fn (array $week): array => [
+                    'lanes' => $week['lanes'],
+                    'days' => array_map(static fn (array $day): array => [
+                        'iso' => $day['iso'],
+                        'day' => $day['day'],
+                        'in_month' => $day['in_month'],
+                    ], $week['days']),
+                    'bars' => array_map(static fn (array $bar): array => [
+                        'label' => $bar['entry']['label'],
+                        'kind' => $bar['entry']['kind'],
+                        'column' => $bar['column'],
+                        'span' => $bar['span'],
+                        'lane' => $bar['lane'],
+                        'starts' => $bar['starts'],
+                        'ends' => $bar['ends'],
+                    ], $week['bars']),
+                ], $month['weeks']),
+                'entries' => array_map(static function (array $entry): array {
+                    $starts = \Carbon\CarbonImmutable::parse($entry['starts_on']);
+                    $ends = \Carbon\CarbonImmutable::parse($entry['ends_on']);
+
+                    return [
+                        'label' => $entry['label'],
+                        'kind' => $entry['kind'],
+                        'starts_on' => $entry['starts_on'],
+                        'ends_on' => $entry['ends_on'],
+                        'starts_label' => $starts->format('M j'),
+                        'ends_label' => $ends->format('M j'),
+                        'same_day' => $starts->isSameDay($ends),
+                        'status' => $entry['status'],
+                        'no_classes' => (bool) $entry['no_classes'],
+                        'cutoff_label' => $entry['cutoff_label'],
+                    ];
+                }, $month['entries']),
+            ];
+        }, $months),
+    ];
 @endphp
 
 <article class="bento-card calendar-term" aria-labelledby="calendar-term-{{ $term['id'] }}" data-calendar data-spotlight data-reveal>
@@ -31,49 +76,53 @@
             </div>
         </header>
 
-        @foreach ($months as $month)
-            <section class="calendar-month" data-calendar-month data-label="{{ $month['label'] }}" @if ($month['key'] === $openKey) data-open @endif aria-label="{{ $month['label'] }}">
-                <div class="calendar-month__grid">
-                    <h4 class="calendar-month__title">{{ $month['label'] }}</h4>
-                    <div aria-hidden="true">
-                        <div class="calendar-weekdays">
-                            @foreach (['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as $weekday)
-                                <span>{{ $weekday }}</span>
-                            @endforeach
-                        </div>
-                        @foreach ($month['weeks'] as $week)
-                            <div class="calendar-week" style="--lanes: {{ $week['lanes'] }}">
-                                @foreach ($week['days'] as $index => $day)
-                                    <div @class(['calendar-day', 'calendar-day--outside' => ! $day['in_month'], 'calendar-day--today' => $day['in_month'] && $day['iso'] === $today]) style="grid-column: {{ $index + 1 }}">
-                                        @if ($day['in_month'])
-                                            <span class="calendar-day__number">{{ $day['day'] }}</span>
-                                        @endif
-                                    </div>
-                                @endforeach
-                                @foreach ($week['bars'] as $bar)
-                                    <div @class(['calendar-bar', 'calendar-kind--'.$bar['entry']['kind'], 'calendar-bar--starts' => $bar['starts'], 'calendar-bar--ends' => $bar['ends']]) style="grid-column: {{ $bar['column'] }} / span {{ $bar['span'] }}; grid-row: {{ $bar['lane'] + 1 }}">
-                                        <span>{{ $bar['entry']['label'] }}</span>
-                                    </div>
+        <script type="application/json" data-calendar-data>{!! json_encode($calendarPayload, JSON_HEX_TAG | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) !!}</script>
+
+        <div class="calendar-stage" data-calendar-stage>
+            @if ($active && $openMonth !== null)
+                <section class="calendar-month" data-calendar-month data-month-key="{{ $openMonth['key'] }}" data-label="{{ $openMonth['label'] }}" data-open aria-label="{{ $openMonth['label'] }}">
+                    <div class="calendar-month__grid">
+                        <h4 class="calendar-month__title">{{ $openMonth['label'] }}</h4>
+                        <div aria-hidden="true">
+                            <div class="calendar-weekdays">
+                                @foreach (['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as $weekday)
+                                    <span>{{ $weekday }}</span>
                                 @endforeach
                             </div>
-                        @endforeach
-                    </div>
-                </div>
-
-                <div class="calendar-agenda">
-                    <h4 class="calendar-agenda__title">This month</h4>
-                    @if ($month['entries'] === [])
-                        <p class="calendar-agenda__none">No dates recorded for {{ $month['label'] }}.</p>
-                    @else
-                        <ol class="calendar-list" role="list">
-                            @foreach ($month['entries'] as $entry)
-                                <x-public-calendar-entry :entry="$entry" :icon="$kinds[$entry['kind']]['icon']" />
+                            @foreach ($openMonth['weeks'] as $week)
+                                <div class="calendar-week" style="--lanes: {{ $week['lanes'] }}">
+                                    @foreach ($week['days'] as $index => $day)
+                                        <div @class(['calendar-day', 'calendar-day--outside' => ! $day['in_month'], 'calendar-day--today' => $day['in_month'] && $day['iso'] === $today]) style="grid-column: {{ $index + 1 }}">
+                                            @if ($day['in_month'])
+                                                <span class="calendar-day__number">{{ $day['day'] }}</span>
+                                            @endif
+                                        </div>
+                                    @endforeach
+                                    @foreach ($week['bars'] as $bar)
+                                        <div @class(['calendar-bar', 'calendar-kind--'.$bar['entry']['kind'], 'calendar-bar--starts' => $bar['starts'], 'calendar-bar--ends' => $bar['ends']]) style="grid-column: {{ $bar['column'] }} / span {{ $bar['span'] }}; grid-row: {{ $bar['lane'] + 1 }}">
+                                            <span>{{ $bar['entry']['label'] }}</span>
+                                        </div>
+                                    @endforeach
+                                </div>
                             @endforeach
-                        </ol>
-                    @endif
-                </div>
-            </section>
-        @endforeach
+                        </div>
+                    </div>
+
+                    <div class="calendar-agenda">
+                        <h4 class="calendar-agenda__title">This month</h4>
+                        @if ($openMonth['entries'] === [])
+                            <p class="calendar-agenda__none">No dates recorded for {{ $openMonth['label'] }}.</p>
+                        @else
+                            <ol class="calendar-list" role="list">
+                                @foreach ($openMonth['entries'] as $entry)
+                                    <x-public-calendar-entry :entry="$entry" :icon="$kinds[$entry['kind']]['icon']" />
+                                @endforeach
+                            </ol>
+                        @endif
+                    </div>
+                </section>
+            @endif
+        </div>
 
         <ul class="calendar-legend" role="list" aria-label="Calendar key">
             @foreach ($usedKinds as $kind => ['label' => $label, 'icon' => $icon])

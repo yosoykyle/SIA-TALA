@@ -136,7 +136,7 @@ class Enrollment extends Page
                         return;
                     }
 
-                    Notification::make()->title('Enrollment opened')->body('Review the prepared proposal, or the named Registrar or Accounting action.')->success()->send();
+                    Notification::make()->title('Enrollment opened')->body('Review your subjects and schedule below, or follow the next step shown.')->success()->send();
                 } catch (Throwable $exception) {
                     $this->failure('Enrollment could not be prepared', $exception);
                 } finally {

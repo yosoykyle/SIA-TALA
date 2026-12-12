@@ -70,6 +70,9 @@
                         <img
                             src="{{ $userPhotoUrl }}"
                             alt=""
+                            width="56"
+                            height="56"
+                            decoding="async"
                             onerror="this.hidden = true; if (this.nextElementSibling) { this.nextElementSibling.hidden = false; }"
                         >
                         <span hidden>{{ $userInitials }}</span>

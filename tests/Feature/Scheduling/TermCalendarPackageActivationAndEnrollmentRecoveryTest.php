@@ -24,6 +24,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
 use Filament\Facades\Filament;
+use Filament\Notifications\Notification;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -475,7 +476,12 @@ final class TermCalendarPackageActivationAndEnrollmentRecoveryTest extends TestC
             ->test(ApplicantEnrollment::class)
             ->assertActionVisible('startRegistration')
             ->callAction('startRegistration')
-            ->assertNotified('Enrollment opened');
+            ->assertNotified(
+                Notification::make()
+                    ->title('Enrollment opened')
+                    ->body('Review your subjects and schedule below, or follow the next step shown.')
+                    ->success(),
+            );
 
         // Exactly one Registration Case created
         $this->assertSame(1, Enrollment::query()->where('credential_user_id', $application->user_id)->count());

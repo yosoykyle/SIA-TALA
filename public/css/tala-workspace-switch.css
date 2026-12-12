@@ -499,7 +499,7 @@ html[data-tala-role-switching="leaving"] .tala-role-switch-veil,
     color: var(--switch-accent);
     opacity: 0;
     transform: scale(0.45);
-    transition: opacity 220ms ease, transform 320ms cubic-bezier(0.18, 1.25, 0.3, 1);
+    transition: opacity 220ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .tala-role-switch-veil[data-settled="true"] .tala-role-switch-pulse-dot {

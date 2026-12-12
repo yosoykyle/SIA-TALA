@@ -3157,7 +3157,7 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 }
 
 .fi-body .student-schedule-calendar .tala-calendar-activity.is-highlighted {
-    border-inline-start: 3px solid var(--tala-status-warning-icon);
+    border-color: var(--tala-status-warning-border);
     background: color-mix(in srgb, var(--tala-status-warning-bg) 45%, var(--tala-surface));
 }
 

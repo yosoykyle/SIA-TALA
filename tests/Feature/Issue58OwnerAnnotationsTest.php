@@ -460,7 +460,7 @@ class Issue58OwnerAnnotationsTest extends TestCase
         $first = PublishedTimetableMeeting::factory()->create([
             'published_timetable_version_id' => $version->id, 'room_id' => null, 'location_label' => 'ANNOTATION-MEETING-01',
         ]);
-        foreach (range(2, 13) as $number) {
+        foreach (range(2, 33) as $number) {
             PublishedTimetableMeeting::factory()->create([
                 'published_timetable_version_id' => $version->id, 'section_id' => $first->section_id,
                 'faculty_user_id' => $first->faculty_user_id, 'room_id' => null,
@@ -469,28 +469,28 @@ class Issue58OwnerAnnotationsTest extends TestCase
         }
         $page = Livewire::withQueryParams(['termId' => $version->term_id, 'timetableState' => 'official', 'timetableView' => 'list'])
             ->test(TermTimetable::class)->searchTable('ANNOTATION-MEETING-')->sortTable('room');
-        $this->assertSame(13, $page->instance()->getTableRecords()->total());
-        $this->assertCount(5, $page->instance()->getTableRecords()->items());
+        $this->assertSame(33, $page->instance()->getTableRecords()->total());
+        $this->assertCount(15, $page->instance()->getTableRecords()->items());
         $page->call('gotoPage', 2);
-        $this->assertCount(5, $page->instance()->getTableRecords()->items());
+        $this->assertCount(15, $page->instance()->getTableRecords()->items());
         $page->call('gotoPage', 3);
         $this->assertCount(3, $page->instance()->getTableRecords()->items());
         $page->set('programFilter', 'No matching program');
         $this->assertSame(1, $page->instance()->getTablePage());
         $this->assertSame(0, $page->instance()->getTableRecords()->total());
         $page->call('clearViewFilters');
-        $this->assertSame(13, $page->instance()->getTableRecords()->total());
-        $page->searchTable('ANNOTATION-MEETING-13')->sortTable('room', 'desc');
-        $this->assertSame('ANNOTATION-MEETING-13', collect($page->instance()->getTableRecords()->items())->sole()['room']);
-        $page->assertViewHas('scopeMeetingCount', 13)
+        $this->assertSame(33, $page->instance()->getTableRecords()->total());
+        $page->searchTable('ANNOTATION-MEETING-33')->sortTable('room', 'desc');
+        $this->assertSame('ANNOTATION-MEETING-33', collect($page->instance()->getTableRecords()->items())->sole()['room']);
+        $page->assertViewHas('scopeMeetingCount', 33)
             ->assertViewHas('timetablePresentation', fn (array $presentation): bool => count($presentation['meetings']) === 1)
             ->call('showTimetableView', 'whole')
             ->assertViewHas('timetablePresentation', fn (array $presentation): bool => count($presentation['meetings']) === 1)
             ->call('clearViewFilters')
-            ->assertViewHas('timetablePresentation', fn (array $presentation): bool => count($presentation['meetings']) === 13);
+            ->assertViewHas('timetablePresentation', fn (array $presentation): bool => count($presentation['meetings']) === 33);
         $this->get(route('timetable.version.print', ['version' => $version]))
-            ->assertOk()->assertSee('ANNOTATION-MEETING-01')->assertSee('ANNOTATION-MEETING-13');
-        $this->assertSame(13, $version->meetings()->count());
+            ->assertOk()->assertSee('ANNOTATION-MEETING-01')->assertSee('ANNOTATION-MEETING-33');
+        $this->assertSame(33, $version->meetings()->count());
     }
 
     public function test_student_sections_use_exact_term_search_pagination_and_switch_reset(): void

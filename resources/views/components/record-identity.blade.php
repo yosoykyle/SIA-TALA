@@ -8,7 +8,7 @@
     @endif
     <div class="tala-record-identity-person">
         @isset($avatar){{ $avatar }}@else
-            @if ($initials)<div class="student-profile-avatar" aria-hidden="true" x-data="{ failed: false }">@if ($photoUrl)<img src="{{ $photoUrl }}" alt="" x-show="! failed" x-on:error="failed = true"><span x-show="failed" x-cloak>{{ $initials }}</span>@else{{ $initials }}@endif</div>@endif
+            @if ($initials)<div class="student-profile-avatar" aria-hidden="true" x-data="{ failed: false }">@if ($photoUrl)<img src="{{ $photoUrl }}" alt="" width="56" height="56" decoding="async" x-show="! failed" x-on:error="failed = true"><span x-show="failed" x-cloak>{{ $initials }}</span>@else{{ $initials }}@endif</div>@endif
         @endisset
         <div>
             @isset($status)<div class="tala-record-identity-heading">@endisset

@@ -127,7 +127,7 @@
     white-space: nowrap;
 }
 
-/* Calm Neutral Raised Meeting Cards: 3px semantic left accent bar (Zero-Blue), unified card body, 3-line hierarchy */
+/* Calm Neutral Raised Meeting Cards: uniform 1px hairline border + subtle semantic tint (Zero-Blue), unified card body, 3-line hierarchy */
 .tala-timetable-meeting {
     --meeting-accent: var(--tala-meeting-accent-neutral);
     position:absolute;
@@ -139,10 +139,9 @@
     padding:.375rem .5rem;
     overflow:hidden;
     text-align:start;
-    border:1px solid var(--tala-edge);
-    border-inline-start:3px solid var(--meeting-accent);
+    border:1px solid color-mix(in srgb, var(--meeting-accent) 30%, var(--tala-edge));
     border-radius:.45rem;
-    background:var(--tala-surface);
+    background:color-mix(in srgb, var(--meeting-accent) 7%, var(--tala-surface));
     color:var(--tala-text);
     box-shadow:var(--tala-material-detail);
     cursor:pointer;
@@ -154,7 +153,6 @@
 }
 .tala-timetable-meeting.tala-timetable-laboratory {
     --meeting-accent: var(--tala-meeting-accent-lab);
-    background:var(--tala-surface);
 }
 .tala-timetable-meeting.is-conflict,
 .tala-timetable-meeting[data-status="conflict"] {
@@ -176,9 +174,8 @@
 }
 @media (hover: hover) {
     .tala-timetable-meeting:hover {
-        background:var(--tala-surface-sunken);
-        border-color:var(--tala-edge-strong);
-        border-inline-start-color:var(--meeting-accent);
+        background:color-mix(in srgb, var(--meeting-accent) 11%, var(--tala-surface-sunken));
+        border-color:color-mix(in srgb, var(--meeting-accent) 48%, var(--tala-edge-strong));
         box-shadow:var(--tala-material-raised);
         z-index:3;
     }
@@ -2840,7 +2837,7 @@
     box-shadow: var(--tala-material-detail);
 }
 
-/* Thin sleek single-row neutral List cards with 3px LEC/LAB semantic accent bar */
+/* Thin sleek single-row neutral List cards with uniform 1px hairline border + subtle LEC/LAB tint */
 .tala-timetable-mobile-meeting,
 .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting {
     --list-meeting-accent: var(--tala-meeting-accent-lec);
@@ -2850,10 +2847,9 @@
     gap: 0.5rem 0.875rem;
     inline-size: 100%;
     padding: 0.5rem 0.875rem;
-    background: var(--tala-surface);
+    background: color-mix(in srgb, var(--list-meeting-accent) 6%, var(--tala-surface));
     color: var(--tala-text);
-    border: 1px solid var(--tala-edge);
-    border-inline-start: 3px solid var(--list-meeting-accent);
+    border: 1px solid color-mix(in srgb, var(--list-meeting-accent) 30%, var(--tala-edge));
     border-radius: 0.45rem;
     box-shadow: var(--tala-material-detail);
     text-align: start;
@@ -2872,9 +2868,8 @@
 @media (hover: hover) {
     .tala-timetable-mobile-meeting:hover,
     .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting:hover {
-        background: var(--tala-surface-sunken);
-        border-color: var(--tala-edge-strong);
-        border-inline-start-color: var(--list-meeting-accent);
+        background: color-mix(in srgb, var(--list-meeting-accent) 10%, var(--tala-surface-sunken));
+        border-color: color-mix(in srgb, var(--list-meeting-accent) 48%, var(--tala-edge-strong));
         box-shadow: var(--tala-material-raised);
     }
 }
@@ -2882,7 +2877,6 @@
 .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting.is-selected {
     background: color-mix(in srgb, var(--tala-brand-tint) 55%, var(--tala-surface));
     border-color: var(--tala-brand);
-    border-inline-start-color: var(--list-meeting-accent);
 }
 .tala-timetable-mobile-meeting:focus-visible { outline: 3px solid var(--tala-focus); outline-offset: 2px; }
 .tala-timetable-mobile-meeting .tala-timetable-list-time {

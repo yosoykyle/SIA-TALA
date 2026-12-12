@@ -217,7 +217,7 @@ final class TAL94D3aRevisionUxTest extends TestCase
             'published_by' => $registrar->id,
         ]);
 
-        for ($index = 0; $index < 12; $index++) {
+        for ($index = 0; $index < 18; $index++) {
             $issued = PublishedTimetableMeeting::factory()->create([
                 'published_timetable_version_id' => $version->id,
                 'section_id' => $context['section']->id,
@@ -238,13 +238,13 @@ final class TAL94D3aRevisionUxTest extends TestCase
             'timetableFormat' => 'week',
         ])->test(TermTimetable::class);
 
-        $this->assertSame(12, $component->instance()->getTableRecords()->total());
-        $this->assertCount(5, $component->instance()->getTableRecords());
+        $this->assertSame(18, $component->instance()->getTableRecords()->total());
+        $this->assertCount(15, $component->instance()->getTableRecords());
         DB::enableQueryLog();
 
         try {
             $component->mountTableAction('viewMeeting', (string) $issued->id)
-                ->assertMountedActionModalSee('Thursday')
+                ->assertMountedActionModalSee('Saturday')
                 ->assertMountedActionModalSee('2:00 PM–3:00 PM');
 
             $planningLoads = collect(DB::getQueryLog())->filter(

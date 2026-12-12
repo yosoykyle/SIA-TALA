@@ -426,7 +426,7 @@
         <header class="official-output-header">
             <div class="official-output-identity">
                 @if (filled($resolvedLogo))
-                    <img class="official-output-logo" src="{{ $resolvedLogo }}" alt="{{ config('institution.name') }} logo">
+                    <img class="official-output-logo" src="{{ $resolvedLogo }}" alt="{{ config('institution.name') }} logo" width="48" height="48">
                 @endif
                 <div>
                 <p><strong>{{ config('institution.name') }}</strong></p>

@@ -2139,25 +2139,22 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     display: grid;
     gap: 0.25rem;
     padding: 0.625rem 0.875rem;
-    border: 1px solid var(--tala-edge);
-    border-inline-start: 3px solid var(--tala-status-warning-icon);
+    border: 1px solid color-mix(in srgb, var(--tala-status-warning-icon) 32%, var(--tala-edge));
     border-radius: calc(var(--tala-card-radius) - 0.125rem);
-    background: var(--tala-surface-sunken);
+    background: color-mix(in srgb, var(--tala-status-warning-bg) 38%, var(--tala-surface));
 }
 .tala-irregular-reasons__item--primary {
-    border-color: var(--tala-edge-strong);
-    background: color-mix(in srgb, var(--tala-surface-sunken) 72%, var(--tala-surface));
+    border-color: color-mix(in srgb, var(--tala-status-warning-icon) 44%, var(--tala-edge-strong));
+    background: color-mix(in srgb, var(--tala-status-warning-bg) 50%, var(--tala-surface));
 }
 .tala-irregular-reasons__item--failed {
-    border-inline-start-color: var(--tala-status-danger-fg);
+    border-color: color-mix(in srgb, var(--tala-status-danger-fg) 36%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-status-danger-bg) 40%, var(--tala-surface));
 }
 .tala-irregular-reasons__item--returnee,
 .tala-irregular-reasons__item--shiftee {
-    border-inline-start-color: var(--info-600, #52525c);
-}
-.dark .tala-irregular-reasons__item--returnee,
-.dark .tala-irregular-reasons__item--shiftee {
-    border-inline-start-color: var(--info-400, #a1a1aa);
+    border-color: var(--tala-edge-strong);
+    background: var(--tala-surface-sunken);
 }
 .tala-irregular-reasons__item-head {
     display: flex;

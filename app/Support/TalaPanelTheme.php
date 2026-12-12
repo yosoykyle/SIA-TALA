@@ -156,9 +156,12 @@ class TalaPanelTheme
             ])
             ->maxContentWidth(Width::Full)
             ->unsavedChangesAlerts()
-            ->renderHook(PanelsRenderHook::HEAD_START, fn (): HtmlString => $panel->auth()->check()
-                ? new HtmlString(view('filament.components.workspace-switch-head-bootstrap')->render())
-                : new HtmlString(''))
+            ->renderHook(PanelsRenderHook::HEAD_START, fn (): HtmlString => new HtmlString(
+                '<meta name="description" content="'.e(self::panelMetaDescription($panel)).'">'
+                .($panel->auth()->check()
+                    ? view('filament.components.workspace-switch-head-bootstrap')->render()
+                    : ''),
+            ))
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): HtmlString => $panel->auth()->check()
                 ? new HtmlString('<link rel="stylesheet" href="'.e(asset('css/tala-workspace-switch.css').'?v='.self::publicAssetVersion('css/tala-workspace-switch.css')).'">')
                 : new HtmlString(''))
@@ -288,6 +291,17 @@ class TalaPanelTheme
             ->renderHook(PanelsRenderHook::SIDEBAR_LOGO_AFTER, fn (): HtmlString => new HtmlString(
                 view('filament.components.drawer-close', ['inline' => true])->render(),
             ));
+    }
+
+    /** Concise panel-level meta description for auth and workspace pages. */
+    private static function panelMetaDescription(Panel $panel): string
+    {
+        return match ($panel->getId()) {
+            'admin' => 'Servitech Institute Asia Inc. — Sign in to the staff and academic operations workspace (TALA).',
+            'student' => 'Servitech Institute Asia Inc. — Sign in to the Student Hub for enrollment, class schedules, grades, and fees.',
+            'applicant' => 'Servitech Institute Asia Inc. — Apply online or track your admission application.',
+            default => 'Servitech Institute Asia Inc. — Academic operations and admissions portal (TALA).',
+        };
     }
 
     /** School-first identity; the Applicant top bar carries the signed-in Applicant's name instead (#59 F65, #61). */

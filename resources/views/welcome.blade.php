@@ -274,16 +274,20 @@
                     </div>
 
                     <dl class="hero-facts" data-singularity-target="facts" aria-label="Institutional facts">
-                        <div
-                            class="hero-fact"
-                            data-hero-est-fact
-                            data-est-year="2017"
-                            role="button"
-                            tabindex="0"
-                            aria-label="Established 2017 — activate to view years of service"
-                        >
+                        <div class="hero-fact">
                             <dt>Established</dt>
-                            <dd data-hero-est-value>2017</dd>
+                            <dd>
+                                <button
+                                    type="button"
+                                    class="hero-fact__trigger"
+                                    data-hero-est-fact
+                                    data-est-year="2017"
+                                    aria-pressed="false"
+                                >
+                                    <span data-hero-est-value>2017</span>
+                                    <span class="visually-hidden"> — Established, toggle years of service</span>
+                                </button>
+                            </dd>
                         </div>
                         <div class="hero-fact">
                             <dt>Location</dt>
@@ -514,8 +518,11 @@
                             </fieldset>
                         @endif
                         @foreach ($calendarTerms as $calendarTerm)
-                            <div class="calendar-term-panel" data-calendar-term-panel="{{ $calendarTerm['id'] }}">
-                                <x-public-academic-calendar :term="$calendarTerm" />
+                            @php
+                                $isInitialCalendarTerm = $calendarTerm['id'] === $currentCalendarTermId;
+                            @endphp
+                            <div class="calendar-term-panel" data-calendar-term-panel="{{ $calendarTerm['id'] }}" @unless ($isInitialCalendarTerm) hidden @endunless>
+                                <x-public-academic-calendar :term="$calendarTerm" :active="$isInitialCalendarTerm" />
                             </div>
                         @endforeach
                     </div>
@@ -563,6 +570,8 @@
                                                 <img
                                                     src="{{ $slide['url'] }}"
                                                     alt="{{ $slideText($slide, $loop->iteration) }}"
+                                                    width="960"
+                                                    height="640"
                                                     loading="{{ $loop->index === 0 ? 'eager' : 'lazy' }}"
                                                     decoding="async"
                                                     draggable="false"
@@ -601,7 +610,7 @@
                                     <div class="campus-deck__thumbs" role="group" aria-label="Choose a campus photo">
                                         @foreach ($campusSlideList as $slide)
                                             <button type="button" class="campus-deck__thumb" data-deck-thumb @if ($loop->first) aria-current="true" @endif aria-label="Show photo {{ $loop->iteration }}: {{ $slideText($slide, $loop->iteration) }}">
-                                                <img src="{{ $slide['url'] }}" alt="" loading="lazy" decoding="async" draggable="false">
+                                                <img src="{{ $slide['url'] }}" alt="" width="72" height="48" loading="lazy" decoding="async" draggable="false">
                                             </button>
                                         @endforeach
                                     </div>
@@ -609,7 +618,7 @@
 
                                 <dialog class="campus-viewer" data-deck-viewer closedby="any" aria-label="Campus photo">
                                     <div class="campus-viewer__frame">
-                                        <img data-viewer-image src="data:," alt="">
+                                        <img data-viewer-image src="data:," alt="" width="1200" height="800">
                                         <div class="campus-viewer__bar">
                                             <p class="campus-viewer__caption" data-viewer-caption aria-live="polite"></p>
                                             @if ($campusSlideCount > 1)
@@ -975,7 +984,7 @@
                                                 class="btn btn-icon-copy"
                                                 command="--copy"
                                                 commandfor="campus-address"
-                                                aria-label="Copy campus address"
+                                                aria-label="Copy address"
                                             >
                                                 <span class="copy-icon-stack" aria-hidden="true">
                                                     <x-filament::icon icon="heroicon-o-clipboard-document" class="tala-public-icon copy-icon copy-icon--idle" />

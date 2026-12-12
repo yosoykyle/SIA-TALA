@@ -2813,3 +2813,178 @@ test('DevTools console scavenger hunt guides through all 5 Easter eggs one by on
     assert.equal(returnLogs.length, 1);
     assert.ok(returnLogs[0].includes('5/5 Master Explorer') && returnLogs[0].includes('Welcome back'));
 });
+
+test('public academic calendar hydrates months on demand from JSON data island and lazily hydrates inactive term panels', () => {
+    const makeDomNode = (tagName = 'div') => {
+        const attrs = new Map();
+        const handlers = new Map();
+        const children = [];
+        const node = {
+            tagName: tagName.toUpperCase(),
+            className: '',
+            textContent: '',
+            hidden: false,
+            disabled: false,
+            dataset: {},
+            children,
+            style: { setProperty: () => {} },
+            classList: makeClassList(),
+            setAttribute(name, value) {
+                attrs.set(name, String(value));
+                if (name.startsWith('data-')) {
+                    const key = name.slice(5).replace(/-([a-z])/g, (_, ch) => ch.toUpperCase());
+                    this.dataset[key] = String(value);
+                }
+            },
+            getAttribute: (name) => attrs.get(name) ?? null,
+            hasAttribute: (name) => attrs.has(name),
+            addEventListener: (event, listener) => {
+                handlers.set(event, [...(handlers.get(event) ?? []), listener]);
+            },
+            appendChild(child) {
+                children.push(child);
+                return child;
+            },
+            replaceChildren(...nextChildren) {
+                children.length = 0;
+                children.push(...nextChildren);
+            },
+            cloneNode() {
+                return makeDomNode(tagName);
+            },
+            focus() { this.focused = true; },
+            handlers,
+            querySelector(selector) {
+                if (selector === '[data-calendar-month]') {
+                    return children.find((child) => child.hasAttribute?.('data-calendar-month')) ?? null;
+                }
+                return null;
+            },
+            querySelectorAll: () => [],
+            closest: () => null,
+        };
+        return node;
+    };
+
+    const buildCalendarFixture = (termId, payload, { hidden = false } = {}) => {
+        const prevBtn = makeDomNode('button');
+        prevBtn.dataset.calendarStep = '-1';
+        const nextBtn = makeDomNode('button');
+        nextBtn.dataset.calendarStep = '1';
+        const nav = makeDomNode('div');
+        nav.hidden = true;
+        nav.querySelectorAll = (sel) => (sel === '[data-calendar-step]' ? [prevBtn, nextBtn] : []);
+        const label = makeDomNode('p');
+        const stage = makeDomNode('div');
+        const dataScript = makeDomNode('script');
+        dataScript.textContent = JSON.stringify(payload);
+
+        const calendar = makeDomNode('article');
+        calendar.closest = (sel) => (sel === '[data-calendar-term-panel][hidden]' && panel.hidden ? panel : null);
+        calendar.querySelector = (sel) => ({
+            '[data-calendar-nav]': nav,
+            '[data-calendar-label]': label,
+            '[data-calendar-stage]': stage,
+            '[data-calendar-data]': dataScript,
+        }[sel] ?? null);
+        calendar.querySelectorAll = () => [];
+
+        const panel = makeDomNode('div');
+        panel.hidden = hidden;
+        panel.dataset.calendarTermPanel = String(termId);
+        panel.querySelector = (sel) => (sel === '[data-calendar]' ? calendar : null);
+
+        return { panel, calendar, nav, label, stage, prevBtn, nextBtn };
+    };
+
+    const term1 = buildCalendarFixture(101, {
+        today: '2026-09-10',
+        openKey: '2026-09',
+        months: [
+            {
+                key: '2026-08',
+                label: 'August 2026',
+                weeks: [{ lanes: 0, days: [{ iso: '2026-08-03', day: 3, in_month: true }], bars: [] }],
+                entries: [{ label: 'Classes begin', kind: 'classes', starts_on: '2026-08-03', ends_on: '2026-08-03', starts_label: 'Aug 3', ends_label: 'Aug 3', same_day: true, status: 'Ended', no_classes: false, cutoff_label: null }],
+            },
+            {
+                key: '2026-09',
+                label: 'September 2026',
+                weeks: [{ lanes: 1, days: [{ iso: '2026-09-10', day: 10, in_month: true }], bars: [{ label: 'Regional holiday', kind: 'no-class', column: 1, span: 1, lane: 1, starts: true, ends: true }] }],
+                entries: [{ label: 'Regional holiday', kind: 'no-class', starts_on: '2026-09-18', ends_on: '2026-09-18', starts_label: 'Sep 18', ends_label: 'Sep 18', same_day: true, status: 'Upcoming', no_classes: true, cutoff_label: null }],
+            },
+        ],
+    }, { hidden: false });
+
+    const term2 = buildCalendarFixture(102, {
+        today: '2026-09-10',
+        openKey: '2027-01',
+        months: [
+            {
+                key: '2027-01',
+                label: 'January 2027',
+                weeks: [{ lanes: 0, days: [{ iso: '2027-01-11', day: 11, in_month: true }], bars: [] }],
+                entries: [],
+            },
+        ],
+    }, { hidden: true });
+
+    const picker = makeDomNode('fieldset');
+    picker.hidden = true;
+    picker.querySelector = (sel) => (sel === 'input[name="calendar_term"]:checked' ? { value: '101' } : null);
+
+    const terms = makeDomNode('div');
+    terms.querySelector = (sel) => (sel === '[data-calendar-term-switch]' ? picker : null);
+    terms.querySelectorAll = (sel) => (sel === '[data-calendar-term-panel]' ? [term1.panel, term2.panel] : []);
+
+    let resizeEvents = 0;
+    const window = {
+        location: { hash: '', search: '' },
+        matchMedia: () => ({ matches: false, addEventListener: () => {} }),
+        addEventListener: () => {},
+        dispatchEvent: () => { resizeEvents += 1; },
+    };
+    const document = {
+        readyState: 'complete',
+        documentElement: makeDocumentElement(),
+        createElement: (tag) => makeDomNode(tag),
+        createTextNode: (text) => ({ nodeType: 3, textContent: text }),
+        addEventListener: () => {},
+        querySelector: () => null,
+        querySelectorAll: (sel) => ({
+            '[data-calendar]': [term1.calendar, term2.calendar],
+            '[data-calendar-terms]': [terms],
+        }[sel] ?? []),
+        getElementById: () => null,
+    };
+
+    vm.runInNewContext(fs.readFileSync('public/landing/js/main.js', 'utf8'), { window, document, URLSearchParams, Event: function Event(name) { this.type = name; } });
+
+    // Active term hydrates its active month; inactive term stays unhydrated (zero month DOM nodes)
+    assert.equal(term1.calendar.hasAttribute('data-calendar-ready'), true);
+    assert.equal(term1.label.textContent, 'September 2026');
+    assert.equal(term1.stage.children.length, 1);
+    assert.equal(term1.prevBtn.disabled, false);
+    assert.equal(term1.nextBtn.disabled, true);
+    assert.equal(term2.calendar.hasAttribute('data-calendar-ready'), false);
+    assert.equal(term2.stage.children.length, 0);
+
+    // Stepping to previous month replaces the single rendered month and keeps focus off disabled button
+    term1.prevBtn.handlers.get('click').forEach((fn) => fn());
+    assert.equal(term1.label.textContent, 'August 2026');
+    assert.equal(term1.stage.children.length, 1);
+    assert.equal(term1.stage.children[0].dataset.monthKey, '2026-08');
+    assert.equal(term1.prevBtn.disabled, true);
+    assert.equal(term1.nextBtn.focused, true);
+
+    // Switching term lazily hydrates term 2 on demand
+    picker.handlers.get('change').forEach((fn) => fn({
+        target: { matches: (sel) => sel === 'input[name="calendar_term"]', value: '102' },
+    }));
+    assert.equal(term1.panel.hidden, true);
+    assert.equal(term2.panel.hidden, false);
+    assert.equal(term2.calendar.hasAttribute('data-calendar-ready'), true);
+    assert.equal(term2.label.textContent, 'January 2027');
+    assert.equal(term2.stage.children.length, 1);
+    assert.ok(resizeEvents >= 2);
+});

@@ -36,6 +36,12 @@ class PublicLandingAndFilamentAuthTest extends TestCase
             ->assertSee('class="tala-skip-link" href="#main-content"', false)
             ->assertSee('class="tala-skip-link__icon"', false)
             ->assertSee('<main id="main-content" tabindex="-1">', false)
+            ->assertSee('<meta name="description" content="Servitech Institute Asia Inc.', false)
+            ->assertSee('class="hero-fact__trigger"', false)
+            ->assertSee('data-hero-est-fact', false)
+            ->assertSee('aria-label="Copy address"', false)
+            ->assertDontSee('aria-label="Copy campus address"', false)
+            ->assertDontSee('role="button" tabindex="0"', false)
             ->assertSee(route('public.apply'), false)
             ->assertSee(route('public.sign-in'), false)
             ->assertSee(asset('landing/vendor/bootstrap/css/bootstrap.min.css'), false)
@@ -61,6 +67,11 @@ class PublicLandingAndFilamentAuthTest extends TestCase
         $keyboardFocusedSkipLink = $this->cssRule($foundationCss, '.tala-skip-link:focus-visible');
 
         $this->assertStringNotContainsString('.skip-link', $landingCss);
+        $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, 'html'));
+        $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.landing-ambient-stage'));
+        $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.footer-section'));
+        $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.footer-shell__ambient'));
+        $this->assertStringNotContainsString('opacity: 0.01;', $landingCss);
         $this->assertStringContainsString('background: var(--tala-surface);', $hiddenSkipLink);
         $this->assertStringContainsString('color: var(--tala-link);', $hiddenSkipLink);
         $this->assertStringContainsString('inset-inline-start: 1rem;', $hiddenSkipLink);

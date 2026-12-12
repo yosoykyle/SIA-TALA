@@ -3,9 +3,12 @@
 namespace Tests\Feature\Auth;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
+use App\Models\AcademicYear;
+use App\Models\AdmissionCycle;
 use App\Models\PendingEmailChange;
 use App\Models\StaffInvitation;
 use App\Models\StudentProfile;
+use App\Models\Term;
 use App\Models\User;
 use Filament\Facades\Filament;
 use Filament\Panel;
@@ -175,6 +178,11 @@ class SharedAccessPresentationTest extends TestCase
             ->assertSee('tala-identity-surface', false)
             ->assertSee('student-identity-art', false)
             ->assertSee('fi-auth-theme-switcher-wrapper', false)
+            ->assertSee('role="radiogroup"', false)
+            ->assertSee('role="radio"', false)
+            ->assertSee('tabindex="0"', false)
+            ->assertDontSee('role="menuitemradio"', false)
+            ->assertSee('<meta name="description" content="Servitech Institute Asia Inc.', false)
             ->assertSee('Enable light theme')
             ->assertSee('Enable dark theme')
             ->assertSee('Enable system theme')
@@ -269,6 +277,55 @@ class SharedAccessPresentationTest extends TestCase
             ->assertSee('tala-auth-countdown-progress', false)
             ->assertSee('role="timer"', false)
             ->assertSee('Link expires in 30:00');
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function authDesignerRoutes(): array
+    {
+        return [
+            'Staff login' => ['filament.admin.auth.login', 'staff and academic operations workspace'],
+            'Student login' => ['filament.student.auth.login', 'Student Hub'],
+            'Applicant login' => ['filament.applicant.auth.login', 'Apply online or track your admission application'],
+            'Applicant register' => ['filament.applicant.auth.register', 'Apply online or track your admission application'],
+        ];
+    }
+
+    #[DataProvider('authDesignerRoutes')]
+    public function test_auth_pages_render_keyboard_accessible_theme_radiogroup_and_meta_description(
+        string $routeName,
+        string $expectedDescriptionFragment,
+    ): void {
+        if ($routeName === 'filament.applicant.auth.register') {
+            $academicYear = AcademicYear::query()->first() ?? AcademicYear::factory()->create();
+            $term = Term::factory()->for($academicYear)->create(['state' => Term::StateActive]);
+            AdmissionCycle::factory()->for($term)->published()->create([
+                'opens_at' => now()->subDay(),
+                'closes_at' => now()->addDay(),
+            ]);
+        }
+
+        $html = $this->get(route($routeName))
+            ->assertOk()
+            ->assertSee('<meta name="description" content="Servitech Institute Asia Inc.', false)
+            ->assertSee($expectedDescriptionFragment)
+            ->assertSee('fi-auth-theme-switcher-wrapper', false)
+            ->assertSee('role="radiogroup"', false)
+            ->assertSee('role="radio"', false)
+            ->assertSee('tabindex="0"', false)
+            ->assertSee('aria-checked="false"', false)
+            ->assertDontSee('role="menuitemradio"', false)
+            ->getContent();
+
+        $this->assertSame(
+            1,
+            preg_match('/<div class="fi-auth-theme-switcher-wrapper"[^>]*>.*?<\/div>\s*<\/div>/s', $html, $switcherMatch),
+        );
+        $switcherHtml = $switcherMatch[0];
+        $this->assertStringContainsString('role="radiogroup"', $switcherHtml);
+        $this->assertStringContainsString('role="radio"', $switcherHtml);
+        $this->assertStringContainsString('tabindex="0"', $switcherHtml);
+        $this->assertStringNotContainsString('tabindex="-1"', $switcherHtml);
+        $this->assertStringNotContainsString('role="menuitemradio"', $switcherHtml);
     }
 
     private function bootPanel(string $panelId): Panel

@@ -92,6 +92,8 @@ class PublicAcademicCalendarTest extends TestCase
 
         $this->assertMatchesRegularExpression('/value="'.$first->term_id.'"\s+checked/', $html);
         $this->assertDoesNotMatchRegularExpression('/value="'.$second->term_id.'"\s+checked/', $html);
+        $this->assertSame(1, substr_count($html, '<section class="calendar-month"'));
+        $this->assertSame(2, substr_count($html, 'data-calendar-data>'));
     }
 
     public function test_a_single_term_calendar_has_no_term_switch(): void

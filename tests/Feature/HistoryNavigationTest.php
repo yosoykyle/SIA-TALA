@@ -13,6 +13,7 @@ use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
+use App\Models\Enrollment;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterReturnedRow;
@@ -20,6 +21,7 @@ use App\Models\GradeRosterRow;
 use App\Models\GradeRosterVersion;
 use App\Models\OperationalEvent;
 use App\Models\Section;
+use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
@@ -192,9 +194,25 @@ class HistoryNavigationTest extends TestCase
 
         $roster = $fixture['rosters']->sole();
 
-        for ($index = 0; $index < 11; $index++) {
+        $term = $roster->termOffering->term;
+        $curriculumVersion = $roster->termOffering->curriculumEntry->curriculumVersion;
+        $programId = $curriculumVersion->program_id;
 
-            $enrollment = CourseEnrollment::factory()->create(['term_offering_id' => $roster->term_offering_id, 'section_id' => $roster->section_id]);
+        for ($index = 0; $index < 31; $index++) {
+            $studentProfile = StudentProfile::factory()->create([
+                'program_id' => $programId,
+                'curriculum_version_id' => $curriculumVersion->id,
+            ]);
+            $studentEnrollment = Enrollment::factory()->create([
+                'student_profile_id' => $studentProfile->id,
+                'term_id' => $term->id,
+            ]);
+            $enrollment = CourseEnrollment::factory()->create([
+                'enrollment_id' => $studentEnrollment->id,
+                'term_offering_id' => $roster->term_offering_id,
+                'section_id' => $roster->section_id,
+                'published_timetable_version_id' => null,
+            ]);
 
             GradeRosterRow::factory()->create([
 
@@ -218,16 +236,16 @@ class HistoryNavigationTest extends TestCase
 
             'pageClass' => ViewGradeRoster::class,
 
-        ])->assertSee('Showing 1 to 5 of 11 results');
+        ])->assertSee('Showing 1 to 15 of 31 results');
 
         $pageName = $page->instance()->getTableRecords()->getPageName();
-        $this->assertSame(11, $page->instance()->getTableRecords()->total());
-        $this->assertCount(5, $page->instance()->getTableRecords()->items());
+        $this->assertSame(31, $page->instance()->getTableRecords()->total());
+        $this->assertCount(15, $page->instance()->getTableRecords()->items());
 
         $page->call('gotoPage', 2, $pageName)
-            ->assertSee('Showing 6 to 10 of 11 results')
+            ->assertSee('Showing 16 to 30 of 31 results')
             ->call('gotoPage', 3, $pageName)
-            ->assertSee('Showing 11 to 11 of 11 results');
+            ->assertSee('Showing 31 to 31 of 31 results');
 
     }
 

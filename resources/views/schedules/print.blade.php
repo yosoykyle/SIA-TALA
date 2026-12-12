@@ -77,10 +77,9 @@
                     gap: 4px 12px;
                     margin: 0 0 10px 0;
                     padding: 7px 10px;
-                    border: 1px solid #d4d4d8;
-                    border-left: 3px solid #2f7d3b;
+                    border: 1px solid color-mix(in srgb, #2f7d3b 28%, #d4d4d8);
                     border-radius: 4px;
-                    background: #f4f4f5;
+                    background: #f4f9f5;
                     font-size: 12px;
                     line-height: 1.35;
                     font-variant-numeric: tabular-nums;
@@ -126,10 +125,9 @@
                     gap: 4px 10px;
                     margin-top: 8px;
                     padding: 5px 9px;
-                    border: 1px solid #d4d4d8;
-                    border-left: 3px solid #a16207;
+                    border: 1px solid color-mix(in srgb, #a16207 28%, #d4d4d8);
                     border-radius: 4px;
-                    background: #fafafa;
+                    background: #fdfbf6;
                     color: #27272a;
                     font-size: 10.5px;
                     line-height: 1.35;
@@ -480,8 +478,7 @@
                 min-height: fit-content;
                 padding: 3px 4px;
                 overflow: visible;
-                border: 1px solid var(--tala-border, #d4d4d8);
-                border-inline-start: 3px solid var(--tala-status-success-fg, #15803d);
+                border: 1px solid color-mix(in srgb, var(--tala-status-success-fg, #15803d) 32%, var(--tala-border, #d4d4d8));
                 border-radius: 3px;
                 background: var(--tala-brand-tint, #f0fdf4);
                 color: var(--tala-text, #18181b);
@@ -492,19 +489,19 @@
                 line-height: 1.2;
             }
             .tt-week-card.is-lab {
-                border-inline-start-color: var(--tala-status-warning-fg, #b45309);
+                border-color: color-mix(in srgb, var(--tala-status-warning-fg, #b45309) 34%, var(--tala-border, #d4d4d8));
                 background: var(--tala-status-warning-bg, #fffbeb);
             }
             .tt-week-card[data-course-color="2"]:not(.is-lab) {
-                border-inline-start-color: var(--tala-status-warning-fg, #b45309);
+                border-color: color-mix(in srgb, var(--tala-status-warning-fg, #b45309) 34%, var(--tala-border, #d4d4d8));
                 background: #fff7ed;
             }
             .tt-week-card[data-course-color="3"]:not(.is-lab) {
-                border-inline-start-color: var(--tala-status-danger-fg, #9f1239);
+                border-color: color-mix(in srgb, var(--tala-status-danger-fg, #9f1239) 34%, var(--tala-border, #d4d4d8));
                 background: #fff1f2;
             }
             .tt-week-card[data-course-color="4"]:not(.is-lab) {
-                border-inline-start-color: var(--tala-muted, #3f3f46);
+                border-color: color-mix(in srgb, var(--tala-muted, #3f3f46) 34%, var(--tala-border, #d4d4d8));
                 background: var(--tala-surface-sunken, #f4f4f5);
             }
             .tt-week-card-head {
@@ -577,16 +574,15 @@
             .tt-week-col-item {
                 break-inside: avoid;
                 page-break-inside: avoid;
-                border: 1px solid var(--tala-border, #e4e4e7);
-                border-inline-start: 3px solid var(--tala-status-success-fg, #15803d);
+                border: 1px solid color-mix(in srgb, var(--tala-status-success-fg, #15803d) 28%, var(--tala-border, #e4e4e7));
                 border-radius: 3px;
                 padding: 4px 5px;
-                background: #fafafa;
+                background: color-mix(in srgb, var(--tala-brand-tint, #f0fdf4) 55%, #ffffff);
                 font-size: 8.5px;
                 line-height: 1.25;
             }
             .tt-week-col-item.is-lab {
-                border-inline-start-color: var(--tala-status-warning-fg, #b45309);
+                border-color: color-mix(in srgb, var(--tala-status-warning-fg, #b45309) 32%, var(--tala-border, #e4e4e7));
                 background: var(--tala-status-warning-bg, #fffbeb);
             }
             .tt-week-col-time {

@@ -393,13 +393,16 @@ class StudentSectionMembershipTest extends TestCase
 
     public function test_all_programs_is_bounded_and_keeps_the_record_return_page(): void
     {
-        [$registrar] = $this->fixture();
-        StudentProfile::factory()->count(12)->create();
+        [$registrar, $enrollment] = $this->fixture();
+        StudentProfile::factory()->count(32)->create([
+            'program_id' => $enrollment->studentProfile->program_id,
+            'curriculum_version_id' => $enrollment->studentProfile->curriculum_version_id,
+        ]);
         $page = Livewire::actingAs($registrar)->withQueryParams(['viewTab' => 'academic-progress'])->test(GradesAndCompletion::class);
-        $this->assertSame(13, $page->instance()->getTableRecords()->total());
-        $this->assertCount(5, $page->instance()->getTableRecords());
+        $this->assertSame(33, $page->instance()->getTableRecords()->total());
+        $this->assertCount(15, $page->instance()->getTableRecords());
         $page->call('gotoPage', 2);
-        $this->assertCount(5, $page->instance()->getTableRecords());
+        $this->assertCount(15, $page->instance()->getTableRecords());
         $url = $page->instance()->getTable()->getRecordUrl($page->instance()->getTableRecords()->first());
         parse_str(parse_url($url, PHP_URL_QUERY), $parameters);
         $this->assertSame('2', $parameters['queue']['page']);

@@ -538,7 +538,7 @@
 
 .tala-semester-item.is-moved:not(.is-selected),
 .tala-semester-row.is-moved:not(.is-selected) {
-    border-inline-start: 3px solid var(--tala-brand);
+    border-color: var(--tala-selected-edge);
     background: var(--tala-brand-tint);
 }
 

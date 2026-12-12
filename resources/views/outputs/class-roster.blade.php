@@ -66,7 +66,7 @@
         <header>
             <div class="class-roster-brand">
                 <div class="class-roster-school">
-                    <img src="{{ asset('images/brand/servitech-crest.webp') }}" alt="">
+                    <img src="{{ asset('images/brand/servitech-crest.webp') }}" alt="" width="44" height="44">
                     <div>
                         <strong>{{ config('institution.name') }}</strong>
                         @if (filled(config('institution.address')))

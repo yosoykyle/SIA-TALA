@@ -173,8 +173,8 @@ class AppServiceProvider extends ServiceProvider
         });
         Table::configureUsing(function (Table $table): void {
             $table
-                ->paginationPageOptions([5, 10, 25, 50])
-                ->defaultPaginationPageOption(5);
+                ->paginationPageOptions([10, 15, 25, 50])
+                ->defaultPaginationPageOption(15);
         });
         FilamentView::registerRenderHook(
             TablesRenderHook::CONTENT_BEFORE,
