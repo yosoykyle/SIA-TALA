@@ -3,7 +3,7 @@
 @endphp
 
 <div @class(['tala-photo-card', 'tala-photo-card--hidden' => ! $photo->is_visible])>
-    <img src="{{ $photo->url() }}" alt="" width="640" height="400" loading="lazy" decoding="async" draggable="false">
+    <img src="{{ $photo->url() }}" alt="" width="640" height="480" loading="lazy" decoding="async" draggable="false">
     <x-tala-progressive-blur />
     <div class="tala-photo-card__copy">
         <p class="tala-photo-card__title">{{ $photo->description }}</p>

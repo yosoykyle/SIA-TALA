@@ -46,14 +46,17 @@
                 selectTheme(next) {
                     this.theme = next
                 },
-                moveTheme(step) {
-                    const index = this.themes.indexOf(this.theme)
-                    const nextIndex = (index === -1 ? 0 : index + step + this.themes.length) % this.themes.length
-                    const nextTheme = this.themes[nextIndex]
-                    this.selectTheme(nextTheme)
+                focusTheme(next) {
+                    this.selectTheme(next)
                     this.$nextTick(() => {
-                        this.$el.querySelector(`[data-theme-option='${nextTheme}']`)?.focus()
+                        this.$root.querySelector(`[data-theme-option='${next}']`)?.focus()
                     })
+                },
+                moveTheme(current, step) {
+                    const anchor = this.themes.includes(current) ? current : this.theme
+                    const index = this.themes.indexOf(anchor)
+                    const nextIndex = (index === -1 ? 0 : index + step + this.themes.length) % this.themes.length
+                    this.focusTheme(this.themes[nextIndex])
                 },
             }"
             x-init="
@@ -76,10 +79,12 @@
                     tabindex="0"
                     type="button"
                     x-on:click="selectTheme(@js($optionTheme))"
-                    x-on:keydown.arrow-right.prevent="moveTheme(1)"
-                    x-on:keydown.arrow-down.prevent="moveTheme(1)"
-                    x-on:keydown.arrow-left.prevent="moveTheme(-1)"
-                    x-on:keydown.arrow-up.prevent="moveTheme(-1)"
+                    x-on:keydown.arrow-right.prevent="moveTheme(@js($optionTheme), 1)"
+                    x-on:keydown.arrow-down.prevent="moveTheme(@js($optionTheme), 1)"
+                    x-on:keydown.arrow-left.prevent="moveTheme(@js($optionTheme), -1)"
+                    x-on:keydown.arrow-up.prevent="moveTheme(@js($optionTheme), -1)"
+                    x-on:keydown.home.prevent="focusTheme(themes[0])"
+                    x-on:keydown.end.prevent="focusTheme(themes[themes.length - 1])"
                     x-tooltip="{
                         content: @js($option['label']),
                         theme: $store.theme,

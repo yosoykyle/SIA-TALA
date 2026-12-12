@@ -3534,6 +3534,7 @@ button.text-link {
 .campus-viewer__frame > img {
     display: block;
     width: 100%;
+    height: auto;
     max-height: calc(100dvh - 8.5rem);
     object-fit: contain;
     background-color: #09090b;

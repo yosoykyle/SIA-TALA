@@ -324,6 +324,9 @@ class SharedAccessPresentationTest extends TestCase
         $this->assertStringContainsString('role="radiogroup"', $switcherHtml);
         $this->assertStringContainsString('role="radio"', $switcherHtml);
         $this->assertStringContainsString('tabindex="0"', $switcherHtml);
+        $this->assertStringContainsString('$root.querySelector(', $switcherHtml);
+        $this->assertStringNotContainsString('$el.querySelector(', $switcherHtml);
+        $this->assertStringContainsString('moveTheme(', $switcherHtml);
         $this->assertStringNotContainsString('tabindex="-1"', $switcherHtml);
         $this->assertStringNotContainsString('role="menuitemradio"', $switcherHtml);
     }

@@ -71,6 +71,7 @@ class PublicLandingAndFilamentAuthTest extends TestCase
         $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.landing-ambient-stage'));
         $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.footer-section'));
         $this->assertStringContainsString('overflow-x: clip;', $this->cssRule($landingCss, '.footer-shell__ambient'));
+        $this->assertStringContainsString('height: auto;', $this->cssRule($landingCss, '.campus-viewer__frame > img'));
         $this->assertStringNotContainsString('opacity: 0.01;', $landingCss);
         $this->assertStringContainsString('background: var(--tala-surface);', $hiddenSkipLink);
         $this->assertStringContainsString('color: var(--tala-link);', $hiddenSkipLink);
