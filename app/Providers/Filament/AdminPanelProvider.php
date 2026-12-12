@@ -96,6 +96,8 @@ use Filament\PanelProvider;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
+use Generator;
+use Illuminate\Contracts\Support\Arrayable;
 use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -105,6 +107,7 @@ use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
+use Illuminate\Support\LazyCollection;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 use function Filament\Support\original_request;
@@ -441,18 +444,18 @@ class AdminPanelProvider extends PanelProvider
      * that owns sub-options. Filament natively expands `childItems()` whenever the parent
      * or any child item is active, and keeps them collapsed otherwise.
      *
-     * @param  list<NavigationItem>  $children
+     * @param  list<NavigationItem>|Arrayable<int, NavigationItem>  $children
      */
     private function expandableNavigationItem(
         NavigationItem $item,
-        array $children,
+        array|Arrayable $children,
         ?Closure $isActiveWhen = null,
     ): NavigationItem {
         if ($isActiveWhen !== null) {
             $item->isActiveWhen($isActiveWhen);
         }
 
-        if ($children !== []) {
+        if ($children instanceof Arrayable || $children !== []) {
             $item->childItems($children);
         }
 
@@ -978,29 +981,31 @@ class AdminPanelProvider extends PanelProvider
             $actionCount = fn (): int => $badgeCounts->facultyGradeRosterActionCount($user);
             $incCount = fn (): int => $badgeCounts->facultyOpenIncCount($user);
 
-            $children = [
-                NavigationItem::make('Needs action')
+            /** @var LazyCollection<int, NavigationItem> $children */
+            $children = LazyCollection::make(function () use ($onClassGrades, $actionCount, $incCount): Generator {
+                yield NavigationItem::make('Needs action')
                     ->icon(Heroicon::OutlinedExclamationCircle)
                     ->url(FacultyGradeRoster::getUrl(['queue' => 'needs-action']))
                     ->isActiveWhen(fn (): bool => $onClassGrades() && \Filament\Support\original_request()->query('queue') === 'needs-action')
                     ->badge(
                         fn (): ?string => ($count = $actionCount()) > 0 ? (string) $count : null,
                         'warning',
-                    ),
-                NavigationItem::make('All classes')
+                    );
+
+                yield NavigationItem::make('All classes')
                     ->icon(Heroicon::OutlinedClipboardDocumentList)
                     ->url(FacultyGradeRoster::getUrl(['queue' => 'all']))
-                    ->isActiveWhen(fn (): bool => $onClassGrades() && in_array((string) \Filament\Support\original_request()->query('queue', 'all'), ['all', ''], true)),
-                NavigationItem::make('INC follow-up')
-                    ->icon(Heroicon::OutlinedArrowPathRoundedSquare)
-                    ->url(FacultyGradeRoster::getUrl(['queue' => 'inc']))
-                    ->visible(fn (): bool => $incCount() > 0)
-                    ->isActiveWhen(fn (): bool => $onClassGrades() && \Filament\Support\original_request()->query('queue') === 'inc')
-                    ->badge(
-                        fn (): ?string => ($count = $incCount()) > 0 ? (string) $count : null,
-                        'warning',
-                    ),
-            ];
+                    ->isActiveWhen(fn (): bool => $onClassGrades() && in_array((string) \Filament\Support\original_request()->query('queue', 'all'), ['all', ''], true));
+
+                $openIncCount = $incCount();
+                if ($openIncCount > 0) {
+                    yield NavigationItem::make('INC follow-up')
+                        ->icon(Heroicon::OutlinedArrowPathRoundedSquare)
+                        ->url(FacultyGradeRoster::getUrl(['queue' => 'inc']))
+                        ->isActiveWhen(fn (): bool => $onClassGrades() && \Filament\Support\original_request()->query('queue') === 'inc')
+                        ->badge((string) $openIncCount, 'warning');
+                }
+            });
 
             $items[] = $this->expandableNavigationItem(
                 NavigationItem::make('Class list & grades')

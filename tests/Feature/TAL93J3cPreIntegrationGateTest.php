@@ -107,7 +107,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
         return [
             'registrar' => ['role' => User::StaffRoleRegistrar, 'allowed' => [
                 'AcademicYearResource',
-                'AdmissionApplicationResource', 'AdmissionCycleResource', 'Admissions', 'AssistedAdmissionApplication', 'CalendarEventResource',
+                'AdmissionApplicationResource', 'AdmissionCycleResource', 'AssistedAdmissionApplication', 'CalendarEventResource',
                 'CatalogCurriculaWorkbench', 'CompletionAndTor', 'CourseResource', 'CurriculumVersionResource',
                 'StaffEntry', 'EnrollmentResource',
                 'FacultyQualificationResource', 'FacultyTermLoadOverrideResource', 'GradeRosterResource',
@@ -154,7 +154,7 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
         ));
         $manifest['registrar']['allowed'] = array_values(array_diff(
             $manifest['registrar']['allowed'],
-            ['Admissions', 'AssistedAdmissionApplication', 'CalendarEventResource', 'RegistrarOverview'],
+            ['AssistedAdmissionApplication', 'CalendarEventResource', 'RegistrarOverview'],
         ));
         $manifest['academic head']['allowed'] = array_values(array_diff(
             $manifest['academic head']['allowed'],
@@ -240,7 +240,6 @@ class TAL93J3cPreIntegrationGateTest extends TestCase
             'SystemHealth',
             'GovernanceAudit',
             'PaymentChannels',
-            'Admissions',
             'PublicContent',
             'TermPlanningCluster',
         ];

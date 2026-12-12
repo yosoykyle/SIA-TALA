@@ -17,6 +17,7 @@ use App\Models\AccountingAdjustment;
 use App\Models\Assessment;
 use App\Models\AssessmentLine;
 use App\Models\CalendarEvent;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\Course;
 use App\Models\CourseDropRecord;
 use App\Models\CourseEnrollment;
@@ -29,7 +30,9 @@ use App\Models\FacultyTermLoadOverride;
 use App\Models\FeeRule;
 use App\Models\FinancialAccommodation;
 use App\Models\GradeOutcomeEvent;
+use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
+use App\Models\IncCompletionSubmission;
 use App\Models\IncDeadlineAmendment;
 use App\Models\LedgerEntry;
 use App\Models\Payment;
@@ -240,6 +243,18 @@ class AppServiceProvider extends ServiceProvider
                 SeedTAL96D5BAcceptanceState::class,
                 SeedTAL96D5E1Exploration::class,
             ]);
+        }
+
+        foreach ([
+            ClassOfferingTeachingAssignment::class,
+            GradeOutcomeEvent::class,
+            GradeRoster::class,
+            GradeRosterRow::class,
+            IncCompletionSubmission::class,
+            IncDeadlineAmendment::class,
+        ] as $facultyBadgeSourceModel) {
+            $facultyBadgeSourceModel::saved(fn (): null => $this->app->forgetInstance(NavigationBadgeCounts::class));
+            $facultyBadgeSourceModel::deleted(fn (): null => $this->app->forgetInstance(NavigationBadgeCounts::class));
         }
 
         foreach ([
