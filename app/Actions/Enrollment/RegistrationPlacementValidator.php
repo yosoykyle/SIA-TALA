@@ -33,10 +33,14 @@ class RegistrationPlacementValidator
             'items.section.termOffering.curriculumEntry.courseSpecification.course',
         ]);
 
+        $hasConfirmation = $proposal->relationLoaded('confirmation')
+            ? $proposal->confirmation !== null
+            : $proposal->confirmation()->exists();
+
         if ($enrollment->canonical_outcome !== Enrollment::OutcomeInProgress
             || (int) $enrollment->current_proposal_version_id !== (int) $proposal->id
             || ! in_array($proposal->state, [RegistrationProposalVersion::StateDraft, RegistrationProposalVersion::StateIssued, RegistrationProposalVersion::StateConfirmed], true)
-            || ($requireConfirmation && ($proposal->state !== RegistrationProposalVersion::StateConfirmed || ! $proposal->confirmation()->exists()))) {
+            || ($requireConfirmation && ($proposal->state !== RegistrationProposalVersion::StateConfirmed || ! $hasConfirmation))) {
             throw ValidationException::withMessages(['placement' => $requireConfirmation
                 ? 'Finalization requires the current confirmed proposal and its protected classes.'
                 : 'Preparation requires the current proposal and its protected classes.']);

@@ -5,10 +5,12 @@ namespace Tests\Feature;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
+use App\Actions\Enrollment\RegistrationPlacementValidator;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
 use App\Actions\SystemAdministration\SystemHealthPresenter;
 use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Pages\GradesAndCompletion;
+use App\Filament\Pages\SystemHealth;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Student\Pages\Dashboard as StudentDashboard;
@@ -53,6 +55,7 @@ use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -472,14 +475,155 @@ class NavigationBadgeCountsTest extends TestCase
         $this->app->instance(SystemHealthPresenter::class, $fakePresenter);
         Cache::forget('tala.nav.system_admin_health');
 
-        $this->resolveCurrentAdminPage(ListEnrollments::getRouteName());
-        $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
-        $this->assertSame(1, $captureCalls);
+        try {
+            $this->resolveCurrentAdminPage(ListEnrollments::getRouteName());
+            $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
+            $this->assertSame(1, $captureCalls);
 
-        // Second non-health request hits the short-TTL cache instead of running live probes again.
-        $this->resolveCurrentAdminPage(ListAdmissionApplications::getRouteName());
-        $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
-        $this->assertSame(1, $captureCalls);
+            // Second non-health request hits the short-TTL cache instead of running live probes again.
+            $this->resolveCurrentAdminPage(ListAdmissionApplications::getRouteName());
+            $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
+            $this->assertSame(1, $captureCalls);
+
+            // Opening the System Health page itself bypasses the short-TTL cache for a live probe.
+            $this->resolveCurrentAdminPage(SystemHealth::getRouteName());
+            $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
+            $this->assertSame(2, $captureCalls);
+        } finally {
+            Cache::forget('tala.nav.system_admin_health');
+        }
+    }
+
+    public function test_placement_validator_batches_queries_across_proposal_items_and_reuses_loaded_confirmation(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $term = Term::factory()->create(['state' => Term::StateActive]);
+        $package = TermCalendarPackage::factory()->for($term)->create([
+            'state' => TermCalendarPackage::StateActive,
+            'activated_at' => now(),
+        ]);
+        TermCalendarWindow::factory()->for($package, 'package')->create([
+            'window_type' => TermCalendarWindow::TypeEnrollment,
+            'opens_on' => now()->subDay()->toDateString(),
+            'closes_on' => now()->addWeek()->toDateString(),
+            'cutoff_at' => '23:59:59',
+        ]);
+        $timetable = PublishedTimetableVersion::factory()->for($term)->create([
+            'state' => PublishedTimetableVersion::StatePublished,
+        ]);
+
+        $buildConfirmedProposal = function (int $itemCount) use ($registrar, $term, $timetable): array {
+            $profile = StudentProfile::factory()->create();
+            $profile->user->update(['status' => User::StatusActive]);
+            $profile->user->assignRole('student');
+
+            $sectionIds = [];
+            for ($i = 0; $i < $itemCount; $i++) {
+                $entry = CurriculumEntry::factory()->for($profile->curriculumVersion)->create();
+                $offering = TermOffering::factory()->for($term)->for($entry)->create(['state' => TermOffering::StateScheduled]);
+                $section = Section::factory()->for($offering, 'termOffering')->create([
+                    'state' => Section::StateOpen,
+                    'capacity' => 30,
+                ]);
+                PublishedTimetableMeeting::factory()->for($timetable, 'timetableVersion')->create([
+                    'section_id' => $section->id,
+                    'day_of_week' => $i + 1,
+                    'starts_at' => '08:00:00',
+                    'ends_at' => '09:00:00',
+                    'meeting_sequence' => 1,
+                ]);
+                $sectionIds[] = $section->id;
+            }
+
+            $enrollment = Enrollment::query()->create([
+                'credential_user_id' => $profile->user_id,
+                'admission_application_id' => null,
+                'student_profile_id' => $profile->id,
+                'term_id' => $term->id,
+                'case_reference' => 'REG-'.Str::upper((string) Str::ulid()),
+                'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+                'canonical_outcome' => Enrollment::OutcomeInProgress,
+                'status' => 'pending_review',
+                'student_type' => null,
+                'started_by' => $profile->user_id,
+                'start_method' => Enrollment::StartSelfService,
+                'started_at' => now(),
+                'status_reason' => 'Query-batching regression fixture.',
+            ]);
+            RegistrationCaseEvent::query()->create([
+                'enrollment_id' => $enrollment->id,
+                'sequence' => 1,
+                'event_type' => 'Started',
+                'from_outcome' => null,
+                'to_outcome' => Enrollment::OutcomeInProgress,
+                'reason' => Enrollment::StartSelfService,
+                'actor_id' => $profile->user_id,
+                'recorded_at' => now(),
+            ]);
+
+            $proposal = app(PrepareRegistrationProposal::class)->execute($enrollment->fresh(), $registrar, $sectionIds, $enrollment->fresh()->lock_version);
+            app(PlaceRegistrationProposal::class)->execute($proposal, $registrar);
+            $proposal->update(['state' => RegistrationProposalVersion::StateIssued]);
+            $proposal->update(['state' => RegistrationProposalVersion::StateConfirmed]);
+            RegistrationProposalConfirmation::factory()->create([
+                'registration_proposal_version_id' => $proposal->id,
+                'learner_user_id' => $profile->user_id,
+            ]);
+
+            $loadedEnrollment = Enrollment::query()
+                ->with([
+                    'term',
+                    'credentialUser',
+                    'studentProfile',
+                    'currentProposalVersion.confirmation',
+                    'currentProposalVersion.curriculumVersion.program',
+                    'currentProposalVersion.items.reservation',
+                    'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                    'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
+                ])
+                ->findOrFail($enrollment->id);
+
+            return [$loadedEnrollment, $loadedEnrollment->currentProposalVersion];
+        };
+
+        [$oneItemEnrollment, $oneItemProposal] = $buildConfirmedProposal(1);
+        [$threeItemEnrollment, $threeItemProposal] = $buildConfirmedProposal(3);
+
+        $validator = app(RegistrationPlacementValidator::class);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $validator->assertCurrent($oneItemEnrollment, $oneItemProposal, requireConfirmation: true);
+        $oneItemQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        $validator->assertCurrent($threeItemEnrollment, $threeItemProposal, requireConfirmation: true);
+        $threeItemQueries = DB::getQueryLog();
+        DB::disableQueryLog();
+
+        $countQueriesForTable = static function (array $queries, string $table): int {
+            return count(array_filter(
+                $queries,
+                static fn (array $entry): bool => preg_match('/from [`"]?'.preg_quote($table, '/').'[`"]?\b/i', (string) ($entry['query'] ?? '')) === 1,
+            ));
+        };
+
+        $countCapacityQueries = static function (array $queries): int {
+            return count(array_filter(
+                $queries,
+                static fn (array $entry): bool => preg_match('/from [`"]?course_enrollments[`"]?\b/i', (string) ($entry['query'] ?? '')) === 1
+                    && str_contains((string) ($entry['query'] ?? ''), 'section_id'),
+            ));
+        };
+
+        $this->assertSame(1, $countQueriesForTable($threeItemQueries, 'sections'));
+        $this->assertSame(2, $countQueriesForTable($threeItemQueries, 'enrollment_seat_reservations'));
+        $this->assertSame(1, $countQueriesForTable($threeItemQueries, 'published_timetable_meetings'));
+        $this->assertSame(1, $countCapacityQueries($oneItemQueries));
+        $this->assertSame(1, $countCapacityQueries($threeItemQueries));
+        $this->assertSame(0, $countQueriesForTable($threeItemQueries, 'registration_proposal_confirmations'));
     }
 
     /**

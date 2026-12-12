@@ -242,6 +242,7 @@ class NavigationBadgeCounts
                 'currentProposalVersion.curriculumVersion.program',
                 'currentProposalVersion.items.reservation',
                 'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
                 'termAccount.enrollment',
                 'termAccount.assessments.obligations.paymentAllocations.payment',
                 'termAccount.assessments.obligations.coverages',
@@ -629,7 +630,7 @@ class NavigationBadgeCounts
                 'studentProfile',
                 'currentProposalVersion.curriculumVersion.program',
                 'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
-                'currentProposalVersion.items.section.termOffering.curriculumEntry',
+                'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
                 'currentProposalVersion.items.reservation',
                 'termAccount.assessments' => fn ($query) => $query
                     ->where('state', Assessment::StateActive)

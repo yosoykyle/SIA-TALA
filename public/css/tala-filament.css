@@ -568,14 +568,12 @@
 @container (max-width:34rem) { .tala-record-reference-grid { grid-template-columns:minmax(0,1fr); } }
 @container (max-width:24rem) { .tala-record-facts { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:47.99rem){.tala-record-reference-grid{grid-template-columns:minmax(0,1fr);}.tala-record-notifications .tala-record-events li{grid-template-columns:minmax(0,1fr) auto;}.tala-record-notifications time{grid-column:1/-1;text-align:start;}}
-.tala-record-history { margin-block-start:1rem; }
 .tala-record-empty { display:grid; justify-items:start; gap:.75rem; padding:var(--tala-card-pad); line-height:1.5; }
 .tala-record-empty p { color:var(--tala-muted); font-size:.875rem; }
 @media (max-width: 47.99rem) {
     .tala-record-workspace { grid-template-columns:minmax(0,1fr); }
     .tala-record-list { max-block-size:20rem; overflow:auto; }
     .tala-record-inspector { min-block-size:0; }
-    .tala-record-result { align-items:flex-start; flex-wrap:wrap; }
 }
 /* Shared adaptive record workspace: a collection with local navigation and a flowing detail document. */
 .fi-page-header-main-ctn:has(.tala-record-workspace--framed) { padding-block-end:.75rem; row-gap:var(--tala-card-gap); }

@@ -18,6 +18,7 @@ use App\Filament\Pages\FacultyAcademicCalendar;
 use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\FacultyOverview;
 use App\Filament\Pages\FacultySchedule;
+use App\Filament\Pages\GovernanceAudit;
 use App\Filament\Pages\ImportClassGrades;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\SchoolResources;
@@ -557,6 +558,7 @@ class TalaPanelTheme
             TermPlanningWorkbench::class,
             TermTimetable::class,
             ScheduleGenerationRunResource::class,
+            SchedulingDemandResource::class,
             FacultyOverview::class,
             FacultySchedule::class,
             ViewEnrollment::class,
@@ -600,6 +602,7 @@ class TalaPanelTheme
             MyAvailability::class,
             StudentScheduleViewPage::class,
             StudentLifecycleChangeResource::class,
+            GovernanceAudit::class,
         ];
     }
 }

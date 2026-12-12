@@ -1200,6 +1200,8 @@ class ReviewCurriculumVersion extends Page
     #[On('download-skipped-import-rows')]
     public function downloadSkippedRowsCsv(): ?BinaryFileResponse
     {
+        Gate::forUser($this->actor())->authorize('update', $this->curriculumVersion());
+
         $path = $this->lastSkippedImportCsvPath ?: session()->pull('tala.skipped_import_csv_path');
 
         if (! is_string($path) || ! is_file($path)) {
