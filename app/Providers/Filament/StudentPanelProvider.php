@@ -17,6 +17,7 @@ use App\Filament\Student\Pages\Enrollment;
 use App\Filament\Student\Pages\Finance;
 use App\Filament\Student\Pages\Profile;
 use App\Filament\Student\Pages\ScheduleView;
+use App\Http\Controllers\StudentGradesViewRedirectController;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
 use App\Models\User;
@@ -44,6 +45,7 @@ use Illuminate\Foundation\Http\Middleware\VerifyCsrfToken;
 use Illuminate\Foundation\Vite;
 use Illuminate\Routing\Middleware\SubstituteBindings;
 use Illuminate\Session\Middleware\StartSession;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\HtmlString;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
@@ -143,8 +145,12 @@ class StudentPanelProvider extends PanelProvider
                 Dashboard::class,
                 Profile::class,
             ])
+            ->authenticatedRoutes(function (): void {
+                Route::get('grades-view', StudentGradesViewRedirectController::class)
+                    ->name('pages.grades-view');
+            })
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
-                $badgeCounts = new NavigationBadgeCounts;
+                $badgeCounts = app(NavigationBadgeCounts::class);
                 $user = auth()->user();
                 $user = $user instanceof User ? $user : null;
 

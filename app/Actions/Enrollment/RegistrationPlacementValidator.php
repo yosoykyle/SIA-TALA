@@ -67,12 +67,91 @@ class RegistrationPlacementValidator
 
         $meetingRanges = [];
 
+        $sectionIds = $proposal->items
+            ->pluck('section_id')
+            ->filter()
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+        $itemIds = $proposal->items
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->sort()
+            ->values()
+            ->all();
+
+        $sections = $sectionIds === []
+            ? collect()
+            : $this->lock(
+                Section::query()->with('termOffering')->whereIn('id', $sectionIds)->orderBy('id'),
+                $lockForUpdate,
+            )->get()->keyBy('id');
+
+        $reservations = $itemIds === []
+            ? collect()
+            : $this->lock(
+                EnrollmentSeatReservation::query()->whereIn('registration_proposal_item_id', $itemIds)->orderBy('id'),
+                $lockForUpdate,
+            )->get()->keyBy('registration_proposal_item_id');
+
+        if ($sectionIds === []) {
+            $reservedCountBySection = [];
+            $officialCountBySection = [];
+            $meetingsBySection = collect();
+        } else {
+            if ($lockForUpdate) {
+                $reservedCountBySection = $this->lock(
+                    EnrollmentSeatReservation::query()
+                        ->select(['id', 'section_id'])
+                        ->whereIn('section_id', $sectionIds)
+                        ->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())
+                        ->orderBy('id'),
+                    true,
+                )->get()->countBy('section_id')->map(fn (int $count): int => $count)->all();
+
+                $officialCountBySection = $this->lock(
+                    CourseEnrollment::query()
+                        ->select(['id', 'section_id'])
+                        ->whereIn('section_id', $sectionIds)
+                        ->where('is_current', true)
+                        ->where('status', CourseEnrollment::StatusActive)
+                        ->orderBy('id'),
+                    true,
+                )->get()->countBy('section_id')->map(fn (int $count): int => $count)->all();
+            } else {
+                $reservedCountBySection = EnrollmentSeatReservation::query()
+                    ->whereIn('section_id', $sectionIds)
+                    ->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())
+                    ->selectRaw('section_id, COUNT(*) AS aggregate')
+                    ->groupBy('section_id')
+                    ->pluck('aggregate', 'section_id')
+                    ->map(fn ($count): int => (int) $count)
+                    ->all();
+
+                $officialCountBySection = CourseEnrollment::query()
+                    ->whereIn('section_id', $sectionIds)
+                    ->where('is_current', true)
+                    ->where('status', CourseEnrollment::StatusActive)
+                    ->selectRaw('section_id, COUNT(*) AS aggregate')
+                    ->groupBy('section_id')
+                    ->pluck('aggregate', 'section_id')
+                    ->map(fn ($count): int => (int) $count)
+                    ->all();
+            }
+
+            $meetingsBySection = PublishedTimetableMeeting::query()
+                ->where('published_timetable_version_id', $currentTimetable->id)
+                ->whereIn('section_id', $sectionIds)
+                ->orderBy('meeting_sequence')
+                ->get()
+                ->groupBy('section_id');
+        }
+
         foreach ($proposal->items as $item) {
-            $sectionQuery = Section::query()->with('termOffering')->whereKey($item->section_id);
-            $section = $this->lock($sectionQuery, $lockForUpdate)->first();
-            $reservationQuery = EnrollmentSeatReservation::query()
-                ->where('registration_proposal_item_id', $item->id);
-            $reservation = $this->lock($reservationQuery, $lockForUpdate)->first();
+            $section = $sections->get($item->section_id);
+            $reservation = $reservations->get($item->id);
 
             if (! $section instanceof Section
                 || $section->state !== Section::StateOpen
@@ -86,26 +165,14 @@ class RegistrationPlacementValidator
                 throw ValidationException::withMessages(['placement' => 'A current proposal item has a stale, expired, or invalid protected placement.']);
             }
 
-            $otherCapacity = EnrollmentSeatReservation::query()
-                ->where('section_id', $section->id)
-                ->whereKeyNot($reservation->id)
-                ->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses());
-            $otherCapacityCount = $this->lock($otherCapacity, $lockForUpdate)->count();
-            $officialCountQuery = CourseEnrollment::query()
-                ->where('section_id', $section->id)
-                ->where('is_current', true)
-                ->where('status', CourseEnrollment::StatusActive);
-            $officialCount = $this->lock($officialCountQuery, $lockForUpdate)->count();
+            $otherCapacityCount = max(0, ($reservedCountBySection[$section->id] ?? 0) - 1);
+            $officialCount = $officialCountBySection[$section->id] ?? 0;
 
             if (($otherCapacityCount + $officialCount) >= $section->capacity) {
                 throw ValidationException::withMessages(['capacity' => "{$section->code} no longer has capacity for this reservation. Registrar must prepare a replacement."]);
             }
 
-            $currentMeetings = PublishedTimetableMeeting::query()
-                ->where('published_timetable_version_id', $currentTimetable->id)
-                ->where('section_id', $section->id)
-                ->orderBy('meeting_sequence')
-                ->get();
+            $currentMeetings = $meetingsBySection->get($section->id, collect());
             $snapshot = collect($item->meeting_snapshot)
                 ->sortBy('meeting_sequence')
                 ->values()

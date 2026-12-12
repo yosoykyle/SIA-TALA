@@ -96,6 +96,7 @@ class PublicLandingAndFilamentAuthTest extends TestCase
         $this->get('/register')->assertNotFound();
         $this->get('/forgot-password')->assertMethodNotAllowed();
         $this->get('/email/verify')->assertNotFound();
+        $this->put('/user/password')->assertNotFound();
     }
 
     public function test_filament_panel_auth_routes_render(): void

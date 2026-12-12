@@ -123,11 +123,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -1021,6 +1019,8 @@ class ViewEnrollment extends ViewRecord
                 ->label('Resend enrollment email')
                 ->icon('heroicon-o-arrow-path')
                 ->tooltip('Send the failed enrollment email again to the student.')
+                ->authorize(fn (): bool => $this->actor()->hasRole(User::StaffRoleRegistrar)
+                    && $this->failedOfficialEnrollmentNotification() instanceof OperationalEvent)
                 ->visible(fn (): bool => $this->failedOfficialEnrollmentNotification() instanceof OperationalEvent)
                 ->action(function (): void {
                     $event = $this->failedOfficialEnrollmentNotification();
@@ -3457,6 +3457,7 @@ class ViewEnrollment extends ViewRecord
 
                 return ['state' => 'all'];
             })
+            ->authorize(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting) && $this->getRecord()->termAccount !== null)
             ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting) && $this->getRecord()->termAccount !== null)
             ->schema([
                 SchemaView::make('filament.admin.enrollments.finance-export-failure')
@@ -3532,41 +3533,6 @@ class ViewEnrollment extends ViewRecord
                 'error' => collect($exception->errors())->flatten()->first(),
             ];
         }
-    }
-
-    private function downloadPaymentEvidenceAction(): Action
-    {
-        return Action::make('downloadPaymentEvidence')
-            ->label('View submitted receipt')
-            ->icon('heroicon-o-document-magnifying-glass')
-            ->modalHeading('Submitted receipt')
-            ->modalDescription(fn (): ?string => ($evidence = $this->latestSubmittedEvidence()) instanceof PaymentEvidenceVersion
-                ? $evidence->original_name.' · '.str($evidence->state)->headline()
-                : null)
-            ->modalWidth(Width::FiveExtraLarge)
-            ->modalSubmitAction(false)
-            ->modalCancelActionLabel('Close')
-            ->stickyModalHeader()
-            ->stickyModalFooter()
-            ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleAccounting)
-                && $this->latestSubmittedEvidence() instanceof PaymentEvidenceVersion)
-            ->modalContent(function (): HtmlString {
-                $evidence = $this->latestSubmittedEvidence();
-                abort_unless($evidence instanceof PaymentEvidenceVersion, 404);
-
-                return new HtmlString(Blade::render(
-                    '<x-document-viewer :id="$id" :view-url="$viewUrl" :download-url="$downloadUrl" :title="$title" :download-label="$downloadLabel" :loading-message="$loadingMessage" :privacy-note="$privacyNote" :inline="true" :show-inline-download="true" />',
-                    [
-                        'id' => 'accounting-receipt-viewer-'.$evidence->id,
-                        'viewUrl' => route('finance.payment-evidence.view', $evidence),
-                        'downloadUrl' => route('finance.payment-evidence.download', $evidence),
-                        'title' => 'Submitted receipt',
-                        'downloadLabel' => 'Download receipt',
-                        'loadingMessage' => 'Loading receipt…',
-                        'privacyNote' => 'Private to the student and authorized school staff. If your browser cannot display the file, download it below.',
-                    ],
-                ));
-            });
     }
 
     public function rejectPaymentEvidenceAction(): Action

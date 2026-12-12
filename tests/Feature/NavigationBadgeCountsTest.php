@@ -6,6 +6,7 @@ use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
 use App\Actions\StudentLifecycle\LifecycleFinanceAction;
+use App\Actions\SystemAdministration\SystemHealthPresenter;
 use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
@@ -42,6 +43,7 @@ use App\Models\TranscriptRequest;
 use App\Models\User;
 use App\Providers\Filament\AdminPanelProvider;
 use App\Queries\Admissions\AdmissionQueueCounts;
+use App\Support\NavigationBadgeCounts;
 use Filament\Facades\Filament;
 use Filament\Navigation\NavigationBuilder;
 use Filament\Navigation\NavigationGroup;
@@ -50,6 +52,7 @@ use Filament\Navigation\NavigationManager;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -440,6 +443,45 @@ class NavigationBadgeCountsTest extends TestCase
         $this->assertNull($submittedApplicantNav['My application']->getBadge());
     }
 
+    public function test_navigation_badge_counts_is_scoped_per_request_and_caches_non_health_probes(): void
+    {
+        $first = app(NavigationBadgeCounts::class);
+        $second = app(NavigationBadgeCounts::class);
+        $this->assertSame($first, $second);
+
+        $this->resolveCurrentAdminPage(ListEnrollments::getRouteName());
+        $afterRebind = app(NavigationBadgeCounts::class);
+        $this->assertNotSame($first, $afterRebind);
+
+        $captureCalls = 0;
+        $fakePresenter = new class($captureCalls) extends SystemHealthPresenter
+        {
+            public function __construct(private int &$calls) {}
+
+            public function capture(): array
+            {
+                $this->calls++;
+
+                return [
+                    'cards' => [
+                        ['key' => 'database', 'status' => self::NeedsAttention, 'is_external' => false],
+                    ],
+                ];
+            }
+        };
+        $this->app->instance(SystemHealthPresenter::class, $fakePresenter);
+        Cache::forget('tala.nav.system_admin_health');
+
+        $this->resolveCurrentAdminPage(ListEnrollments::getRouteName());
+        $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
+        $this->assertSame(1, $captureCalls);
+
+        // Second non-health request hits the short-TTL cache instead of running live probes again.
+        $this->resolveCurrentAdminPage(ListAdmissionApplications::getRouteName());
+        $this->assertSame(['attention' => 1], app(NavigationBadgeCounts::class)->systemAdminHealth());
+        $this->assertSame(1, $captureCalls);
+    }
+
     /**
      * @param  array<NavigationGroup>  $groups
      * @return array<string, NavigationItem>
@@ -501,6 +543,7 @@ class NavigationBadgeCountsTest extends TestCase
     private function studentNavigation(): array
     {
         $this->app->forgetInstance(NavigationManager::class);
+        $this->app->forgetInstance(NavigationBadgeCounts::class);
 
         return Filament::getPanel('student')->getNavigation();
     }
@@ -511,6 +554,7 @@ class NavigationBadgeCountsTest extends TestCase
     private function applicantNavigation(): array
     {
         $this->app->forgetInstance(NavigationManager::class);
+        $this->app->forgetInstance(NavigationBadgeCounts::class);
 
         return Filament::getPanel('applicant')->getNavigation();
     }

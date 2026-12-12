@@ -490,47 +490,15 @@
 .tala-record-browser-header h2 span { margin-inline-start:calc(var(--tala-card-gap)/2); color:var(--tala-muted); font-weight:400; font-variant-numeric:tabular-nums; }
 .tala-record-browser-heading { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:var(--tala-card-gap); }
 .tala-record-browser-heading h2 { min-inline-size:0; }
-.tala-record-browser-header p, .tala-record-identity p, .tala-record-history p { color:var(--tala-muted); font-size:.875rem; line-height:1.5; }
+.tala-record-browser-header p, .tala-record-identity p { color:var(--tala-muted); font-size:.875rem; line-height:1.5; }
 .tala-record-list { flex:1; padding:0 var(--tala-card-gap) var(--tala-card-gap); margin:0; list-style:none; max-block-size:36rem; overflow:auto; scrollbar-gutter:auto; }
 .tala-record-list > li + li { margin-block-start:calc(var(--tala-card-gap)/2); }
-.tala-record-option { display:flex; align-items:center; justify-content:space-between; gap:var(--tala-card-gap); inline-size:100%; min-block-size:5rem; padding:var(--tala-card-gap); text-align:start; border:1px solid transparent; border-radius:calc(var(--tala-card-radius)/2); cursor:pointer; }
-.tala-record-option:hover { background:var(--tala-surface-sunken); }
-.tala-record-option:focus-visible { outline:3px solid var(--tala-focus); outline-offset:-3px; }
-.tala-record-collection-controls{container-type:inline-size;position:relative;z-index:2;display:grid;gap:var(--tala-card-gap);padding:var(--tala-card-gap);}
-.tala-record-collection-heading{display:flex;align-items:center;justify-content:space-between;gap:var(--tala-card-gap);}
-.tala-record-collection-search{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--tala-card-gap) / 2);min-inline-size:0;}
-.tala-record-collection-search__field{flex:1 1 9.5rem;min-inline-size:9.5rem;}
-.tala-record-collection-search__field > .fi-ta-search-field{inline-size:100%;max-inline-size:none;}
-.tala-record-collection-search > .fi-dropdown{flex:0 0 auto;}
-.tala-record-collection-filters .fi-dropdown-panel{inline-size:min(20rem,100cqi);max-inline-size:calc(100vw - var(--tala-card-gap) * 2);}
-
-.tala-record-collection-filters .fi-ta-filters{display:grid;gap:var(--tala-card-gap);padding:var(--tala-card-pad);}
-.tala-record-collection-filters .fi-ta-filters-header{display:flex;align-items:center;justify-content:space-between;gap:var(--tala-card-gap);}
-.tala-record-collection-filters .fi-ta-filters-heading{font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);}
 
 .tala-record-workspace--framed > .tala-record-browser:has(.fi-dropdown,.fi-ta-filters),
 .fi-body .servitech-empty-collection:has(.fi-dropdown,.fi-ta-filters){overflow:visible;}
 .fi-body .servitech-empty-collection:has(.fi-dropdown,.fi-ta-filters) > :first-child{border-start-start-radius:inherit;border-start-end-radius:inherit;}
 .fi-body .servitech-empty-collection:has(.fi-dropdown,.fi-ta-filters) > :last-child{border-end-start-radius:inherit;border-end-end-radius:inherit;}
-.tala-record-collection-active-filters{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--tala-card-gap) / 2);}
-.tala-record-collection-active-filters .fi-badge{max-inline-size:100%;white-space:normal;text-align:start;}
-@media(max-width:40rem){.tala-record-collection-search :is(.fi-input-wrp,.fi-btn){min-block-size:2.75rem;}}
-.tala-record-collection-notice{display:grid;gap:calc(var(--tala-card-gap) / 2);padding:var(--tala-card-gap);border-radius:calc(var(--tala-card-radius) / 2);background:var(--tala-surface-sunken);font-size:var(--tala-type-caption);}
-.tala-record-collection-notice > .fi-btn{justify-self:start;}
-.tala-record-collection-heading h2{font-size:var(--tala-type-section);line-height:1.25;font-weight:var(--tala-weight-heading);color:var(--tala-text);text-wrap:balance;}
-.tala-record-workspace--framed > .tala-record-browser:has(> .tala-record-collection-controls){padding-block-start:0;}
-.tala-record-workspace--framed .tala-record-collection-controls{padding:var(--tala-card-gap) var(--tala-record-collection-inset);}
 .tala-record-filter-form{padding:var(--tala-card-gap);}
-.tala-record-option .fi-badge { margin-block-start:calc(var(--tala-card-gap)/2); }
-.tala-record-option[aria-pressed='true'] { background:var(--tala-brand-tint); color:var(--tala-on-brand-tint); border-color:var(--tala-selected-edge); box-shadow:var(--tala-material-detail); }
-.tala-record-option:has(> .tala-record-option-context) { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap); }
-.tala-record-option-context { grid-column:1/-1; min-inline-size:0; overflow-wrap:anywhere; }
-.tala-record-option > span:first-child { min-inline-size:0; overflow-wrap:anywhere; }
-.tala-record-option strong, .tala-record-option small { display:block; }
-.tala-record-option strong { font-size:.875rem; font-weight:var(--tala-weight-emphasis); }
-.tala-record-option small { margin-block-start:.25rem; font-size:.75rem; }
-.tala-record-option-result { flex:none; text-align:end; border-inline-start:1px solid var(--tala-edge); padding-inline-start:var(--tala-card-gap); font-variant-numeric:tabular-nums; }
-.tala-record-option-result strong { font-size:1.25rem; }
 .tala-record-pagination { padding:var(--tala-card-gap); border-block-start:1px solid var(--tala-edge); }
 .tala-record-inspector { min-inline-size:0; min-block-size:30rem; padding:var(--tala-card-pad); background:var(--tala-surface); container-type:inline-size; }
 .tala-record-identity { display:flex; align-items:center; justify-content:space-between; gap:1rem 1.5rem; flex-wrap:wrap; padding:1rem 1.25rem; }
@@ -565,12 +533,6 @@
 .tala-record-hero :is(h1, h2) { margin:0 0 .25rem; font-size:var(--tala-type-card); font-weight:700; line-height:1.25; letter-spacing:-.02em; color:var(--tala-text); overflow-wrap:anywhere; }
 .tala-record-hero .tala-record-identity-heading :is(h1, h2) { margin:0; }
 .tala-record-hero .tala-record-identity-person { gap:var(--tala-card-gap) 1rem; }
-.tala-record-result { display:flex; align-items:center; justify-content:space-between; gap:1.5rem; margin-block:1.5rem; padding-block:1.75rem; border-block-start:1px solid var(--tala-edge); }
-.tala-record-result p { font-size:.875rem; font-weight:var(--tala-weight-emphasis); }
-.tala-record-result > div > strong { display:block; margin-block-start:.375rem; font-size:var(--tala-type-figure); font-weight:var(--tala-weight-heading); line-height:1.1; font-variant-numeric:tabular-nums; }
-.tala-record-result-context { display:flex; align-items:flex-start; gap:.5rem; font-size:.875rem; }
-.tala-record-result-context svg { flex:none; }
-.tala-record-result-context small { display:block; margin-block-start:.25rem; font-size:.75rem; }
 .tala-record-actions { display:flex; flex-wrap:wrap; gap:.75rem; }
 .tala-record-actions:empty { display:none; }
 .tala-record-inspector :is(.tala-record-actions,.tala-record-result-actions,.registrar-case-task-actions,.accounting-context-actions){justify-content:flex-end;}
@@ -578,7 +540,6 @@
 @container(max-width:24rem){.tala-record-inspector .tala-record-actions > .fi-btn{flex:1 1 auto;}}
 
 .tala-record-result-actions { display:flex; flex-wrap:wrap; gap:.75rem; margin-block-start:.75rem; }
-.tala-record-history-panel.tala-record-history { padding-block-start:0; }
 .tala-record-history-panel .tala-record-timeline { margin-block-start:0; }
 .tala-record-history-panel .tala-record-timeline-item { overflow-wrap:anywhere; }
 .tala-record-reference-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem 2rem; }
@@ -641,10 +602,6 @@
 .tala-record-identity .student-profile-avatar img { inline-size:100%; block-size:100%; object-fit:cover; }
 .tala-record-workspace--framed .tala-record-identity h2 { font-size:var(--tala-type-card); margin:0 0 .375rem; }
 .tala-record-workspace--framed .tala-record-identity p + p { margin-block-start:.375rem; }
-.tala-record-workspace--framed .tala-record-result { margin:1rem 0; padding:var(--tala-card-pad); border:1px solid var(--tala-edge); border-radius:.5rem; background:var(--tala-surface-sunken); }
-.tala-record-workspace--framed .tala-record-result > div > strong { font-size:2rem; }
-.tala-record-result--completion { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; }
-.tala-record-result--completion .tala-record-release-date { margin-block-start:.5rem; color:var(--tala-muted); font-size:.8125rem; }
 .tala-inc-deadline { display:grid; gap:.75rem; min-inline-size:0; font-size:.875rem; line-height:1.5; }
 .tala-inc-deadline h3 { display:flex; align-items:center; gap:.5rem; font-weight:var(--tala-weight-emphasis); }
 .tala-inc-deadline h3:not(:first-child) { margin-block-start:.75rem; }
@@ -658,32 +615,13 @@
 .tala-record-workspace--framed .tala-workflow-handoff li p { font-size:.875rem; }
 .tala-record-workspace--framed .tala-record-actions { margin-block:1rem; gap:.625rem; }
 .tala-record-workspace--framed .tala-record-actions > .fi-btn { flex:1 1 12rem; justify-content:center; }
-.tala-record-workspace--framed .tala-record-history { margin-block-start:1rem; padding-block-start:0; }
 .tala-record-detail > .tala-record-footer { padding:var(--tala-card-pad-compact) var(--tala-card-pad); border:0; border-block-start:1px solid var(--tala-edge); border-radius:0 0 .75rem .75rem; box-shadow:none; background:var(--tala-surface-sunken); }
-.tala-record-collection-footer { flex:none; max-inline-size:100%; border-radius:0 0 .75rem .75rem; padding:0; background:var(--tala-surface-sunken); overflow:hidden; }
-.tala-record-navigation,.tala-record-selection-navigation { display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; }
-.tala-record-navigation { font-size:.8125rem; }
-.tala-record-navigation > p { font-weight:var(--tala-weight-emphasis); min-inline-size:0; overflow-wrap:break-word; }
-.tala-record-navigation > p span,.tala-record-selection-navigation > span { font-weight:400; color:var(--tala-muted); }
-.tala-record-selection-navigation { flex-wrap:nowrap; margin-inline-start:auto; }
-.tala-record-selection-navigation .fi-icon-btn { margin:0; flex:none; inline-size:2.25rem; block-size:2.25rem; border:1px solid var(--tala-edge); border-radius:.5rem; background:var(--tala-surface); }
-.tala-record-navigation > .fi-pagination { flex:1 1 100%; }
 .tala-record-class-context { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .75rem; margin-block-start:.5rem; font-size:.875rem; color:var(--tala-muted); }
 .tala-record-class-context strong { color:var(--tala-brand-foreground); font-weight:var(--tala-weight-emphasis); }
 .tala-record-class-context--returned strong { color:var(--tala-text); }
 .tala-record-mobile-back { display:none; }
 .tala-record-mobile-back > .fi-btn { inline-size:100%; min-block-size:2.75rem; }
 .tala-record-selection-status { color:var(--tala-muted); font-size:.875rem; }
-.tala-record-result--completion { align-items:start; }
-@container (min-width:24rem) {
-    .tala-record-result--completion { grid-template-columns:minmax(0,1fr) minmax(0,1.15fr); }
-    .tala-record-result--completion > .tala-inc-deadline { border-inline-start:1px solid var(--tala-edge); padding-inline-start:1rem; }
-}
-@container (min-width:42rem) {
-    .tala-record-result--completion { grid-template-columns:minmax(0,.8fr) minmax(0,2fr); }
-    .tala-record-result--completion > .tala-inc-deadline { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem; }
-    .tala-record-result--completion .tala-inc-deadline > div + div { border-inline-start:1px solid var(--tala-edge); padding-inline-start:1rem; }
-}
 @container (min-width:28rem) {
     .tala-record-workspace--framed .tala-workflow-handoff:has(> li + li) { grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.75rem; }
     .tala-record-workspace--framed .tala-workflow-handoff > li { align-items:flex-start; padding:.875rem; gap:.625rem; }
@@ -754,9 +692,6 @@
 .tala-inc-facts h3:not(:first-child) { margin-block-start:1rem; }
 @media (max-width:47.99rem) {
     .tala-inc-facts { grid-template-columns:minmax(0,1fr); }
-}
-@media (forced-colors: active) {
-    .tala-record-option[aria-pressed='true'] { border:2px solid Highlight; }
 }
 
 @media (forced-colors: active) {
@@ -1172,7 +1107,6 @@
 @container (max-width:34rem) { .tala-class-grid { grid-template-columns:minmax(0,1fr); } }
 
 /* One collection footer for split workspaces: collection pages, never record selection. */
-.tala-record-collection-footer > .tala-profile-collection-footer { padding:.75rem; }
 .tala-profile-collection-footer > p { color:var(--tala-text); font-weight:var(--tala-weight-emphasis); }
 .tala-collection-page-controls { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:.75rem; }
 .tala-profile-collection-footer nav { gap:.75rem; white-space:nowrap; }
@@ -1191,7 +1125,6 @@
 
 /* TOR adapts the shared record workspace; only its document facts need a composition. */
 .tala-tor-request-content { display:grid; gap:1rem; min-inline-size:0; }
-.tala-tor-request-content .tala-record-result { margin:0; }
 .tala-tor-request-facts { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; font-size:.875rem; }
 .tala-tor-request-facts dt { color:var(--tala-muted); margin-block-end:.375rem; }
 .tala-tor-request-facts dd { font-weight:var(--tala-weight-emphasis); overflow-wrap:anywhere; }

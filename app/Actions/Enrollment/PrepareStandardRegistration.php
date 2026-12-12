@@ -355,11 +355,51 @@ class PrepareStandardRegistration
             return $matchedIds === $expected;
         })
             ->unique(fn (Collection $block): string => $block->pluck('id')->sort()->implode(','))->values();
-        $valid = $blocks->filter(function (Collection $block) use ($enrollment, $curriculum, $timetable): bool {
+        $allSectionIds = $blocks
+            ->flatten(1)
+            ->pluck('id')
+            ->map(fn ($id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
+        $meetingsBySection = $allSectionIds === []
+            ? collect()
+            : PublishedTimetableMeeting::query()
+                ->where('published_timetable_version_id', $timetable->id)
+                ->whereIn('section_id', $allSectionIds)
+                ->get()
+                ->groupBy('section_id');
+        $reservedBySection = $allSectionIds === []
+            ? []
+            : EnrollmentSeatReservation::query()
+                ->whereIn('section_id', $allSectionIds)
+                ->where('enrollment_id', '!=', $enrollment->id)
+                ->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())
+                ->selectRaw('section_id, COUNT(*) AS aggregate')
+                ->groupBy('section_id')
+                ->pluck('aggregate', 'section_id')
+                ->map(fn ($count): int => (int) $count)
+                ->all();
+        $officialBySection = $allSectionIds === []
+            ? []
+            : CourseEnrollment::query()
+                ->whereIn('section_id', $allSectionIds)
+                ->where('is_current', true)
+                ->where('status', CourseEnrollment::StatusActive)
+                ->selectRaw('section_id, COUNT(*) AS aggregate')
+                ->groupBy('section_id')
+                ->pluck('aggregate', 'section_id')
+                ->map(fn ($count): int => (int) $count)
+                ->all();
+        $remainingSeats = static fn (Section $section): int => max(
+            0,
+            (int) $section->capacity - ($reservedBySection[$section->id] ?? 0) - ($officialBySection[$section->id] ?? 0),
+        );
+        $valid = $blocks->filter(function (Collection $block) use ($enrollment, $curriculum, $meetingsBySection, $remainingSeats): bool {
             if (! $this->eligibility->passes($enrollment, $curriculum, $block->pluck('termOffering')->values())) {
                 return false;
             }
-            $meetings = PublishedTimetableMeeting::query()->where('published_timetable_version_id', $timetable->id)->whereIn('section_id', $block->pluck('id'))->get();
+            $meetings = $block->flatMap(fn (Section $section): Collection => $meetingsBySection->get($section->id, collect()))->values();
             foreach ($meetings as $meeting) {
                 if ($meetings->contains(fn ($other): bool => $other->id !== $meeting->id && $other->day_of_week === $meeting->day_of_week
                     && $other->starts_at < $meeting->ends_at && $other->ends_at > $meeting->starts_at)) {
@@ -367,16 +407,10 @@ class PrepareStandardRegistration
                 }
             }
 
-            return $block->every(function (Section $section) use ($enrollment): bool {
-                $reserved = EnrollmentSeatReservation::query()->where('section_id', $section->id)
-                    ->where('enrollment_id', '!=', $enrollment->id)->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())->count();
-                $official = CourseEnrollment::query()->where('section_id', $section->id)->where('is_current', true)->where('status', CourseEnrollment::StatusActive)->count();
-
-                return $reserved + $official < $section->capacity;
-            });
+            return $block->every(fn (Section $section): bool => $remainingSeats($section) > 0);
         })->values();
         if ($valid->isNotEmpty()) {
-            return $this->roomiestBlock($valid, $enrollment)->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
+            return $this->roomiestBlock($valid, $remainingSeats)->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
         }
         if ($valid->isEmpty() && $blocks->count() === 1) {
             return $blocks->sole()->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
@@ -389,29 +423,26 @@ class PrepareStandardRegistration
      * open seats (then the most open seats overall, then the earliest class) instead of stopping.
      *
      * @param  Collection<int, Collection<int, Section>>  $blocks
+     * @param  callable(Section): int  $remainingSeats
      * @return Collection<int, Section>
      */
-    private function roomiestBlock(Collection $blocks, Enrollment $enrollment): Collection
+    private function roomiestBlock(Collection $blocks, callable $remainingSeats): Collection
     {
         if ($blocks->count() === 1) {
             return $blocks->sole();
         }
 
-        $remaining = function (Section $section) use ($enrollment): int {
-            $reserved = EnrollmentSeatReservation::query()->where('section_id', $section->id)
-                ->where('enrollment_id', '!=', $enrollment->id)->whereIn('status', EnrollmentSeatReservation::capacityHoldingStatuses())->count();
-            $official = CourseEnrollment::query()->where('section_id', $section->id)->where('is_current', true)->where('status', CourseEnrollment::StatusActive)->count();
-
-            return max(0, (int) $section->capacity - $reserved - $official);
-        };
-
         return $blocks
-            ->map(fn (Collection $block): array => [
-                'block' => $block,
-                'fullest' => $block->map($remaining)->min(),
-                'total' => $block->map($remaining)->sum(),
-                'first' => (int) $block->min('id'),
-            ])
+            ->map(function (Collection $block) use ($remainingSeats): array {
+                $remaining = $block->map(fn (Section $section): int => $remainingSeats($section));
+
+                return [
+                    'block' => $block,
+                    'fullest' => $remaining->min(),
+                    'total' => $remaining->sum(),
+                    'first' => (int) $block->min('id'),
+                ];
+            })
             ->sort(fn (array $a, array $b): int => [$b['fullest'], $b['total'], $a['first']] <=> [$a['fullest'], $a['total'], $b['first']])
             ->first()['block'];
     }

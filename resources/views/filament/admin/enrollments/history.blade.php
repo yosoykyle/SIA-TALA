@@ -1,5 +1,5 @@
 @assets
-    <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+    @vite('resources/css/tala-enrollment.css')
 @endassets
 @php($date = fn ($value) => $value ? \Carbon\CarbonImmutable::parse($value)->timezone(config('app.display_timezone'))->format('M j, Y · g:i A') : 'Date not recorded')
 <div class="registrar-case tala-enrollment-record">

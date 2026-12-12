@@ -1,6 +1,6 @@
 <x-filament-panels::page>
     @assets
-        <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+        @vite('resources/css/tala-enrollment.css')
         <link rel="stylesheet" href="{{ asset('css/tala-student-hub.css').'?v='.filemtime(public_path('css/tala-student-hub.css')) }}">
     @endassets
     @include('filament-actions::components.modals')

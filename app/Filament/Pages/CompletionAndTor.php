@@ -733,17 +733,6 @@ class CompletionAndTor extends Page implements HasTable
         return $this->readinessCache[$student->id] ??= app(CompletionReadinessProjection::class)->forStudent($student);
     }
 
-    private static function readinessLabel(string $state): string
-    {
-        return match ($state) {
-            CompletionReadinessProjection::NotEligible => 'Requirements outstanding',
-            CompletionReadinessProjection::AwaitingResultsOrClearance => 'Awaiting results',
-            CompletionReadinessProjection::ReadyForConferral => 'Ready to record graduation',
-            CompletionReadinessProjection::Conferred => 'Graduation recorded',
-            default => 'Review current requirements',
-        };
-    }
-
     /** @return array<int, string> */
     public function studentOptions(?string $search = null): array
     {

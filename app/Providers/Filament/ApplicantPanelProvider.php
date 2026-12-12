@@ -186,7 +186,7 @@ class ApplicantPanelProvider extends PanelProvider
                 Dashboard::class,
             ])
             ->navigation(function (NavigationBuilder $builder): NavigationBuilder {
-                $badgeCounts = new NavigationBadgeCounts;
+                $badgeCounts = app(NavigationBadgeCounts::class);
                 $user = auth()->user();
                 $user = $user instanceof User ? $user : null;
 

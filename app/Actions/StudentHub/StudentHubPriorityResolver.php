@@ -9,7 +9,6 @@ use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Finance\PriorTermBalanceService;
 use App\Actions\Finance\StudentTermAccountPresenter;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
-use App\Filament\Student\Pages\GradesView;
 use App\Models\AcademicDecision;
 use App\Models\ChecklistItem;
 use App\Models\CourseEnrollment;
@@ -168,21 +167,6 @@ class StudentHubPriorityResolver
             ->where('student_profile_id', $studentProfile->id)
             ->orderByDesc('id')
             ->first();
-    }
-
-    /**
-     * @return array{tier:string, student_reason:string, required_action:?string, office_to_contact:?string}
-     */
-    private function securityNoticeTier(DatabaseNotification $notification): array
-    {
-        $data = $notification->getAttribute('data');
-
-        return [
-            'tier' => 'Security / Account Notice',
-            'student_reason' => data_get($data, 'body') ?? data_get($data, 'title') ?? 'You have an unread account notice.',
-            'required_action' => 'Review the notice for the required next step.',
-            'office_to_contact' => null,
-        ];
     }
 
     /**

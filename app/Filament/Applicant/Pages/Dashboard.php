@@ -7,7 +7,6 @@ use App\Actions\Admissions\ChangeAdmissionApplicationLifecycle;
 use App\Actions\Admissions\ResolveAdmissionRequirementSet;
 use App\Actions\Applicants\ApplicantEntryReadinessService;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
-use App\Actions\Finance\StudentTermAccountPresenter;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\AdmissionRequirement;
@@ -18,7 +17,6 @@ use App\Models\OperationalEvent;
 use App\Models\PreliminaryEvidenceReview;
 use App\Models\Program;
 use App\Models\PublicNotice;
-use App\Models\RegistrationProposalVersion;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
@@ -281,22 +279,6 @@ class Dashboard extends BaseDashboard implements HasTable
         $case = $this->registrationCase();
 
         return $case instanceof Enrollment ? app(RegistrationReadinessQuery::class)->for($case) : null;
-    }
-
-    private function registrationProposalSummary(): string
-    {
-        $proposal = $this->registrationCase()?->currentProposalVersion;
-        if (! $proposal instanceof RegistrationProposalVersion) {
-            return 'The current proposal is unavailable. Refresh before confirming.';
-        }
-
-        return 'Confirm proposed subjects: '.$proposal->items
-            ->map(fn ($item): string => collect([
-                $item->course_code_snapshot,
-                $item->section?->code,
-                $item->units_snapshot.' units',
-            ])->filter()->implode(' · '))
-            ->implode('; ').'.';
     }
 
     /** @return array<string, mixed> */
@@ -1234,15 +1216,5 @@ class Dashboard extends BaseDashboard implements HasTable
             ->where('status', OperationalEvent::StatusFailed)
             ->latest('failed_at')
             ->first();
-    }
-
-    /** @return array<string, mixed> */
-    private function financeContext(): array
-    {
-        $actor = Auth::user();
-
-        return $actor instanceof User
-            ? app(StudentTermAccountPresenter::class)->forUser($actor)
-            : ['available' => false];
     }
 }

@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Actions\StudentHub\StudentDashboardService;
 use App\Filament\Student\Pages\Academics;
-use App\Filament\Student\Pages\GradesView;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
 use App\Models\GradeOutcomeEvent;
@@ -78,7 +77,8 @@ class TAL89DStudentGradeVisibilityTest extends TestCase
             'recorded_by' => $student->id,
         ]);
 
-        Livewire::actingAs($student)->test(GradesView::class)
+        $this->actingAs($student)
+            ->get('/student/grades-view')
             ->assertRedirect(Academics::getUrl(['view' => 'record'], panel: 'student'));
 
         $component = $this->gradesViewComponent($student);

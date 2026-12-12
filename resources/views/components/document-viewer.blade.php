@@ -21,7 +21,7 @@
     'showInlineDownload' => true,
 ])
 @assets
-    <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+    @vite('resources/css/tala-enrollment.css')
     @vite('resources/js/payment-proof-preview.js')
 @endassets
 @if ($inline)

@@ -1,5 +1,5 @@
 <x-filament-panels::page>
-    @assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
+    @assets @vite('resources/css/tala-enrollment.css') @endassets
     @php
         $money = fn ($value) => $value === null ? 'Unavailable' : 'PHP '.number_format((float) $value, 2);
         $date = fn ($value) => $value === null ? 'Not recorded' : \Carbon\CarbonImmutable::parse($value)->timezone(config('app.display_timezone'))->format('M j, Y · g:i A');

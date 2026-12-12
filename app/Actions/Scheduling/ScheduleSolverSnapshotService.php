@@ -329,15 +329,6 @@ class ScheduleSolverSnapshotService
     /**
      * @return EloquentCollection<int, SchedulingDemand>
      */
-    private function readyDemandsForTerm(Term $term): EloquentCollection
-    {
-        return $this->demandsForTerm($term)
-            ->where('validation_state', SchedulingDemand::ValidationReadyForReview);
-    }
-
-    /**
-     * @return EloquentCollection<int, SchedulingDemand>
-     */
     private function demandsForTerm(Term $term): EloquentCollection
     {
         return SchedulingDemand::query()

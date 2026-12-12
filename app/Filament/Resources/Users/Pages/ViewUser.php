@@ -12,6 +12,7 @@ use Filament\Resources\Pages\ViewRecord;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Livewire\Attributes\Computed;
 
@@ -74,7 +75,10 @@ class ViewUser extends ViewRecord
     {
         return UsersTable::cancelInvitationAction()
             ->size(Size::Small)
-            ->after(fn () => $this->redirect(UserResource::getUrl('index'), navigate: true));
+            ->after(function (): void {
+                $url = UserResource::getUrl('index');
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+            });
     }
 
     public function resendVerificationAction(): Action

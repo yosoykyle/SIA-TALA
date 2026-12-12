@@ -58,17 +58,15 @@ final class RepositoryConventionContractTest extends TestCase
                     continue;
                 }
 
-                if (preg_match('/\b(logout|login|print|download|pdf|export)\b/i', $line) === 1) {
-                    $relativePath = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file->getPathname());
-                    $violations[] = sprintf('%s:%d: %s', $relativePath, $index + 1, trim($line));
-                }
+                $relativePath = str_replace(base_path().DIRECTORY_SEPARATOR, '', $file->getPathname());
+                $violations[] = sprintf('%s:%d: %s', $relativePath, $index + 1, trim($line));
             }
         }
 
         $this->assertSame(
             [],
             $violations,
-            "Do not force navigate: true across auth, print, or download boundaries:\n".implode("\n", $violations),
+            "Use navigate: FilamentView::hasSpaMode(\$url) instead of raw navigate: true:\n".implode("\n", $violations),
         );
     }
 }

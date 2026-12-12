@@ -812,6 +812,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
             ->modalWidth(Width::ThreeExtraLarge)
             ->stickyModalHeader()
             ->stickyModalFooter()
+            ->authorize(fn (): bool => $this->termId !== null
+                && ! ($this->getViewData()['readOnly'] ?? false)
+                && ! $this->hasPublishedTimetable()
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes')
+                && (bool) auth()->user()?->can('create', TermOffering::class))
             ->visible(fn (): bool => $this->termId !== null
                 && ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->hasPublishedTimetable()
@@ -1188,6 +1194,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
             ->modalDescription('Create and confirm an individual or split class for this term in one step.')
             ->modalSubmitActionLabel('Add & confirm class')
             ->modalCancelActionLabel('Cancel')
+            ->authorize(fn (): bool => $this->termId !== null
+                && ! ($this->getViewData()['readOnly'] ?? false)
+                && ! $this->hasPublishedTimetable()
+                && ! $this->isTermClosed()
+                && ! $this->isStepLocked('classes')
+                && (bool) auth()->user()?->can('create', TermOffering::class))
             ->visible(fn (): bool => $this->termId !== null
                 && ! ($this->getViewData()['readOnly'] ?? false)
                 && ! $this->hasPublishedTimetable()

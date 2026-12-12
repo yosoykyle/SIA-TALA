@@ -6,10 +6,48 @@ use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Applicant\Pages\Application as ApplicantApplication;
 use App\Filament\Applicant\Pages\ApplicationHistory as ApplicantApplicationHistory;
 use App\Filament\Applicant\Pages\Auth\ApplicantEmailVerification;
+use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
+use App\Filament\Applicant\Pages\Enrollment as ApplicantEnrollment;
+use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Components\AccessibleSidebar;
+use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\AssistedAdmissionApplication;
 use App\Filament\Pages\Auth\AccountSecurity;
+use App\Filament\Pages\CatalogCurriculaWorkbench;
+use App\Filament\Pages\FacultyAcademicCalendar;
+use App\Filament\Pages\FacultyGradeRoster;
+use App\Filament\Pages\FacultyOverview;
+use App\Filament\Pages\FacultySchedule;
+use App\Filament\Pages\ImportClassGrades;
+use App\Filament\Pages\MyAvailability;
+use App\Filament\Pages\SchoolResources;
+use App\Filament\Pages\TermCalendar;
+use App\Filament\Pages\TermClasses;
+use App\Filament\Pages\TermOverview;
+use App\Filament\Pages\TermPlanningWorkbench;
+use App\Filament\Pages\TermResources;
+use App\Filament\Pages\TermTimetable;
+use App\Filament\Resources\AcademicYears\AcademicYearResource;
+use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
+use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
+use App\Filament\Resources\CalendarEvents\CalendarEventResource;
+use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Resources\CurriculumVersions\CurriculumVersionResource;
+use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
+use App\Filament\Resources\FacultyQualifications\FacultyQualificationResource;
+use App\Filament\Resources\FacultyTermLoadOverrides\FacultyTermLoadOverrideResource;
+use App\Filament\Resources\Programs\ProgramResource;
+use App\Filament\Resources\Rooms\RoomResource;
+use App\Filament\Resources\ScheduleGenerationRuns\ScheduleGenerationRunResource;
+use App\Filament\Resources\SchedulingDemands\SchedulingDemandResource;
+use App\Filament\Resources\Sections\SectionResource;
+use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResource;
+use App\Filament\Resources\StudentProfiles\StudentProfileResource;
+use App\Filament\Resources\TermOfferings\TermOfferingResource;
+use App\Filament\Resources\Terms\TermResource;
+use App\Filament\Student\Pages\Enrollment as StudentEnrollmentPage;
 use App\Filament\Student\Pages\Profile as StudentProfilePage;
+use App\Filament\Student\Pages\ScheduleView as StudentScheduleViewPage;
 use App\Models\User;
 use Caresome\FilamentAuthDesigner\Data\AuthPageConfig;
 use Caresome\FilamentAuthDesigner\Enums\MediaPosition;
@@ -28,6 +66,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Contracts\View\View;
+use Illuminate\Foundation\Vite;
 use Illuminate\Support\HtmlString;
 
 class TalaPanelTheme
@@ -165,6 +204,21 @@ class TalaPanelTheme
             ->renderHook(PanelsRenderHook::STYLES_AFTER, fn (): HtmlString => $panel->auth()->check()
                 ? new HtmlString('<link rel="stylesheet" href="'.e(asset('css/tala-workspace-switch.css').'?v='.self::publicAssetVersion('css/tala-workspace-switch.css')).'">')
                 : new HtmlString(''))
+            ->renderHook(
+                PanelsRenderHook::STYLES_AFTER,
+                fn (): HtmlString => app(Vite::class)(['resources/css/tala-catalog.css']),
+                scopes: self::catalogStylesheetScopes(),
+            )
+            ->renderHook(
+                PanelsRenderHook::STYLES_AFTER,
+                fn (): HtmlString => app(Vite::class)(['resources/css/tala-timetable.css']),
+                scopes: self::timetableStylesheetScopes(),
+            )
+            ->renderHook(
+                PanelsRenderHook::STYLES_AFTER,
+                fn (): HtmlString => app(Vite::class)(['resources/css/tala-term-planning.css']),
+                scopes: self::termPlanningStylesheetScopes(),
+            )
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => new HtmlString(
                 '<script src="'.e(asset('js/tala-unsaved-changes.js').'?v='.self::publicAssetVersion('js/tala-unsaved-changes.js')).'" data-navigate-once></script>',
             ))
@@ -480,5 +534,72 @@ class TalaPanelTheme
     private static function usesAuthDesigner(array $scopes): bool
     {
         return collect($scopes)->contains(fn (string $scope): bool => method_exists($scope, 'getAuthDesignerConfig'));
+    }
+
+    /** @return list<class-string> */
+    private static function catalogStylesheetScopes(): array
+    {
+        return [
+            CatalogCurriculaWorkbench::class,
+            ProgramResource::class,
+            CourseResource::class,
+            CurriculumVersionResource::class,
+            ImportClassGrades::class,
+            StudentProfileResource::class,
+            AcademicApprovals::class,
+        ];
+    }
+
+    /** @return list<class-string> */
+    private static function timetableStylesheetScopes(): array
+    {
+        return [
+            TermPlanningWorkbench::class,
+            TermTimetable::class,
+            ScheduleGenerationRunResource::class,
+            FacultyOverview::class,
+            FacultySchedule::class,
+            ViewEnrollment::class,
+            AcademicApprovals::class,
+            StudentEnrollmentPage::class,
+            StudentScheduleViewPage::class,
+            ApplicantDashboard::class,
+            ApplicantEnrollment::class,
+        ];
+    }
+
+    /** @return list<class-string> */
+    private static function termPlanningStylesheetScopes(): array
+    {
+        return [
+            TermPlanningCluster::class,
+            TermPlanningWorkbench::class,
+            TermOverview::class,
+            TermCalendar::class,
+            TermClasses::class,
+            TermResources::class,
+            TermTimetable::class,
+            TermResource::class,
+            AcademicYearResource::class,
+            SectionResource::class,
+            TermOfferingResource::class,
+            SchedulingDemandResource::class,
+            ScheduleGenerationRunResource::class,
+            RoomResource::class,
+            CalendarEventResource::class,
+            FacultyQualificationResource::class,
+            FacultyTermLoadOverrideResource::class,
+            AdmissionApplicationResource::class,
+            AdmissionCycleResource::class,
+            SchoolResources::class,
+            AcademicApprovals::class,
+            FacultyOverview::class,
+            FacultySchedule::class,
+            FacultyAcademicCalendar::class,
+            FacultyGradeRoster::class,
+            MyAvailability::class,
+            StudentScheduleViewPage::class,
+            StudentLifecycleChangeResource::class,
+        ];
     }
 }

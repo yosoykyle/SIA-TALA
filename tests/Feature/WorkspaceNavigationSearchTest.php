@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Applicant\Pages\ApplicationHistory;
 use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Clusters\PublicContent;
 use App\Filament\Components\AccessibleSidebar;
 use App\Filament\Pages\AcademicApprovals;
@@ -86,7 +85,7 @@ class WorkspaceNavigationSearchTest extends TestCase
         $user->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
         $user->saveAppAuthenticationRecoveryCodes(['stored-code']);
 
-        $response = $this->get(Admissions::getUrl(panel: 'admin'))->assertOk();
+        $response = $this->get(ListAdmissionApplications::getUrl(panel: 'admin'))->assertOk();
 
         $document = new \DOMDocument;
         @$document->loadHTML($response->getContent());

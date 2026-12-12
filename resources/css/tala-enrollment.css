@@ -235,7 +235,6 @@
 .accounting-proof-comparison .accounting-proof-choices{margin:0;}
 .accounting-source-warning,.accounting-proof-warning,.tala-notice--warning{display:grid;gap:calc(var(--tala-card-gap)/2);padding:var(--tala-card-gap);border:1px solid var(--tala-status-warning-border);border-radius:var(--tala-card-radius);background:var(--tala-status-warning-bg);color:var(--tala-text);font-size:var(--tala-type-body);line-height:1.5;}
 .accounting-source-warning :is(h3,h4),.accounting-proof-warning :is(h3,h4),.tala-notice--warning :is(h3,h4){font-size:var(--tala-type-body);font-weight:var(--tala-weight-emphasis);}
-.accounting-collection .servitech-empty-collection>.tala-record-collection-controls{padding:var(--tala-card-gap);}
 .accounting-financial-summary{display:grid;gap:0;min-inline-size:0;}
 .accounting-financial-summary-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-pad);min-inline-size:0;}
 .accounting-financial-summary-grid>section{display:grid;align-content:start;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;}
@@ -1757,10 +1756,6 @@ tfoot > tr.accounting-fee-plan-table-total:last-child :is(th,td){border-block-en
 .tala-lifecycle-filter-toggle { display:none; }
 .tala-lifecycle-option { align-items:start; padding:.75rem; }
 .tala-lifecycle-option-meta { display:grid; justify-items:end; gap:.375rem; font-size:.75rem; font-variant-numeric:tabular-nums; }
-.tala-lifecycle-option .tala-record-option-context { display:flex; align-items:center; flex-wrap:wrap; gap:.25rem .5rem; }
-.tala-lifecycle-option .tala-record-option-context > strong { flex:1 1 8rem; min-inline-size:0; }
-.tala-lifecycle-option .tala-record-option-context > small { flex-basis:100%; order:3; }
-.tala-lifecycle-option .tala-record-option-context .fi-badge { inline-size:fit-content; margin:0; }
 .tala-lifecycle-inspector-section { padding-block:.875rem; border-block-end:1px solid var(--tala-edge); }
 .tala-lifecycle-inspector-section > header { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:.5rem; margin-block-end:.625rem; }
 .tala-lifecycle-inspector-section h3,.tala-lifecycle-next-steps h3 { font-size:.9375rem; font-weight:var(--tala-weight-emphasis); }

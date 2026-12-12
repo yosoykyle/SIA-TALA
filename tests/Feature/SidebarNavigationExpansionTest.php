@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AssistedAdmissionApplication;
 use App\Filament\Resources\AcademicYears\AcademicYearResource;
+use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionApplications\Pages\ViewAdmissionApplication;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
@@ -185,14 +185,14 @@ class SidebarNavigationExpansionTest extends TestCase
 
         $dashboardResponse = $this->actingAs($registrar)
             ->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleRegistrar])
-            ->get(Admissions::getUrl(panel: 'admin'))
+            ->get(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview], panel: 'admin'))
             ->assertOk();
 
         $dashboardXPath = $this->sidebarXPath((string) $dashboardResponse->getContent());
         $this->assertGreaterThan(
             0,
             $dashboardXPath->query(
-                "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
+                "//nav//li[contains(concat(' ', normalize-space(@class), ' '), ' fi-sidebar-item-has-active-child-items ')]"
                 ."/a//span[normalize-space()='Admissions']",
             )->length,
         );
@@ -200,7 +200,9 @@ class SidebarNavigationExpansionTest extends TestCase
             0,
             $dashboardXPath->query(
                 "//nav//li[./a//span[normalize-space()='Admissions']]"
-                ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]//span[normalize-space()='Needs review']",
+                ."/ul[contains(@class, 'fi-sidebar-sub-group-items')]"
+                ."/li[contains(concat(' ', normalize-space(@class), ' '), ' fi-active ')]"
+                ."//span[normalize-space()='Needs review']",
             )->length,
         );
 
@@ -227,10 +229,10 @@ class SidebarNavigationExpansionTest extends TestCase
         session()->put(WorkspaceContextResolver::SessionKey, User::StaffRoleRegistrar);
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 
-        $this->resolveCurrentAdminPage(Admissions::getRouteName());
+        $this->resolveCurrentAdminPage(ListAdmissionApplications::getRouteName(), ['tab' => AdmissionQueueCounts::NeedsReview]);
         $dashboardItems = $this->flattenNavigationItems($this->staffNavigation());
         $this->assertTrue($dashboardItems['Admissions']->isActive());
-        $this->assertFalse($dashboardItems['Needs review']->isActive());
+        $this->assertTrue($dashboardItems['Needs review']->isActive());
         $this->assertArrayNotHasKey('Closed applications', $dashboardItems);
         $this->assertArrayNotHasKey('Expired applications', $dashboardItems);
 

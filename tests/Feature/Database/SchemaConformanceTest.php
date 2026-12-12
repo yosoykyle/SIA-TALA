@@ -11,7 +11,7 @@ final class SchemaConformanceTest extends TestCase
 {
     private const PLATFORM_TABLES = [
         'activity_log', 'cache', 'cache_locks', 'failed_jobs', 'job_batches', 'jobs',
-        'migrations', 'model_has_permissions', 'model_has_roles', 'notifications', 'passkeys',
+        'migrations', 'model_has_permissions', 'model_has_roles', 'notifications',
         'password_reset_tokens', 'permissions', 'role_has_permissions', 'roles',
         'sessions', 'users',
     ];
@@ -71,8 +71,8 @@ final class SchemaConformanceTest extends TestCase
         sort($expected);
 
         $this->assertCount(134, self::APPLICATION_TABLES);
-        $this->assertCount(17, self::PLATFORM_TABLES);
-        $this->assertCount(151, $actual);
+        $this->assertCount(16, self::PLATFORM_TABLES);
+        $this->assertCount(150, $actual);
         $this->assertSame($expected, $actual);
     }
 
@@ -132,7 +132,7 @@ final class SchemaConformanceTest extends TestCase
         $this->assertForeignKey('public_notices', 'previous_version_id', 'public_notices', 'RESTRICT');
         $this->assertForeignKey('faq_entries', 'previous_version_id', 'faq_entries', 'RESTRICT');
 
-        $cascadingOfficialForeignKeys = DB::select("SELECT kcu.table_name, kcu.column_name FROM information_schema.key_column_usage kcu JOIN information_schema.referential_constraints rc ON rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.constraint_schema = DATABASE() AND rc.delete_rule = 'CASCADE' AND kcu.table_name NOT IN ('model_has_permissions', 'model_has_roles', 'role_has_permissions', 'passkeys', 'room_features')");
+        $cascadingOfficialForeignKeys = DB::select("SELECT kcu.table_name, kcu.column_name FROM information_schema.key_column_usage kcu JOIN information_schema.referential_constraints rc ON rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.constraint_schema = DATABASE() AND rc.delete_rule = 'CASCADE' AND kcu.table_name NOT IN ('model_has_permissions', 'model_has_roles', 'role_has_permissions', 'room_features')");
         $this->assertSame([], $cascadingOfficialForeignKeys);
     }
 

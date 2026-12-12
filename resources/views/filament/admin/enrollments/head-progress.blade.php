@@ -1,4 +1,4 @@
-@assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
+@assets @vite('resources/css/tala-enrollment.css') @endassets
 <div class="head-enrollment-detail">
     @include('filament.admin.enrollments.record-header', ['readOnlyHead' => true, 'stageLabelOverride' => 'In progress'])
     <div class="head-enrollment-board">

@@ -1,5 +1,5 @@
 @assets
-    <link rel="stylesheet" href="{{ asset('css/tala-catalog.css').'?v='.filemtime(public_path('css/tala-catalog.css')) }}">
+    @vite('resources/css/tala-catalog.css')
 @endassets
 
 <x-filament-panels::page>

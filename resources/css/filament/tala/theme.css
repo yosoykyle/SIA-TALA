@@ -1,9 +1,6 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
 @import '../../../../public/css/tala-foundation.css';
 @import '../../../../public/css/tala-filament.css';
-@import '../../../../public/css/tala-catalog.css';
-@import '../../tala-timetable.css';
-@import '../../tala-term-planning.css';
 @import 'driver.js/dist/driver.css';
 
 @source '../../../../app/Filament/**/*';

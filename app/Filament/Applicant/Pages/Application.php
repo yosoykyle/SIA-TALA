@@ -138,7 +138,7 @@ class Application extends Page
                 if (in_array($existing->application_state, [AdmissionApplication::StateDraft, AdmissionApplication::StateActionNeeded], true)
                     && app(AdmissionDeadlineStatus::class)->for($existing)['status'] !== AdmissionDeadlineStatus::Closed) {
                     $this->sourceApplicationId = $existing->id;
-                } elseif (! (static::isTerminalApplication($existing) && static::openCycleWithoutApplication($owner) instanceof AdmissionCycle)) {
+                } elseif (! (self::isTerminalApplication($existing) && static::openCycleWithoutApplication($owner) instanceof AdmissionCycle)) {
                     $url = $this->nonDraftRedirectUrl($existing);
                     $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
@@ -177,19 +177,19 @@ class Application extends Page
 
         $query = AdmissionApplication::query()->canonical()->with('admissionCycle')->where('user_id', $user->id);
         $sourceId = request()->integer('application');
-        $openCycleApplication = static::latestOpenCycleApplication($user);
+        $openCycleApplication = self::latestOpenCycleApplication($user);
 
         if ($sourceId > 0) {
             $sourceApplication = (clone $query)->find($sourceId);
-            if ($sourceApplication instanceof AdmissionApplication && static::applicationIsEditable($sourceApplication)) {
+            if ($sourceApplication instanceof AdmissionApplication && self::applicationIsEditable($sourceApplication)) {
                 return static::getUrl(['application' => $sourceApplication->id], panel: 'applicant');
             }
 
-            $application = $openCycleApplication instanceof AdmissionApplication && ! static::isTerminalApplication($openCycleApplication)
+            $application = $openCycleApplication instanceof AdmissionApplication && ! self::isTerminalApplication($openCycleApplication)
                 ? $openCycleApplication
                 : ($sourceApplication ?? $query->latest('updated_at')->latest('id')->first());
         } else {
-            $application = $openCycleApplication instanceof AdmissionApplication && ! static::isTerminalApplication($openCycleApplication)
+            $application = $openCycleApplication instanceof AdmissionApplication && ! self::isTerminalApplication($openCycleApplication)
                 ? $openCycleApplication
                 : $query->latest('updated_at')->latest('id')->first();
         }
@@ -198,11 +198,11 @@ class Application extends Page
             return static::getUrl(panel: 'applicant');
         }
 
-        if (static::isTerminalApplication($application) && static::openCycleWithoutApplication($user) instanceof AdmissionCycle) {
+        if (self::isTerminalApplication($application) && static::openCycleWithoutApplication($user) instanceof AdmissionCycle) {
             return static::getUrl(['new' => 1], panel: 'applicant');
         }
 
-        return static::applicationIsEditable($application)
+        return self::applicationIsEditable($application)
             ? static::getUrl(['application' => $application->id], panel: 'applicant')
             : ($application->current_submission_version_id !== null
                 ? SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id], panel: 'applicant')
@@ -329,7 +329,8 @@ class Application extends Page
                     }
                     $this->dispatch('draft-saved');
                     Notification::make()->title('Draft discarded')->success()->send();
-                    $this->redirect($this->afterDiscardUrl(), navigate: true);
+                    $url = $this->afterDiscardUrl();
+                    $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 }),
         ];
     }
@@ -807,14 +808,16 @@ class Application extends Page
     public function saveDraft(): void
     {
         if ($this->persistDraft()) {
-            $this->redirect(static::getUrl($this->continuationUrlParameters()), navigate: true);
+            $url = static::getUrl($this->continuationUrlParameters());
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 
     public function saveAndExit(): void
     {
         if ($this->persistDraft()) {
-            $this->redirect($this->afterSaveAndExitUrl(), navigate: true);
+            $url = $this->afterSaveAndExitUrl();
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         }
     }
 
@@ -967,7 +970,8 @@ class Application extends Page
                 ->success()
                 ->send();
             $this->dispatch('draft-saved');
-            $this->redirect(SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id]), navigate: true);
+            $url = SubmissionReceipt::getUrl(['application' => $application->id, 'version' => $application->current_submission_version_id]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
         } catch (ValidationException $exception) {
             if ($this->redirectToRecordedSubmission()) {
                 return;
@@ -1034,7 +1038,8 @@ class Application extends Page
         $notification->send();
         session()->forget('public_entry.program_id');
         $this->dispatch('draft-saved');
-        $this->redirect(SubmissionReceipt::getUrl(['application' => $submitted->id, 'version' => $ownSubmission !== null ? $ownSubmission->source_id : $submitted->current_submission_version_id]), navigate: true);
+        $url = SubmissionReceipt::getUrl(['application' => $submitted->id, 'version' => $ownSubmission !== null ? $ownSubmission->source_id : $submitted->current_submission_version_id]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
         return true;
     }

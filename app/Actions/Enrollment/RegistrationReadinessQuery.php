@@ -178,18 +178,32 @@ class RegistrationReadinessQuery
 
     private function hasUnresolvedImpactReview(Enrollment $enrollment): bool
     {
-        return RegistrationCaseEvent::query()
+        $events = RegistrationCaseEvent::query()
+            ->select(['event_type', 'authority_reference'])
             ->where('enrollment_id', $enrollment->id)
-            ->where('event_type', 'like', '%ImpactReviewOpened')
-            ->get()
-            ->contains(function (RegistrationCaseEvent $opened) use ($enrollment): bool {
-                $resolvedType = str_replace('Opened', 'Resolved', (string) $opened->event_type);
+            ->where(function ($query): void {
+                $query->where('event_type', 'like', '%ImpactReviewOpened')
+                    ->orWhere('event_type', 'like', '%ImpactReviewResolved');
+            })
+            ->get();
 
-                return ! RegistrationCaseEvent::query()
-                    ->where('enrollment_id', $enrollment->id)
-                    ->where('event_type', $resolvedType)
-                    ->where('authority_reference', $opened->authority_reference)
-                    ->exists();
-            });
+        $opened = $events->filter(
+            fn (RegistrationCaseEvent $event): bool => str_ends_with((string) $event->event_type, 'ImpactReviewOpened'),
+        );
+
+        if ($opened->isEmpty()) {
+            return false;
+        }
+
+        $resolvedKeys = $events
+            ->filter(fn (RegistrationCaseEvent $event): bool => str_ends_with((string) $event->event_type, 'ImpactReviewResolved'))
+            ->map(fn (RegistrationCaseEvent $event): string => $event->event_type.'|'.(string) $event->authority_reference)
+            ->flip();
+
+        return $opened->contains(function (RegistrationCaseEvent $event) use ($resolvedKeys): bool {
+            $resolvedType = str_replace('Opened', 'Resolved', (string) $event->event_type);
+
+            return ! $resolvedKeys->has($resolvedType.'|'.(string) $event->authority_reference);
+        });
     }
 }

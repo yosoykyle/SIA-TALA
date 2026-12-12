@@ -75,8 +75,13 @@ use App\Policies\SectionMeetingPolicy;
 use App\Policies\SectionPolicy;
 use App\Policies\TermPolicy;
 use App\Support\ActiveRoleSuspensionRegistry;
+use App\Support\NavigationBadgeCounts;
 use App\Support\SafeUserNotification;
 use App\Support\TalaPanelTheme;
+use Database\Seeders\Commands\SeedClientAcceptanceBaseline;
+use Database\Seeders\Commands\SeedTAL96D4BAcceptanceState;
+use Database\Seeders\Commands\SeedTAL96D5BAcceptanceState;
+use Database\Seeders\Commands\SeedTAL96D5E1Exploration;
 use Filament\Actions\Action;
 use Filament\Auth\Http\Responses\Contracts\LoginResponse as FilamentLoginResponse;
 use Filament\Pages\BasePage;
@@ -90,7 +95,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Events\Verified;
-use Illuminate\Support\Facades\Blade;
+use Illuminate\Foundation\Http\Events\RequestHandled;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -109,6 +114,9 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(ActiveRoleSuspensionRegistry::class);
+        $this->app->scoped(NavigationBadgeCounts::class);
+        $this->app->rebinding('request', fn (): null => $this->app->forgetInstance(NavigationBadgeCounts::class));
+        $this->app->rebinding('originalRequest', fn (): null => $this->app->forgetInstance(NavigationBadgeCounts::class));
 
         $this->app->singleton(FilamentLoginResponse::class, ContextualFilamentLoginResponse::class);
 
@@ -223,11 +231,16 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Logout::class, [LogAuthenticationActivity::class, 'handleLogout']);
         Event::listen(Failed::class, [LogAuthenticationActivity::class, 'handleFailed']);
         Event::listen(Verified::class, [LogAuthenticationActivity::class, 'handleVerified']);
+        Event::listen(RequestHandled::class, fn (): null => $this->app->forgetInstance(NavigationBadgeCounts::class));
 
-        Blade::component('layouts.guest', 'guest-layout');
-        Blade::component('layouts.app', 'app-layout');
-        Blade::component('components.guest-navbar', 'guest-navbar');
-        Blade::component('components.student-navbar', 'student-navbar');
+        if ($this->app->runningInConsole() && ! $this->app->isProduction()) {
+            $this->commands([
+                SeedClientAcceptanceBaseline::class,
+                SeedTAL96D4BAcceptanceState::class,
+                SeedTAL96D5BAcceptanceState::class,
+                SeedTAL96D5E1Exploration::class,
+            ]);
+        }
 
         foreach ([
             CourseEnrollment::class,

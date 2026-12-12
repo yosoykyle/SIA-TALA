@@ -2,11 +2,8 @@
 
 namespace App\Providers\Filament;
 
-use App\Actions\AcademicSetup\AcademicReadinessService;
 use App\Actions\Authentication\TalaAppAuthentication;
 use App\Actions\Authentication\WorkspaceContextResolver;
-use App\Actions\Grades\IncDeadlineService;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Clusters\PublicContent;
 use App\Filament\Clusters\TermPlanning\TermPlanningCluster;
 use App\Filament\Components\LiveDatabaseNotifications;
@@ -78,9 +75,6 @@ use App\Filament\Resources\Users\UserResource;
 use App\Http\Controllers\LegacyAdminRedirectController;
 use App\Http\Middleware\EnforceCanonicalSessionPolicy;
 use App\Http\Middleware\EnsureStaffMfaIsEnabled;
-use App\Models\ClassOfferingTeachingAssignment;
-use App\Models\GradeRoster;
-use App\Models\IncCompletionSubmission;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
@@ -306,6 +300,9 @@ class AdminPanelProvider extends PanelProvider
                     ->whereNumber('record')
                     ->name('legacy-faq.edit');
 
+                Route::get('admissions', [LegacyAdminRedirectController::class, 'admissionApplicationsIndex'])
+                    ->name('legacy-admissions.index');
+
                 Route::get('admission-applications', [LegacyAdminRedirectController::class, 'admissionApplicationsIndex'])
                     ->name('resources.admission-applications.index');
                 Route::get('admission-applications/{record}', [LegacyAdminRedirectController::class, 'admissionApplicationsView'])
@@ -387,7 +384,7 @@ class AdminPanelProvider extends PanelProvider
             $selectedContext = count($available) === 1 ? array_key_first($available) : null;
         }
 
-        $badgeCounts = new NavigationBadgeCounts;
+        $badgeCounts = app(NavigationBadgeCounts::class);
         $termPlanningContext = $this->focusedTermPlanningContext();
         if ($selectedContext === User::StaffRoleRegistrar) {
             return $builder
@@ -401,7 +398,7 @@ class AdminPanelProvider extends PanelProvider
                     'School Resources' => SchoolResources::class,
                     'Term Planning' => TermPlanningCluster::class,
                     'Admission Cycles' => AdmissionCycleResource::class,
-                ]), $termPlanningContext)));
+                ]), $termPlanningContext), $badgeCounts));
         }
 
         if ($selectedContext === User::StaffRoleAccounting) {
@@ -469,9 +466,9 @@ class AdminPanelProvider extends PanelProvider
      * @param  list<NavigationItem>  $items
      * @return list<NavigationItem>
      */
-    private function catalogWithChildren(array $items): array
+    private function catalogWithChildren(array $items, NavigationBadgeCounts $badgeCounts): array
     {
-        $children = $this->catalogChildItems(includeBadges: true);
+        $children = $this->catalogChildItems(includeBadges: true, badgeCounts: $badgeCounts);
 
         return array_map(function (NavigationItem $item) use ($children): NavigationItem {
             if ($item->getLabel() !== 'Programs & Curricula') {
@@ -628,11 +625,11 @@ class AdminPanelProvider extends PanelProvider
     /**
      * @return list<NavigationItem>
      */
-    private function catalogChildItems(bool $includeBadges, ?int $oversightTermId = null): array
+    private function catalogChildItems(bool $includeBadges, ?int $oversightTermId = null, ?NavigationBadgeCounts $badgeCounts = null): array
     {
         $request = \Filament\Support\original_request();
         $query = $oversightTermId !== null ? ['oversightTermId' => $oversightTermId] : [];
-        $badges = $includeBadges ? app(AcademicReadinessService::class)->sidebarBadges() : [];
+        $resolvedBadgeCounts = $includeBadges ? ($badgeCounts ?? app(NavigationBadgeCounts::class)) : null;
 
         $programsItem = NavigationItem::make('Programs')
             ->icon(Heroicon::OutlinedAcademicCap)
@@ -644,8 +641,11 @@ class AdminPanelProvider extends PanelProvider
             ->url(CourseResource::getUrl('index', $query))
             ->isActiveWhen(fn (): bool => $request->routeIs('filament.admin.resources.courses.*'));
 
-        if (($badges['courses_with_drafts'] ?? 0) > 0) {
-            $coursesItem->badge((string) $badges['courses_with_drafts'], 'info');
+        if ($resolvedBadgeCounts instanceof NavigationBadgeCounts) {
+            $coursesItem->badge(
+                fn (): ?string => ($count = $resolvedBadgeCounts->catalogSidebarBadges()['courses_with_drafts'] ?? 0) > 0 ? (string) $count : null,
+                'info',
+            );
         }
 
         $curriculaItem = NavigationItem::make('Curricula')
@@ -653,8 +653,11 @@ class AdminPanelProvider extends PanelProvider
             ->url(CurriculumVersionResource::getUrl('index', $query))
             ->isActiveWhen(fn (): bool => $request->routeIs('filament.admin.resources.curriculum-versions.*'));
 
-        if (($badges['curricula_pending'] ?? 0) > 0) {
-            $curriculaItem->badge((string) $badges['curricula_pending'], 'info');
+        if ($resolvedBadgeCounts instanceof NavigationBadgeCounts) {
+            $curriculaItem->badge(
+                fn (): ?string => ($count = $resolvedBadgeCounts->catalogSidebarBadges()['curricula_pending'] ?? 0) > 0 ? (string) $count : null,
+                'info',
+            );
         }
 
         return [
@@ -973,7 +976,7 @@ class AdminPanelProvider extends PanelProvider
                 ImportClassGrades::getRouteName(),
             );
             $actionCount = fn (): int => $badgeCounts->facultyGradeRosterActionCount($user);
-            $incCount = $this->facultyOpenIncCount($user);
+            $incCount = fn (): int => $badgeCounts->facultyOpenIncCount($user);
 
             $children = [
                 NavigationItem::make('Needs action')
@@ -988,15 +991,16 @@ class AdminPanelProvider extends PanelProvider
                     ->icon(Heroicon::OutlinedClipboardDocumentList)
                     ->url(FacultyGradeRoster::getUrl(['queue' => 'all']))
                     ->isActiveWhen(fn (): bool => $onClassGrades() && in_array((string) \Filament\Support\original_request()->query('queue', 'all'), ['all', ''], true)),
-            ];
-
-            if ($incCount > 0) {
-                $children[] = NavigationItem::make('INC follow-up')
+                NavigationItem::make('INC follow-up')
                     ->icon(Heroicon::OutlinedArrowPathRoundedSquare)
                     ->url(FacultyGradeRoster::getUrl(['queue' => 'inc']))
+                    ->visible(fn (): bool => $incCount() > 0)
                     ->isActiveWhen(fn (): bool => $onClassGrades() && \Filament\Support\original_request()->query('queue') === 'inc')
-                    ->badge((string) $incCount, 'warning');
-            }
+                    ->badge(
+                        fn (): ?string => ($count = $incCount()) > 0 ? (string) $count : null,
+                        'warning',
+                    ),
+            ];
 
             $items[] = $this->expandableNavigationItem(
                 NavigationItem::make('Class list & grades')
@@ -1012,45 +1016,6 @@ class AdminPanelProvider extends PanelProvider
         }
 
         return $items;
-    }
-
-    private function facultyOpenIncCount(User $user): int
-    {
-        $rosters = GradeRoster::query()
-            ->whereIn('section_id', ClassOfferingTeachingAssignment::query()
-                ->select('section_id')
-                ->where('faculty_user_id', $user->id)
-                ->where('state', ClassOfferingTeachingAssignment::StateActive)
-                ->where('role', ClassOfferingTeachingAssignment::RoleDesignated))
-            ->where('state', GradeRoster::StateReleased)
-            ->whereHas('teachingAssignment', fn ($query) => $query
-                ->where('faculty_user_id', $user->id)
-                ->where('state', ClassOfferingTeachingAssignment::StateActive)
-                ->where('role', ClassOfferingTeachingAssignment::RoleDesignated))
-            ->whereHas('rows', fn ($query) => $query->where('current_outcome_code', 'INC'))
-            ->with(['rows' => fn ($query) => $query
-                ->where('current_outcome_code', 'INC')
-                ->with(['latestReleasedOutcome.completionSubmissions', 'latestReleasedOutcome.deadlineAmendments'])])
-            ->get();
-
-        if ($rosters->isEmpty()) {
-            return 0;
-        }
-
-        $incDeadlines = app(IncDeadlineService::class);
-        $count = 0;
-
-        foreach ($rosters as $roster) {
-            foreach ($roster->rows as $row) {
-                if ($row->latestReleasedOutcome?->result_code === 'INC'
-                    && ! $row->latestReleasedOutcome->completionSubmissions->contains('state', IncCompletionSubmission::StateSubmitted)
-                    && $incDeadlines->state($row->latestReleasedOutcome) === IncDeadlineService::StateCompletionOpen) {
-                    $count++;
-                }
-            }
-        }
-
-        return $count;
     }
 
     private function labeledNavigationItems(array $components): array

@@ -4,7 +4,6 @@ namespace App\Filament\Pages;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Enrollment\EnrollmentStartReadinessQuery;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
@@ -17,6 +16,7 @@ use App\Support\NavigationBadgeCounts;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Enums\Width;
+use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
 
@@ -37,6 +37,10 @@ class RegistrarOverview extends Page
     protected string $view = 'filament.pages.registrar-overview';
 
     public string $lookupSearch = '';
+
+    private bool $activeTermResolved = false;
+
+    private ?Term $activeTermMemo = null;
 
     public static function canAccess(): bool
     {
@@ -89,32 +93,26 @@ class RegistrarOverview extends Page
                 ->first();
 
             if ($application instanceof AdmissionApplication) {
-                $this->redirect(
-                    AdmissionApplicationResource::getUrl('view', ['record' => $application]),
-                    navigate: true,
-                );
+                $url = AdmissionApplicationResource::getUrl('view', ['record' => $application]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
                 return;
             }
 
-            $this->redirect(
-                ListAdmissionApplications::getUrl(['search' => $query]),
-                navigate: true,
-            );
+            $url = ListAdmissionApplications::getUrl(['search' => $query]);
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
 
             return;
         }
 
-        $this->redirect(
-            GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', 'search' => $query]),
-            navigate: true,
-        );
+        $url = GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', 'search' => $query]);
+        $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
     }
 
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
-        $badgeCounts = new NavigationBadgeCounts;
+        $badgeCounts = app(NavigationBadgeCounts::class);
         $admissions = $badgeCounts->admissions();
         $enrollment = $badgeCounts->registrarEnrollment();
         $grades = $badgeCounts->registrarGrades();
@@ -196,14 +194,19 @@ class RegistrarOverview extends Page
                 'planning' => TermOverview::getUrl(),
                 'cycles' => AdmissionCycleResource::getUrl(),
                 'applications' => AdmissionApplicationResource::getUrl('index'),
-                'admissions_hub' => Admissions::getUrl(),
             ],
         ];
     }
 
     private function activeTerm(): ?Term
     {
-        return Term::query()
+        if ($this->activeTermResolved) {
+            return $this->activeTermMemo;
+        }
+
+        $this->activeTermResolved = true;
+
+        return $this->activeTermMemo = Term::query()
             ->with('academicYear')
             ->where('state', Term::StateActive)
             ->orderByDesc('starts_on')

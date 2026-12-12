@@ -8,7 +8,6 @@ use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\StudentLifecycleChanges\Pages\ListStudentLifecycleChanges;
 use App\Filament\Student\Pages\Academics;
-use App\Filament\Student\Pages\GradesView;
 use App\Filament\Student\Pages\Profile;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
@@ -150,7 +149,7 @@ final class TAL96D4BGradesLifecycleHardeningTest extends TestCase
         $this->actingAs($student);
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
-        Livewire::test(GradesView::class)
+        $this->get('/student/grades-view')
             ->assertRedirect(Academics::getUrl(['view' => 'record'], panel: 'student'));
         Livewire::withQueryParams(['view' => 'record'])->test(Academics::class)
             ->assertSee('No released results yet')

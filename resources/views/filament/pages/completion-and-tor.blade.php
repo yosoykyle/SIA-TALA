@@ -1,6 +1,6 @@
 <x-filament-panels::page :wire:init="$torConfirmation ? 'confirmReviewedTor' : null">
     @assets
-        <link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">
+        @vite('resources/css/tala-enrollment.css')
     @endassets
     <x-filament-actions::modals />
     @if ($completionView === 'graduation')

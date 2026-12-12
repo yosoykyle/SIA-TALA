@@ -1172,11 +1172,14 @@ class ReviewCurriculumVersion extends Page
         return Action::make('downloadTemplate')
             ->label('Download template')
             ->color('gray')
+            ->authorize(fn (): bool => $this->currentUserCan('view'))
             ->action(fn (array $arguments): BinaryFileResponse => $this->downloadTemplate((string) ($arguments['format'] ?? 'xlsx')));
     }
 
     public function downloadTemplate(string $format = 'xlsx'): BinaryFileResponse
     {
+        Gate::forUser($this->actor())->authorize('view', $this->curriculumVersion());
+
         $exportService = app(CurriculumSpreadsheetExportService::class);
         $path = $exportService->exportTemplate('curriculum', $format);
 
@@ -1188,6 +1191,7 @@ class ReviewCurriculumVersion extends Page
         return Action::make('downloadSkippedRowsCsv')
             ->label('Download skipped rows (.csv)')
             ->color('gray')
+            ->authorize(fn (): bool => $this->currentUserCan('update'))
             ->visible(fn (): bool => (is_string($this->lastSkippedImportCsvPath) && is_file($this->lastSkippedImportCsvPath))
                 || (is_string(session('tala.skipped_import_csv_path')) && is_file((string) session('tala.skipped_import_csv_path'))))
             ->action(fn (): ?BinaryFileResponse => $this->downloadSkippedRowsCsv());
@@ -1239,6 +1243,8 @@ class ReviewCurriculumVersion extends Page
                 'activate_program_if_inactive' => false,
             ])
             ->schema(fn (): array => CurriculumVersionForm::addBatchFields($this->loadedCurriculum()))
+            ->authorize(fn (): bool => in_array($this->loadedCurriculum()->state, [CurriculumVersion::StateDraft, CurriculumVersion::StateActive], true)
+                && $this->currentUserCan('copy'))
             ->visible(fn (): bool => in_array($this->loadedCurriculum()->state, [CurriculumVersion::StateDraft, CurriculumVersion::StateActive], true)
                 && $this->currentUserCan('copy'))
             ->action(function (array $data): void {
@@ -1287,6 +1293,7 @@ class ReviewCurriculumVersion extends Page
             ->modalHeading('Remove batch assignment?')
             ->modalDescription('This batch has no students, student sections, or active applicants yet. Removing it makes the Academic Year available for another curriculum.')
             ->modalSubmitActionLabel('Remove batch')
+            ->authorize(fn (): bool => $this->currentUserCan('copy'))
             ->visible(fn (): bool => $this->currentUserCan('copy'))
             ->action(function (array $arguments): void {
                 $curriculum = $this->curriculumVersion();
@@ -1329,6 +1336,8 @@ class ReviewCurriculumVersion extends Page
             ->modalHeading(fn (): string => 'Retire '.$this->loadedCurriculum()->batchLabel().'?')
             ->modalDescription('No new batches can be assigned after retiring. Students already assigned to this curriculum continue uninterrupted.')
             ->modalSubmitActionLabel('Retire curriculum')
+            ->authorize(fn (): bool => $this->loadedCurriculum()->state === CurriculumVersion::StateActive
+                && $this->currentUserCan('copy'))
             ->visible(fn (): bool => $this->loadedCurriculum()->state === CurriculumVersion::StateActive
                 && $this->currentUserCan('copy'))
             ->action(function (): void {
@@ -2032,6 +2041,7 @@ class ReviewCurriculumVersion extends Page
             ->label('Add subjects')
             ->icon(Heroicon::OutlinedPlus)
             ->color(fn (): string => $this->isReadyToActivate() ? 'gray' : 'primary')
+            ->authorize(fn (): bool => $this->currentUserCan('update'))
             ->visible(fn (): bool => $this->currentUserCan('update'))
             ->action(fn () => $this->openSubjectEditor('existing', $this->currentActiveYear()));
     }
@@ -2048,6 +2058,7 @@ class ReviewCurriculumVersion extends Page
             ->modalSubmitActionLabel('Add qualification')
             ->fillForm(['treatment' => ExternalCompetencyRequirement::TreatmentTrackedOnly])
             ->schema(fn (): array => $this->externalCompetencyFields())
+            ->authorize(fn (): bool => $this->currentUserCan('update'))
             ->visible(fn (): bool => $this->currentUserCan('update'))
             ->action(function (array $data): void {
                 app(CurriculumWorkbenchService::class)->addExternalCompetencyRequirement($this->actor(), $this->curriculumVersion(), $data);
@@ -2072,6 +2083,7 @@ class ReviewCurriculumVersion extends Page
                 return $requirement->only(['qualification_label', 'qualification_level', 'curriculum_entry_id', 'treatment']);
             })
             ->schema(fn (): array => $this->externalCompetencyFields())
+            ->authorize(fn (): bool => $this->currentUserCan('update'))
             ->visible(fn (): bool => $this->currentUserCan('update'))
             ->action(function (array $data, array $arguments): void {
                 $requirement = $this->resolveRequirement((int) ($arguments['requirementId'] ?? 0));
@@ -2096,6 +2108,7 @@ class ReviewCurriculumVersion extends Page
             ->stickyModalFooter()
             ->modalHeading('Remove this external qualification?')
             ->modalDescription('It is removed from this draft curriculum only.')
+            ->authorize(fn (): bool => $this->currentUserCan('update'))
             ->visible(fn (): bool => $this->currentUserCan('update'))
             ->action(function (array $arguments): void {
                 app(CurriculumWorkbenchService::class)->removeExternalCompetencyRequirement($this->actor(), $this->resolveRequirement((int) ($arguments['requirementId'] ?? 0)));

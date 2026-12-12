@@ -9,8 +9,8 @@ use App\Filament\Applicant\Pages\Application;
 use App\Filament\Applicant\Pages\ApplicationHistory;
 use App\Filament\Applicant\Pages\Dashboard;
 use App\Filament\Applicant\Pages\SubmissionReceipt;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AssistedAdmissionApplication;
+use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
@@ -240,13 +240,9 @@ class Issue61ApplicantHomeDashboardTest extends TestCase
 
         $this->assertStringContainsString('fi-sidebar-sub-group-items', (string) $queueList->getContent());
 
-        $dashboard = $this->actingAs($registrar)
-            ->get(Admissions::getUrl(panel: 'admin'))
-            ->assertOk()
-            ->assertSeeInOrder(['Needs review', 'Registrar clearance', 'Other queues', 'Waiting for applicant', 'Ready for enrollment', 'Closed applications'], false)
-            ->assertSee(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::NeedsReview], panel: 'admin'))
-            ->assertSee(ListAdmissionApplications::getUrl(['tab' => AdmissionQueueCounts::RegistrarClearance], panel: 'admin'));
-        $this->assertStringContainsString('>'.$needsReview.'<', preg_replace('/\s+/', '', (string) $dashboard->getContent()));
+        $this->actingAs($registrar)
+            ->get('/admin/admissions')
+            ->assertRedirect(AdmissionApplicationResource::getUrl(panel: 'admin'));
     }
 
     public function test_waiting_and_decided_states_offer_no_primary_action(): void

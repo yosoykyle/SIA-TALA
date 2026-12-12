@@ -1748,7 +1748,7 @@ class TermPlanningWorkbench extends Page
                         $term = Term::query()->whereKey($selectedTerm->id)->lockForUpdate()->firstOrFail();
                         $source = TermCalendarPackage::query()->where('term_id', $term->id)->where('state', TermCalendarPackage::StateActive)->first();
 
-                        if ((int) ($source?->id ?? 0) !== (int) ($data['source_package_id'] ?? 0)
+                        if ((int) ($source->id ?? 0) !== (int) ($data['source_package_id'] ?? 0)
                             || ($source && ! hash_equals($source->concurrencyToken(), (string) ($data['source_token'] ?? '')))) {
                             Notification::make()->title('Calendar source changed')->body('Reopen this form to review the current active calendar before saving.')->danger()->persistent()->send();
 
@@ -2055,6 +2055,10 @@ class TermPlanningWorkbench extends Page
             ->stickyModalHeader()
             ->stickyModalFooter()
             ->modalSubmitActionLabel('Save & send')
+            ->authorize(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                && $this->termId !== null
+                && ! $this->isTermClosed()
+                && ! $this->hasPublishedTimetable())
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->isTermClosed()
@@ -2078,7 +2082,7 @@ class TermPlanningWorkbench extends Page
                 return [
                     'package_id' => $package?->id,
                     'package_token' => $package?->concurrencyToken(),
-                    'expected_deadline_id' => $prior?->id ?? 0,
+                    'expected_deadline_id' => $prior->id ?? 0,
                     'original_due_at_utc' => $prior?->due_at?->copy()->timezone((string) config('app.timezone'))->format('Y-m-d H:i'),
                     'due_at' => $prior?->due_at?->copy()->timezone((string) config('app.timezone'))->format('Y-m-d H:i:s'),
                     'faculty_user_ids' => $noResponseIds,
@@ -2328,7 +2332,7 @@ class TermPlanningWorkbench extends Page
             ->stickyModalFooter()
             ->modalDescription('Link the confirmed student sections to this class. Shared and mixed-year sections remain separate; their total must fit the approved class capacity.')
             ->modalSubmitActionLabel('Confirm students')
-            ->fillForm(fn (array $arguments, ?Section $record = null): array => ['section_id' => $record?->id ?? $arguments['sectionId'] ?? null])
+            ->fillForm(fn (array $arguments, ?Section $record = null): array => ['section_id' => $record->id ?? $arguments['sectionId'] ?? null])
             ->visible(fn (): bool => (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar)
                 && $this->termId !== null
                 && ! $this->isTermClosed()
@@ -2385,7 +2389,7 @@ class TermPlanningWorkbench extends Page
                         ->helperText('Required for an externally approved Additional class.')
                         ->maxLength(255)
                         ->visible(function (Get $get) use ($record): bool {
-                            $sectionId = (int) ($get('section_id') ?? $record?->id ?? 0);
+                            $sectionId = (int) ($get('section_id') ?? $record->id ?? 0);
                             if ($sectionId <= 0) {
                                 return false;
                             }
@@ -2397,7 +2401,7 @@ class TermPlanningWorkbench extends Page
                             return Section::query()->whereKey($sectionId)->value('source') === Section::SourceAdditional;
                         })
                         ->required(function (Get $get) use ($record): bool {
-                            $sectionId = (int) ($get('section_id') ?? $record?->id ?? 0);
+                            $sectionId = (int) ($get('section_id') ?? $record->id ?? 0);
                             if ($sectionId <= 0) {
                                 return false;
                             }

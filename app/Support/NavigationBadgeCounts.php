@@ -2,17 +2,21 @@
 
 namespace App\Support;
 
+use App\Actions\AcademicSetup\AcademicReadinessService;
 use App\Actions\Enrollment\RegistrationPlacementValidator;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Actions\Finance\IndividualAssessmentSources;
 use App\Actions\Finance\TermAccountProjection;
+use App\Actions\Grades\IncDeadlineService;
 use App\Actions\StudentLifecycle\LifecycleAccountingReview;
 use App\Actions\SystemAdministration\SystemHealthPresenter;
+use App\Filament\Pages\SystemHealth;
 use App\Filament\Resources\Enrollments\Tables\EnrollmentsTable;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Models\AdmissionApplication;
 use App\Models\Assessment;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseDropRecord;
 use App\Models\Enrollment;
 use App\Models\FaqEntry;
@@ -21,6 +25,7 @@ use App\Models\GradeRoster;
 use App\Models\IncCompletionSubmission;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\PublicNotice;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationProposalVersion;
 use App\Models\TermAccount;
 use App\Models\TranscriptRequest;
@@ -29,6 +34,7 @@ use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Queries\Admissions\AdmissionQueueCounts;
 use App\Queries\Admissions\ReadyApplicantProjectionQuery;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
@@ -41,10 +47,10 @@ use Throwable;
  */
 class NavigationBadgeCounts
 {
-    /** @var array{assessment: int, proof: int, payment: int, student_changes: int, unique_total: int}|null */
+    /** @var array{assessment: int, proof: int, payment: int, student_changes: int, promissory_notes: int, unique_total: int}|null */
     private ?array $accountingMemo = null;
 
-    /** @var array{needs_review: int, waiting_for_applicant: int, official_credentials: int, ready_for_enrollment: int, action: int}|null */
+    /** @var array{needs_review: int, waiting_for_applicant: int, official_credentials: int, ready_for_enrollment: int, expired: int, action: int}|null */
     private ?array $admissionsMemo = null;
 
     /** @var array{prepare: int, issues: int, ready: int, total: int}|null */
@@ -55,6 +61,12 @@ class NavigationBadgeCounts
 
     /** @var array<int, int> */
     private array $facultyRosterMemo = [];
+
+    /** @var array<int, int> */
+    private array $facultyOpenIncMemo = [];
+
+    /** @var array{courses_with_drafts: int, curricula_pending: int}|null */
+    private ?array $catalogSidebarBadgesMemo = null;
 
     /** @var array<int, int> */
     private array $studentEnrollmentMemo = [];
@@ -75,7 +87,7 @@ class NavigationBadgeCounts
     private ?array $systemAdminHealthMemo = null;
 
     /**
-     * @return array{assessment: int, proof: int, payment: int, student_changes: int, unique_total: int}
+     * @return array{assessment: int, proof: int, payment: int, student_changes: int, promissory_notes: int, unique_total: int}
      */
     public function accounting(): array
     {
@@ -203,16 +215,37 @@ class NavigationBadgeCounts
             return $this->registrarEnrollmentMemo;
         }
 
-        $counts = ['prepare' => 0, 'issues' => 0, 'ready' => 0];
+        $counts = [
+            'prepare' => Enrollment::query()
+                ->where('canonical_outcome', Enrollment::OutcomeInProgress)
+                ->where(function (Builder $query): void {
+                    $query->whereNull('current_proposal_version_id')
+                        ->orWhereHas('currentProposalVersion', fn (Builder $proposal): Builder => $proposal
+                            ->where('state', RegistrationProposalVersion::StateDraft));
+                })
+                ->count(),
+            'issues' => 0,
+            'ready' => 0,
+        ];
+
         $cases = Enrollment::query()
             ->where('canonical_outcome', Enrollment::OutcomeInProgress)
+            ->whereNotNull('current_proposal_version_id')
+            ->whereHas('currentProposalVersion', fn (Builder $proposal): Builder => $proposal
+                ->where('state', '!=', RegistrationProposalVersion::StateDraft))
             ->with([
+                'term',
                 'credentialUser',
                 'admissionApplication',
                 'studentProfile',
                 'currentProposalVersion.confirmation',
                 'currentProposalVersion.curriculumVersion.program',
                 'currentProposalVersion.items.reservation',
+                'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
+                'termAccount.enrollment',
+                'termAccount.assessments.obligations.paymentAllocations.payment',
+                'termAccount.assessments.obligations.coverages',
+                'termAccount.latestPaymentEvidenceVersion',
             ])
             ->get();
 
@@ -299,6 +332,65 @@ class NavigationBadgeCounts
         }
 
         return $this->facultyRosterMemo[$user->id] = app(FacultyGradeWork::class)->needsActionCount($user);
+    }
+
+    public function facultyOpenIncCount(?User $user): int
+    {
+        if (! $user instanceof User) {
+            return 0;
+        }
+
+        if (array_key_exists($user->id, $this->facultyOpenIncMemo)) {
+            return $this->facultyOpenIncMemo[$user->id];
+        }
+
+        $rosters = GradeRoster::query()
+            ->whereIn('section_id', ClassOfferingTeachingAssignment::query()
+                ->select('section_id')
+                ->where('faculty_user_id', $user->id)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->where('role', ClassOfferingTeachingAssignment::RoleDesignated))
+            ->where('state', GradeRoster::StateReleased)
+            ->whereHas('teachingAssignment', fn (Builder $query): Builder => $query
+                ->where('faculty_user_id', $user->id)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->where('role', ClassOfferingTeachingAssignment::RoleDesignated))
+            ->whereHas('rows', fn (Builder $query): Builder => $query->where('current_outcome_code', 'INC'))
+            ->with(['rows' => fn ($query) => $query
+                ->where('current_outcome_code', 'INC')
+                ->with(['latestReleasedOutcome.completionSubmissions', 'latestReleasedOutcome.deadlineAmendments'])])
+            ->get();
+
+        if ($rosters->isEmpty()) {
+            return $this->facultyOpenIncMemo[$user->id] = 0;
+        }
+
+        $incDeadlines = app(IncDeadlineService::class);
+        $count = 0;
+
+        foreach ($rosters as $roster) {
+            foreach ($roster->rows as $row) {
+                if ($row->latestReleasedOutcome?->result_code === 'INC'
+                    && ! $row->latestReleasedOutcome->completionSubmissions->contains('state', IncCompletionSubmission::StateSubmitted)
+                    && $incDeadlines->state($row->latestReleasedOutcome) === IncDeadlineService::StateCompletionOpen) {
+                    $count++;
+                }
+            }
+        }
+
+        return $this->facultyOpenIncMemo[$user->id] = $count;
+    }
+
+    /**
+     * @return array{courses_with_drafts: int, curricula_pending: int}
+     */
+    public function catalogSidebarBadges(): array
+    {
+        if ($this->catalogSidebarBadgesMemo !== null) {
+            return $this->catalogSidebarBadgesMemo;
+        }
+
+        return $this->catalogSidebarBadgesMemo = app(AcademicReadinessService::class)->sidebarBadges();
     }
 
     public function studentEnrollmentActionCount(?User $user): int
@@ -467,6 +559,16 @@ class NavigationBadgeCounts
             return $this->systemAdminHealthMemo;
         }
 
+        $cacheKey = 'tala.nav.system_admin_health';
+        $onHealthPage = \Filament\Support\original_request()->routeIs(SystemHealth::getRouteName());
+
+        if (! $onHealthPage) {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && isset($cached['attention']) && is_int($cached['attention'])) {
+                return $this->systemAdminHealthMemo = ['attention' => $cached['attention']];
+            }
+        }
+
         try {
             $capture = app(SystemHealthPresenter::class)->capture();
         } catch (Throwable) {
@@ -498,9 +600,10 @@ class NavigationBadgeCounts
             ])
             ->count();
 
-        return $this->systemAdminHealthMemo = [
-            'attention' => $attention,
-        ];
+        $result = ['attention' => $attention];
+        Cache::put($cacheKey, $result, now()->addSeconds(30));
+
+        return $this->systemAdminHealthMemo = $result;
     }
 
     /**
@@ -514,8 +617,18 @@ class NavigationBadgeCounts
         $inProgressCases = Enrollment::query()
             ->where('canonical_outcome', Enrollment::OutcomeInProgress)
             ->whereNotNull('current_proposal_version_id')
+            ->whereHas('currentProposalVersion', fn (Builder $query): Builder => $query->whereIn('state', [
+                RegistrationProposalVersion::StateDraft,
+                RegistrationProposalVersion::StateIssued,
+                RegistrationProposalVersion::StateConfirmed,
+            ]))
             ->with([
                 'term',
+                'credentialUser',
+                'admissionApplication',
+                'studentProfile',
+                'currentProposalVersion.curriculumVersion.program',
+                'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
                 'currentProposalVersion.items.section.termOffering.curriculumEntry',
                 'currentProposalVersion.items.reservation',
                 'termAccount.assessments' => fn ($query) => $query
@@ -525,10 +638,31 @@ class NavigationBadgeCounts
             ])
             ->get();
 
+        $publishedTimetableIdByTerm = [];
+        if ($inProgressCases->isNotEmpty()) {
+            $termIds = $inProgressCases->pluck('term_id')->filter()->unique()->values()->all();
+            if ($termIds !== []) {
+                PublishedTimetableVersion::query()
+                    ->whereIn('term_id', $termIds)
+                    ->where('state', PublishedTimetableVersion::StatePublished)
+                    ->orderByDesc('version')
+                    ->get(['id', 'term_id'])
+                    ->each(function (PublishedTimetableVersion $version) use (&$publishedTimetableIdByTerm): void {
+                        $publishedTimetableIdByTerm[(int) $version->term_id] ??= (int) $version->id;
+                    });
+            }
+        }
+
         foreach ($inProgressCases as $case) {
             $assessment = $case->termAccount?->assessments->first();
 
             if ($assessment === null || (int) $assessment->source_proposal_version_id !== (int) $case->current_proposal_version_id) {
+                $proposal = $case->currentProposalVersion;
+                if ($proposal === null
+                    || ($publishedTimetableIdByTerm[(int) $case->term_id] ?? null) !== (int) $proposal->published_timetable_version_id) {
+                    continue;
+                }
+
                 if (! $this->hasReadyProposalForAssessment($case)) {
                     continue;
                 }

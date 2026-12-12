@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands;
+namespace Database\Seeders\Commands;
 
 use App\Actions\SystemAdministration\AcceptanceBaselineEnvironmentGuard;
 use Database\Seeders\TAL96D4BAcceptanceStateSeeder;

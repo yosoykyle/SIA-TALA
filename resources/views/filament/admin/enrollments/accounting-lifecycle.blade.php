@@ -1,4 +1,4 @@
-@assets<link rel="stylesheet" href="{{ asset('css/tala-enrollment.css').'?v='.filemtime(public_path('css/tala-enrollment.css')) }}">@endassets
+@assets @vite('resources/css/tala-enrollment.css') @endassets
 <section id="student-changes" class="tala-task-surface accounting-pending-card accounting-workspace-review" aria-labelledby="pending-student-changes-heading" wire:loading.class="opacity-70">
     <header class="accounting-pending-card__header">
         <div>

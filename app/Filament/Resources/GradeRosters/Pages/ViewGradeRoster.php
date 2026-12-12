@@ -600,7 +600,8 @@ class ViewGradeRoster extends ViewRecord
 
                     throw new Halt;
                 }
-                $this->redirect(GradeRosterResource::getUrl('view', ['record' => $this->record, 'viewTab' => $this->viewTab, 'queue' => GradesAndCompletion::classQueueParameters($this->queue, $this->viewTab)]), navigate: true);
+                $url = GradeRosterResource::getUrl('view', ['record' => $this->record, 'viewTab' => $this->viewTab, 'queue' => GradesAndCompletion::classQueueParameters($this->queue, $this->viewTab)]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 Notification::make()->title('Grade roster returned')->warning()->send();
             });
     }
@@ -625,7 +626,8 @@ class ViewGradeRoster extends ViewRecord
 
                     throw new Halt;
                 }
-                $this->redirect(GradeRosterResource::getUrl('view', ['record' => $this->record, 'viewTab' => $this->viewTab, 'queue' => GradesAndCompletion::classQueueParameters($this->queue, $this->viewTab)]), navigate: true);
+                $url = GradeRosterResource::getUrl('view', ['record' => $this->record, 'viewTab' => $this->viewTab, 'queue' => GradesAndCompletion::classQueueParameters($this->queue, $this->viewTab)]);
+                $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 Notification::make()->title('Grade roster posted and released')->success()->send();
             });
     }

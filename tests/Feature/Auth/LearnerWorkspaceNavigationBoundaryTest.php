@@ -3,7 +3,6 @@
 namespace Tests\Feature\Auth;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
-use App\Filament\Clusters\Admissions;
 use App\Filament\Pages\AcademicApprovals;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
@@ -128,7 +127,7 @@ class LearnerWorkspaceNavigationBoundaryTest extends TestCase
         $this->get(AdmissionApplicationResource::getUrl())
             ->assertOk()
             ->assertSee('Admissions')
-            ->assertSee(Admissions::getUrl(), false);
+            ->assertSee(AdmissionApplicationResource::getUrl(), false);
 
         $academicHead = $this->userWithRole(User::StaffRoleAcademicHead, User::StatusActive);
         $this->actingAs($academicHead)->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleAcademicHead]);

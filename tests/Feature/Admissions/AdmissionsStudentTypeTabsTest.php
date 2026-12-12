@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Admissions;
 
-use App\Filament\Clusters\Admissions;
+use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
 use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Models\AdmissionApplication;
 use App\Models\User;
@@ -37,21 +37,13 @@ class AdmissionsStudentTypeTabsTest extends TestCase
         $this->assertSame($transfereeCases['admission'] + $transfereeCases['enrollment'], $transfereeCases['total']);
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $page = Livewire::actingAs($this->registrar())->test(Admissions::class)
-            ->assertSeeInOrder(['Student type', 'All types', 'Freshmen', 'Transferees', 'Needs review'])
-            ->assertSet('type', null)
-            ->call('selectStudentType', AdmissionApplication::PathTransferee)
-            ->assertSet('type', AdmissionApplication::PathTransferee)
-            ->assertSee('Counts and queue links show transferees only.');
-        $this->assertSame($before['transferee'] + 1, $page->viewData('queueCounts')[AdmissionQueueCounts::NeedsReview]);
-        $this->assertStringContainsString('filters%5Bapplication_path%5D%5Bvalue%5D=Transferee',
-            $page->instance()->queueUrl(AdmissionQueueCounts::NeedsReview));
-
-        $page->call('selectStudentType', 'Returnee')->assertSet('type', null);
-        $this->assertStringNotContainsString('filters', $page->instance()->queueUrl(AdmissionQueueCounts::NeedsReview));
+        $registrar = $this->registrar();
+        $this->actingAs($registrar)
+            ->get('/admin/admissions')
+            ->assertRedirect(AdmissionApplicationResource::getUrl(panel: 'admin'));
 
         $transfereeCount = $queues->count(AdmissionQueueCounts::NeedsReview, AdmissionApplication::PathTransferee);
-        $appsComponent = Livewire::actingAs($this->registrar())->test(ListAdmissionApplications::class, ['activeTab' => AdmissionQueueCounts::NeedsReview])
+        $appsComponent = Livewire::actingAs($registrar)->test(ListAdmissionApplications::class, ['activeTab' => AdmissionQueueCounts::NeedsReview])
             ->assertSee('Admission cycle')
             ->assertSee('Program')
             ->assertSee('Student type');

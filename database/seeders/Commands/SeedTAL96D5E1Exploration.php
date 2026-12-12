@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Console\Commands;
+namespace Database\Seeders\Commands;
 
 use App\Actions\SystemAdministration\AcceptanceBaselineEnvironmentGuard;
 use App\Actions\SystemAdministration\TAL96D5E1ExplorationPersonaCatalog;
