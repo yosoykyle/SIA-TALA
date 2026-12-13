@@ -253,6 +253,7 @@ function createDomHarness() {
     };
 
     const livewireHooks = new Map();
+    const messageInterceptors = [];
     const window = new EventTarget();
     window.location = { pathname: '/admin/student-profiles/1' };
     window.Livewire = {
@@ -261,6 +262,9 @@ function createDomHarness() {
                 livewireHooks.set(name, []);
             }
             livewireHooks.get(name).push(callback);
+        },
+        interceptMessage(callback) {
+            messageInterceptors.push(callback);
         },
     };
 
@@ -285,6 +289,14 @@ function createDomHarness() {
     const triggerLivewireMorph = async () => {
         for (const cb of livewireHooks.get('morph.updated') ?? []) {
             cb();
+        }
+        await Promise.resolve();
+    };
+    const triggerLivewireMessageSuccess = async () => {
+        for (const interceptor of messageInterceptors) {
+            interceptor({
+                onSuccess: (cb) => cb({ onRender: (renderCb) => renderCb() }),
+            });
         }
         await Promise.resolve();
     };
@@ -364,6 +376,7 @@ function createDomHarness() {
         window,
         buildFilamentField,
         triggerLivewireMorph,
+        triggerLivewireMessageSuccess,
     };
 }
 
@@ -545,4 +558,12 @@ test('re-syncs cleanly on Livewire morphs and modal re-opens without stale count
     h.window.dispatchEvent(new CustomEvent('open-modal'));
     assert.equal(reattachedBadge.getAttribute('data-tala-counter-state'), 'danger');
     assert.equal(reattachedBadge.textContent, '1,000 / 1,000 · Limit reached');
+
+    // Simulate Livewire v4 interceptMessage onSuccess -> onRender resyncing a detached badge.
+    field.control.value = 'z'.repeat(10);
+    reattachedBadge.remove();
+    await h.triggerLivewireMessageSuccess();
+    const postInterceptBadge = field.labelCtn.querySelector('.tala-char-counter');
+    assert.ok(postInterceptBadge, 'Livewire v4 interceptMessage should re-attach badge after onRender');
+    assert.equal(postInterceptBadge.textContent, '10 / 1,000');
 });

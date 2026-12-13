@@ -12,6 +12,7 @@ use App\Actions\Finance\SchoolPaymentChannels;
 use App\Actions\Finance\SubmitPaymentEvidence;
 use App\Actions\Finance\TermAccountProjection;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
+use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Student\Pages\Finance as StudentFinance;
 use App\Models\Assessment;
 use App\Models\AssessmentObligation;
@@ -308,6 +309,94 @@ class Issue94Wave2FinanceHoldAndPromissoryNoteTest extends TestCase
         ]);
 
         return [$account, $obligation];
+    }
+
+    #[Test]
+    public function accounting_promissory_note_actions_on_view_enrollment_refresh_workspace_and_notify_success(): void
+    {
+        Mail::fake();
+
+        $accounting = User::factory()->create(['status' => User::StatusActive]);
+        $accounting->assignRole(User::StaffRoleAccounting);
+
+        $studentUser = User::factory()->create(['status' => User::StatusActive]);
+        $studentUser->assignRole('student');
+        $student = StudentProfile::factory()->create(['user_id' => $studentUser->id]);
+
+        $term = Term::factory()->create([
+            'label' => 'First Semester',
+            'state' => Term::StateClosed,
+            'starts_on' => today()->subMonths(5),
+            'ends_on' => today()->subDays(10),
+        ]);
+
+        [$account] = $this->createTermAccountWithUnpaidBalance($student, $studentUser, $term, 1500.00, dueAtFuture: false);
+        $enrollment = $account->enrollment;
+
+        $this->actingAs($accounting);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        // 1. Direct recordPromissoryNote -> StatusActive
+        Livewire::test(ViewEnrollment::class, ['record' => $enrollment->getRouteKey()])
+            ->callAction('recordPromissoryNote', [
+                'promissory_maker' => $studentUser->name,
+                'due_date' => today()->addDays(20)->toDateString(),
+                'authority_note' => 'Approved onsite promissory note.',
+            ])
+            ->assertNotified('Promissory Note recorded and activated');
+
+        $recorded = FinancialAccommodation::query()
+            ->where('student_profile_id', $student->id)
+            ->where('term_id', $term->id)
+            ->latest('id')
+            ->firstOrFail();
+        $this->assertSame(FinancialAccommodation::StatusActive, $recorded->status);
+
+        // 2. markPromissoryNoteDefaulted -> StatusDefaulted
+        Livewire::test(ViewEnrollment::class, ['record' => $enrollment->getRouteKey()])
+            ->callAction('markPromissoryNoteDefaulted', [
+                'reason' => 'Missed agreed settlement date.',
+            ])
+            ->assertNotified('Promissory Note marked defaulted');
+
+        $this->assertSame(FinancialAccommodation::StatusDefaulted, $recorded->fresh()->status);
+
+        // 3. Pending request -> declinePromissoryNote -> StatusCancelled
+        $pendingDecline = app(PromissoryNoteService::class)->requestByStudent(
+            $student,
+            $account,
+            CarbonImmutable::today()->addDays(15),
+            $studentUser->name,
+            'Requesting extension.',
+            $studentUser,
+        );
+
+        Livewire::test(ViewEnrollment::class, ['record' => $enrollment->getRouteKey()])
+            ->callAction('declinePromissoryNote', [
+                'reason' => 'Incomplete supporting note.',
+            ])
+            ->assertNotified('Promissory Note request declined');
+
+        $this->assertSame(FinancialAccommodation::StatusCancelled, $pendingDecline->fresh()->status);
+
+        // 4. Pending request -> approvePromissoryNote -> StatusActive
+        $pendingApprove = app(PromissoryNoteService::class)->requestByStudent(
+            $student,
+            $account,
+            CarbonImmutable::today()->addDays(25),
+            $studentUser->name,
+            'Updated request with parent confirmation.',
+            $studentUser,
+        );
+
+        Livewire::test(ViewEnrollment::class, ['record' => $enrollment->getRouteKey()])
+            ->callAction('approvePromissoryNote', [
+                'approved_due_date' => today()->addDays(25)->toDateString(),
+                'authority_note' => 'Verified with parent/guardian.',
+            ])
+            ->assertNotified('Promissory Note approved');
+
+        $this->assertSame(FinancialAccommodation::StatusActive, $pendingApprove->fresh()->status);
     }
 
     private function enableDigitalPaymentChannel(): void

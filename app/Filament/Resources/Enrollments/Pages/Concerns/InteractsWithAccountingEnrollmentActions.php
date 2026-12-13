@@ -1433,6 +1433,21 @@ trait InteractsWithAccountingEnrollmentActions
             });
     }
 
+    private function refreshAccountingWorkspace(string $title, ?string $body = null): void
+    {
+        $this->refreshAccountingState();
+
+        $notification = Notification::make()
+            ->title($title)
+            ->success();
+
+        if ($body !== null) {
+            $notification->body($body);
+        }
+
+        $notification->send();
+    }
+
     /** @param array<string, mixed> $arguments */
     private function paymentForOfficialReceiptMapping(array $arguments): ?Payment
     {

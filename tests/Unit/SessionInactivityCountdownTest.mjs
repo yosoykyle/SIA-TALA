@@ -49,10 +49,10 @@ function countdown() {
     document.activeElement = new Element();
     window.location = { assign: (url) => destinations.push(url) };
     const storageWrites = [];
-    let commitHook = null;
+    let messageInterceptor = null;
     window.Livewire = {
-        hook(name, callback) {
-            if (name === 'commit') commitHook = callback;
+        interceptMessage(callback) {
+            messageInterceptor = callback;
         },
     };
     const signals = [];
@@ -69,9 +69,13 @@ function countdown() {
         },
     });
     document.dispatchEvent(new Event('livewire:init'));
-    const fireCommit = (component, commit) => {
-        if (!commitHook) return;
-        commitHook({ component, commit, succeed: (cb) => cb() });
+    const fireCommit = (component, payload) => {
+        if (!messageInterceptor) return;
+        messageInterceptor({
+            component,
+            message: { component, payload },
+            onSuccess: (cb) => cb({ payload }),
+        });
     };
     const dispatch = (type, target, detail = {}) => {
         const event = new Event(type, { cancelable: true });

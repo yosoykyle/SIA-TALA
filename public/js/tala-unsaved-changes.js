@@ -1053,19 +1053,39 @@ const registerTalaCharCounterLivewireHooks = () => {
         return;
     }
 
-    if (window?.Livewire && typeof window.Livewire.hook === 'function') {
+    const hasHook = window?.Livewire && typeof window.Livewire.hook === 'function';
+    const hasInterceptMessage = window?.Livewire && typeof window.Livewire.interceptMessage === 'function';
+
+    if (hasHook || hasInterceptMessage) {
         talaCharCounterLivewireHooksBound = true;
-        window.Livewire.hook('morph.updated', () => {
-            initTalaCharCounters();
-            scheduleTalaCharMicrotask(() => initTalaCharCounters());
-        });
-        window.Livewire.hook('commit', ({ succeed }) => {
-            if (typeof succeed === 'function') {
-                succeed(() => {
-                    scheduleTalaCharMicrotask(() => initTalaCharCounters());
-                });
-            }
-        });
+        if (hasHook) {
+            window.Livewire.hook('morph.updated', () => {
+                initTalaCharCounters();
+                scheduleTalaCharMicrotask(() => initTalaCharCounters());
+            });
+        }
+        if (hasInterceptMessage) {
+            window.Livewire.interceptMessage(({ onSuccess }) => {
+                if (typeof onSuccess === 'function') {
+                    onSuccess(({ onRender } = {}) => {
+                        const resync = () => scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                        if (typeof onRender === 'function') {
+                            onRender(resync);
+                        } else {
+                            resync();
+                        }
+                    });
+                }
+            });
+        } else if (hasHook) {
+            window.Livewire.hook('commit', ({ succeed }) => {
+                if (typeof succeed === 'function') {
+                    succeed(() => {
+                        scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                    });
+                }
+            });
+        }
     }
 };
 

@@ -286,7 +286,14 @@
 
     document.addEventListener('livewire:navigated', touchServer);
     document.addEventListener('livewire:init', () => {
-        window.Livewire?.hook('commit', ({ component, commit, succeed }) => {
+        if (typeof window.Livewire?.interceptMessage === 'function') {
+            window.Livewire.interceptMessage(({ component, message, onSuccess }) => {
+                if (isPassiveNotificationPoll(component ?? message?.component, message?.payload)) return;
+                onSuccess(() => touchServer());
+            });
+            return;
+        }
+        window.Livewire?.hook?.('commit', ({ component, commit, succeed }) => {
             if (isPassiveNotificationPoll(component, commit)) return;
             succeed(touchServer);
         });

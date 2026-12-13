@@ -6367,12 +6367,6 @@ parameters:
 			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
 
 		-
-			message: '#^Call to an undefined method App\\Filament\\Resources\\Enrollments\\Pages\\ViewEnrollment\:\:refreshAccountingWorkspace\(\)\.$#'
-			identifier: method.notFound
-			count: 4
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
 			message: '#^Call to an undefined method Illuminate\\Database\\Eloquent\\Model\:\:courseSpecification\(\)\.$#'
 			identifier: method.notFound
 			count: 1
