@@ -33,9 +33,16 @@ use Filament\Panel;
 use Filament\Support\Enums\Width;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Url;
 use Livewire\WithPagination;
 
+/**
+ * @property-read array<int, array{heading:string,secondary?:bool,description?:string,items:array<int, array{label:string,value:string}>}> $profileSections
+ * @property-read list<array{event:string,effective_at:string,reason:string}> $correctionHistory
+ * @property-read array<string, mixed> $studiesPanel
+ * @property-read array<string, mixed> $recordPanel
+ */
 class Profile extends Page
 {
     use WithPagination;
@@ -53,17 +60,17 @@ class Profile extends Page
     #[Url]
     public ?int $change = null;
 
-    /** @var array<int, array{heading:string,secondary?:bool,description?:string,items:array<int, array{label:string,value:string}>}> */
-    public array $profileSections = [];
+    private ?StudentProfile $memoProfile = null;
 
-    /** @var list<array{event:string,effective_at:string,reason:string}> */
-    public array $correctionHistory = [];
-
-    /** @var array<string, mixed> */
-    public array $studiesPanel = [];
-
-    /** @var array<string, mixed> */
-    public array $recordPanel = [];
+    /**
+     * @var array{
+     *     profile_sections: array<int, array{heading:string,secondary?:bool,description?:string,items:array<int, array{label:string,value:string}>}>,
+     *     correction_history: list<array{event:string,effective_at:string,reason:string}>,
+     *     studies_panel: array<string, mixed>,
+     *     record_panel: array<string, mixed>
+     * }|null
+     */
+    private ?array $memoProfileProjection = null;
 
     public static function shouldRegisterNavigation(): bool
     {
@@ -110,10 +117,58 @@ class Profile extends Page
 
     public function mount(): void
     {
+        $profile = $this->resolveProfile();
+
+        if ($this->change !== null) {
+            $change = $this->schoolChangesQuery($profile)->whereKey($this->change)->first();
+            if ($change instanceof StudentLifecycleChange) {
+                $newer = $this->schoolChangesQuery($profile)->where(function (Builder $query) use ($change): void {
+                    $query->where('effective_on', '>', $change->effective_on)
+                        ->orWhere(fn (Builder $sameDate): Builder => $sameDate->where('effective_on', $change->effective_on)->where('id', '>', $change->id));
+                })->count();
+                $this->setPage(intdiv($newer, 10) + 1, pageName: 'changesPage');
+            }
+        }
+    }
+
+    /** @return array<int, array{heading:string,secondary?:bool,description?:string,items:array<int, array{label:string,value:string}>}> */
+    #[Computed]
+    public function profileSections(): array
+    {
+        return $this->profileProjection()['profile_sections'];
+    }
+
+    /** @return list<array{event:string,effective_at:string,reason:string}> */
+    #[Computed]
+    public function correctionHistory(): array
+    {
+        return $this->profileProjection()['correction_history'];
+    }
+
+    /** @return array<string, mixed> */
+    #[Computed]
+    public function studiesPanel(): array
+    {
+        return $this->profileProjection()['studies_panel'];
+    }
+
+    /** @return array<string, mixed> */
+    #[Computed]
+    public function recordPanel(): array
+    {
+        return $this->profileProjection()['record_panel'];
+    }
+
+    private function resolveProfile(): StudentProfile
+    {
+        if ($this->memoProfile instanceof StudentProfile) {
+            return $this->memoProfile;
+        }
+
         $user = auth()->user();
         abort_unless($user instanceof User, 403);
 
-        $profile = $user->studentProfile()
+        return $this->memoProfile = $user->studentProfile()
             ->with([
                 'program',
                 'curriculumVersion.academicYears',
@@ -125,6 +180,26 @@ class Profile extends Page
             ->active()
             ->where('lifecycle_status', '!=', StudentProfile::LifecycleArchived)
             ->firstOrFail();
+    }
+
+    /**
+     * @return array{
+     *     profile_sections: array<int, array{heading:string,secondary?:bool,description?:string,items:array<int, array{label:string,value:string}>}>,
+     *     correction_history: list<array{event:string,effective_at:string,reason:string}>,
+     *     studies_panel: array<string, mixed>,
+     *     record_panel: array<string, mixed>
+     * }
+     */
+    private function profileProjection(): array
+    {
+        if ($this->memoProfileProjection !== null) {
+            return $this->memoProfileProjection;
+        }
+
+        $user = auth()->user();
+        abort_unless($user instanceof User, 403);
+
+        $profile = $this->resolveProfile();
 
         $studyContext = app(StudentStudyContext::class)->forStudent($user);
         $entryContext = app(RegistrationEntryContext::class)->forUser($user);
@@ -218,15 +293,14 @@ class Profile extends Page
             default => 'gray',
         };
 
-        $this->studiesPanel = $studiesPanel;
-        $this->recordPanel = [
+        $recordPanel = [
             'student_type_label' => $studentTypeLabel,
             'student_type_color' => $studentTypeColor,
             'prior_credits_count' => $priorCreditsCount,
             'prior_credits_units' => $priorCreditsUnits,
         ];
 
-        $this->profileSections = [
+        $profileSections = [
             [
                 'heading' => 'Student details',
                 'items' => [
@@ -265,7 +339,7 @@ class Profile extends Page
             ],
         ];
 
-        $this->correctionHistory = $profile->profileEvents
+        $correctionHistory = $profile->profileEvents
             ->sortByDesc('effective_at')
             ->map(fn ($event): array => [
                 'event' => str((string) $event->event_type)->headline()->toString(),
@@ -275,16 +349,12 @@ class Profile extends Page
             ->values()
             ->all();
 
-        if ($this->change !== null) {
-            $change = $this->schoolChangesQuery($profile)->whereKey($this->change)->first();
-            if ($change instanceof StudentLifecycleChange) {
-                $newer = $this->schoolChangesQuery($profile)->where(function (Builder $query) use ($change): void {
-                    $query->where('effective_on', '>', $change->effective_on)
-                        ->orWhere(fn (Builder $sameDate): Builder => $sameDate->where('effective_on', $change->effective_on)->where('id', '>', $change->id));
-                })->count();
-                $this->setPage(intdiv($newer, 10) + 1, pageName: 'changesPage');
-            }
-        }
+        return $this->memoProfileProjection = [
+            'profile_sections' => $profileSections,
+            'correction_history' => $correctionHistory,
+            'studies_panel' => $studiesPanel,
+            'record_panel' => $recordPanel,
+        ];
     }
 
     /**
@@ -324,8 +394,8 @@ class Profile extends Page
             : collect();
 
         $proposedLevels = $proposalItems->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level)->filter();
-        $proposedLevelLabel = $proposedLevels->isNotEmpty() && $student instanceof StudentProfile
-            ? app(StudentYearLevelResolver::class)->forStudent($student, $proposedLevels)['display_label']
+        $proposedLevelLabel = $proposedLevels->isNotEmpty()
+            ? app(StudentYearLevelResolver::class)->forStudent($profile, $proposedLevels)['display_label']
             : null;
 
         $subjectCount = $official ? $officialCourses->count() : $proposalItems->count();
@@ -455,12 +525,14 @@ class Profile extends Page
             return [
                 'lifecycleChanges' => collect(),
                 'changeUnavailable' => false,
+                'correctionHistory' => [],
             ];
         }
 
         return [
             'lifecycleChanges' => $this->schoolChanges($student),
             'changeUnavailable' => $this->change !== null && ! $this->schoolChangesQuery($student)->whereKey($this->change)->exists(),
+            'correctionHistory' => $this->correctionHistory,
         ];
     }
 

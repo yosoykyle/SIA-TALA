@@ -433,12 +433,6 @@ parameters:
 			path: app/Actions/Academics/IrregularStudentReasons.php
 
 		-
-			message: '#^Method App\\Actions\\Academics\\IrregularStudentReasons\:\:openDeficiencyBuckets\(\) should return array\{creditedOrPassed\: Illuminate\\Support\\Collection\<int, int\>, failed\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, incomplete\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, dropped\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, withdrawn\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, pending\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>\} but returns array\{creditedOrPassed\: Illuminate\\Support\\Collection\<int, \(int\|string\)\>, failed\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term\|null, event\: App\\Models\\GradeOutcomeEvent\|null, result\: numeric\-string, units\: string, outcome_complete\: bool, outcome_source\: string\|null, \.\.\.\}\>, incomplete_warning\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term\|null, event\: App\\Models\\GradeOutcomeEvent\|null, result\: ''INC'', units\: string, outcome_complete\: bool, outcome_source\: string\|null, \.\.\.\}\>, incomplete\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term\|null, event\: App\\Models\\GradeOutcomeEvent\|null, result\: ''INC'', units\: string, outcome_complete\: bool, outcome_source\: string\|null, \.\.\.\}\>, dropped\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term\|null, event\: App\\Models\\GradeOutcomeEvent\|null, result\: ''DRP'', units\: string, outcome_complete\: bool, outcome_source\: string\|null, \.\.\.\}\>, withdrawn\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term\|null, event\: App\\Models\\GradeOutcomeEvent\|null, result\: ''W'', units\: string, outcome_complete\: bool, outcome_source\: string\|null, \.\.\.\}\>, pending\: Illuminate\\Support\\Collection\<\(int\|string\), array\{course_enrollment\: App\\Models\\CourseEnrollment\|null, course_specification\: App\\Models\\CourseSpecification, term\: App\\Models\\Term, event\: App\\Models\\GradeOutcomeEvent\|null, result\: string\|null, units\: string, outcome_complete\: false, outcome_source\: string\|null, \.\.\.\}\>\}\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Actions/Academics/IrregularStudentReasons.php
-
-		-
 			message: '#^Method App\\Actions\\Academics\\IrregularStudentReasons\:\:returneeReasons\(\) should return Illuminate\\Support\\Collection\<int, array\{code\: string, label\: string, details\: string, subjects\: list\<string\>\}\> but returns Illuminate\\Support\\Collection\<int, array\{code\: string, label\: string, details\: string, subjects\: list\<string\>, origins\: list\<array\<string, mixed\>\>\}\>\.$#'
 			identifier: return.type
 			count: 1
@@ -447,12 +441,6 @@ parameters:
 		-
 			message: '#^Method App\\Actions\\Academics\\IrregularStudentReasons\:\:shifteeReasons\(\) should return Illuminate\\Support\\Collection\<int, array\{code\: string, label\: string, details\: string, subjects\: list\<string\>\}\> but returns Illuminate\\Support\\Collection\<int, array\{code\: string, label\: string, details\: string, subjects\: list\<string\>, origins\: list\<array\<string, mixed\>\>\}\>\.$#'
 			identifier: return.type
-			count: 1
-			path: app/Actions/Academics/IrregularStudentReasons.php
-
-		-
-			message: '#^Offset ''incomplete_warning'' does not exist on array\{creditedOrPassed\: Illuminate\\Support\\Collection\<int, int\>, failed\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, incomplete\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, dropped\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, withdrawn\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>, pending\: Illuminate\\Support\\Collection\<int, array\<string, mixed\>\>\}\.$#'
-			identifier: offsetAccess.notFound
 			count: 1
 			path: app/Actions/Academics/IrregularStudentReasons.php
 
@@ -551,12 +539,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Actions/Academics/IrregularStudentReasons.php
-
-		-
-			message: '#^Method App\\Actions\\Academics\\OfficialCourseResultProjection\:\:computeForStudent\(\) should return Illuminate\\Support\\Collection\<int, array\<string, mixed\>\> but returns Illuminate\\Support\\Collection\<int, non\-empty\-array\<string, mixed\>\>\.$#'
-			identifier: return.type
-			count: 1
-			path: app/Actions/Academics/OfficialCourseResultProjection.php
 
 		-
 			message: '#^Method App\\Actions\\Academics\\OfficialCourseResultProjection\:\:creditedCourseIds\(\) should return Illuminate\\Support\\Collection\<int, int\> but returns Illuminate\\Support\\Collection\<int, int\<1, max\>\>\.$#'
@@ -4567,18 +4549,6 @@ parameters:
 			path: app/Filament/Pages/SchoolResources.php
 
 		-
-			message: '#^Offset ''local_rows'' on array\{captured_at\: string, captured_at_display\: string, rows\: array\<string, array\<string, mixed\>\>, local_rows\: array\<string, array\<string, mixed\>\>, external_rows\: array\<string, array\<string, mixed\>\>\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/SystemHealth.php
-
-		-
-			message: '#^Offset ''rows'' on \*NEVER\* on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/SystemHealth.php
-
-		-
 			message: '#^Offset ''status'' on array\{status\: int, body\: string\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 1
@@ -6097,6 +6067,186 @@ parameters:
 			path: app/Filament/Resources/CurriculumVersions/Tables/CurriculumVersionsTable.php
 
 		-
+			message: '#^Offset ''label'' on array\{sequence\: int, code\: string, label\: string, purpose\: string, allocation_mode\: string, percentage\: string\|null, amount\: string, due_at\: mixed, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Offset ''line_type'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Offset ''quantity'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Offset ''rate'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Offset ''reconciliation…'' on array\{state\: string, current_due\: string, remaining_balance\: string, assessment_id\: int\|null, payment_applied\: string, coverage_applied\: string, next_obligation\: array\<string, mixed\>\|null, as_of\: string, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Right side of && is always false\.$#'
+			identifier: booleanAnd.rightAlwaysFalse
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between int\<0, max\> and null will always evaluate to false\.$#'
+			identifier: identical.alwaysFalse
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>assessment_obligation_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>code" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>items" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>obligation_snapshot" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>program_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>title" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithAccountingEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>authority_reference" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentAdjustmentsAndLateAuthority.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 3
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentAdjustmentsAndLateAuthority.php
+
+		-
+			message: '#^If condition is always false\.$#'
+			identifier: if.alwaysFalse
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Left side of && is always true\.$#'
+			identifier: booleanAnd.leftAlwaysTrue
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Match arm comparison between true and false is always false\.$#'
+			identifier: match.alwaysFalse
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Offset ''reconciliation…'' on array\{state\: string, current_due\: string, remaining_balance\: string, assessment_id\: int\|null, payment_applied\: string, coverage_applied\: string, next_obligation\: array\<string, mixed\>\|null, as_of\: string, \.\.\.\} on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Offset ''reconciliation…'' on array\{state\: string, current_due\: string, remaining_balance\: string, assessment_id\: int\|null, payment_applied\: string, coverage_applied\: string, next_obligation\: array\<string, mixed\>\|null, as_of\: string, \.\.\.\}\|null on left side of \?\? does not exist\.$#'
+			identifier: nullCoalesce.offset
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Right side of && is always true\.$#'
+			identifier: booleanAnd.rightAlwaysTrue
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
+			identifier: notIdentical.alwaysFalse
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Strict comparison using \=\=\= between ''InProgress'' and ''InProgress'' will always evaluate to true\.$#'
+			identifier: identical.alwaysTrue
+			count: 4
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>student_number" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 2
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>curriculum_version_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>program_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
+
+		-
+			message: '#^Using nullsafe property access "\?\-\>supporting_documents" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
+			identifier: nullsafe.neverNull
+			count: 1
+			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
+
+		-
 			message: '#^Access to an undefined property App\\Models\\FeePlan\:\:\$active_published_count\.$#'
 			identifier: property.notFound
 			count: 1
@@ -6247,84 +6397,6 @@ parameters:
 			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
 
 		-
-			message: '#^Class App\\Filament\\Resources\\Enrollments\\Pages\\TermAccount not found\.$#'
-			identifier: class.notFound
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^If condition is always false\.$#'
-			identifier: if.alwaysFalse
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Left side of && is always true\.$#'
-			identifier: booleanAnd.leftAlwaysTrue
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Match arm comparison between true and false is always false\.$#'
-			identifier: match.alwaysFalse
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Method App\\Filament\\Resources\\Enrollments\\Pages\\ViewEnrollment\:\:evidenceTargetSummary\(\) is unused\.$#'
-			identifier: method.unused
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Method App\\Filament\\Resources\\Enrollments\\Pages\\ViewEnrollment\:\:latestSubmittedEvidence\(\) is unused\.$#'
-			identifier: method.unused
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Method App\\Filament\\Resources\\Enrollments\\Pages\\ViewEnrollment\:\:proposalUnitLoadSummary\(\) is unused\.$#'
-			identifier: method.unused
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''label'' on array\{sequence\: int, code\: string, label\: string, purpose\: string, allocation_mode\: string, percentage\: string\|null, amount\: string, due_at\: mixed, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''line_type'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''quantity'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''rate'' on array\{id\?\: int\|null, code\: string, label\: string, category\?\: string\|null, calculation_type\: string, quantity\: string, rate\: string, amount\: string, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''reconciliation…'' on array\{state\: string, current_due\: string, remaining_balance\: string, assessment_id\: int\|null, payment_applied\: string, coverage_applied\: string, next_obligation\: array\<string, mixed\>\|null, as_of\: string, \.\.\.\} on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Offset ''reconciliation…'' on array\{state\: string, current_due\: string, remaining_balance\: string, assessment_id\: int\|null, payment_applied\: string, coverage_applied\: string, next_obligation\: array\<string, mixed\>\|null, as_of\: string, \.\.\.\}\|null on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
 			message: '#^Parameter \#1 \$callback of method Illuminate\\Support\\Collection\<\(int\|string\),array\<string, mixed\>\>\:\:sortByDesc\(\) contains unresolvable type\.$#'
 			identifier: argument.unresolvableType
 			count: 1
@@ -6361,111 +6433,9 @@ parameters:
 			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
 
 		-
-			message: '#^Right side of && is always false\.$#'
-			identifier: booleanAnd.rightAlwaysFalse
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Right side of && is always true\.$#'
-			identifier: booleanAnd.rightAlwaysTrue
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Strict comparison using \!\=\= between null and null will always evaluate to false\.$#'
-			identifier: notIdentical.alwaysFalse
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between ''InProgress'' and ''InProgress'' will always evaluate to true\.$#'
-			identifier: identical.alwaysTrue
-			count: 4
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between int\<0, max\> and null will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
 			message: '#^Using nullsafe method call on non\-nullable type Illuminate\\Support\\Carbon\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 2
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>assessment_obligation_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>authority_reference" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 2
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>code" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>curriculum_version_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 5
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>items" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>name" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>obligation_snapshot" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>program_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 3
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>student_number" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 2
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>supporting_documents" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>title" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
 			path: app/Filament/Resources/Enrollments/Pages/ViewEnrollment.php
 
 		-
@@ -8593,12 +8563,6 @@ parameters:
 			path: app/Filament/Student/Pages/Profile.php
 
 		-
-			message: '#^Undefined variable\: \$student$#'
-			identifier: variable.undefined
-			count: 1
-			path: app/Filament/Student/Pages/Profile.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>credit_units" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 2
@@ -9071,36 +9035,6 @@ parameters:
 			identifier: notIdentical.alwaysTrue
 			count: 1
 			path: app/Policies/PaymentPolicy.php
-
-		-
-			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$term_id\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Providers/Filament/AdminPanelProvider.php
-
-		-
-			message: '#^Offset ''courses_with_drafts'' on array\{courses_with_drafts\: int, curricula_pending\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Providers/Filament/AdminPanelProvider.php
-
-		-
-			message: '#^Offset ''curricula_pending'' on array\{courses_with_drafts\: int, curricula_pending\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Providers/Filament/AdminPanelProvider.php
-
-		-
-			message: '#^Offset ''issues'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Providers/Filament/AdminPanelProvider.php
-
-		-
-			message: '#^Offset ''ready'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Providers/Filament/AdminPanelProvider.php
 
 		-
 			message: '#^Expression on left side of \?\? is not nullable\.$#'

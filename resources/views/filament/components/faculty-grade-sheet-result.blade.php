@@ -30,7 +30,7 @@
     </div>
 @elseif (filled($finalResult))
     <x-filament::badge
-        :color="$finalResult === 'INC' ? 'warning' : ($finalResult === '5.00' ? 'danger' : 'gray')"
+        :color="\App\Actions\Academics\GradeOutcomePresenter::badgeColor($finalResult, 'gray')"
         class="tabular-nums"
     >
         {{ $finalResult }}

@@ -813,7 +813,7 @@
                                                 </td>
                                                 <td class="tabular-nums" data-label="New result">
                                                     @if (filled($row['new_result'] ?? null))
-                                                        <x-filament::badge :color="$row['new_result'] === 'INC' ? 'warning' : ($row['new_result'] === '5.00' ? 'danger' : 'success')" size="sm">
+                                                        <x-filament::badge :color="\App\Actions\Academics\GradeOutcomePresenter::badgeColor($row['new_result'])" size="sm">
                                                             {{ $row['new_result'] }}
                                                         </x-filament::badge>
                                                     @elseif (filled($row['raw_grade'] ?? null))

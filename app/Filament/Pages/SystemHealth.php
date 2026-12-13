@@ -22,6 +22,8 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Throwable;
 use UnitEnum;
 
@@ -52,17 +54,18 @@ class SystemHealth extends Page
 
     protected string $view = 'filament.pages.system-health';
 
-    /** @var array{captured_at:string,captured_at_display:string,rows:array<string,array<string,mixed>>,local_rows:array<string,array<string,mixed>>,external_rows:array<string,array<string,mixed>>} */
+    /** @var array{captured_at:string,captured_at_display:string,rows:array<string,array<string,mixed>>} */
+    #[Locked]
     public array $capture = [
         'captured_at' => '',
         'captured_at_display' => 'Not recorded yet',
         'rows' => [],
-        'local_rows' => [],
-        'external_rows' => [],
     ];
 
+    #[Locked]
     public bool $captureStale = false;
 
+    #[Locked]
     public ?string $captureNotice = null;
 
     public static function canAccess(): bool
@@ -80,7 +83,7 @@ class SystemHealth extends Page
         abort_unless(static::canAccess(), 403);
 
         try {
-            $this->capture = $this->health()->capture();
+            $this->capture = $this->normalizeCapture($this->health()->capture());
         } catch (Throwable) {
             $this->captureStale = true;
             $this->captureNotice = 'Local evidence could not be captured. No prior evidence was overwritten.';
@@ -90,6 +93,8 @@ class SystemHealth extends Page
     /**
      * @return array{
      *     label: string,
+     *     headline: string,
+     *     breakdown: string,
      *     color: string,
      *     description: string,
      *     available_count: int,
@@ -101,15 +106,17 @@ class SystemHealth extends Page
      *     captured_at_display: string
      * }
      */
-    public function getHealthSummaryProperty(): array
+    #[Computed]
+    public function healthSummary(): array
     {
         return $this->health()->summary($this->capture);
     }
 
     /** @return list<array<string, mixed>> */
-    public function getHealthCardsProperty(): array
+    #[Computed]
+    public function healthCards(): array
     {
-        return array_values($this->capture['local_rows'] ?? $this->capture['rows'] ?? []);
+        return array_values($this->capture['rows']);
     }
 
     public function viewTechnicalDetailsAction(): Action
@@ -128,7 +135,7 @@ class SystemHealth extends Page
             ->modalHeading('App & Database: Technical details')
             ->modalDescription('Bounded local runtime and configuration metadata captured from this server.')
             ->infolist(function (): array {
-                $record = $this->capture['local_rows']['app_database'] ?? [];
+                $record = $this->capture['rows']['app_database'] ?? [];
 
                 return [
                     TextEntry::make('service')
@@ -260,7 +267,7 @@ class SystemHealth extends Page
 
     private function failedJobsCount(): int
     {
-        return (int) ($this->capture['local_rows']['queue']['failed_count'] ?? 0);
+        return (int) ($this->capture['rows']['queue']['failed_count'] ?? 0);
     }
 
     private function refreshLocalEvidence(): void
@@ -268,9 +275,10 @@ class SystemHealth extends Page
         abort_unless(static::canAccess(), 403);
 
         try {
-            $this->capture = $this->health()->capture();
+            $this->capture = $this->normalizeCapture($this->health()->capture());
             $this->captureStale = false;
             $this->captureNotice = null;
+            unset($this->healthSummary, $this->healthCards);
 
             Notification::make()
                 ->title('System status refreshed')
@@ -503,6 +511,25 @@ class SystemHealth extends Page
             'failed_at' => $status === OperationalEvent::StatusFailed ? now() : null,
             'diagnostics' => $diagnostics,
         ]);
+    }
+
+    /**
+     * Deduplicate presenter capture payloads before persisting them in Livewire state.
+     *
+     * @param  array<string, mixed>  $capture
+     * @return array{captured_at:string,captured_at_display:string,rows:array<string,array<string,mixed>>}
+     */
+    private function normalizeCapture(array $capture): array
+    {
+        $rows = is_array($capture['local_rows'] ?? null)
+            ? $capture['local_rows']
+            : (is_array($capture['rows'] ?? null) ? $capture['rows'] : []);
+
+        return [
+            'captured_at' => (string) ($capture['captured_at'] ?? ''),
+            'captured_at_display' => (string) ($capture['captured_at_display'] ?? 'Not recorded yet'),
+            'rows' => $rows,
+        ];
     }
 
     private function health(): SystemHealthPresenter

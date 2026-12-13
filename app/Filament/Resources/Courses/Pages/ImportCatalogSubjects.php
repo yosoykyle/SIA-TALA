@@ -40,6 +40,7 @@ class ImportCatalogSubjects extends Page
 
     public int $activeStep = 1;
 
+    #[Locked]
     public int $maxUnlockedStep = 1;
 
     public mixed $uploadedFile = null;
@@ -59,13 +60,16 @@ class ImportCatalogSubjects extends Page
     public array $rowOverrides = [];
 
     /** @var list<string> */
+    #[Locked]
     public array $trackedFixRowKeys = [];
 
     public string $reviewTab = 'ready';
 
+    #[Locked]
     public ?string $uploadError = null;
 
     /** @var array<string, string> */
+    #[Locked]
     public array $mappingErrors = [];
 
     #[Locked]

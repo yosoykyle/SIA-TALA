@@ -481,8 +481,8 @@ class IrregularStudentReasons
                     || ($attempt['result'] ?? null) === 'CREDIT',
             ))
             ->map(fn (Collection $courseAttempts): array => $courseAttempts->last())
-            ->filter(fn (array $result): bool => (is_numeric($result['result']) && (float) $result['result'] > 4.00)
-                || in_array($result['result'], ['DRP', 'W'], true)
+            ->filter(fn (array $result): bool => GradeOutcomePresenter::isFailingNumericResult($result['result'])
+                || GradeOutcomePresenter::isDroppedOrWithdrawnCode($result['result'])
                 || ($result['result'] === 'INC' && ($result['inc_state'] ?? null) === IncDeadlineService::StateCompletionOverdue))
             ->keys()
             ->map(fn (mixed $id): int => (int) $id)
@@ -492,11 +492,12 @@ class IrregularStudentReasons
     /**
      * @return array{
      *     creditedOrPassed: Collection<int, int>,
-     *     failed: Collection<int, array<string, mixed>>,
-     *     incomplete: Collection<int, array<string, mixed>>,
-     *     dropped: Collection<int, array<string, mixed>>,
-     *     withdrawn: Collection<int, array<string, mixed>>,
-     *     pending: Collection<int, array<string, mixed>>
+     *     failed: Collection<int|string, mixed>,
+     *     incomplete_warning: Collection<int|string, mixed>,
+     *     incomplete: Collection<int|string, mixed>,
+     *     dropped: Collection<int|string, mixed>,
+     *     withdrawn: Collection<int|string, mixed>,
+     *     pending: Collection<int|string, mixed>
      * }
      */
     private function openDeficiencyBuckets(StudentProfile $student): array
@@ -507,14 +508,14 @@ class IrregularStudentReasons
         $creditedOrPassed = $byCourse->filter(fn (Collection $courseAttempts): bool => $courseAttempts->contains(
             fn (array $attempt): bool => RegistrationAcademicEligibilityQuery::isPassingResult($attempt['result'] ?? null)
                 || ($attempt['result'] ?? null) === 'CREDIT',
-        ))->keys();
+        ))->keys()->map(fn (mixed $id): int => (int) $id);
 
         $open = $byCourse->reject(fn (Collection $courseAttempts, int $courseId): bool => $creditedOrPassed->contains($courseId))
             ->map(fn (Collection $courseAttempts): array => $courseAttempts->last());
 
         return [
             'creditedOrPassed' => $creditedOrPassed,
-            'failed' => $open->filter(fn (array $result): bool => is_numeric($result['result']) && (float) $result['result'] > 4.00),
+            'failed' => $open->filter(fn (array $result): bool => GradeOutcomePresenter::isFailingNumericResult($result['result'])),
             'incomplete_warning' => $open->filter(fn (array $result): bool => $result['result'] === 'INC'
                 && ($result['inc_state'] ?? null) === IncDeadlineService::StateCompletionOpen),
             'incomplete' => $open->filter(fn (array $result): bool => $result['result'] === 'INC'
@@ -530,11 +531,12 @@ class IrregularStudentReasons
     /**
      * @param  array{
      *     creditedOrPassed: Collection<int, int>,
-     *     failed: Collection<int, array<string, mixed>>,
-     *     incomplete: Collection<int, array<string, mixed>>,
-     *     dropped: Collection<int, array<string, mixed>>,
-     *     withdrawn: Collection<int, array<string, mixed>>,
-     *     pending: Collection<int, array<string, mixed>>
+     *     failed: Collection<int|string, mixed>,
+     *     incomplete_warning: Collection<int|string, mixed>,
+     *     incomplete: Collection<int|string, mixed>,
+     *     dropped: Collection<int|string, mixed>,
+     *     withdrawn: Collection<int|string, mixed>,
+     *     pending: Collection<int|string, mixed>
      * }  $buckets
      * @return Collection<int, array{code: string, label: string, details: string, subjects: list<string>}>
      */

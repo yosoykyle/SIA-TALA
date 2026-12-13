@@ -14,6 +14,7 @@ use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Section;
 use Filament\Support\Facades\FilamentView;
 use Illuminate\Support\Facades\Auth;
+use Livewire\Attributes\Locked;
 use Spatie\Activitylog\Models\Activity;
 
 class AssistedAdmissionApplication extends ApplicantApplication
@@ -22,6 +23,7 @@ class AssistedAdmissionApplication extends ApplicantApplication
 
     protected static ?string $slug = 'admissions/assisted-entry';
 
+    #[Locked]
     public int $applicantId;
 
     protected function showsApplicantProgramNames(): bool

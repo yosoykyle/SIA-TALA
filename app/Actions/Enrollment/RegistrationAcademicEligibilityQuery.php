@@ -2,6 +2,7 @@
 
 namespace App\Actions\Enrollment;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Models\AdmissionApplication;
 use App\Models\CourseRequirement;
@@ -26,14 +27,7 @@ class RegistrationAcademicEligibilityQuery
 
     public static function isPassingResult(mixed $code): bool
     {
-        if (! is_string($code) && ! is_numeric($code)) {
-            return false;
-        }
-
-        $normalized = is_string($code) ? trim($code) : (string) $code;
-
-        return in_array($normalized, ['TC', 'CREDIT'], true)
-            || (is_numeric($normalized) && (float) $normalized <= 4.00);
+        return GradeOutcomePresenter::isPassingResult($code);
     }
 
     /** @return Collection<int, int> */

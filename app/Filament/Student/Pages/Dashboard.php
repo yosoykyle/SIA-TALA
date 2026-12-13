@@ -4,6 +4,7 @@ namespace App\Filament\Student\Pages;
 
 use App\Actions\Academics\CumulativeGwaProjection;
 use App\Actions\Academics\CurriculumEvaluation;
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Academics\StudentYearLevelResolver;
@@ -276,7 +277,7 @@ class Dashboard extends BaseDashboard
             'units' => (float) $passing->sum(fn (PriorAcademicCredit $credit): float => (float) $credit->units),
             'inc_count' => $credits->filter(fn (PriorAcademicCredit $credit): bool => $credit->effectiveResultCode() === 'INC')->count(),
             'failed_count' => $credits->filter(fn (PriorAcademicCredit $credit): bool => $credit->result_status === PriorAcademicCredit::ResultFailed
-                || (is_numeric($credit->effectiveResultCode()) && (float) $credit->effectiveResultCode() > 4.00))->count(),
+                || GradeOutcomePresenter::isFailingNumericResult($credit->effectiveResultCode()))->count(),
             'external_transfer_count' => $credits->filter(fn (PriorAcademicCredit $credit): bool => CurriculumEvaluation::isExternalTransferPriorCredit($credit))->count(),
         ];
     }

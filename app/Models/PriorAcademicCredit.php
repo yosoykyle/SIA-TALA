@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -96,13 +97,7 @@ class PriorAcademicCredit extends Model
     /** @return array<string, string> */
     public static function resultStatusOptions(): array
     {
-        return [
-            self::ResultPassed => 'Passed',
-            self::ResultCredited => 'Credited',
-            self::ResultFailed => 'Failed',
-            self::ResultInc => 'Incomplete (INC)',
-            self::ResultDropped => 'Dropped (DRP)',
-        ];
+        return GradeOutcomePresenter::priorCreditStatusOptions();
     }
 
     /** @param Builder<self> $query @return Builder<self> */
@@ -152,7 +147,7 @@ class PriorAcademicCredit extends Model
         if ($this->isExternalTransfer()
             && ! in_array($this->result_status, [self::ResultFailed, self::ResultInc, self::ResultDropped], true)) {
             $grade = trim((string) ($this->final_grade ?? ''));
-            if ($grade === '' || ! is_numeric($grade) || (float) $grade <= 4.00) {
+            if ($grade === '' || ! is_numeric($grade) || GradeOutcomePresenter::isPassingNumericResult($grade)) {
                 return 'TC';
             }
         }
@@ -185,10 +180,7 @@ class PriorAcademicCredit extends Model
             return false;
         }
 
-        $code = $this->effectiveResultCode();
-
-        return in_array($code, ['CREDIT', 'TC'], true)
-            || (is_numeric($code) && (float) $code <= 4.00);
+        return GradeOutcomePresenter::isPassingResult($this->effectiveResultCode());
     }
 
     public function periodKey(): string

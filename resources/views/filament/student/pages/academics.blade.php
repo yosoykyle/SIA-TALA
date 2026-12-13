@@ -283,34 +283,10 @@
                                                         @foreach ($rows as $row)
                                                             @php
                                                                 $checklistState = $row['checklist_state'] ?? 'not_taken';
-                                                                $badgeColor = match ($checklistState) {
-                                                                    'passed', 'pre_tala' => 'success',
-                                                                    'credited', 'incomplete', 'dropped' => 'warning',
-                                                                    'in_progress' => 'info',
-                                                                    'failed' => 'danger',
-                                                                    default => 'gray',
-                                                                };
-                                                                $badgeIcon = match ($checklistState) {
-                                                                    'passed' => 'heroicon-o-check-circle',
-                                                                    'pre_tala' => 'heroicon-o-archive-box',
-                                                                    'credited' => 'heroicon-o-document-check',
-                                                                    'in_progress' => 'heroicon-o-clock',
-                                                                    'failed' => 'heroicon-o-x-circle',
-                                                                    'incomplete', 'dropped' => 'heroicon-o-exclamation-circle',
-                                                                    'locked' => 'heroicon-o-lock-closed',
-                                                                    default => 'heroicon-o-minus-circle',
-                                                                };
-                                                                $badgeLabel = match ($checklistState) {
-                                                                    'passed' => 'Passed',
-                                                                    'pre_tala' => 'Pre-TALA',
-                                                                    'credited' => 'Credited',
-                                                                    'in_progress' => 'In progress',
-                                                                    'failed' => 'Failed',
-                                                                    'incomplete' => 'INC',
-                                                                    'dropped' => 'Dropped',
-                                                                    'locked' => 'Locked',
-                                                                    default => 'Not taken',
-                                                                };
+                                                                $checklistBadge = \App\Actions\Academics\GradeOutcomePresenter::checklistPresentation($checklistState);
+                                                                $badgeColor = $checklistBadge['color'];
+                                                                $badgeIcon = $checklistBadge['icon'];
+                                                                $badgeLabel = $checklistBadge['label'];
                                                             @endphp
                                                             <tr>
                                                                 <th scope="row">

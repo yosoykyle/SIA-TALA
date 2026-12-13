@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\GradeRosters\Tables;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Grades\AmendIncDeadline;
 use App\Actions\Grades\FinalResultPolicy;
 use App\Actions\Grades\IncDeadlineService;
@@ -68,11 +69,7 @@ class ReleasedResultsTable
                 TextColumn::make('current_outcome_code')
                     ->label('Result')
                     ->badge()
-                    ->color(fn (?string $state): string => match (strtoupper((string) $state)) {
-                        'INC' => 'warning',
-                        '5.00', 'DRP', 'FAILED' => 'danger',
-                        default => 'success',
-                    }),
+                    ->color(fn (?string $state): string => GradeOutcomePresenter::badgeColor($state)),
                 TextColumn::make('inc_state')
                     ->label('INC status')
                     ->state(fn (GradeRosterRow $record): ?string => self::followUp($record)['completion_status'] ?? null)

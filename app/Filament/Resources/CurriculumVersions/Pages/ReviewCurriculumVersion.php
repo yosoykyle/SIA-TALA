@@ -92,6 +92,7 @@ class ReviewCurriculumVersion extends Page
     public array $selectedEntryIds = [];
 
     /** @var array<int, array{from_year: int, from_term_type: string, from_term_label: string, from_sequence: int, code: string, kind: string}> */
+    #[Locked]
     public array $recentlyMovedEntries = [];
 
     #[Locked]

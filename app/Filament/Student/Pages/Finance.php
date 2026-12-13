@@ -28,9 +28,13 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Http\UploadedFile;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Throwable;
 
+/**
+ * @property-read array<string, mixed> $finance
+ */
 class Finance extends Page
 {
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-banknotes';
@@ -48,9 +52,6 @@ class Finance extends Page
             ? [static::getUrl(panel: 'student') => 'Fees and payments', 'Past statements and payments']
             : ['Fees and payments'])];
     }
-
-    /** @var array<string, mixed> */
-    public array $finance = [];
 
     #[Locked]
     public bool $showHistory = false;
@@ -84,7 +85,17 @@ class Finance extends Page
         abort_unless($actor instanceof User && $actor->hasRole('student'), 403);
         $this->memoPresentedFinance = null;
         $this->memoPositions = [];
-        $this->finance = $this->presentedFinance($actor);
+        unset($this->finance);
+    }
+
+    /** @return array<string, mixed> */
+    #[Computed]
+    public function finance(): array
+    {
+        $actor = auth()->user();
+        abort_unless($actor instanceof User && $actor->hasRole('student'), 403);
+
+        return $this->presentedFinance($actor);
     }
 
     /** @return array<string, mixed> */

@@ -82,7 +82,7 @@ class CurriculumEvaluation
                     ? null
                     : $entryAttempts->filter(fn (array $attempt): bool => $attempt['event'] !== null
                         || ($attempt['prior_credit'] ?? null) instanceof PriorAcademicCredit
-                        || in_array($attempt['result'] ?? null, ['DRP', 'W'], true))->last();
+                        || GradeOutcomePresenter::isDroppedOrWithdrawnCode($attempt['result'] ?? null))->last();
                 $latestResult = $latestUnpassed['result'] ?? null;
 
                 $creditMetadata = match (true) {
@@ -109,10 +109,7 @@ class CurriculumEvaluation
                         $passedPreTala => 'pre_tala',
                         $passed => 'passed',
                         $inProgress => 'in_progress',
-                        is_numeric($latestResult) && (float) $latestResult > 4.00 => 'failed',
-                        $latestResult === 'INC' => 'incomplete',
-                        in_array($latestResult, ['DRP', 'W'], true) => 'dropped',
-                        default => 'not_taken',
+                        default => GradeOutcomePresenter::checklistStateFromResult($latestResult),
                     },
                     'record_source' => $recordSource,
                     'course_id' => $courseId !== null ? (int) $courseId : null,

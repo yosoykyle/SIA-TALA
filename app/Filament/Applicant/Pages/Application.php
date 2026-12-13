@@ -97,10 +97,13 @@ class Application extends Page
     #[Locked]
     public ?int $mountedSubmissionVersionId = null;
 
+    #[Locked]
     public bool $savingDraft = false;
 
+    #[Locked]
     public string $saveStatus = 'saved';
 
+    #[Locked]
     public string $saveStatusMessage = 'Saved progress restored.';
 
     private bool $applicationResolved = false;

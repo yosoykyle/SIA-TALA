@@ -114,8 +114,10 @@ class TermPlanningWorkbench extends Page
     #[Locked]
     public ?int $termId = null;
 
+    #[Locked]
     public bool $termAutoSelected = false;
 
+    #[Locked]
     public ?string $termAutoSelectBasis = null;
 
     #[Url]
@@ -128,6 +130,7 @@ class TermPlanningWorkbench extends Page
     public ?int $selectedVersionId = null;
 
     /** @var array{title: string, explanation: string, nextStep: string, technical: string, blockingRunId?: int|null}|null */
+    #[Locked]
     public ?array $generationFailure = null;
 
     /** @var list<string> */

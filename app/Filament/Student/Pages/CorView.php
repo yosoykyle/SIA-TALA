@@ -9,9 +9,13 @@ use Filament\Actions\Action;
 use Filament\Pages\Page;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 
+/**
+ * @property-read array<string, mixed> $cor
+ */
 class CorView extends Page
 {
     protected static string|\BackedEnum|null $navigationIcon = 'heroicon-o-document-check';
@@ -31,14 +35,11 @@ class CorView extends Page
     #[Url(as: 'version')]
     public ?int $version = null;
 
-    /**
-     * @var array<string, mixed>
-     */
-    #[Locked]
-    public array $cor = [];
-
     #[Locked]
     public bool $isPreviousTermFallback = false;
+
+    /** @var array<string, mixed>|null */
+    private ?array $cachedCor = null;
 
     /** @var Collection<int, CorVersion>|null */
     private ?Collection $cachedOwnedVersions = null;
@@ -55,29 +56,52 @@ class CorView extends Page
 
         abort_unless($actor instanceof User, 403);
 
+        $cor = $this->cor;
+
+        if (($cor['available'] ?? false) === true) {
+            app(BuildCorOutput::class)->recordAccess($cor, $actor, BuildCorOutput::ActionView, $request);
+        }
+    }
+
+    public function updatedVersion(): void
+    {
+        $this->cachedCor = null;
+        unset($this->cor);
+    }
+
+    /** @return array<string, mixed> */
+    #[Computed]
+    public function cor(): array
+    {
+        if ($this->cachedCor !== null) {
+            return $this->cachedCor;
+        }
+
+        $actor = auth()->user();
+
+        abort_unless($actor instanceof User, 403);
+
         $builder = app(BuildCorOutput::class);
         $this->isPreviousTermFallback = false;
         $selected = $this->version !== null ? $this->ownedVersions($actor)->firstWhere('id', $this->version) : null;
         if ($selected instanceof CorVersion) {
-            $this->cor = $builder->forEnrollment($selected->enrollment, $actor, BuildCorOutput::CopyStudent, false, $selected);
-        } else {
-            $currentCor = $this->currentStudentCor($actor);
-            if (($currentCor['available'] ?? false) === true || ($currentCor['enrollment'] ?? null) instanceof \App\Models\Enrollment) {
-                $this->cor = $currentCor;
-            } else {
-                $latestOwned = $this->ownedVersions($actor)->first();
-                if ($latestOwned instanceof CorVersion) {
-                    $this->cor = $builder->forEnrollment($latestOwned->enrollment, $actor, BuildCorOutput::CopyStudent, false, $latestOwned);
-                    $this->isPreviousTermFallback = ($this->cor['available'] ?? false) === true;
-                } else {
-                    $this->cor = $currentCor;
-                }
-            }
+            return $this->cachedCor = $builder->forEnrollment($selected->enrollment, $actor, BuildCorOutput::CopyStudent, false, $selected);
         }
 
-        if (($this->cor['available'] ?? false) === true) {
-            $builder->recordAccess($this->cor, $actor, BuildCorOutput::ActionView, $request);
+        $currentCor = $this->currentStudentCor($actor);
+        if (($currentCor['available'] ?? false) === true || ($currentCor['enrollment'] ?? null) instanceof \App\Models\Enrollment) {
+            return $this->cachedCor = $currentCor;
         }
+
+        $latestOwned = $this->ownedVersions($actor)->first();
+        if ($latestOwned instanceof CorVersion) {
+            $cor = $builder->forEnrollment($latestOwned->enrollment, $actor, BuildCorOutput::CopyStudent, false, $latestOwned);
+            $this->isPreviousTermFallback = ($cor['available'] ?? false) === true;
+
+            return $this->cachedCor = $cor;
+        }
+
+        return $this->cachedCor = $currentCor;
     }
 
     /** @return array<string, mixed> */

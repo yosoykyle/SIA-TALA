@@ -36,6 +36,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
 
 class GradesAndCompletion extends Page implements HasTable
@@ -67,6 +68,7 @@ class GradesAndCompletion extends Page implements HasTable
     #[Url(as: 'sort')]
     public ?string $tableSort = null;
 
+    #[Locked]
     public ?int $selectedIncResultId = null;
 
     public function selectIncResult(int $recordId): void

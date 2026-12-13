@@ -2,6 +2,7 @@
 
 namespace App\Actions\Enrollment;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Models\AdmissionApplication;
 use App\Models\CourseEnrollment;
@@ -221,8 +222,7 @@ class RegistrationClassChoices
             $earlierPassedCourseIds = app(OfficialCourseResultProjection::class)
                 ->forStudent($case->studentProfile)
                 ->filter(fn (array $result): bool => $result['course_specification']?->course_id !== null
-                    && (in_array($result['result'], ['TC', 'CREDIT'], true)
-                        || (is_numeric($result['result']) && (float) $result['result'] <= 4.00)))
+                    && GradeOutcomePresenter::isPassingResult($result['result']))
                 ->pluck('course_specification.course_id')
                 ->filter()
                 ->map(fn (mixed $id): int => (int) $id);

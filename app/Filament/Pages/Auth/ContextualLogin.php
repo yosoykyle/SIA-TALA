@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use LogicException;
 
 class ContextualLogin extends Login
@@ -144,6 +145,7 @@ class ContextualLogin extends Login
 
     public const AuthenticatingSessionKey = 'tala.contextual_login_in_progress';
 
+    #[Locked]
     public ?string $requestedContext = null;
 
     public function mount(): void

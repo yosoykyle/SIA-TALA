@@ -38,6 +38,7 @@ use Illuminate\Support\Facades\Blade;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 class PaymentChannels extends Page
 {
@@ -55,12 +56,16 @@ class PaymentChannels extends Page
     public ?array $data = [];
 
     /** @var array<string, mixed> */
+    #[Locked]
     public array $savedSnapshot = [];
 
+    #[Locked]
     public ?int $sourceVersion = null;
 
+    #[Locked]
     public ?string $updatedAt = null;
 
+    #[Locked]
     public bool $isEditing = false;
 
     public static function canAccess(): bool

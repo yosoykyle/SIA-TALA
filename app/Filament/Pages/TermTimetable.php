@@ -63,6 +63,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\HtmlString;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Attributes\Url;
 use Throwable;
@@ -121,6 +122,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     #[Url]
     public ?string $yearFilter = null;
 
+    #[Locked]
     public ?int $watchingPendingRunId = null;
 
     /** @return array<string, array<string, mixed>> */

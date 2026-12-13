@@ -494,6 +494,7 @@ class ListEnrollments extends ListRecords
     }
 
     /** @var list<array{case:string,learner:string,result:string,recovery:string,url:string}> */
+    #[Locked]
     public array $finalizationResults = [];
 
     /** @var array<string, list<int>>|null */

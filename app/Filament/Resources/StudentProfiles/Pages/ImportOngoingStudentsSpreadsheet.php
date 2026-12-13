@@ -53,8 +53,10 @@ class ImportOngoingStudentsSpreadsheet extends Page
 
     public int $activeStep = 1;
 
+    #[Locked]
     public int $maxUnlockedStep = 1;
 
+    #[Locked]
     public bool $autoSkippedMapping = false;
 
     // Stage 1 — Cohort scope selections.
@@ -84,6 +86,7 @@ class ImportOngoingStudentsSpreadsheet extends Page
     public array $rowOverrides = [];
 
     /** @var list<string> */
+    #[Locked]
     public array $trackedFixRowKeys = [];
 
     public string $reviewTab = 'ready';
@@ -96,11 +99,14 @@ class ImportOngoingStudentsSpreadsheet extends Page
 
     public int $rosterPerPage = 25;
 
+    #[Locked]
     public ?string $uploadError = null;
 
+    #[Locked]
     public ?string $footerValidationMessage = null;
 
     /** @var array<string, string> */
+    #[Locked]
     public array $mappingErrors = [];
 
     /** @var array<string, mixed>|null */
@@ -138,8 +144,10 @@ class ImportOngoingStudentsSpreadsheet extends Page
 
     public mixed $matrixUploadedFile = null;
 
+    #[Locked]
     public ?string $matrixUploadError = null;
 
+    #[Locked]
     public ?string $matrixFooterMessage = null;
 
     public string $matrixSheetTab = 'all';

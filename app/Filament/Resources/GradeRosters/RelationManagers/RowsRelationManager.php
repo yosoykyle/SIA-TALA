@@ -24,6 +24,7 @@ class RowsRelationManager extends RelationManager
 
     protected static ?string $title = 'Released results';
 
+    #[Locked]
     public ?int $selectedResultId = null;
 
     #[Locked]

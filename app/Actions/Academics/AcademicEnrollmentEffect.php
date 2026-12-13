@@ -79,9 +79,9 @@ class AcademicEnrollmentEffect
 
             return $attempts->contains(fn (array $result): bool => (! $result['outcome_complete']
                     && $result['term']?->ends_on !== null && $result['term']->ends_on->isPast())
-                || in_array($result['result'], ['DRP', 'W'], true)
+                || GradeOutcomePresenter::isDroppedOrWithdrawnCode($result['result'])
                 || ($result['result'] === 'INC' && ($result['inc_state'] ?? null) !== IncDeadlineService::StateCompletionOpen)
-                || (is_numeric($result['result']) && (float) $result['result'] > 4.00));
+                || GradeOutcomePresenter::isFailingNumericResult($result['result']));
         });
 
         if ($requiresAdvising) {
@@ -121,7 +121,7 @@ class AcademicEnrollmentEffect
                 ->where('student_profile_id', $student->id)
                 ->where('state', StudentLifecycleChange::StateApplied))
             ->get()
-            ->filter(fn (ProgramShiftCreditEntry $credit): bool => $credit->numeric_grade === null || (float) $credit->numeric_grade <= 4.00)
+            ->filter(fn (ProgramShiftCreditEntry $credit): bool => $credit->numeric_grade === null || GradeOutcomePresenter::isPassingNumericResult($credit->numeric_grade))
             ->pluck('curriculumEntry.courseSpecification.course_id');
 
         return $transferCourseIds

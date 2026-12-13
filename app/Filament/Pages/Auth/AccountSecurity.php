@@ -33,6 +33,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 use LogicException;
 use SensitiveParameter;
 
@@ -44,6 +45,7 @@ class AccountSecurity extends EditProfile
 
     protected string $view = 'filament.pages.profile';
 
+    #[Locked]
     public bool $editingCredentials = false;
 
     public function startEditingCredentials(): void

@@ -7,15 +7,20 @@ use Filament\Schemas\Components\View;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 trait HasAuthRateLimitCountdown
 {
+    #[Locked]
     public ?int $rateLimitedUntil = null;
 
+    #[Locked]
     public int $rateLimitRemainingSeconds = 0;
 
+    #[Locked]
     public int $rateLimitTotalSeconds = 60;
 
+    #[Locked]
     public string $rateLimitContext = 'login';
 
     public function startAuthRateLimitCountdown(

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Completion;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
@@ -85,7 +86,7 @@ class TranscriptPreview
                 $course = $specification->course;
                 $attemptNumbers[$specification->id] = ($attemptNumbers[$specification->id] ?? 0) + 1;
                 $units = (float) $result['units'];
-                $earnedUnits = is_numeric($result['result']) && (float) $result['result'] <= 4.00 ? $units : 0.0;
+                $earnedUnits = GradeOutcomePresenter::isPassingNumericResult($result['result']) ? $units : 0.0;
 
                 return [
                     'academic_year' => $term->academicYear->label,
@@ -97,11 +98,9 @@ class TranscriptPreview
                     'course_title' => $specification->title,
                     'units' => $result['units'],
                     'result' => $result['result'] ?? 'Not released',
-                    'remarks' => match ($result['course_enrollment'] instanceof CourseEnrollment ? $result['course_enrollment']->status : null) {
-                        CourseEnrollment::StatusDropped => 'Dropped',
-                        CourseEnrollment::StatusWithdrawn => 'Withdrawn',
-                        default => 'Recorded',
-                    },
+                    'remarks' => GradeOutcomePresenter::transcriptCourseEnrollmentRemarks(
+                        $result['course_enrollment'] instanceof CourseEnrollment ? $result['course_enrollment']->status : null,
+                    ),
                     'attempt_or_credit' => 'Attempt '.$attemptNumbers[$specification->id],
                     'earned_units' => $earnedUnits,
                     'attempt_event_id' => $event->id,

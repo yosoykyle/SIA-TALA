@@ -172,8 +172,7 @@ class OfficialCourseResultProjection
                     || $results->contains(fn (array $attempt): bool => $courseId > 0
                         && (int) $attempt['course_specification']?->course_id === $courseId
                         && ($attempt['event'] !== null || ($attempt['prior_credit'] ?? null) instanceof PriorAcademicCredit)
-                        && is_numeric($attempt['result'])
-                        && (float) $attempt['result'] <= 4.00);
+                        && GradeOutcomePresenter::isPassingNumericResult($attempt['result']));
                 $result['inc_settled'] = $result['inc_state'] === IncDeadlineService::StateCompletionOverdue || $separatelySatisfied;
                 $result['average_exclusion'] = $code.': INC contributes no grade points or units'
                     .($separatelySatisfied ? '; requirement satisfied by a separate released attempt or approved credit.'
@@ -183,8 +182,7 @@ class OfficialCourseResultProjection
                     || $results->contains(fn (array $attempt): bool => $courseId > 0
                         && (int) $attempt['course_specification']?->course_id === $courseId
                         && (($attempt['prior_credit'] ?? null)?->id !== $result['prior_credit']->id)
-                        && ((is_numeric($attempt['result']) && (float) $attempt['result'] <= 4.00)
-                            || in_array($attempt['result'], ['CREDIT', 'TC'], true)));
+                        && GradeOutcomePresenter::isPassingResult($attempt['result']));
                 $result['inc_settled'] = $separatelySatisfied;
                 $result['average_exclusion'] = $code.': prior INC contributes no grade points or units'
                     .($separatelySatisfied ? '; requirement satisfied by a separate released attempt or credit.' : '; completion remains open.');
@@ -194,7 +192,7 @@ class OfficialCourseResultProjection
                 $result['average_exclusion'] = $code.': PE/NSTP-equivalent course excluded.';
             } elseif ($classification === CourseSpecification::AcademicClassificationNonCredit) {
                 $result['average_exclusion'] = $code.': Non-credit/bridging course excluded.';
-            } elseif (in_array($result['result'], ['DRP', 'W', 'CREDIT', 'TC'], true)) {
+            } elseif (GradeOutcomePresenter::isNonNumericRegistrarOutcome($result['result'])) {
                 $result['average_exclusion'] = $code.': nonnumeric Registrar outcome excluded.';
             }
 

@@ -4,7 +4,6 @@ namespace App\Actions\Academics;
 
 use App\Actions\Completion\OfficialOutputRestrictionService;
 use App\Actions\Completion\TranscriptSignatory;
-use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
 use App\Actions\StudentLifecycle\HoldEvaluationService;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
@@ -98,7 +97,7 @@ class CertificateOfGradesProjection
                 $units = (float) ($result['units'] ?? 0);
                 $totalUnits += $units;
                 $code = (string) ($result['result'] ?? 'Pending');
-                if (RegistrationAcademicEligibilityQuery::isPassingResult($code)) {
+                if (GradeOutcomePresenter::isPassingResult($code)) {
                     $earnedUnits += $units;
                 }
 
@@ -106,8 +105,8 @@ class CertificateOfGradesProjection
                     'course_code' => (string) ($result['course_specification']?->course?->code ?? 'N/A'),
                     'course_title' => (string) ($result['course_specification']?->title ?? 'Untitled Subject'),
                     'units' => number_format($units, 2, '.', ''),
-                    'grade' => is_numeric($code) ? number_format((float) $code, 2, '.', '') : $code,
-                    'remarks' => self::remarksForResult($code),
+                    'grade' => GradeOutcomePresenter::formatGrade($code),
+                    'remarks' => GradeOutcomePresenter::cogRemarks($code),
                 ];
             })
             ->values()
@@ -146,20 +145,5 @@ class CertificateOfGradesProjection
             'rows' => $rows,
             'signatory' => $this->signatory->current(),
         ];
-    }
-
-    private static function remarksForResult(string $result): string
-    {
-        if (is_numeric($result)) {
-            return (float) $result <= 4.00 ? 'Passed' : 'Failed';
-        }
-
-        return match (strtoupper(trim($result))) {
-            'INC' => 'Incomplete (INC)',
-            'DRP' => 'Dropped',
-            'W' => 'Withdrawn',
-            'TC', 'CREDIT' => 'Credited',
-            default => 'Pending',
-        };
     }
 }
