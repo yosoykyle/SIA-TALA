@@ -40,6 +40,7 @@ use App\Models\User;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -279,6 +280,7 @@ final class Issue93StudentFacultyScheduleEdgeCasesTest extends TestCase
     #[Test]
     public function student_schedule_shows_student_number_hides_weekly_list_toggle_and_renders_academic_calendar_tab(): void
     {
+        $this->travelTo(Carbon::parse('2026-09-15 09:00:00', 'Asia/Manila'));
         $registrar = $this->staff(User::StaffRoleRegistrar, 'Calendar Tab Registrar');
         $faculty = $this->staff(User::StaffRoleFaculty, 'Prof. Calendar');
         [$student, $profile, $program] = $this->studentWithProfile();

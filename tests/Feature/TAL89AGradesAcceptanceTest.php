@@ -319,11 +319,11 @@ class TAL89AGradesAcceptanceTest extends TestCase
     }
 
     #[Test]
-    public function class_cards_paginate_six_at_a_time_and_search_across_pages(): void
+    public function class_cards_paginate_fifteen_at_a_time_and_search_across_pages(): void
     {
         [$faculty, $row, $registrar, $section] = $this->rosterFixture();
         $section->update(['code' => 'QA-COMPACT-0']);
-        foreach (range(1, 7) as $index) {
+        foreach (range(1, 16) as $index) {
             $class = Section::factory()->create([
                 'term_offering_id' => $row->roster->term_offering_id,
                 'code' => 'QA-COMPACT-'.$index,
@@ -332,7 +332,7 @@ class TAL89AGradesAcceptanceTest extends TestCase
                 'term_offering_id' => $row->roster->term_offering_id,
                 'section_id' => $class->id,
                 'faculty_user_id' => $faculty->id,
-                'state' => $index === 7 ? GradeRoster::StateReturned : GradeRoster::StateDraft,
+                'state' => $index === 16 ? GradeRoster::StateReturned : GradeRoster::StateDraft,
             ]);
         }
         Filament::setCurrentPanel(Filament::getPanel('admin'));
@@ -340,8 +340,8 @@ class TAL89AGradesAcceptanceTest extends TestCase
         $queue = Livewire::actingAs($registrar)->test(GradesAndCompletion::class, ['viewTab' => 'grade-review'])
             ->searchTable('QA-COMPACT');
         $firstPage = $queue->instance()->getTableRecords();
-        $this->assertSame(8, $firstPage->total());
-        $this->assertCount(6, $firstPage->items());
+        $this->assertSame(17, $firstPage->total());
+        $this->assertCount(15, $firstPage->items());
         $firstIds = $firstPage->getCollection()->modelKeys();
 
         $queue->call('nextPage');
@@ -350,13 +350,13 @@ class TAL89AGradesAcceptanceTest extends TestCase
         $this->assertCount(2, $secondPage->items());
         $this->assertSame([], array_values(array_intersect($firstIds, $secondPage->getCollection()->modelKeys())));
 
-        $queue->searchTable('QA-COMPACT-7')->assertSet('paginators.page', 1);
+        $queue->searchTable('QA-COMPACT-16')->assertSet('paginators.page', 1);
         $this->assertSame(1, $queue->instance()->getTableRecords()->total());
         $queue->searchTable('QA-COMPACT')->filterTable('state', GradeRoster::StateReturned);
         $this->assertSame(1, $queue->instance()->getTableRecords()->total());
 
-        $queue->call('clearClassQueue')->searchTable('QA-COMPACT')->set('tableRecordsPerPage', 12);
-        $this->assertCount(8, $queue->instance()->getTableRecords()->items());
+        $queue->call('clearClassQueue')->searchTable('QA-COMPACT')->set('tableRecordsPerPage', 25);
+        $this->assertCount(17, $queue->instance()->getTableRecords()->items());
     }
 
     #[Test]

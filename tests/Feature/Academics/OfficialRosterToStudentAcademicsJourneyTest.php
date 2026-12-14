@@ -2538,7 +2538,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
 
         $this->app->forgetInstance('originalRequest');
         $this->get(StudentProfileResource::getUrl('view', ['record' => $fixture['student']]))
-            ->assertOk()->assertSee(StudentProfileResource::getUrl('index'), escape: false);
+            ->assertOk()->assertSee(GradesAndCompletion::getUrl(['viewTab' => 'academic-progress']), escape: false);
 
         foreach ([
             'lifecycle' => StudentLifecycleChangeResource::getUrl('index'),

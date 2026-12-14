@@ -302,8 +302,8 @@ class WorkspaceNavigationSearchTest extends TestCase
     {
         $this->signIn(User::StaffRoleRegistrar, ['approve-documents']);
         Livewire::test(ListAdmissionApplications::class)
-            ->assertSee('aria-label="Filter applications"', false)
-            ->assertSee('aria-label="Columns"', false)
+            ->assertSee('Filters')
+            ->assertDontSee('aria-label="Columns"', false)
             ->assertDontSeeHtml('fi-ta-filters-above-content-ctn');
     }
 
