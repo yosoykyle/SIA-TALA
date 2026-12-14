@@ -39,7 +39,7 @@ class PublicLandingAndFilamentAuthTest extends TestCase
             ->assertSee('<meta name="description" content="Servitech Institute Asia Inc.', false)
             ->assertSee('class="hero-fact__trigger"', false)
             ->assertSee('data-hero-est-fact', false)
-            ->assertSee('aria-label="Copy address"', false)
+            ->assertDontSee('aria-label="Copy address"', false)
             ->assertDontSee('aria-label="Copy campus address"', false)
             ->assertDontSee('role="button" tabindex="0"', false)
             ->assertSee(route('public.apply'), false)

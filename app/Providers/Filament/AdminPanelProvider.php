@@ -198,6 +198,10 @@ class AdminPanelProvider extends PanelProvider
                         return new HtmlString('');
                     }
 
+                    if ($role === 'registrar' && ! \Filament\Support\original_request()->routeIs(RegistrarOverview::getRouteName())) {
+                        return new HtmlString('');
+                    }
+
                     return new HtmlString(view('filament.components.tala-quick-tour', ['role' => $role])->render());
                 },
             )

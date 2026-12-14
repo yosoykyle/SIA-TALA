@@ -14,11 +14,14 @@
     'noteLabel' => null,
 ])
 @php
-    $statusEyebrow = $eyebrow ?? match (true) {
+    $statusEyebrow = $eyebrow ?? (filled($badge) ? null : match (true) {
         $blocked => 'Action blocked',
         $attention => 'Needs attention',
         default => null,
-    };
+    });
+    if (filled($statusEyebrow) && filled($badge) && mb_strtolower(trim((string) $statusEyebrow)) === mb_strtolower(trim((string) $badge))) {
+        $statusEyebrow = null;
+    }
 @endphp
 <section {{ $attributes->class([
     'servitech-task-state',

@@ -183,17 +183,23 @@ class ViewStudentProfile extends ViewRecord
             ];
         }
 
+        if (GradesAndCompletion::canAccess()) {
+            return [
+                GradesAndCompletion::getUrl() => 'Grades & Records',
+                GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', ...StudentProfileResource::academicQueueParameters($this->queue)]) => 'Student records',
+                $this->getTitle(),
+            ];
+        }
+
         if (! $this->openedFromGradesWorkspace) {
             return [
-                StudentProfileResource::getUrl('index') => 'Student Profiles',
+                StudentProfileResource::getUrl('index') => 'Student records',
                 $this->getTitle(),
             ];
         }
 
         return [
-            (GradesAndCompletion::canAccess()
-                ? GradesAndCompletion::getUrl(['viewTab' => 'academic-progress', ...StudentProfileResource::academicQueueParameters($this->queue)])
-                : StudentProfileResource::getUrl('index', ['viewTab' => 'academic-progress', ...StudentProfileResource::academicQueueParameters($this->queue)])) => 'Student records',
+            StudentProfileResource::getUrl('index', ['viewTab' => 'academic-progress', ...StudentProfileResource::academicQueueParameters($this->queue)]) => 'Student records',
             $this->getTitle(),
         ];
     }

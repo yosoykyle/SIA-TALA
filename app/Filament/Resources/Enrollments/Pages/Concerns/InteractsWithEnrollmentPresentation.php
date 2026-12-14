@@ -359,9 +359,14 @@ trait InteractsWithEnrollmentPresentation
         }
 
         if ($this->usesEnrollmentRecordLayout()) {
+            $studentName = AccountingDisplay::learnerName(
+                $this->getRecord(),
+                $this->getRecord()->studentProfile?->student_number ?? $this->getRecord()->case_reference,
+            );
+
             return [
                 EnrollmentResource::getUrl('index', array_filter(['tab' => $this->registrarReturnQueue()])) => 'Enrollment',
-                $this->enrollmentUrl() => $this->getRecord()->studentProfile?->student_number ?? $this->getRecord()->case_reference,
+                $this->enrollmentUrl() => $studentName,
             ];
         }
 

@@ -782,14 +782,15 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        transition-duration: 0.01ms !important;
-        scroll-behavior: auto !important;
+    html {
+        scroll-behavior: auto;
     }
     .tala-ambient, .tala-ambient * {
-        animation: none !important;
+        animation: none;
+        transition: none;
+    }
+    .tala-metric-bar__cell--interactive[data-loading]::after {
+        animation: none;
     }
 }
 

@@ -48,6 +48,7 @@ class AdmissionApplicationInfolist
 
         return $schema
             ->columns(1)
+            ->extraAttributes(['class' => 'tala-admission-record-schema'])
             ->components([
                 View::make('filament.admin.admission-applications.record-header')
                     ->viewData(fn (AdmissionApplication $record, ViewAdmissionApplication $livewire): array => [
@@ -130,6 +131,8 @@ class AdmissionApplicationInfolist
                                             ->icon('heroicon-o-clipboard-document-list')
                                             ->iconColor('primary')
                                             ->compact()
+                                            ->collapsible()
+                                            ->collapsed()
                                             ->extraAttributes(['class' => 'h-full'])
                                             ->schema([
                                                 TextEntry::make('admissionCycle.label')->label('Admission cycle')->columnSpanFull(),

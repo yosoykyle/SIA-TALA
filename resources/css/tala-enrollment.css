@@ -1730,7 +1730,7 @@ tfoot > tr.accounting-fee-plan-table-total:last-child :is(th,td){border-block-en
 }
 @media (max-width:40rem) {
     .tala-enrollment-record .tala-enrollment-record-identity { padding:1rem; }
-    .tala-enrollment-record-identity .tala-record-actions { margin-inline-start:4rem; }
+    .tala-enrollment-record-identity .tala-record-actions { margin-inline-start:0; }
     .tala-enrollment-ledger-heading,.tala-enrollment-schedule,.tala-enrollment-selections { padding:1rem; }
     .tala-enrollment-ledger .tala-enrollment-subjects { padding:0 1rem; }
     .tala-enrollment-ledger-actions { inline-size:100%; }

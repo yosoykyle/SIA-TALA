@@ -80,9 +80,17 @@ class RegistrationEntryContext
                 $readiness = $entry['evaluation']['readiness'] ?? null;
             } else {
                 $contextState = $evaluatedTerms->isEmpty() ? 'closed' : 'ambiguous';
+                $viewer = auth()->user();
+                $isStaffViewer = $viewer instanceof User
+                    && (int) $viewer->id !== (int) $user->id
+                    && $viewer->hasAnyRole(User::staffRoleNames());
                 $reason = $evaluatedTerms->isEmpty()
-                    ? 'Enrollment is not open for you right now. Ask the Registrar about the next enrollment date.'
-                    : 'The Registrar needs to confirm which term you can enroll in before you can start.';
+                    ? ($isStaffViewer
+                        ? 'Enrollment is not open for this student right now.'
+                        : 'Enrollment is not open for you right now. Ask the Registrar about the next enrollment date.')
+                    : ($isStaffViewer
+                        ? 'Confirm which term this student can enroll in before starting enrollment.'
+                        : 'The Registrar needs to confirm which term you can enroll in before you can start.');
             }
         } else {
             $applications = AdmissionApplication::query()->where('user_id', $user->id)->where('application_state', AdmissionApplication::StateAdmitted)->latest('id')->get();

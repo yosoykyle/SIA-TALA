@@ -24,6 +24,7 @@ use Filament\Notifications\Notification;
 use Filament\Support\Enums\Size;
 use Filament\Support\Facades\FilamentView;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Filters\Filter;
 use Filament\Tables\Filters\SelectFilter;
@@ -38,23 +39,14 @@ class AdmissionApplicationsTable
     {
         return $table
             ->extraAttributes(['class' => 'tala-admissions-table'])
-            ->searchPlaceholder('Search name, email, reference or exact LRN')
+            ->searchPlaceholder('Name, email, ref, or LRN')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->select($query->getModel()->qualifyColumn('*'))
                 ->selectRaw(self::activityExpression($query).' AS last_activity_at'))
             ->columns([
-                TextColumn::make('applicant')
+                ViewColumn::make('applicant')
                     ->label('Applicant')
-                    ->state(fn (AdmissionApplication $record): string => collect([
-                        $record->first_name,
-                        $record->middle_name,
-                        $record->last_name,
-                        $record->extension_name,
-                    ])->filter()->implode(' '))
-                    ->description(fn (AdmissionApplication $record): string => str($record->email)->limit(38)->toString())
+                    ->view('filament.components.student-record-label')
                     ->tooltip(fn (AdmissionApplication $record): string => $record->email.' · '.$record->application_reference)
-                    ->weight('semibold')
-                    ->wrap()
-                    ->extraCellAttributes(['style' => 'word-break: break-word;'])
                     ->searchable(query: fn (Builder $query, string $search): Builder => $query->where(function (Builder $query) use ($search): void {
                         $query->where('application_reference', 'like', '%'.$search.'%')
                             ->orWhere('first_name', 'like', '%'.$search.'%')
@@ -63,12 +55,6 @@ class AdmissionApplicationsTable
                             ->orWhere('email', 'like', '%'.$search.'%')
                             ->orWhere('lrn', $search);
                     })),
-                TextColumn::make('application_reference')
-                    ->label('Reference')
-                    ->limit(20)
-                    ->tooltip(fn (AdmissionApplication $record): string => $record->application_reference)
-                    ->copyable()
-                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('application_path')
                     ->label('Student type')
                     ->badge()
@@ -98,16 +84,26 @@ class AdmissionApplicationsTable
                     ->visibleFrom('md'),
                 TextColumn::make('owner_next_action')
                     ->label('Next action')
-                    ->state(fn (AdmissionApplication $record): string => match ($record->application_state) {
-                        AdmissionApplication::StateDraft => 'Complete the draft',
-                        AdmissionApplication::StateActionNeeded => 'Respond to correction',
-                        AdmissionApplication::StateSubmitted => app(ReadyApplicantProjectionQuery::class)->submittedNextAction($record),
-                        AdmissionApplication::StateAdmitted => app(ReadyApplicantProjectionQuery::class)->forApplication($record)['ready']
-                            ? app(ReadyApplicantProjectionQuery::class)->enrollmentNextAction($record)
-                            : 'Complete external checks and clearance',
-                        AdmissionApplication::StateNotAdmitted,
-                        AdmissionApplication::StateWithdrawn => 'No active task',
-                        default => 'Review application',
+                    ->state(function (AdmissionApplication $record): string {
+                        $displayState = self::displayState($record);
+                        if ($displayState === 'Closed') {
+                            return 'No active task';
+                        }
+                        if ($displayState === 'Expired') {
+                            return 'Deadline passed — no active task';
+                        }
+
+                        return match ($record->application_state) {
+                            AdmissionApplication::StateDraft => 'Complete the draft',
+                            AdmissionApplication::StateActionNeeded => 'Respond to correction',
+                            AdmissionApplication::StateSubmitted => app(ReadyApplicantProjectionQuery::class)->submittedNextAction($record),
+                            AdmissionApplication::StateAdmitted => app(ReadyApplicantProjectionQuery::class)->forApplication($record)['ready']
+                                ? app(ReadyApplicantProjectionQuery::class)->enrollmentNextAction($record)
+                                : 'Complete external checks and clearance',
+                            AdmissionApplication::StateNotAdmitted,
+                            AdmissionApplication::StateWithdrawn => 'No active task',
+                            default => 'Review application',
+                        };
                     })
                     ->description(function (AdmissionApplication $record): ?string {
                         if ($record->application_state === AdmissionApplication::StateActionNeeded) {
@@ -150,66 +146,11 @@ class AdmissionApplicationsTable
                         ? 'Updated '.Carbon::parse($record->last_activity_at)->timezone(config('app.display_timezone'))->format('M j, Y · g:i A')
                         : null)
                     ->visible(fn (mixed $livewire): bool => self::isReadyForEnrollmentQueue($livewire)),
-                TextColumn::make('preliminary_readiness')
-                    ->label('Preliminary review')
-                    ->state(fn (AdmissionApplication $record): string => self::preliminaryReadiness($record))
-                    ->formatStateUsing(fn (string $state): string => match ($state) {
-                        'Current preliminary review complete' => 'Preliminary copies reviewed',
-                        'Current preliminary review pending' => 'Preliminary review pending',
-                        default => $state,
-                    })
-                    ->badge()
-                    ->color(fn (string $state): string => match ($state) {
-                        'Current preliminary review complete', 'Preliminary copies reviewed' => 'success',
-                        'Current preliminary review pending', 'Preliminary review pending' => 'warning',
-                        default => 'gray',
-                    })
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('correction_status')
-                    ->label('Correction due')
-                    ->state(function (AdmissionApplication $record): ?string {
-                        $request = $record->correctionRequests
-                            ->where('state', ApplicationCorrectionRequest::StateActive)
-                            ->sortByDesc('sequence')
-                            ->first();
-
-                        if (! $request instanceof ApplicationCorrectionRequest) {
-                            return null;
-                        }
-
-                        $due = $request->due_at->timezone(config('app.display_timezone'))->format('M j, Y g:i A');
-
-                        return $request->isOverdue() ? "Overdue — {$due}" : "Due {$due}";
-                    })
-                    ->placeholder('—')
-                    ->badge()
-                    ->color(fn (?string $state): ?string => $state && str_starts_with($state, 'Overdue') ? 'danger' : 'gray')
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('last_activity_at')
-                    ->label('Last activity')
-                    ->dateTime('M j, Y · g:i A')->timezone(config('app.display_timezone'))
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('readiness')
-                    ->label('Official readiness')
-                    ->state(fn (AdmissionApplication $record): string => $record->application_state === AdmissionApplication::StateAdmitted
-                        ? (app(ReadyApplicantProjectionQuery::class)->forApplication($record)['ready'] ? 'Ready for enrollment' : 'Awaiting Registrar clearance')
-                        : 'Admission decision pending or historical')
-                    ->badge()
-                    ->color(fn (AdmissionApplication $record): string => $record->application_state === AdmissionApplication::StateAdmitted
-                        && app(ReadyApplicantProjectionQuery::class)->forApplication($record)['ready'] ? 'success' : 'gray')
-                    ->toggleable(isToggledHiddenByDefault: true),
-                TextColumn::make('admissionCycle.closes_at')
-                    ->label('Public closing')
-                    ->dateTime('M j, Y · g:i A')->timezone(config('app.display_timezone'))
-                    ->sortable()
-                    ->toggleable(isToggledHiddenByDefault: true),
             ])
             ->filtersLayout(FiltersLayout::Dropdown)
             ->filtersFormColumns(2)
             ->deferFilters(false)
-            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filter applications')->color('gray'))
-            ->columnManagerTriggerAction(fn (Action $action): Action => $action->iconButton()->label('Columns')->tooltip('Columns'))
+            ->filtersTriggerAction(fn (Action $action): Action => $action->button()->label('Filters')->color('gray'))
             ->filters([
                 SelectFilter::make('admission_cycle_id')
                     ->label('Admission cycle')
@@ -320,9 +261,10 @@ class AdmissionApplicationsTable
                 ViewAction::make()
                     ->label('Open')
                     ->button()
-                    ->size(Size::Medium)
+                    ->outlined()
+                    ->size(Size::Small)
                     ->color('gray')
-                    ->icon('heroicon-o-arrow-top-right-on-square')
+                    ->icon('heroicon-o-eye')
                     ->extraAttributes(['class' => 'justify-center whitespace-nowrap'])
                     ->hidden(fn (AdmissionApplication $record): bool => self::awaitsReviewStart($record))
                     ->url(fn (AdmissionApplication $record, ListAdmissionApplications $livewire): string => ViewAdmissionApplication::getUrl(['record' => $record, 'queue' => $livewire->activeTab])),

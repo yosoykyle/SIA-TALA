@@ -652,6 +652,26 @@ class CompletionTorCurrentContractTest extends TestCase
         return compact('student', 'registrar');
     }
 
+    public function test_graduation_table_loads_without_n_plus_one_user_queries(): void
+    {
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $students = StudentProfile::factory()->count(5)->create();
+
+        DB::enableQueryLog();
+        DB::flushQueryLog();
+
+        $this->actingAs($registrar)
+            ->get(CompletionAndTor::getUrl(['work' => 'graduation']))
+            ->assertOk()
+            ->assertSee($students->first()->last_name);
+
+        $perRowUserLookups = collect(DB::getQueryLog())
+            ->filter(fn (array $entry): bool => str_contains($entry['query'], 'from `users` where `users`.`id` = ?'))
+            ->count();
+
+        $this->assertLessThanOrEqual(2, $perRowUserLookups, 'Graduation table must eager-load student users instead of querying per row.');
+    }
+
     private function staff(string $role): User
     {
         Role::findOrCreate($role, 'web');

@@ -77,16 +77,10 @@ final class StudentOnboardingActions
                 ->iconPosition(IconPosition::After)
                 ->dropdownWidth(Width::ExtraSmall)
                 ->visible($isVisible),
-            ActionGroup::make([
-                self::sendPendingActivationInvitesAction($isVisible),
-            ])
-                ->label('More actions')
+            self::sendPendingActivationInvitesAction($isVisible)
                 ->button()
                 ->color('gray')
-                ->icon(Heroicon::OutlinedChevronDown)
-                ->iconPosition(IconPosition::After)
-                ->dropdownWidth(Width::ExtraSmall)
-                ->visible($isVisible),
+                ->outlined(),
         ];
     }
 

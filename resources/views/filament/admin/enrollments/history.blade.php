@@ -44,10 +44,13 @@
                 @endforeach
             </ol>
         @else
-            <x-filament::empty-state icon="heroicon-o-clock" class="tala-enrollment-empty">
-                <x-slot:heading>No enrollment activity recorded</x-slot:heading>
-                <x-slot:description>{{ $case->corVersions->isNotEmpty() || $case->proposalVersions->isNotEmpty() ? 'Recorded changes will appear here. Available certificates and saved subject selections are listed below.' : 'No changes or supporting records have been recorded for this enrollment.' }}</x-slot:description>
-            </x-filament::empty-state>
+            <x-servitech-empty-state
+                illustrated
+                class="tala-enrollment-empty"
+                heading="No enrollment activity recorded"
+                :description="$case->corVersions->isNotEmpty() || $case->proposalVersions->isNotEmpty() ? 'Recorded changes will appear here. Available certificates and saved subject selections are listed below.' : 'No changes or supporting records have been recorded for this enrollment.'"
+                heading-tag="h3"
+            />
         @endif
     </section>
     @if ($case->corVersions->isNotEmpty())

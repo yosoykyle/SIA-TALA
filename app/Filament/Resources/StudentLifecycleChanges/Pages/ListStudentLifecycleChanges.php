@@ -147,6 +147,10 @@ class ListStudentLifecycleChanges extends ListRecords
             return 'Original student change';
         }
 
+        if (auth()->user()?->hasRole(User::StaffRoleRegistrar)) {
+            return 'Lifecycle';
+        }
+
         return 'Student changes';
     }
 

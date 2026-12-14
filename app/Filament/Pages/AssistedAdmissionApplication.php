@@ -4,6 +4,7 @@ namespace App\Filament\Pages;
 
 use App\Filament\Applicant\Pages\Application as ApplicantApplication;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
+use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications;
 use App\Models\AdmissionApplication;
 use App\Models\User;
 use App\Queries\Admissions\AssistedDraftApplicantQuery;
@@ -34,6 +35,19 @@ class AssistedAdmissionApplication extends ApplicantApplication
     public function mount(): void
     {
         $this->applicantId = request()->integer('applicant');
+        if ($this->applicantId <= 0) {
+            Notification::make()
+                ->title('Select an applicant first')
+                ->body('Open Assisted entry from an applicant record or the Admissions queue.')
+                ->warning()
+                ->send();
+
+            $url = ListAdmissionApplications::getUrl();
+            $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
+
+            return;
+        }
+
         $owner = $this->applicationOwner();
         abort_unless($owner instanceof User, 404);
 

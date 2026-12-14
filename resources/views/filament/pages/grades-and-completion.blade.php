@@ -25,13 +25,20 @@
             </section>
         </div>
     @elseif (in_array($this->viewTab, ['grade-review', 'inc-corrections', 'academic-progress'], true))
-        {{ $this->table }}
-        @if ($this->viewTab === 'inc-corrections')
-            <x-supporting-details summary="INC completion and grade correction are different tasks">
-                <p><strong>INC means incomplete.</strong> Faculty records completion of the remaining course requirement; Registrar reviews and releases the result.</p>
-                <p><strong>A correction changes an already released grade.</strong> Find the student’s course result, then record the institutionally approved correction. The earlier result stays in history.</p>
-                <p>One student may appear more than once when different courses need attention. Search by student, course or class, or choose a term.</p>
-            </x-supporting-details>
+        @if ($this->viewTab === 'academic-progress' && ($irregularCount = $this->irregularReviewCount()) > 0 && ($this->tableFilters['standing_queue']['value'] ?? null) !== 'needs_irregular_review')
+            <x-tala-access-alert
+                tone="warning"
+                :heading="$irregularCount.' '.\Illuminate\Support\Str::plural('student', $irregularCount).' waiting for Irregular review'"
+                icon="heroicon-o-exclamation-triangle"
+            >
+                <p>Review flagged Irregular standing records to confirm prior subjects or failure origins.</p>
+                <div class="mt-2">
+                    <x-filament::button size="sm" color="gray" outlined wire:click="filterIrregularReview" wire:loading.attr="disabled" wire:target="filterIrregularReview">
+                        Show students needing review
+                    </x-filament::button>
+                </div>
+            </x-tala-access-alert>
         @endif
+        {{ $this->table }}
     @endif
 </x-filament-panels::page>

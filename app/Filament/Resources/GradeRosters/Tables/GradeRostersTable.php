@@ -74,11 +74,12 @@ class GradeRostersTable
             ])
             ->recordActions([
                 ViewAction::make()
-                    ->label(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'Review roster' : 'View roster')
+                    ->label('Open')
                     ->button()
+                    ->outlined()
                     ->size('sm')
-                    ->outlined(fn (GradeRoster $record): bool => $record->state !== GradeRoster::StateSubmitted)
-                    ->color(fn (GradeRoster $record, HasTable $livewire): string => $record->state === GradeRoster::StateSubmitted ? 'primary' : 'gray')
+                    ->color('gray')
+                    ->icon('heroicon-o-eye')
                     ->url(fn (GradeRoster $record, HasTable $livewire): string => self::rosterUrl($record, $livewire)),
             ])
             ->recordUrl(fn (GradeRoster $record, HasTable $livewire): string => self::rosterUrl($record, $livewire))

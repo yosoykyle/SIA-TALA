@@ -1,4 +1,4 @@
-@props(['name', 'number', 'program' => null, 'photoUrl' => null, 'initials' => null, 'headingLevel' => 'h2', 'numberLabel' => null, 'showNumberLabel' => false])
+@props(['name', 'number' => null, 'program' => null, 'photoUrl' => null, 'initials' => null, 'headingLevel' => 'h2', 'numberLabel' => null, 'showNumberLabel' => false])
 @php($headingTag = $headingLevel === 'h1' ? 'h1' : 'h2')
 <header {{ $attributes->class(['tala-record-identity', 'tala-identity-surface']) }}>
     @if ($program || $initials)
@@ -18,8 +18,12 @@
                 <{{ $headingTag }}>{{ $name }}</{{ $headingTag }}>
             @endisset
             @isset($status){{ $status }}</div>@endisset
-            @if ($program)<p>{{ $program }}</p>@endif
-            @if (filled($number))<p>@if ($numberLabel)<span @class(['sr-only' => ! $showNumberLabel, 'tala-record-identity-number-label' => $showNumberLabel])>{{ $numberLabel }}@unless ($showNumberLabel): @endunless</span> @endif{{ $number }}</p>@endif
+            @if ($program && filled($number) && ! $showNumberLabel)
+                <p class="tala-record-identity-meta"><span>{{ $program }}</span><span class="tala-record-identity-meta__sep" aria-hidden="true">&middot;</span><span>@if ($numberLabel)<span class="sr-only">{{ $numberLabel }}: </span>@endif{{ $number }}</span></p>
+            @else
+                @if ($program)<p>{{ $program }}</p>@endif
+                @if (filled($number))<p>@if ($numberLabel)<span @class(['sr-only' => ! $showNumberLabel, 'tala-record-identity-number-label' => $showNumberLabel])>{{ $numberLabel }}@unless ($showNumberLabel): @endunless</span> @endif{{ $number }}</p>@endif
+            @endif
             @isset($supporting){{ $supporting }}@endisset
         </div>
     </div>

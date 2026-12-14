@@ -977,24 +977,6 @@
                                         <span>Campus address</span>
                                     </div>
                                     <div id="campus-address"><address class="institution-address mb-0">{{ config('institution.address') }}</address></div>
-                                    <div class="visit-address-inset__copy">
-                                        <span class="copy-control">
-                                            <button
-                                                type="button"
-                                                class="btn btn-icon-copy"
-                                                command="--copy"
-                                                commandfor="campus-address"
-                                                aria-label="Copy address"
-                                            >
-                                                <span class="copy-icon-stack" aria-hidden="true">
-                                                    <x-filament::icon icon="heroicon-o-clipboard-document" class="tala-public-icon copy-icon copy-icon--idle" />
-                                                    <x-filament::icon icon="heroicon-o-check" class="tala-public-icon copy-icon copy-icon--done" />
-                                                </span>
-                                                <span>Copy address</span>
-                                            </button>
-                                            <span class="copy-tip" role="status" aria-live="polite" data-copy-feedback></span>
-                                        </span>
-                                    </div>
                                 </div>
                             </div>
 

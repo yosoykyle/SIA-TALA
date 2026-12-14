@@ -1,8 +1,8 @@
 <div class="space-y-4">
     @if ($roster->state !== \App\Models\GradeRoster::StateReleased)
         <x-filament::section>
-            <x-slot name="heading">{{ $roster->state === \App\Models\GradeRoster::StateReturned ? 'Returned grades' : ($version ? 'Submitted grades' : 'Awaiting Faculty submission') }}</x-slot>
-            <x-slot name="description">{{ $version ? collect([$reviewRows->count().' students', $roster->teachingAssignment?->faculty?->getFilamentName() ?? 'Faculty not recorded', $version->submitted_at ? 'Submitted '.$version->submitted_at->timezone('Asia/Manila')->format('M j, Y') : null])->filter()->implode(' · ') : 'The designated Faculty member records and submits the complete class.' }}</x-slot>
+            <x-slot name="heading">{{ $roster->state === \App\Models\GradeRoster::StateReturned ? 'Returned grades' : ($version || $roster->state === \App\Models\GradeRoster::StateSubmitted ? 'Submitted grades' : 'Awaiting Faculty submission') }}</x-slot>
+            <x-slot name="description">{{ $version ? collect([$reviewRows->count().' students', $roster->teachingAssignment?->faculty?->getFilamentName() ?? 'Faculty not recorded', $version->submitted_at ? 'Submitted '.$version->submitted_at->timezone('Asia/Manila')->format('M j, Y') : null])->filter()->implode(' · ') : ($roster->state === \App\Models\GradeRoster::StateSubmitted ? 'Submitted by Faculty and awaiting Registrar review. Refresh the class list if rows are out of sync.' : 'The designated Faculty member records and submits the complete class.') }}</x-slot>
             @if ($roster->state === \App\Models\GradeRoster::StateReturned)
                 @php($returnedCount = $version?->returnedRows->whereNull('resolved_at')->count() ?? 0)
                 <div class="tala-review-feedback mb-4">
@@ -34,6 +34,13 @@
                         <div class="flex flex-wrap items-center gap-3">{{ $getLivewire()->returnAction }} {{ $getLivewire()->postAndReleaseAction }}</div>
                     </div>
                 @endif
+            @else
+                <x-servitech-empty-state
+                    illustrated
+                    heading-tag="h3"
+                    :heading="$roster->state === \App\Models\GradeRoster::StateSubmitted ? 'No submitted student rows yet' : 'Waiting for Faculty grade submission'"
+                    :description="$roster->state === \App\Models\GradeRoster::StateSubmitted ? 'No student rows are attached to this submission yet. Refresh the class list if enrolled students are missing.' : 'Once the designated Faculty member encodes and submits the class grades, every student\'s result will appear here for Registrar review.'"
+                />
             @endif
             @if ($roster->return_reason && $roster->state !== \App\Models\GradeRoster::StateReturned)
                 <div class="tala-review-feedback mt-4">

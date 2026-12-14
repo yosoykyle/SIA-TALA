@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Support\DisplayDate;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Actions\ViewAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -79,7 +80,14 @@ class ReleasedResultsTable
                 TextColumn::make('released_at')->label('Released')->dateTime()->visible(! $includeClass),
             ])
             ->recordActions([
-                ViewAction::make('viewClass')->label('View class')->color('gray')->link()->size('sm')->visible($includeClass)
+                ViewAction::make('viewClass')
+                    ->label('Open')
+                    ->button()
+                    ->outlined()
+                    ->size('sm')
+                    ->color('gray')
+                    ->icon('heroicon-o-eye')
+                    ->visible($includeClass)
                     ->url($recordUrl ?? fn (GradeRosterRow $record): string => GradeRosterResource::getUrl('view', ['record' => $record->grade_roster_id, 'viewTab' => 'inc-corrections', 'result' => $record->id])),
                 Action::make('releaseIncCompletion')
                     ->label('Release INC completion')
@@ -134,120 +142,124 @@ class ReleasedResultsTable
                             Notification::make()->title('INC completion released')->success()->send();
                         }
                     }),
-                Action::make('returnIncCompletion')
-                    ->label('Return completion for changes')->color('gray')
-                    ->modalHeading('Return INC completion for changes')
-                    ->modalWidth(Width::TwoExtraLarge)
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->modalDescription('Return the Faculty proposal with one explanation. The submitted result and its source history stay in the record. Faculty may submit a replacement only while the current INC deadline is open.')
-                    ->modalSubmitActionLabel('Return completion for changes')
-                    ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar)
-                        && self::submittedCompletion($record) instanceof IncCompletionSubmission)
-                    ->schema([
-                        Hidden::make('expected_submission_id')->required()
-                            ->default(fn (GradeRosterRow $record): ?int => self::submittedCompletion($record)?->id),
-                        Textarea::make('reason')->label('Reason for return')->required()->minLength(10)->maxLength(1000),
-                    ])
-                    ->action(function (GradeRosterRow $record, array $data): void {
-                        $submission = self::submittedCompletion($record);
-                        $actor = auth()->user();
+                ActionGroup::make([
+                    Action::make('returnIncCompletion')
+                        ->label('Return completion for changes')->color('gray')
+                        ->modalHeading('Return INC completion for changes')
+                        ->modalWidth(Width::TwoExtraLarge)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalDescription('Return the Faculty proposal with one explanation. The submitted result and its source history stay in the record. Faculty may submit a replacement only while the current INC deadline is open.')
+                        ->modalSubmitActionLabel('Return completion for changes')
+                        ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                            && self::submittedCompletion($record) instanceof IncCompletionSubmission)
+                        ->schema([
+                            Hidden::make('expected_submission_id')->required()
+                                ->default(fn (GradeRosterRow $record): ?int => self::submittedCompletion($record)?->id),
+                            Textarea::make('reason')->label('Reason for return')->required()->minLength(10)->maxLength(1000),
+                        ])
+                        ->action(function (GradeRosterRow $record, array $data): void {
+                            $submission = self::submittedCompletion($record);
+                            $actor = auth()->user();
 
-                        try {
-                            if (! $submission instanceof IncCompletionSubmission || (int) $submission->id !== (int) $data['expected_submission_id']) {
-                                throw new RuntimeException('The submitted completion changed. Reload and review the current submission.');
+                            try {
+                                if (! $submission instanceof IncCompletionSubmission || (int) $submission->id !== (int) $data['expected_submission_id']) {
+                                    throw new RuntimeException('The submitted completion changed. Reload and review the current submission.');
+                                }
+
+                                if ($actor instanceof User) {
+                                    app(ReturnIncCompletion::class)->execute($submission, $actor, (string) $data['reason']);
+                                }
+                            } catch (RuntimeException $exception) {
+                                Notification::make()->title('Completion was not returned')->body($exception->getMessage())->danger()->send();
+                                throw new Halt;
                             }
+
+                            Notification::make()->title('INC completion returned for changes')->warning()->send();
+                        }),
+                    Action::make('amendIncDeadline')
+                        ->label('Change INC deadline')->color('gray')->icon('heroicon-o-calendar-days')
+                        ->modalHeading(fn (GradeRosterRow $record): string => 'Change INC deadline · '.($record->courseEnrollment?->enrollment?->studentProfile?->student_number ?? 'Student result'))
+                        ->modalWidth(Width::TwoExtraLarge)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalDescription(fn (GradeRosterRow $record): ?string => ($inc = self::unresolvedInc($record)) ? 'Current deadline: '.app(IncDeadlineService::class)->currentDeadline($inc)->format('M j, Y').'. Choose the new deadline and explain the change. Your name and time are recorded; earlier deadlines remain in history.' : null)
+                        ->modalSubmitActionLabel('Record deadline change')
+                        ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                            && self::unresolvedInc($record) instanceof GradeOutcomeEvent)
+                        ->schema([
+                            Hidden::make('expected_inc_event_id')->required()->default(fn (GradeRosterRow $record): ?int => self::unresolvedInc($record)?->id),
+                            Hidden::make('expected_amendment_id')->default(fn (GradeRosterRow $record): ?int => ($inc = self::unresolvedInc($record)) ? IncDeadlineAmendment::query()->where('grade_outcome_event_id', $inc->id)->latest('recorded_at')->latest('id')->value('id') : null),
+                            Hidden::make('expected_deadline')->required()->default(fn (GradeRosterRow $record): ?string => ($inc = self::unresolvedInc($record)) ? app(IncDeadlineService::class)->currentDeadline($inc)->toDateString() : null),
+                            DatePicker::make('new_deadline')
+                                ->required()
+                                ->minDate(fn (): string => DisplayDate::todayString())
+                                ->validationMessages([
+                                    'after_or_equal' => 'INC deadline cannot be in the past.',
+                                ]),
+                            Textarea::make('reason')->required()->minLength(10)->maxLength(1000),
+                        ])
+                        ->action(function (GradeRosterRow $record, array $data): void {
+                            $inc = self::unresolvedInc($record);
+                            $actor = auth()->user();
+
+                            if ($inc instanceof GradeOutcomeEvent && $actor instanceof User) {
+                                try {
+                                    app(AmendIncDeadline::class)->execute(
+                                        $inc,
+                                        Carbon::parse($data['new_deadline']),
+                                        (string) $data['reason'],
+                                        $actor,
+                                        expectedDeadline: (string) $data['expected_deadline'],
+                                        expectedIncEventId: (int) $data['expected_inc_event_id'],
+                                        expectedAmendmentId: filled($data['expected_amendment_id'] ?? null) ? (int) $data['expected_amendment_id'] : null,
+                                    );
+                                } catch (RuntimeException $exception) {
+                                    Notification::make()->title('Change was not recorded')->body($exception->getMessage())->danger()->send();
+                                    throw new Halt;
+                                }
+                                Notification::make()->title('INC deadline amendment recorded')->success()->send();
+                            }
+                        }),
+                    Action::make('recordCorrection')
+                        ->label('Record authorized correction')->color('gray')->icon('heroicon-o-pencil-square')
+                        ->modalHeading(fn (GradeRosterRow $record): string => 'Record correction · '.($record->courseEnrollment?->enrollment?->studentProfile?->student_number ?? 'Student result'))
+                        ->modalWidth(Width::TwoExtraLarge)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalDescription(fn (GradeRosterRow $record): string => 'Current official result: '.$record->current_outcome_code.'. The corrected result becomes a new result. Your name, time and reason are recorded; the previous result stays in history.')
+                        ->modalSubmitActionLabel('Record correction')
+                        ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar) && $record->released_at !== null)
+                        ->schema([
+                            Hidden::make('command_key')->default(fn (): string => (string) Str::uuid()),
+                            Hidden::make('expected_event_id')->required()->default(fn (GradeRosterRow $record): ?int => $record->outcomeEvents->whereNotNull('released_at')->max('id')),
+                            Select::make('corrected_code')->label('Corrected final result')->options(fn (): array => app(FinalResultPolicy::class)->options())->required(),
+                            Textarea::make('reason')->label('Reason for correction')->helperText('Explain what was wrong and why this is the correct result.')->required()->maxLength(2000),
+                        ])
+                        ->action(function (array $data, GradeRosterRow $record): void {
+                            $actor = auth()->user();
 
                             if ($actor instanceof User) {
-                                app(ReturnIncCompletion::class)->execute($submission, $actor, (string) $data['reason']);
+                                try {
+                                    app(RecordApprovedGradeCorrection::class)->execute(
+                                        $record,
+                                        (string) $data['corrected_code'],
+                                        (string) $data['reason'],
+                                        $actor,
+                                        (string) $data['command_key'],
+                                        expectedEventId: (int) $data['expected_event_id'],
+                                    );
+                                } catch (RuntimeException $exception) {
+                                    Notification::make()->title('Change was not recorded')->body($exception->getMessage())->danger()->send();
+                                    throw new Halt;
+                                }
+                                Notification::make()->title('Authorized correction recorded')->success()->send();
                             }
-                        } catch (RuntimeException $exception) {
-                            Notification::make()->title('Completion was not returned')->body($exception->getMessage())->danger()->send();
-                            throw new Halt;
-                        }
-
-                        Notification::make()->title('INC completion returned for changes')->warning()->send();
-                    }),
-                Action::make('amendIncDeadline')
-                    ->label('Change INC deadline')->color('gray')->button($includeClass)->icon('heroicon-o-calendar-days')
-                    ->modalHeading(fn (GradeRosterRow $record): string => 'Change INC deadline · '.($record->courseEnrollment?->enrollment?->studentProfile?->student_number ?? 'Student result'))
-                    ->modalWidth(Width::TwoExtraLarge)
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->modalDescription(fn (GradeRosterRow $record): ?string => ($inc = self::unresolvedInc($record)) ? 'Current deadline: '.app(IncDeadlineService::class)->currentDeadline($inc)->format('M j, Y').'. Choose the new deadline and explain the change. Your name and time are recorded; earlier deadlines remain in history.' : null)
-                    ->modalSubmitActionLabel('Record deadline change')
-                    ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar)
-                        && self::unresolvedInc($record) instanceof GradeOutcomeEvent)
-                    ->schema([
-                        Hidden::make('expected_inc_event_id')->required()->default(fn (GradeRosterRow $record): ?int => self::unresolvedInc($record)?->id),
-                        Hidden::make('expected_amendment_id')->default(fn (GradeRosterRow $record): ?int => ($inc = self::unresolvedInc($record)) ? IncDeadlineAmendment::query()->where('grade_outcome_event_id', $inc->id)->latest('recorded_at')->latest('id')->value('id') : null),
-                        Hidden::make('expected_deadline')->required()->default(fn (GradeRosterRow $record): ?string => ($inc = self::unresolvedInc($record)) ? app(IncDeadlineService::class)->currentDeadline($inc)->toDateString() : null),
-                        DatePicker::make('new_deadline')
-                            ->required()
-                            ->minDate(fn (): string => DisplayDate::todayString())
-                            ->validationMessages([
-                                'after_or_equal' => 'INC deadline cannot be in the past.',
-                            ]),
-                        Textarea::make('reason')->required()->minLength(10)->maxLength(1000),
-                    ])
-                    ->action(function (GradeRosterRow $record, array $data): void {
-                        $inc = self::unresolvedInc($record);
-                        $actor = auth()->user();
-
-                        if ($inc instanceof GradeOutcomeEvent && $actor instanceof User) {
-                            try {
-                                app(AmendIncDeadline::class)->execute(
-                                    $inc,
-                                    Carbon::parse($data['new_deadline']),
-                                    (string) $data['reason'],
-                                    $actor,
-                                    expectedDeadline: (string) $data['expected_deadline'],
-                                    expectedIncEventId: (int) $data['expected_inc_event_id'],
-                                    expectedAmendmentId: filled($data['expected_amendment_id'] ?? null) ? (int) $data['expected_amendment_id'] : null,
-                                );
-                            } catch (RuntimeException $exception) {
-                                Notification::make()->title('Change was not recorded')->body($exception->getMessage())->danger()->send();
-                                throw new Halt;
-                            }
-                            Notification::make()->title('INC deadline amendment recorded')->success()->send();
-                        }
-                    }),
-                Action::make('recordCorrection')
-                    ->label('Record authorized correction')->color('gray')
-                    ->button($includeClass)->icon('heroicon-o-pencil-square')
-                    ->modalHeading(fn (GradeRosterRow $record): string => 'Record correction · '.($record->courseEnrollment?->enrollment?->studentProfile?->student_number ?? 'Student result'))
-                    ->modalWidth(Width::TwoExtraLarge)
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->modalDescription(fn (GradeRosterRow $record): string => 'Current official result: '.$record->current_outcome_code.'. The corrected result becomes a new result. Your name, time and reason are recorded; the previous result stays in history.')
-                    ->modalSubmitActionLabel('Record correction')
-                    ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar) && $record->released_at !== null)
-                    ->schema([
-                        Hidden::make('command_key')->default(fn (): string => (string) Str::uuid()),
-                        Hidden::make('expected_event_id')->required()->default(fn (GradeRosterRow $record): ?int => $record->outcomeEvents->whereNotNull('released_at')->max('id')),
-                        Select::make('corrected_code')->label('Corrected final result')->options(fn (): array => app(FinalResultPolicy::class)->options())->required(),
-                        Textarea::make('reason')->label('Reason for correction')->helperText('Explain what was wrong and why this is the correct result.')->required()->maxLength(2000),
-                    ])
-                    ->action(function (array $data, GradeRosterRow $record): void {
-                        $actor = auth()->user();
-
-                        if ($actor instanceof User) {
-                            try {
-                                app(RecordApprovedGradeCorrection::class)->execute(
-                                    $record,
-                                    (string) $data['corrected_code'],
-                                    (string) $data['reason'],
-                                    $actor,
-                                    (string) $data['command_key'],
-                                    expectedEventId: (int) $data['expected_event_id'],
-                                );
-                            } catch (RuntimeException $exception) {
-                                Notification::make()->title('Change was not recorded')->body($exception->getMessage())->danger()->send();
-                                throw new Halt;
-                            }
-                            Notification::make()->title('Authorized correction recorded')->success()->send();
-                        }
-                    }),
+                        }),
+                ])
+                    ->icon('heroicon-o-ellipsis-vertical')
+                    ->color('gray')
+                    ->tooltip('More actions'),
             ])
             ->toolbarActions([])
             ->stackedOnMobile();

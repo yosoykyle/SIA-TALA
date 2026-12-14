@@ -4417,78 +4417,6 @@ parameters:
 			path: app/Filament/Pages/PaymentChannels.php
 
 		-
-			message: '#^Access to an undefined property App\\Models\\AcademicYear\:\:\$name\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''action'' on array\{needs_review\: int, waiting_for_applicant\: int, official_credentials\: int, ready_for_enrollment\: int, expired\: int, action\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''completion_tor'' on array\{grade_review\: int, inc_corrections\: int, completion_tor\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''grade_review'' on array\{grade_review\: int, inc_corrections\: int, completion_tor\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''inc_corrections'' on array\{grade_review\: int, inc_corrections\: int, completion_tor\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''issues'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''needs_review'' on array\{needs_review\: int, waiting_for_applicant\: int, official_credentials\: int, ready_for_enrollment\: int, expired\: int, action\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''official_credentials'' on array\{needs_review\: int, waiting_for_applicant\: int, official_credentials\: int, ready_for_enrollment\: int, expired\: int, action\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''prepare'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''ready'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 2
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''ready'' on array\{prepare\: int, issues\: int, ready\: int\<1, max\>, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
-			message: '#^Offset ''total'' on array\{prepare\: int, issues\: int, ready\: int, total\: int\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Pages/RegistrarOverview.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$label\.$#'
 			identifier: property.notFound
 			count: 1
@@ -5653,12 +5581,6 @@ parameters:
 			path: app/Filament/Resources/AdmissionApplications/Tables/AdmissionApplicationsTable.php
 
 		-
-			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
-			identifier: return.unusedType
-			count: 1
-			path: app/Filament/Resources/AdmissionApplications/Tables/AdmissionApplicationsTable.php
-
-		-
 			message: '#^Cannot call method isPast\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
@@ -6795,7 +6717,7 @@ parameters:
 		-
 			message: '#^Cannot access property \$state on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
 			identifier: property.nonObject
-			count: 3
+			count: 1
 			path: app/Filament/Resources/GradeRosters/Pages/ViewGradeRoster.php
 
 		-
@@ -6886,12 +6808,6 @@ parameters:
 			message: '#^Cannot call method timezone\(\) on string\.$#'
 			identifier: method.nonObject
 			count: 1
-			path: app/Filament/Resources/GradeRosters/Tables/ReleasedResultsTable.php
-
-		-
-			message: '#^Method Filament\\Actions\\Action\:\:button\(\) invoked with 1 parameter, 0 required\.$#'
-			identifier: arguments.count
-			count: 2
 			path: app/Filament/Resources/GradeRosters/Tables/ReleasedResultsTable.php
 
 		-

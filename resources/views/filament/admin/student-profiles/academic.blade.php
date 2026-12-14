@@ -293,7 +293,7 @@
             </aside>
         </div>
     @else
-        <x-filament::empty-state :heading="trim($this->academicSearch) !== '' ? 'No matching subjects' : 'No released grades yet'" :description="trim($this->academicSearch) !== '' ? 'Try another subject name or code, or choose a different term.' : 'Results appear here after the Registrar releases the class roster or records prior subjects.'" icon="heroicon-o-document-chart-bar" compact :contained="false" />
+        <x-servitech-empty-state :illustrated="trim($this->academicSearch) === ''" :heading="trim($this->academicSearch) !== '' ? 'No matching subjects' : 'No released grades yet'" :description="trim($this->academicSearch) !== '' ? 'Try another subject name or code, or choose a different term.' : 'Results appear here after the Registrar releases the class roster or records prior subjects.'" :icon="trim($this->academicSearch) !== '' ? 'heroicon-o-magnifying-glass' : 'heroicon-o-document-chart-bar'" heading-tag="h3" />
     @endif
 </section>
 @if ($curriculum && count($curriculum['required']))

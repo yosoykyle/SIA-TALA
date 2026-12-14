@@ -10,7 +10,7 @@
     <script>
         (() => {
             try {
-                const stored = localStorage.getItem('theme');
+                const stored = localStorage.getItem('theme') || localStorage.getItem('filament:theme:mode');
                 const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
                 const mode = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
                 document.documentElement.dataset.talaAppearance = mode;

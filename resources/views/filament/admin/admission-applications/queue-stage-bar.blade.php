@@ -72,8 +72,7 @@
             @endphp
             <li class="tala-stage-bar__item" wire:key="admission-stage-{{ $stage['key'] }}">
                 <a
-                    href="{{ $href }}"
-                    wire:click.prevent="$set('activeTab', '{{ $stage['key'] }}')"
+                    {!! \Filament\Support\generate_href_html($href) !!}
                     @if ($isViewing) aria-current="page" @endif
                     @class([
                         'tala-stage-bar__step',

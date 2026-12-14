@@ -24,6 +24,6 @@
         </div>
         <x-record-collection-footer :paginator="$entries" method="setHistoryPage" />
     @else
-        <x-filament::empty-state :heading="$profile['hasAssessments'] || $profile['hasLifecycleChanges'] ? 'No matching history' : 'No financial or student status history yet'" :description="$profile['hasAssessments'] || $profile['hasLifecycleChanges'] ? 'Choose another term or record type.' : 'Assessments and student status changes will appear here when recorded. Nothing needs to be entered on this screen.'" icon="heroicon-o-clock" compact :contained="false" />
+        <x-servitech-empty-state :illustrated="! ($profile['hasAssessments'] || $profile['hasLifecycleChanges'])" :heading="$profile['hasAssessments'] || $profile['hasLifecycleChanges'] ? 'No matching history' : 'No financial or student status history yet'" :description="$profile['hasAssessments'] || $profile['hasLifecycleChanges'] ? 'Choose another term or record type.' : 'Assessments and student status changes will appear here when recorded. Nothing needs to be entered on this screen.'" :icon="($profile['hasAssessments'] || $profile['hasLifecycleChanges']) ? 'heroicon-o-magnifying-glass' : 'heroicon-o-clock'" heading-tag="h3" />
     @endif
 </section>

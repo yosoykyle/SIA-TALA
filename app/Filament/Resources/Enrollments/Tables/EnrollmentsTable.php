@@ -75,11 +75,6 @@ class EnrollmentsTable
                     ->label('Student or applicant')
                     ->view('filament.components.student-record-label'),
                 self::studentTypeColumn(),
-                TextColumn::make('case_reference')
-                    ->label('Registration reference')
-                    ->toggleable(isToggledHiddenByDefault: true)
-                    ->copyable()
-                    ->searchable(),
                 TextColumn::make('program_term')
                     ->label('Program & term')
                     ->state(fn (Enrollment $record): string => $record->currentProposalVersion?->curriculumVersion?->program?->code
@@ -93,11 +88,6 @@ class EnrollmentsTable
                     ->description(fn (Enrollment $record): ?string => $record->term?->label)
                     ->wrap()
                     ->extraCellAttributes(['class' => 'whitespace-normal']),
-                TextColumn::make('selection_basis')
-                    ->label('Selection basis')
-                    ->toggleable(isToggledHiddenByDefault: true)
-                    ->badge()
-                    ->formatStateUsing(fn (?string $state): string => filled($state) ? Str::headline($state) : 'Not selected'),
                 TextColumn::make('stage')
                     ->label('Status')
                     ->state(fn (Enrollment $record): string => self::stage($record))
@@ -112,11 +102,6 @@ class EnrollmentsTable
                     })
                     ->wrap()
                     ->extraCellAttributes(['class' => 'whitespace-normal']),
-                TextColumn::make('updated_at')
-                    ->label('Last activity')
-                    ->toggleable(isToggledHiddenByDefault: true)
-                    ->since()
-                    ->sortable(),
             ])
             ->filters([
                 SelectFilter::make('stage_filter')
@@ -214,6 +199,7 @@ class EnrollmentsTable
             ->recordActions($registrar ? [
                 Action::make('openEnrollment')
                     ->button()
+                    ->outlined()
                     ->size('sm')
                     ->label('Open')
                     ->icon('heroicon-o-eye')

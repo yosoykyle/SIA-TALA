@@ -19,6 +19,7 @@ use App\Models\Program;
 use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\NavigationBadgeCounts;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
 use Filament\Actions\ViewAction;
@@ -136,7 +137,7 @@ class GradesAndCompletion extends Page implements HasTable
         return match ($this->viewTab) {
             'overview' => 'Grades & Records',
             'grade-review' => 'Class grades',
-            'inc-corrections' => 'INC & corrections',
+            'inc-corrections' => 'INC & Corrections',
             default => static::tabs()[$this->viewTab],
         };
     }
@@ -272,8 +273,16 @@ class GradesAndCompletion extends Page implements HasTable
                 ->filtersResetAction(fn (Action $action): Action => $action->label('Clear filters')->button()->outlined()->color('gray')->size('xs'))
                 ->filtersResetActionPosition(FiltersResetActionPosition::Header)
                 ->recordUrl(fn (StudentProfile $record): string => StudentProfileResource::academicRecordUrl($record, $this))
-                ->recordActions([ViewAction::make('viewAcademicRecord')->label('Open record')->button()->color('gray')
-                    ->url(fn (StudentProfile $record): string => StudentProfileResource::academicRecordUrl($record, $this))])
+                ->recordActions([
+                    ViewAction::make('viewAcademicRecord')
+                        ->label('Open')
+                        ->button()
+                        ->outlined()
+                        ->size('sm')
+                        ->color('gray')
+                        ->icon('heroicon-o-eye')
+                        ->url(fn (StudentProfile $record): string => StudentProfileResource::academicRecordUrl($record, $this)),
+                ])
                 ->toolbarActions([
                     BulkActionGroup::make([
                         StudentOnboardingActions::exportSelectedStudentsBulkAction(),
@@ -323,13 +332,17 @@ class GradesAndCompletion extends Page implements HasTable
                 $filters['term'],
             ])
             ->deferFilters(false)
-            ->defaultPaginationPageOption(6)
-            ->paginationPageOptions([6, 12, 24])
+            ->defaultPaginationPageOption(15)
+            ->paginationPageOptions([10, 15, 25, 50])
             ->recordUrl(fn (GradeRoster $record): string => $this->classReviewUrl($record))
             ->recordActions([
                 ViewAction::make('reviewRoster')
-                    ->label(fn (GradeRoster $record): string => $record->state === GradeRoster::StateSubmitted ? 'Review grades' : 'View grades')
-                    ->button()->color(fn (GradeRoster $record): string => $record->state === GradeRoster::StateSubmitted ? 'primary' : 'gray')
+                    ->label('Open')
+                    ->button()
+                    ->outlined()
+                    ->size('sm')
+                    ->color('gray')
+                    ->icon('heroicon-o-eye')
                     ->url(fn (GradeRoster $record): string => $this->classReviewUrl($record)),
             ])
             ->emptyState(view('filament.partials.collection-empty-state'))
@@ -369,6 +382,20 @@ class GradesAndCompletion extends Page implements HasTable
     {
         $this->resetTableSearch();
         $this->resetTableFiltersForm();
+    }
+
+    public function irregularReviewCount(): int
+    {
+        return app(NavigationBadgeCounts::class)->registrarGrades()['student_records'];
+    }
+
+    public function filterIrregularReview(): void
+    {
+        $this->tableFilters = [
+            ...($this->tableFilters ?? []),
+            'standing_queue' => ['value' => 'needs_irregular_review'],
+        ];
+        $this->resetPage();
     }
 
     public function hasClassQueueFilters(): bool

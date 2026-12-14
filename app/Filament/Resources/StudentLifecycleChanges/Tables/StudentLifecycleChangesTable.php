@@ -9,11 +9,13 @@ use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResourc
 use App\Models\StudentLifecycleChange;
 use App\Models\Term;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\DatePicker;
 use Filament\Notifications\Notification;
 use Filament\Support\Enums\Size;
 use Filament\Support\Enums\Width;
 use Filament\Support\Exceptions\Halt;
+use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Enums\FiltersLayout;
@@ -54,6 +56,16 @@ class StudentLifecycleChangesTable
                 TextColumn::make('type')
                     ->label('Change')
                     ->badge()
+                    ->color(fn (string $state): string => match ($state) {
+                        StudentLifecycleChange::TypeLeaveOfAbsence => 'warning',
+                        StudentLifecycleChange::TypeWithdrawal,
+                        StudentLifecycleChange::TypeTransferOut,
+                        StudentLifecycleChange::TypeInactivation => 'danger',
+                        StudentLifecycleChange::TypeProgramShift => 'info',
+                        StudentLifecycleChange::TypeReactivation,
+                        StudentLifecycleChange::TypeCompletion => 'success',
+                        default => 'gray',
+                    })
                     ->description(fn (StudentLifecycleChange $record): ?string => $record->term?->label)
                     ->formatStateUsing(fn (string $state): string => StudentLifecycleChange::typeOptions()[$state] ?? str($state)->headline()->toString()),
                 TextColumn::make('effective_on')->label('Effective date')->date()->sortable(),
@@ -102,50 +114,61 @@ class StudentLifecycleChangesTable
             ->recordActions([
                 Action::make('open')
                     ->label('Open')
-                    ->icon('heroicon-m-arrow-right')
+                    ->icon('heroicon-o-eye')
                     ->button()
                     ->outlined()
                     ->size(Size::Small)
                     ->color('gray')
                     ->action(fn (StudentLifecycleChange $record, ListStudentLifecycleChanges $livewire) => $livewire->selectChange($record->id)),
-                Action::make('apply')
-                    ->label(fn (StudentLifecycleChange $record): string => $record->type === StudentLifecycleChange::TypeProgramShift ? 'Apply program shift' : 'Apply change')
-                    ->authorize('apply')
-                    ->requiresConfirmation()
-                    ->modalWidth(Width::Large)
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->disabled(fn (StudentLifecycleChange $record): bool => $record->isFutureDated() || ($record->type === StudentLifecycleChange::TypeProgramShift && (! $record->targetProgram || ! $record->targetCurriculumVersion)))
-                    ->modalDescription(fn (StudentLifecycleChange $record): string => 'Apply '.(StudentLifecycleChange::typeOptions()[$record->type] ?? 'this change').' effective '.$record->effective_on->format('M j, Y').'. Current sources are rechecked. Released grades and earlier records remain. No automatic refund, enrollment or class placement is created.')
-                    ->visible(fn (StudentLifecycleChange $record): bool => $record->isPendingChange())
-                    ->action(function (StudentLifecycleChange $record): void {
-                        try {
-                            app(StudentLifecycleService::class)->apply($record, auth()->user());
-                        } catch (StudentLifecycleRuleViolation $exception) {
-                            Notification::make()->title('Change was not applied')->body($exception->getMessage())->danger()->send();
-                            throw new Halt;
-                        }
-                        Notification::make()->title('Change applied')->success()->send();
-                    }),
-                Action::make('cancel')
-                    ->label(fn (StudentLifecycleChange $record): string => $record->type === StudentLifecycleChange::TypeProgramShift ? 'Cancel program shift' : 'Cancel approval')
-                    ->authorize('cancel')
-                    ->color('danger')
-                    ->requiresConfirmation()
-                    ->modalWidth(Width::Large)
-                    ->stickyModalHeader()
-                    ->stickyModalFooter()
-                    ->modalDescription('Cancel this recorded approval before application. Current student facts and earlier records stay unchanged.')
-                    ->visible(fn (StudentLifecycleChange $record): bool => $record->isPendingChange())
-                    ->action(function (StudentLifecycleChange $record): void {
-                        try {
-                            app(StudentLifecycleService::class)->cancel($record, auth()->user());
-                        } catch (StudentLifecycleRuleViolation $exception) {
-                            Notification::make()->title('Change was not cancelled')->body($exception->getMessage())->danger()->send();
-                            throw new Halt;
-                        }
-                        Notification::make()->title('Approval cancelled')->success()->send();
-                    }),
+                ActionGroup::make([
+                    Action::make('apply')
+                        ->label(fn (StudentLifecycleChange $record): string => $record->type === StudentLifecycleChange::TypeProgramShift ? 'Apply program shift' : 'Apply change')
+                        ->authorize('apply')
+                        ->requiresConfirmation()
+                        ->modalWidth(Width::Large)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->disabled(fn (StudentLifecycleChange $record): bool => $record->isFutureDated() || ($record->type === StudentLifecycleChange::TypeProgramShift && (! $record->targetProgram || ! $record->targetCurriculumVersion)))
+                        ->tooltip(fn (StudentLifecycleChange $record): ?string => $record->isFutureDated()
+                            ? 'Available on '.$record->effective_on->format('M j, Y')
+                            : ($record->type === StudentLifecycleChange::TypeProgramShift && (! $record->targetProgram || ! $record->targetCurriculumVersion)
+                                ? 'Target program and curriculum are required before applying.'
+                                : null))
+                        ->modalDescription(fn (StudentLifecycleChange $record): string => 'Apply '.(StudentLifecycleChange::typeOptions()[$record->type] ?? 'this change').' effective '.$record->effective_on->format('M j, Y').'. Current sources are rechecked. Released grades and earlier records remain. No automatic refund, enrollment or class placement is created.')
+                        ->visible(fn (StudentLifecycleChange $record): bool => $record->isPendingChange())
+                        ->action(function (StudentLifecycleChange $record): void {
+                            try {
+                                app(StudentLifecycleService::class)->apply($record, auth()->user());
+                            } catch (StudentLifecycleRuleViolation $exception) {
+                                Notification::make()->title('Change was not applied')->body($exception->getMessage())->danger()->send();
+                                throw new Halt;
+                            }
+                            Notification::make()->title('Change applied')->success()->send();
+                        }),
+                    Action::make('cancel')
+                        ->label(fn (StudentLifecycleChange $record): string => $record->type === StudentLifecycleChange::TypeProgramShift ? 'Cancel program shift' : 'Cancel approval')
+                        ->authorize('cancel')
+                        ->color('danger')
+                        ->requiresConfirmation()
+                        ->modalWidth(Width::Large)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalDescription('Cancel this recorded approval before application. Current student facts and earlier records stay unchanged.')
+                        ->visible(fn (StudentLifecycleChange $record): bool => $record->isPendingChange())
+                        ->action(function (StudentLifecycleChange $record): void {
+                            try {
+                                app(StudentLifecycleService::class)->cancel($record, auth()->user());
+                            } catch (StudentLifecycleRuleViolation $exception) {
+                                Notification::make()->title('Change was not cancelled')->body($exception->getMessage())->danger()->send();
+                                throw new Halt;
+                            }
+                            Notification::make()->title('Approval cancelled')->success()->send();
+                        }),
+                ])
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->color('gray')
+                    ->tooltip('More actions')
+                    ->visible(fn (?StudentLifecycleChange $record): bool => $record?->isPendingChange() ?? false),
             ])
             ->stackedOnMobile();
     }

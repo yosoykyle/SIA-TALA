@@ -138,8 +138,11 @@
 
 
 .fi-ta-text-item { font-variant-numeric: tabular-nums; }
-/* Table text and descriptions stay on one line with an ellipsis instead of Filament's default mid-word wrap; tables that need real wrapping (e.g. .tala-applicant-history-table) override this with a more specific selector. */
+/* Table text and descriptions stay on one line with an ellipsis instead of Filament's default mid-word wrap; columns marked ->wrap() (or custom tables) restore normal wrapping so tables stay within their container. */
 :is(.fi-ta-text-item, .fi-ta-text-description) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 100%; }
+.fi-ta-text.fi-wrapped :is(.fi-ta-text-item, .fi-ta-text-description) { white-space: normal; overflow-wrap: break-word; text-overflow: clip; }
+.fi-body .fi-ta-text-description { color: var(--tala-muted); }
+.fi-body :is(input, textarea):not(:disabled)::placeholder { color: var(--tala-muted); opacity: 1; }
 .fi-badge { min-height: 1.5rem; }
 
 .fi-simple-layout {
@@ -1367,7 +1370,23 @@
     }
 }
 
-@media (max-width: 89.999rem) {
+.tala-completion-and-tor-page .tala-workspace-heading {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.75rem;
+}
+
+.tala-completion-and-tor-page .tala-workspace-heading-controls {
+    justify-content: stretch;
+    padding-block-start: 0;
+    min-inline-size: 0;
+}
+
+.tala-completion-and-tor-page .tala-workspace-heading-controls > .tala-navigation {
+    inline-size: 100%;
+    max-inline-size: 100%;
+}
+
+@media (max-width: 47.999rem) {
     .tala-completion-and-tor-page .fi-header {
         align-items: stretch;
         flex-direction: column;
@@ -1380,8 +1399,26 @@
     }
 
     .tala-completion-and-tor-page .fi-header-actions-ctn .fi-btn {
-        flex: 1 1 14rem;
+        flex: 1 1 12rem;
         min-height: 2.75rem;
+    }
+}
+
+@media (max-width: 40rem), (pointer: coarse) {
+    .fi-panel-admin .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-selection-cell) .fi-checkbox-input {
+        inline-size: 1.125rem;
+        block-size: 1.125rem;
+        position: relative;
+    }
+
+    .fi-panel-admin .fi-ta-table :is(.fi-ta-header-cell, .fi-ta-selection-cell) .fi-checkbox-input::after {
+        content: '';
+        position: absolute;
+        inset: -0.75rem;
+    }
+
+    .fi-panel-admin :is(.fi-header-actions-ctn, .fi-ta-actions, .fi-ta-filters-trigger-action-ctn, .tala-card__footer, .servitech-task-state__actions) .fi-btn {
+        min-block-size: 2.75rem;
     }
 }
 
@@ -1395,16 +1432,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .fi-body *,
-    .fi-body *::before,
-    .fi-body *::after {
-        animation-duration: 0.01ms !important;
-        animation-iteration-count: 1 !important;
-        scroll-behavior: auto !important;
-        transition-duration: 0.01ms !important;
+    html,
+    .fi-body {
+        scroll-behavior: auto;
     }
-    .tala-ambient, .tala-ambient * { animation: none !important; }
-    .tala-ambient, .tala-ambient * { transition: none !important; scale: 1 !important; translate: 0 0 !important; rotate: 0deg !important; }
+    .fi-body :is(.fi-btn, .fi-tabs-item, .fi-sidebar-item-btn, .fi-dropdown-panel, .fi-modal-window, .fi-no-notification, .tala-quick-tour-invite) {
+        transition-duration: 0ms;
+    }
+    .tala-ambient, .tala-ambient * { animation: none; transition: none; scale: 1; translate: 0 0; rotate: 0deg; }
 }
 
 @media (forced-colors: active) {
@@ -1554,7 +1589,7 @@
     flex-wrap: wrap;
     gap: 0.5rem;
 }
-.fi-ta-header-toolbar > .fi-ta-actions:not(:has(button, a)) { display: none; }
+.fi-ta-header-toolbar > .fi-ta-actions:not(:has(> :not([x-cloak]):not([style*="display: none"]):not([style*="display:none"]))) { display: none; }
 
 .fi-body:has(.fi-layout) .tala-brand > .tala-crest-outlined { width: 2.25rem; height: 2.25rem; }
 .fi-body:has(.fi-layout) {
@@ -2082,7 +2117,7 @@
     .dark .fi-body .fi-input-wrp:not(.fi-disabled) .fi-input-wrp-prefix .fi-icon {
         color: var(--tala-control-icon);
     }
-    .dark .fi-body:has(.fi-layout) .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > :is(.fi-icon, .fi-sidebar-item-label) {
+    .fi-body:has(.fi-layout) .fi-sidebar-item.fi-active > .fi-sidebar-item-btn > :is(.fi-icon, .fi-sidebar-item-label) {
         color: inherit;
     }
     .fi-body :is(.fi-btn:not(.fi-color), .fi-btn.fi-color-gray):not(:disabled, .fi-disabled, [aria-disabled='true']) {
@@ -4952,7 +4987,7 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
     margin-block-start: 0.75rem;
     margin-block-end: var(--tala-card-gap, 0.75rem);
     padding: 0.75rem 1rem;
-    border: 1px solid var(--tala-selected-edge);
+    border: 1px solid var(--tala-edge);
     border-radius: var(--tala-card-radius, 0.75rem);
     background: var(--tala-surface);
     color: var(--tala-text);
@@ -4974,9 +5009,9 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
     align-items: center;
     padding: 0.125rem 0.5rem;
     border-radius: 999px;
-    border: 1px solid var(--tala-selected-edge);
-    background: var(--tala-brand-tint);
-    color: var(--tala-on-brand-tint);
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    color: var(--tala-muted);
     font-size: 0.75rem;
     font-weight: 600;
     line-height: 1.35;
@@ -5243,4 +5278,52 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 @media (max-width: 40rem) {
     .tala-doc-tile { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
     .tala-doc-tile__action { grid-column: 1 / -1; inline-size: 100%; justify-content: stretch; }
+}
+
+/* Unified admin table toolbar: consistent right-grouped Search + Filters on one line. */
+.fi-panel-admin .fi-ta-header-toolbar {
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.75rem;
+}
+.fi-panel-admin .fi-ta-header-toolbar > .fi-ta-actions {
+    margin-inline-end: auto;
+}
+.fi-panel-admin .fi-ta-header-toolbar > div:has(.fi-ta-search-field) {
+    margin-inline-start: auto;
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: nowrap;
+    gap: 0.75rem;
+    min-inline-size: 0;
+}
+.fi-panel-admin .fi-ta-header-toolbar .fi-ta-search-field {
+    flex: 0 1 20rem;
+    inline-size: 20rem;
+    max-inline-size: 100%;
+    min-inline-size: 12rem;
+}
+.fi-panel-admin .fi-ta-header-toolbar .fi-ta-filters-dropdown {
+    flex: 0 0 auto;
+}
+@media (max-width: 40rem) {
+    .fi-panel-admin .fi-ta-header-toolbar > div:has(.fi-ta-search-field) {
+        flex: 1 1 100%;
+        flex-wrap: nowrap;
+        justify-content: flex-start;
+        inline-size: 100%;
+    }
+    .fi-panel-admin .fi-ta-header-toolbar .fi-ta-search-field {
+        flex: 1 1 auto;
+        inline-size: auto;
+        min-inline-size: 0;
+        max-inline-size: none;
+    }
+}
+
+/* Uniform 1rem vertical rhythm on Admission detail infolist schema. */
+.tala-admission-record-schema {
+    gap: 1rem !important;
 }

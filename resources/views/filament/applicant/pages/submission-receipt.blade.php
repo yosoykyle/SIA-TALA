@@ -35,7 +35,7 @@
                         <span class="tala-receipt-reference-label">Application number</span>
                         <span class="tala-receipt-reference-caption">Keep this for any question to the Registrar.</span>
                     </div>
-                    <x-application-reference filament :value="$snapshot['application_reference'] ?? $application->application_reference" />
+                    <span class="tala-reference-value">{{ ($snapshot['application_reference'] ?? $application->application_reference) ?: 'Assigned after submission' }}</span>
                 </div>
 
                 <dl class="student-overview-facts-strip tala-receipt-facts-strip">

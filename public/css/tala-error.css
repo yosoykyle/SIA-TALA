@@ -223,11 +223,15 @@ h1 {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-        scroll-behavior: auto !important;
-        transition-duration: 0.01ms !important;
+    html {
+        scroll-behavior: auto;
+    }
+    .error-plane,
+    .error-aurora-ribbon,
+    .error-bg-trinket,
+    .error-trinket {
+        animation: none;
+        transition: none;
     }
 }
 
@@ -245,6 +249,7 @@ h1 {
 }
 .admission-recovery {
     --error-accent: #2f7d3b;
+    --error-accent-ink: #1f5f2c;
     --error-accent-soft: rgb(47 125 59 / 11%);
     --error-glow-a: #2f7d3b;
     --error-glow-b: #c9972c;
@@ -426,6 +431,7 @@ h1 {
    404/default = Servitech Green + Warm Gold; 403/419/429/503 = Warm Gold + Servitech Green; 5xx = Institutional Crimson + Warm Gold. */
 .admission-recovery:is([data-recovery-code='403'], [data-recovery-code='419'], [data-recovery-code='429'], [data-recovery-code='503']) {
     --error-accent: #a16207;
+    --error-accent-ink: #784705;
     --error-accent-soft: rgb(161 98 7 / 12%);
     --error-glow-a: #a16207;
     --error-glow-b: #2f7d3b;
@@ -434,6 +440,7 @@ h1 {
 }
 .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
     --error-accent: #b4113f;
+    --error-accent-ink: #991037;
     --error-accent-soft: rgb(180 17 63 / 10%);
     --error-glow-a: #b4113f;
     --error-glow-b: #a16207;
@@ -473,6 +480,7 @@ h1 {
 @media (prefers-reduced-motion: no-preference) { .error-plane { animation: error-plane-float 1.6s ease-out both; } }
 :root:is(.dark, [data-tala-appearance='dark']) .admission-recovery {
     --error-accent: var(--tala-brand-foreground, #6bc47c);
+    --error-accent-ink: var(--tala-brand-foreground, #6bc47c);
     --error-accent-soft: rgb(107 196 124 / 14%);
     --error-glow-a: #5cc66d;
     --error-glow-b: #ebc86e;
@@ -506,6 +514,7 @@ h1 {
     }
     :root:not([data-tala-appearance='light']) .admission-recovery:is([data-recovery-code='403'], [data-recovery-code='419'], [data-recovery-code='429'], [data-recovery-code='503']) {
         --error-accent: #f4d598;
+        --error-accent-ink: #f4d598;
         --error-accent-soft: rgb(244 213 152 / 14%);
         --error-glow-a: #ebc86e;
         --error-glow-b: #5cc66d;
@@ -514,6 +523,7 @@ h1 {
     }
     :root:not([data-tala-appearance='light']) .admission-recovery[data-recovery-code^='5']:not([data-recovery-code='503']) {
         --error-accent: #ffc0cc;
+        --error-accent-ink: #ffc0cc;
         --error-accent-soft: rgb(255 192 204 / 14%);
         --error-glow-a: #dc4b6e;
         --error-glow-b: #ebc86e;
@@ -527,7 +537,7 @@ h1 {
 
 /* "What you can do": a label chip and plain text. No box, no accent bar. */
 .admission-recovery .error-stage .next-step { margin-block-start: .875rem; padding: 0; border: 0; border-radius: 0; background: transparent; max-inline-size: 42ch; }
-.admission-recovery .error-stage .next-step h2 { display: inline-block; margin: 0 0 .5rem; padding: .2rem .7rem; border-radius: 99px; background: var(--error-accent-soft); color: var(--error-accent); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.admission-recovery .error-stage .next-step h2 { display: inline-block; margin: 0 0 .5rem; padding: .2rem .7rem; border-radius: 99px; background: var(--error-accent-soft); color: var(--error-accent-ink, var(--error-accent)); font-size: .75rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .admission-recovery .error-stage .next-step p { font-size: 1.0625rem; }
 
 /* Trinkets around the numeral: small shapes that drift at their own pace. Decorative only. */

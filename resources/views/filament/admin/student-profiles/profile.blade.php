@@ -93,7 +93,7 @@
     </x-record-identity>
     <x-tala-navigation label="Student record views" stretch>
         @foreach (['overview' => 'Summary', 'academic' => 'Academic record', 'enrollment' => 'Enrollment', 'requirements' => 'Requirements', 'history' => 'History'] as $key => $label)
-            <x-filament::tabs.item :active="$tab === $key" :icon="['overview' => 'heroicon-o-document-text', 'academic' => 'heroicon-o-book-open', 'enrollment' => 'heroicon-o-user-group', 'requirements' => 'heroicon-o-clipboard-document-check', 'history' => 'heroicon-o-clock'][$key]" wire:click="selectRecordTab('{{ $key }}')" wire:loading.attr="disabled" wire:target="selectRecordTab">{{ $label }}</x-filament::tabs.item>
+            <x-filament::tabs.item :active="$tab === $key" :icon="['overview' => 'heroicon-o-document-text', 'academic' => 'heroicon-o-book-open', 'enrollment' => 'heroicon-o-clipboard-document-list', 'requirements' => 'heroicon-o-clipboard-document-check', 'history' => 'heroicon-o-clock'][$key]" wire:click="selectRecordTab('{{ $key }}')" wire:loading.attr="disabled" wire:target="selectRecordTab">{{ $label }}</x-filament::tabs.item>
         @endforeach
     </x-tala-navigation>
     <div class="tala-content-region" wire:loading.attr="aria-busy" wire:target="selectRecordTab">
@@ -115,8 +115,8 @@
                         <x-slot:footer><x-filament::button tag="a" :href="$profile['enrollmentUrl']" icon="heroicon-o-arrow-top-right-on-square" class="tala-profile-full-action">Open enrollment</x-filament::button></x-slot:footer>
                     @endif
                 @else
-                    <x-filament::empty-state heading="No current enrollment" compact :contained="false" />
-                    <x-slot:footer><x-filament::button color="gray" wire:click="selectRecordTab('enrollment')" class="tala-profile-full-action">View enrollments</x-filament::button></x-slot:footer>
+                    <x-servitech-empty-state illustrated heading="No current enrollment" description="No active term enrollment is recorded for this student yet." heading-tag="h3" />
+                    <x-slot:footer><x-filament::button color="gray" outlined wire:click="selectRecordTab('enrollment')" class="tala-profile-full-action">View enrollments</x-filament::button></x-slot:footer>
                 @endif
             </x-filament::section>
             <div class="tala-profile-aside">
@@ -124,9 +124,9 @@
                     <x-slot:heading>Academic guidance</x-slot:heading>
                     <x-slot:description>Academic standing and restrictions.</x-slot:description>
                     @php $irregularOverview = $this->irregularReview; @endphp
-                    <div class="tala-profile-inset">
-                        <p class="tala-profile-muted">{{ $profile['effect']['scope_label'] }}</p>
-                        <strong>{{ $profile['guidance'] }}</strong>
+                    <div class="tala-profile-summary-block">
+                        <p class="tala-profile-summary-block__eyebrow">{{ $profile['effect']['scope_label'] }}</p>
+                        <p class="tala-profile-summary-block__title">{{ $profile['guidance'] }}</p>
                         @if ($profile['effect']['needs_attention'])<p class="tala-profile-muted">{{ $profile['effect']['student_reason'] }}</p>@endif
                         @if (! empty($irregularOverview['failure_origins']))
                             <x-irregular-origin-chips :origins="$irregularOverview['failure_origins']" :limit="3" />
@@ -135,24 +135,24 @@
                         @endif
                         <p class="tala-profile-muted">Payment clearance is separate.</p>
                     </div>
-                    <x-slot:footer><x-filament::button color="gray" icon="heroicon-o-book-open" wire:click="selectRecordTab('academic')" class="tala-profile-full-action">View academic record</x-filament::button></x-slot:footer>
+                    <x-slot:footer><x-filament::button color="gray" outlined icon="heroicon-o-book-open" wire:click="selectRecordTab('academic')" class="tala-profile-full-action">View academic record</x-filament::button></x-slot:footer>
                 </x-filament::section>
                 <x-filament::section icon="heroicon-o-clipboard-document-check" icon-color="primary" compact>
                     <x-slot:heading>Requirements &amp; follow-up</x-slot:heading>
                     <x-slot:description>Documents and office follow-up.</x-slot:description>
                     @php $papers = $this->admissionPapers; @endphp
                     @if ($papers['items'] !== [])
-                        <div class="tala-profile-inset">
-                            <strong>{{ $papers['followed'] === [] ? 'All admission papers passed' : count($papers['followed']).' admission '.\Illuminate\Support\Str::plural('paper', count($papers['followed'])).' to be followed' }}</strong>
+                        <div class="tala-profile-summary-block">
+                            <p class="tala-profile-summary-block__title">{{ $papers['followed'] === [] ? 'All admission papers passed' : count($papers['followed']).' admission '.\Illuminate\Support\Str::plural('paper', count($papers['followed'])).' to be followed' }}</p>
                             @if ($papers['followed'] !== [])<p class="tala-profile-muted">{{ implode(', ', $papers['followed']) }}</p>@endif
                             @if ($this->updateAdmissionPapersAction->isVisible())<div>{{ $this->updateAdmissionPapersAction }}</div>@endif
                         </div>
                     @endif
-                    <div class="tala-profile-inset">
-                        <strong>{{ $profile['holds']->isEmpty() ? 'No active restrictions recorded' : $profile['holds']->count().' active '.\Illuminate\Support\Str::plural('restriction', $profile['holds']->count()) }}</strong>
+                    <div class="tala-profile-summary-block">
+                        <p class="tala-profile-summary-block__title">{{ $profile['holds']->isEmpty() ? 'No active restrictions recorded' : $profile['holds']->count().' active '.\Illuminate\Support\Str::plural('restriction', $profile['holds']->count()) }}</p>
                         <p class="tala-profile-muted">Review the document checklist and any unresolved restrictions.</p>
                     </div>
-                    <x-slot:footer><x-filament::button color="gray" icon="heroicon-o-clipboard-document-check" wire:click="selectRecordTab('requirements')" class="tala-profile-full-action">View requirements</x-filament::button></x-slot:footer>
+                    <x-slot:footer><x-filament::button color="gray" outlined icon="heroicon-o-clipboard-document-check" wire:click="selectRecordTab('requirements')" class="tala-profile-full-action">View requirements</x-filament::button></x-slot:footer>
                 </x-filament::section>
             </div>
         </div>

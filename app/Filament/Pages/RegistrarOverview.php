@@ -19,6 +19,7 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Str;
 
 class RegistrarOverview extends Page
 {
@@ -73,11 +74,7 @@ class RegistrarOverview extends Page
 
     public function getSubheading(): string|Htmlable|null
     {
-        $activeTerm = $this->activeTerm();
-
-        return $activeTerm instanceof Term
-            ? collect([$activeTerm->label, $activeTerm->academicYear?->name])->filter()->implode(' · ')
-            : 'Daily learner operations and institutional setup status.';
+        return 'Daily learner operations and institutional setup status.';
     }
 
     public function searchLearner(): void
@@ -117,10 +114,10 @@ class RegistrarOverview extends Page
         $enrollment = $badgeCounts->registrarEnrollment();
         $grades = $badgeCounts->registrarGrades();
 
-        $admissionsAction = (int) ($admissions['action'] ?? 0);
-        $enrollmentAction = (int) ($enrollment['total'] ?? 0);
-        $gradesAction = (int) ($grades['grade_review'] ?? 0) + (int) ($grades['inc_corrections'] ?? 0);
-        $torAction = (int) ($grades['completion_tor'] ?? 0);
+        $admissionsAction = $admissions['action'];
+        $enrollmentAction = $enrollment['total'];
+        $gradesAction = $grades['grade_review'] + $grades['inc_corrections'];
+        $torAction = $grades['completion_tor'];
 
         $priorityLane = match (true) {
             $admissionsAction > 0 => 'admissions',
@@ -166,15 +163,15 @@ class RegistrarOverview extends Page
             'activeTerm' => $activeTerm,
             'totalPending' => $admissionsAction + $enrollmentAction + $gradesAction + $torAction,
             'admissionsAction' => $admissionsAction,
-            'admissionsDetail' => ($admissions['needs_review'] ?? 0).' to review · '.($admissions['official_credentials'] ?? 0).' clearance',
+            'admissionsDetail' => $admissions['needs_review'].' to review · '.$admissions['official_credentials'].' clearance',
             'enrollmentAction' => $enrollmentAction,
             'enrollmentDetail' => collect([
-                ($enrollment['prepare'] ?? 0).' to prepare',
-                ($enrollment['issues'] ?? 0).' issues',
-                ($enrollment['ready'] ?? 0) > 0 ? ($enrollment['ready'] ?? 0).' ready to finalize' : null,
+                $enrollment['prepare'].' to prepare',
+                $enrollment['issues'].' '.Str::plural('issue', $enrollment['issues']),
+                $enrollment['ready'] > 0 ? $enrollment['ready'].' ready to finalize' : null,
             ])->filter()->implode(' · '),
             'gradesAction' => $gradesAction,
-            'gradesDetail' => ($grades['grade_review'] ?? 0).' class rosters · '.($grades['inc_corrections'] ?? 0).' INC',
+            'gradesDetail' => $grades['grade_review'].' class '.Str::plural('roster', $grades['grade_review']).' · '.$grades['inc_corrections'].' INC',
             'torAction' => $torAction,
             'priorityLane' => $priorityLane,
             'setupFindings' => $setupFindings,
@@ -182,9 +179,9 @@ class RegistrarOverview extends Page
             'urls' => [
                 'admissions' => ListAdmissionApplications::getUrl(['tab' => 'needs_review']),
                 'enrollment' => EnrollmentResource::getUrl('index', [
-                    'tab' => ($enrollment['prepare'] ?? 0) > 0
+                    'tab' => $enrollment['prepare'] > 0
                         ? 'ready_to_prepare'
-                        : (((int) ($enrollment['issues'] ?? 0) + (int) ($enrollment['ready'] ?? 0)) > 0 ? 'placement_shortages' : 'ready_to_prepare'),
+                        : (($enrollment['issues'] + $enrollment['ready']) > 0 ? 'placement_shortages' : 'ready_to_prepare'),
                 ]),
                 'grades' => GradesAndCompletion::getUrl(['viewTab' => 'grade-review']),
                 'records' => GradesAndCompletion::getUrl(['viewTab' => 'academic-progress']),

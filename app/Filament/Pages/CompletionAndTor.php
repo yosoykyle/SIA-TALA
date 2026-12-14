@@ -531,7 +531,7 @@ class CompletionAndTor extends Page implements HasTable
         }
 
         return $table
-            ->query(StudentProfile::query()->with(['program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')]))
+            ->query(StudentProfile::query()->with(['user', 'program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')]))
             ->columns([
                 ViewColumn::make('student_number')
                     ->label('Student')
@@ -594,7 +594,7 @@ class CompletionAndTor extends Page implements HasTable
     {
         if ($this->graduationStudentId !== null) {
             return StudentProfile::query()
-                ->with(['program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')])
+                ->with(['user', 'program', 'curriculumVersion', 'degreeConferrals' => fn (HasMany $query): HasMany => $query->whereNotNull('active_scope_key')])
                 ->find($this->graduationStudentId);
         }
 

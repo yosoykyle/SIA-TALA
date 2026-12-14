@@ -58,7 +58,8 @@
                                     <x-filament::button
                                         tag="a"
                                         size="sm"
-                                        color="warning"
+                                        color="gray"
+                                        outlined
                                         :href="$finding['fix']['url']"
                                         icon="heroicon-m-arrow-right"
                                         icon-position="after"

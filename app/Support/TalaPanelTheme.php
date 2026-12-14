@@ -221,7 +221,8 @@ class TalaPanelTheme
                 scopes: self::termPlanningStylesheetScopes(),
             )
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => new HtmlString(
-                '<script src="'.e(asset('js/tala-unsaved-changes.js').'?v='.self::publicAssetVersion('js/tala-unsaved-changes.js')).'" data-navigate-once></script>',
+                '<script src="'.e(asset('js/tala-unsaved-changes.js').'?v='.self::publicAssetVersion('js/tala-unsaved-changes.js')).'" data-navigate-once></script>'
+                .'<script data-navigate-once>(function(){var s=function(m){if(m!=="light"&&m!=="dark"&&m!=="system")return;try{localStorage.setItem("theme",m);localStorage.setItem("filament:theme:mode",m);}catch(_){}};try{var a=localStorage.getItem("theme"),b=localStorage.getItem("filament:theme:mode");if(a&&!b)s(a);else if(b&&!a)s(b);}catch(_){}window.addEventListener("theme-changed",function(e){s(e&&e.detail);});})();</script>',
             ))
             ->renderHook(PanelsRenderHook::SCRIPTS_AFTER, fn (): HtmlString => $panel->auth()->check()
                 ? new HtmlString('<script src="'.e(asset('js/tala-workspace-switch.js').'?v='.self::publicAssetVersion('js/tala-workspace-switch.js')).'" data-navigate-once></script>')

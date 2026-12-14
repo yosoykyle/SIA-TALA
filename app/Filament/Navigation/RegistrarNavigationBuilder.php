@@ -14,7 +14,6 @@ use App\Filament\Resources\AdmissionApplications\Pages\ListAdmissionApplications
 use App\Filament\Resources\AdmissionApplications\Pages\ViewAdmissionApplication;
 use App\Filament\Resources\AdmissionCycles\AdmissionCycleResource;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
-use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use App\Queries\Admissions\AdmissionQueueCounts;
 use App\Support\NavigationBadgeCounts;
 use Filament\Navigation\NavigationBuilder;
@@ -102,6 +101,7 @@ class RegistrarNavigationBuilder
         $badgeKeys = [
             'grade-review' => 'grade_review',
             'inc-corrections' => 'inc_corrections',
+            'academic-progress' => 'student_records',
             'completion-tor' => 'completion_tor',
         ];
         $children = collect(GradesAndCompletion::tabs())->map(function (string $label, string $key) use ($areas, $selected, $badgeCounts, $badgeKeys): NavigationItem {
@@ -114,11 +114,6 @@ class RegistrarNavigationBuilder
                 $metric = $badgeKeys[$key];
                 $child->badge(
                     fn (): ?string => ($count = $badgeCounts->registrarGrades()[$metric]) > 0 ? (string) $count : null,
-                    'warning',
-                );
-            } elseif ($key === 'academic-progress') {
-                $child->badge(
-                    fn (): ?string => StudentProfileResource::getNavigationBadge(),
                     'warning',
                 );
             }

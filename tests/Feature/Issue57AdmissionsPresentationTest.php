@@ -264,7 +264,9 @@ class Issue57AdmissionsPresentationTest extends TestCase
         DocumentEvidence::factory()->canonical($application, $requirement)->create();
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         Livewire::actingAs($this->registrar())->test(ListAdmissionApplications::class)
-            ->assertTableColumnStateSet('preliminary_readiness', 'Current preliminary review pending', $application)
+            ->assertTableColumnStateSet('owner_next_action', 'Review the current required preliminary copies.', $application)
+            ->filterTable('preliminary_readiness', 'pending')->assertCanSeeTableRecords([$application])
+            ->resetTableFilters()
             ->filterTable('preliminary_readiness', 'complete')->assertCanNotSeeTableRecords([$application])
             ->resetTableFilters()
             ->filterTable('submitted_at', ['from' => now()->addMinute()->toDateTimeString()])->assertCanNotSeeTableRecords([$application])

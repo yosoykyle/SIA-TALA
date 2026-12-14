@@ -15,6 +15,7 @@ use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\GradeRosters\Actions\ExportClassRosterAction;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\GradeRosters\Schemas\GradeRosterInfolist;
+use App\Filament\Resources\GradeRosters\Tables\GradeRostersTable;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\OperationalEvent;
@@ -24,6 +25,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DateTimePicker;
@@ -122,18 +124,21 @@ class ViewGradeRoster extends ViewRecord
     public function getSubheading(): string|HtmlString
     {
         $context = $this->classContext();
-        $status = match ($this->record->state) {
-            GradeRoster::StateReleased => 'Released class roster',
-            GradeRoster::StateReturned => 'Returned to Faculty',
-            default => null,
-        };
 
-        if (! $this->isRegistrar() || $status === null) {
+        if (! $this->isRegistrar()) {
             return $context;
         }
 
-        $faculty = $this->record->teachingAssignment?->faculty?->getFilamentName() ?? 'Not recorded';
-        $statusClass = $this->record->state === GradeRoster::StateReturned ? ' tala-record-class-context--returned' : '';
+        $roster = $this->gradeRoster();
+        $status = match ($roster->state) {
+            GradeRoster::StateReleased => 'Released class roster',
+            GradeRoster::StateReturned => 'Returned to Faculty',
+            default => GradeRostersTable::stateLabel((string) $roster->state),
+        };
+
+        $facultyUser = $roster->teachingAssignment?->faculty;
+        $faculty = $facultyUser instanceof User ? $facultyUser->getFilamentName() : 'Not recorded';
+        $statusClass = $roster->state === GradeRoster::StateReturned ? ' tala-record-class-context--returned' : '';
 
         return new HtmlString(e($context).'<span class="tala-record-class-context'.$statusClass.'"><strong>'.e($status).'</strong><span>Faculty: '.e($faculty).'</span></span>');
     }
@@ -173,86 +178,95 @@ class ViewGradeRoster extends ViewRecord
 
     protected function getHeaderActions(): array
     {
+        $reopenAction = Action::make('authorizeLateGradeEncoding')
+            ->label('Reopen grade entry')
+            ->modalHeading('Reopen grade entry')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalDescription(fn (): string => 'Allow the designated Faculty member to edit and resubmit final results for '.$this->getTitle().' during these dates. This applies only to this class roster; submitted results still require Registrar review before release.')
+            ->modalSubmitActionLabel('Reopen grade entry')
+            ->schema([
+                DateTimePicker::make('opens_at')
+                    ->label('Opens at')
+                    ->seconds(false)
+                    ->required()
+                    ->validationMessages([
+                        'required' => 'Enter when late grade entry opens.',
+                    ]),
+                DateTimePicker::make('closes_at')
+                    ->label('Closes at')
+                    ->seconds(false)
+                    ->after('opens_at')
+                    ->required()
+                    ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
+                        if (blank($value)) {
+                            return;
+                        }
+
+                        $displayTimezone = (string) config('app.display_timezone', 'Asia/Manila');
+                        $closesAt = CarbonImmutable::parse((string) $value, $displayTimezone);
+                        $nowManila = CarbonImmutable::now($displayTimezone);
+
+                        if ($closesAt->lessThanOrEqualTo($nowManila)) {
+                            $fail('Closing date and time must be in the future (Philippine Time).');
+                        }
+                    })
+                    ->validationMessages([
+                        'required' => 'Enter when late grade entry closes.',
+                        'after' => 'Closing date and time must be after the opening date and time.',
+                    ]),
+                Textarea::make('reason')
+                    ->required()
+                    ->maxLength(2000),
+                SchemaView::make('filament.components.auto-attribution-strip')
+                    ->viewData(['actionLabel' => 'Authorized automatically by']),
+            ])
+            ->visible(fn (): bool => $this->isRegistrar()
+                && app(AuthorizeLateGradeEncoding::class)->eligible($this->gradeRoster()))
+            ->authorize(fn (): bool => $this->isRegistrar())
+            ->action(function (array $data): void {
+                $actor = auth()->user();
+
+                if (! $actor instanceof User) {
+                    return;
+                }
+
+                try {
+                    app(AuthorizeLateGradeEncoding::class)->execute(
+                        $this->gradeRoster(),
+                        LateGradeAuthorization::PeriodFinal,
+                        Carbon::parse($data['opens_at']),
+                        Carbon::parse($data['closes_at']),
+                        (string) $data['reason'],
+                        $actor,
+                    );
+                } catch (RuntimeException $exception) {
+                    Notification::make()->title('Grade entry was not reopened')->body($exception->getMessage())->danger()->send();
+
+                    throw new Halt;
+                }
+
+                Notification::make()->title('Grade entry reopening recorded')->success()->send();
+            });
+
         return [
             Action::make('backToClassRosters')->label('Back to class rosters')->color('gray')
                 ->url(fn (): string => $this->classRostersReturnUrl())
                 ->visible(fn (): bool => $this->isHeadReader()),
-            $this->exportRosterAction(),
             $this->refreshMembershipAction(),
-            $this->classActivityAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
-            $this->classDeliveryAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
-            $this->reassignFacultyAction(),
-            Action::make('authorizeLateGradeEncoding')
-                ->label('Reopen grade entry')
-                ->modalHeading('Reopen grade entry')
-                ->modalWidth(Width::TwoExtraLarge)
-                ->stickyModalHeader()
-                ->stickyModalFooter()
-                ->modalDescription(fn (): string => 'Allow the designated Faculty member to edit and resubmit final results for '.$this->getTitle().' during these dates. This applies only to this class roster; submitted results still require Registrar review before release.')
-                ->modalSubmitActionLabel('Reopen grade entry')
-                ->schema([
-                    DateTimePicker::make('opens_at')
-                        ->label('Opens at')
-                        ->seconds(false)
-                        ->required()
-                        ->validationMessages([
-                            'required' => 'Enter when late grade entry opens.',
-                        ]),
-                    DateTimePicker::make('closes_at')
-                        ->label('Closes at')
-                        ->seconds(false)
-                        ->after('opens_at')
-                        ->required()
-                        ->rule(static fn (): Closure => static function (string $attribute, mixed $value, Closure $fail): void {
-                            if (blank($value)) {
-                                return;
-                            }
-
-                            $displayTimezone = (string) config('app.display_timezone', 'Asia/Manila');
-                            $closesAt = CarbonImmutable::parse((string) $value, $displayTimezone);
-                            $nowManila = CarbonImmutable::now($displayTimezone);
-
-                            if ($closesAt->lessThanOrEqualTo($nowManila)) {
-                                $fail('Closing date and time must be in the future (Philippine Time).');
-                            }
-                        })
-                        ->validationMessages([
-                            'required' => 'Enter when late grade entry closes.',
-                            'after' => 'Closing date and time must be after the opening date and time.',
-                        ]),
-                    Textarea::make('reason')
-                        ->required()
-                        ->maxLength(2000),
-                    SchemaView::make('filament.components.auto-attribution-strip')
-                        ->viewData(['actionLabel' => 'Authorized automatically by']),
-                ])
-                ->visible(fn (): bool => $this->isRegistrar()
-                    && app(AuthorizeLateGradeEncoding::class)->eligible($this->gradeRoster()))
-                ->authorize(fn (): bool => $this->isRegistrar())
-                ->action(function (array $data): void {
-                    $actor = auth()->user();
-
-                    if (! $actor instanceof User) {
-                        return;
-                    }
-
-                    try {
-                        app(AuthorizeLateGradeEncoding::class)->execute(
-                            $this->gradeRoster(),
-                            LateGradeAuthorization::PeriodFinal,
-                            Carbon::parse($data['opens_at']),
-                            Carbon::parse($data['closes_at']),
-                            (string) $data['reason'],
-                            $actor,
-                        );
-                    } catch (RuntimeException $exception) {
-                        Notification::make()->title('Grade entry was not reopened')->body($exception->getMessage())->danger()->send();
-
-                        throw new Halt;
-                    }
-
-                    Notification::make()->title('Grade entry reopening recorded')->success()->send();
-                }),
+            $reopenAction,
+            ActionGroup::make([
+                $this->exportRosterAction(),
+                $this->classActivityAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
+                $this->classDeliveryAction()->visible(fn (): bool => $this->isRegistrar())->authorize(fn (): bool => $this->isRegistrar()),
+                $this->reassignFacultyAction(),
+            ])
+                ->label('Class actions')
+                ->icon(Heroicon::OutlinedEllipsisVertical)
+                ->color('gray')
+                ->button()
+                ->visible(fn (): bool => $this->isRegistrar()),
         ];
     }
 
@@ -268,11 +282,10 @@ class ViewGradeRoster extends ViewRecord
     public function refreshMembershipAction(): Action
     {
         return Action::make('refreshMembership')
-            ->label('Refresh class list')
+            ->label(fn (): string => $this->isMembershipCurrent() ? 'Refresh class list' : 'Refresh class list · Out of sync')
             ->icon(Heroicon::OutlinedArrowPath)
             ->color(fn (): string => $this->isMembershipCurrent() ? 'gray' : 'warning')
-            ->badge(fn (): ?string => $this->isMembershipCurrent() ? null : 'Out of sync')
-            ->badgeColor('warning')
+            ->outlined()
             ->requiresConfirmation()
             ->modalHeading('Refresh class list')
             ->modalDescription(fn (): string => $this->isMembershipCurrent()

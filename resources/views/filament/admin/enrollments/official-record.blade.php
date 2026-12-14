@@ -60,14 +60,14 @@
                         @foreach ($subjects as $subject)
                             @php($specification = $subject->termOffering?->curriculumEntry?->courseSpecification)
                             <tr wire:key="official-subject-{{ $subject->id }}" role="row">
-                                <th scope="row" role="rowheader">{{ $subject->proposalItem?->course_code_snapshot ?? $specification?->course?->code ?? 'Code unavailable' }}<span>{{ $subject->proposalItem?->course_title_snapshot ?? $specification?->title ?? 'Subject title unavailable' }}</span></th>
+                                <th scope="row" role="rowheader">{{ $subject->proposalItem?->course_title_snapshot ?? $specification?->title ?? 'Subject title unavailable' }}<span>{{ $subject->proposalItem?->course_code_snapshot ?? $specification?->course?->code ?? 'Code unavailable' }}</span></th>
                                 <td role="cell"><span class="registrar-subject-mobile-label">Class reference</span>{{ $subject->section?->displayReference() ?? 'Class unavailable' }}</td>
                                 <td role="cell"><span class="registrar-subject-mobile-label">Units</span>{{ (float) $subject->units_snapshot }}</td>
                                 @if ($certificateAvailable)
                                     <td class="registrar-subject-actions" role="cell">
                                         <div class="tala-enrollment-row-actions">
                                             {{ ($this->getAction('prepareAdjustmentProposal', isMounting: false)->label('Change class')->color('gray')->icon('heroicon-o-arrows-right-left')->size('sm'))(['change_type' => 'Replace', 'current_course_enrollment_id' => $subject->id]) }}
-                                            {{ ($this->getAction('dropCourse', isMounting: false)->label('Drop subject')->outlined()->size('sm'))(['course_enrollment_id' => $subject->id]) }}
+                                            {{ ($this->getAction('dropCourse', isMounting: false)->label('Drop subject')->color('gray')->link()->size('sm'))(['course_enrollment_id' => $subject->id]) }}
                                         </div>
                                     </td>
                                 @endif
@@ -77,10 +77,13 @@
                 </table>
             </div>
         @else
-            <x-filament::empty-state icon="heroicon-o-book-open" class="tala-enrollment-empty">
-                <x-slot:heading>No active subjects</x-slot:heading>
-                <x-slot:description>No active subjects remain in this enrollment. Review History for recorded changes.</x-slot:description>
-            </x-filament::empty-state>
+            <x-servitech-empty-state
+                illustrated
+                class="tala-enrollment-empty"
+                heading="No active subjects"
+                description="No active subjects remain in this enrollment. Review History for recorded changes."
+                heading-tag="h3"
+            />
         @endif
         @foreach ($subjects->filter(fn ($subject) => ($subject->proposalItem?->scheduling_treatment_snapshot ?? $subject->termOffering?->curriculumEntry?->courseSpecification?->scheduling_treatment) === \App\Models\CourseSpecification::SchedulingExternallyArranged) as $subject)
             <p class="tala-enrollment-ledger-note">{{ $subject->proposalItem?->course_code_snapshot ?? $subject->termOffering?->curriculumEntry?->courseSpecification?->course?->code }} is externally arranged and has no recurring meeting.</p>

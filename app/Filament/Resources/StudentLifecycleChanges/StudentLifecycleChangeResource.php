@@ -19,11 +19,11 @@ class StudentLifecycleChangeResource extends Resource
 {
     protected static ?string $model = StudentLifecycleChange::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedRectangleStack;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedArrowPath;
 
     protected static string|UnitEnum|null $navigationGroup = 'Student Records';
 
-    protected static ?string $navigationLabel = 'Lifecycle Changes';
+    protected static ?string $navigationLabel = 'Lifecycle';
 
     protected static ?int $navigationSort = 20;
 

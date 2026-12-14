@@ -19,6 +19,9 @@
     $enrolledCount = (int) ($continuation['enrolled_count'] ?? 0);
     $didNotProceedCount = (int) ($continuation['did_not_proceed_count'] ?? 0);
     $inProgressCount = (int) ($continuation['in_progress_count'] ?? 0);
+    $continuationTermLabel = filled($continuation['active_term']?->label ?? null)
+        ? 'enrolled in '.$continuation['active_term']->label
+        : 'enrolled this term';
     $progressions = $continuation['progressions'] ?? [];
     $paymentQueueSummary = $paymentQueueSummary ?? [
         'total' => (int) ($counts['finance'] ?? 0),
@@ -42,9 +45,9 @@
         <nav class="tala-workspace-launcher__main" aria-label="Registrar enrollment work">
             @foreach ([
                 ['ready_to_prepare', 'prepare', $counts['prepare'], 'heroicon-o-document-text', 'New enrollments to prepare', 'Review these and send the student their class schedule.', 'Prepare subjects'],
-                ['placement_shortages', 'issues', $issuesAndReadyCount, 'heroicon-o-exclamation-circle', 'Resolve enrollment issues', 'Review current classes or requirements that need attention.', 'Review issues'],
+                ['placement_shortages', 'issues', $issuesAndReadyCount, 'heroicon-o-exclamation-circle', 'Resolve enrollment issues', 'Review current classes or requirements that need attention.', 'Issues & exceptions'],
             ] as [$queue, $countKey, $figureCount, $icon, $label, $description, $action])
-                <x-workspace-card :featured="$countKey === $featuredKey" :action-color="$countKey === $featuredKey ? 'primary' : 'gray'" :href="$queueUrl($queue)" :icon="$icon" :label="$label" :description="$description"
+                <x-workspace-card :class="$figureCount === 0 ? 'opacity-80' : ''" :featured="$countKey === $featuredKey && $figureCount > 0" :action-color="$countKey === $featuredKey && $figureCount > 0 ? 'primary' : 'gray'" :href="$queueUrl($queue)" :icon="$icon" :label="$label" :description="$description"
                     :figure="$figureCount" :figure-label="\Illuminate\Support\Str::plural('enrollment case', $figureCount)" :action="$action" :heading-level="3" />
             @endforeach
             <section class="tala-task-surface tala-workspace-feature tala-workspace-feature--neutral registrar-continuation-card" aria-labelledby="registrar-continuation-heading">
@@ -53,7 +56,7 @@
                         <x-filament::icon icon="heroicon-o-arrow-trending-up" />
                     </span>
                     <h3 id="registrar-continuation-heading">Enrollment continuation</h3>
-                    <x-workspace-figure :value="$enrolledCount" :label="'enrolled this term'" />
+                    <x-workspace-figure :value="$enrolledCount" :label="$continuationTermLabel" />
                     <p class="registrar-continuation-card__summary">
                         <span>{{ $didNotProceedCount }} did not proceed</span>@if ($inProgressCount > 0) · <span>{{ $inProgressCount }} still in progress</span>@endif
                     </p>
@@ -89,17 +92,8 @@
         </nav>
     </section>
     <div class="tala-workspace-launcher__split">
-        <section class="registrar-start-panel tala-task-surface" aria-labelledby="registrar-start-heading">
-            <header class="registrar-start-panel__header">
-                <h2 id="registrar-start-heading">Start enrollment</h2>
-                <p>Choose who is enrolling.</p>
-            </header>
-            <div class="registrar-start-actions">
-                {{ $continuingAction->button()->outlined() }} {{ $shiftProgramAction->button()->outlined() }} {{ $lateContinuingAction->button()->outlined() }}
-            </div>
-        </section>
         <x-workspace-card
-            class="registrar-payment-queue-card"
+            :class="'registrar-payment-queue-card'.($paymentQueueTotal === 0 ? ' opacity-80' : '')"
             :href="$queueUrl('finance_pending')"
             icon="heroicon-o-banknotes"
             label="Waiting for payment or fee review"
@@ -111,10 +105,10 @@
             action-color="gray"
             :heading-level="2"
         />
+        <section class="registrar-records-entry tala-task-surface" aria-labelledby="registrar-records-heading">
+            <div><h2 id="registrar-records-heading">Enrollment records</h2><p>Find an enrollment, registration certificate, or previous change.</p></div>
+            <x-filament::button tag="a" :href="$queueUrl('all_cases')" color="gray" icon="heroicon-o-magnifying-glass">Find a record</x-filament::button>
+        </section>
     </div>
-    <section class="registrar-records-entry tala-task-surface" aria-labelledby="registrar-records-heading">
-        <div><h2 id="registrar-records-heading">Enrollment records</h2><p>Find an enrollment, registration certificate, or previous change.</p></div>
-        <x-filament::button tag="a" :href="$queueUrl('all_cases')" color="gray" icon="heroicon-o-magnifying-glass">Find a record</x-filament::button>
-    </section>
     <x-filament-actions::modals />
 </div>

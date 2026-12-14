@@ -39,7 +39,11 @@ class GradeRosterInfolist
                     $record->loadMissing(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course',
                         'section', 'teachingAssignment.faculty', 'rows.courseEnrollment.enrollment.studentProfile']);
                     $version = $record->versions()->where('version_number', $record->current_version_number)
-                        ->with(['rows.rosterRow.courseEnrollment.enrollment.studentProfile', 'returnedRows'])->first();
+                        ->with(['rows.rosterRow.courseEnrollment.enrollment.studentProfile', 'returnedRows'])->first()
+                        ?? ($record->state === GradeRoster::StateSubmitted
+                            ? $record->versions()->latest('version_number')
+                                ->with(['rows.rosterRow.courseEnrollment.enrollment.studentProfile', 'returnedRows'])->first()
+                            : null);
 
                     return [
                         'roster' => $record,

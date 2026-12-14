@@ -21,7 +21,7 @@
 @endif
 @if (! $requirements['hasChecklist'] && $papers['items'] === [])
     <section class="tala-profile-ledger">
-        <x-filament::empty-state heading="No document checklist recorded" description="No document requirements have been recorded for this student. This does not confirm document clearance." icon="heroicon-o-clipboard-document-check" compact :contained="false" />
+        <x-servitech-empty-state illustrated heading="No document checklist recorded" description="No document requirements have been recorded for this student. This does not confirm document clearance." heading-tag="h3" />
     </section>
 @endif
 {{ $this->requirements }}

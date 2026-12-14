@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\AcademicSetup\AcademicReadinessService;
 use App\Actions\Enrollment\RegistrationPlacementValidator;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
@@ -56,7 +57,7 @@ class NavigationBadgeCounts
     /** @var array{prepare: int, issues: int, ready: int, total: int}|null */
     private ?array $registrarEnrollmentMemo = null;
 
-    /** @var array{grade_review: int, inc_corrections: int, completion_tor: int, total: int}|null */
+    /** @var array{grade_review: int, inc_corrections: int, student_records: int, completion_tor: int, total: int}|null */
     private ?array $registrarGradesMemo = null;
 
     /** @var array<int, int> */
@@ -282,7 +283,7 @@ class NavigationBadgeCounts
     }
 
     /**
-     * @return array{grade_review: int, inc_corrections: int, completion_tor: int, total: int}
+     * @return array{grade_review: int, inc_corrections: int, student_records: int, completion_tor: int, total: int}
      */
     public function registrarGrades(): array
     {
@@ -298,6 +299,12 @@ class NavigationBadgeCounts
             ->where('state', IncCompletionSubmission::StateSubmitted)
             ->count();
 
+        $studentRecords = (int) Cache::remember(
+            IrregularStudentReasons::ReviewCountCacheKey,
+            now()->addMinutes(5),
+            fn (): int => app(IrregularStudentReasons::class)->flaggedStudentIds()->count(),
+        );
+
         $completionTor = TranscriptRequest::query()
             ->where('state', TranscriptRequest::StateOpen)
             ->count();
@@ -305,8 +312,9 @@ class NavigationBadgeCounts
         return $this->registrarGradesMemo = [
             'grade_review' => $gradeReview,
             'inc_corrections' => $incCorrections,
+            'student_records' => $studentRecords,
             'completion_tor' => $completionTor,
-            'total' => $gradeReview + $incCorrections + $completionTor,
+            'total' => $gradeReview + $incCorrections + $studentRecords + $completionTor,
         ];
     }
 
@@ -316,6 +324,7 @@ class NavigationBadgeCounts
         $parts = array_values(array_filter([
             $counts['grade_review'] > 0 ? $counts['grade_review'].' class '.Str::plural('roster', $counts['grade_review']) : null,
             $counts['inc_corrections'] > 0 ? $counts['inc_corrections'].' INC '.Str::plural('submission', $counts['inc_corrections']) : null,
+            $counts['student_records'] > 0 ? $counts['student_records'].' irregular '.Str::plural('review', $counts['student_records']) : null,
             $counts['completion_tor'] > 0 ? $counts['completion_tor'].' open TOR '.Str::plural('request', $counts['completion_tor']) : null,
         ]));
 

@@ -46,7 +46,7 @@
         <header class="document-header">
             <div class="issuer"><img src="{{ asset('images/brand/servitech-crest.webp') }}" alt="" width="56" height="56"><strong>{{ config('institution.public.name', 'Servitech Institute Asia') }}</strong></div>
             <h1>Application acknowledgment</h1>
-            <p class="application-reference">Reference <x-application-reference :value="$source['application_reference']" /></p>
+            <p class="application-reference">Reference <span class="tala-reference-value">{{ $source['application_reference'] ?: 'Assigned after submission' }}</span></p>
             <p class="applicant-identity">{{ collect([data_get($version->snapshot, 'first_name'), data_get($version->snapshot, 'middle_name'), data_get($version->snapshot, 'last_name'), data_get($version->snapshot, 'extension_name')])->filter()->implode(' ') }} · Submission #{{ $version->version }} · Requirement Set version {{ $version->requirementSet->version }}</p>
             <p class="version-status {{ $source['is_current'] ? 'is-current' : 'is-historical' }}">{{ $source['is_current'] ? 'Current submitted version' : 'Historical superseded version' }}</p>
         </header>

@@ -1,8 +1,16 @@
 (() => {
     const mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const readStoredTheme = () => {
+        const direct = localStorage.getItem('theme');
+        if (direct === 'dark' || direct === 'light' || direct === 'system') {
+            return direct;
+        }
+        const filamentMode = localStorage.getItem('filament:theme:mode');
+        return filamentMode === 'dark' || filamentMode === 'light' || filamentMode === 'system' ? filamentMode : null;
+    };
     const syncAppearance = () => {
         try {
-            const stored = localStorage.getItem('theme');
+            const stored = readStoredTheme();
             const prefersDark = Boolean(mediaQuery && mediaQuery.matches);
             const mode = stored === 'dark' || stored === 'light' ? stored : (prefersDark ? 'dark' : 'light');
             document.documentElement.dataset.talaAppearance = mode;
@@ -12,7 +20,7 @@
 
     mediaQuery?.addEventListener?.('change', syncAppearance);
     window.addEventListener('storage', (event) => {
-        if (event.key === null || event.key === 'theme') {
+        if (event.key === null || event.key === 'theme' || event.key === 'filament:theme:mode') {
             syncAppearance();
         }
     });

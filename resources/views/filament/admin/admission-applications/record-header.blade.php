@@ -20,12 +20,14 @@
         ? \App\Filament\Resources\AdmissionCycles\Schemas\AdmissionCycleForm::academicYearOptionLabel($application->term)
         : ($application->term?->label ?? 'Term not recorded');
 
+    $isTerminal = collect($steps)->contains(fn (array $step): bool => in_array($step['state'], ['stopped', 'expired'], true));
+
     $stateBadge = [
         'done' => ['Done', 'success'],
         'current' => ['In progress', 'warning'],
         'stopped' => ['Stopped', 'danger'],
         'expired' => ['Expired', 'warning'],
-        'upcoming' => ['Up next', 'gray'],
+        'upcoming' => [$isTerminal ? 'Not reached' : 'Up next', 'gray'],
     ];
 
     $stepIcons = [
@@ -51,7 +53,6 @@
 <div class="tala-student-profile">
     <x-record-identity
         :name="$legalName"
-        :number="$application->application_reference"
         :program="$programLine ?: null"
         :initials="$initials"
         heading-level="h1"
@@ -62,6 +63,10 @@
 
         <x-slot:aside>
             <dl class="tala-identity-facts" aria-label="Application summary">
+                <div>
+                    <dt>Reference</dt>
+                    <dd><span class="tala-reference-value">{{ $application->application_reference ?: 'Assigned after submission' }}</span></dd>
+                </div>
                 <div>
                     <dt>Admission cycle</dt>
                     <dd>{{ $application->admissionCycle?->label ?? 'Not recorded' }}</dd>
@@ -74,7 +79,7 @@
         </x-slot:aside>
     </x-record-identity>
 
-    <nav class="tala-stage-bar" aria-label="Process evaluation">
+    <nav class="tala-stage-bar tala-stage-bar--compact" aria-label="Process evaluation">
         <p class="sr-only">Process evaluation</p>
         <ol class="tala-stage-bar__list" aria-label="Admission process, in order">
             @foreach ($steps as $step)
@@ -92,7 +97,7 @@
                             'tala-stage-bar__step',
                             'is-done' => $isDone,
                             'is-active is-viewing is-attention' => $isCurrent,
-                            'is-attention' => $isStopped,
+                            'is-stopped' => $isStopped,
                             'is-pending' => ! $isDone && ! $isCurrent && ! $isStopped,
                         ])
                     >
@@ -103,7 +108,7 @@
                             </span>
                             <x-filament::badge :color="$badgeColor" size="sm">{{ $badgeLabel }}</x-filament::badge>
                         </span>
-                        <span class="tala-stage-bar__summary">{{ \Illuminate\Support\Str::limit($step['summary'], 78) }}</span>
+                        <span class="tala-stage-bar__summary">{{ $step['summary'] }}</span>
                     </div>
                 </li>
             @endforeach
@@ -115,7 +120,8 @@
             class="servitech-task-state--lead"
             :heading="$focusStep['label']"
             :description="$focusStep['summary']"
-            :badge="$focusBadge[0]"
+            :eyebrow="$focusStep['state'] === 'stopped' ? '' : null"
+            :badge="$focusStep['state'] === 'stopped' ? null : $focusBadge[0]"
             :badge-color="$focusBadge[1]"
             :icon="$stepIcons[$focusStep['key']] ?? 'heroicon-o-document-magnifying-glass'"
             :blocked="$focusStep['state'] === 'stopped'"

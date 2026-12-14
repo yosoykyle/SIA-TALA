@@ -19,7 +19,6 @@
     $studentProfileUrl = $student && \App\Filament\Resources\StudentProfiles\StudentProfileResource::canView($student)
         ? \App\Filament\Resources\StudentProfiles\StudentProfileResource::getUrl('view', ['record' => $student])
         : null;
-    $canCancelInHeader = ! $readOnlyHead && $case->canonical_outcome === \App\Models\Enrollment::OutcomeInProgress;
 @endphp
 <x-record-identity
     :name="$studentName"
@@ -55,16 +54,11 @@
         </dl>
     </x-slot:aside>
 
-    @if (($studentProfileUrl && ! $readOnlyHead) || $canCancelInHeader)
+    @if ($studentProfileUrl && ! $readOnlyHead)
         <x-slot:actions>
-            @if ($studentProfileUrl && ! $readOnlyHead)
-                <x-filament::button tag="a" :href="$studentProfileUrl" size="sm" color="gray" outlined icon="heroicon-o-identification">
-                    Student profile
-                </x-filament::button>
-            @endif
-            @if ($canCancelInHeader)
-                {{ $this->getAction('cancelCase', isMounting: false)?->size('sm')->color('danger')->outlined() }}
-            @endif
+            <x-filament::button tag="a" :href="$studentProfileUrl" size="sm" color="gray" outlined icon="heroicon-o-identification">
+                Student profile
+            </x-filament::button>
         </x-slot:actions>
     @endif
 </x-record-identity>

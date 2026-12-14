@@ -30,6 +30,6 @@
             <div class="tala-profile-ledger__support"><x-workflow-handoff :current-owner="$enrollmentContext['responsible_office']" :current-task="$enrollmentContext['next_action']" :next-owner="$enrollmentContext['responsible_office'] === 'Accounting Office' ? 'Registrar' : null" :next-task="$enrollmentContext['responsible_office'] === 'Accounting Office' ? 'Continue enrollment when cleared.' : null" /></div>
         @endif
     @else
-        <x-filament::empty-state heading="No enrollment recorded" description="This student's enrolled terms will appear here when registration is recorded." icon="heroicon-o-academic-cap" compact :contained="false" />
+        <x-servitech-empty-state illustrated heading="No enrollment recorded" description="This student's enrolled terms will appear here when registration is recorded." heading-tag="h3" />
     @endif
 </section>

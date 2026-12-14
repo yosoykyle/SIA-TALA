@@ -1254,8 +1254,8 @@ class ListEnrollments extends ListRecords
 
     public function enrollmentApplicabilityAction(): Action
     {
-        return Action::make('enrollmentApplicability')->label('Who can enroll during this period')->link()->icon('heroicon-o-cog-6-tooth')->color('gray')
-            ->visible(fn (): bool => $this->isRegistrar())
+        return Action::make('enrollmentApplicability')->label('Who can enroll during this period')->button()->outlined()->icon('heroicon-o-cog-6-tooth')->color('gray')
+            ->visible(fn (): bool => $this->isRegistrar() && ($this->activeTab ?? 'overview') === 'overview')
             ->authorize(fn (): bool => $this->isRegistrar())
             ->modalHeading('Who can enroll during this period')
             ->modalWidth(Width::Large)
