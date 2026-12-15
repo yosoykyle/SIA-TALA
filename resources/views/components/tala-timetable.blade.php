@@ -16,6 +16,7 @@
     'initialProgram' => '',
     'initialYear' => '',
     'initialSearch' => '',
+    'serverFilterSyncVersion' => 0,
     'overviewId' => null,
 ])
 @php
@@ -109,6 +110,15 @@
         searchQuery: {{ \Illuminate\Support\Js::from((string) ($initialSearch ?? '')) }},
         selectedListDay: 'all',
         triageFilter: 'all',
+        listPage: 1,
+        listPageSize: 25,
+        isSavingEdit: false,
+        isExpandingAvailability: false,
+        isTogglingPin: false,
+        isMovingSlot: false,
+        movingMeetingId: null,
+        moveFeedbackMessage: '',
+        moveFeedbackTimer: null,
         teachingGrid: {{ \Illuminate\Support\Js::from($scheduleContext['teachingGrid'] ?? []) }},
         blockedPeriods: {{ \Illuminate\Support\Js::from($presentation['blockedPeriods'] ?? []) }},
         teacherAvailability: {{ \Illuminate\Support\Js::from($scheduleContext['teacherAvailability'] ?? []) }},
@@ -153,16 +163,17 @@
                 }
             });
             if (this.interactive) {
-                this.syncPrintPageOrientation();
+                this.syncFiltersToWire();
                 this.broadcastFilterState();
-                ['viewMode', 'entityFilter', 'programFilter', 'yearFilter', 'searchQuery', 'mode', 'triageFilter'].forEach((prop) => {
+                ['viewMode', 'entityFilter', 'programFilter', 'yearFilter', 'searchQuery', 'mode', 'triageFilter', 'selectedListDay', 'listPageSize'].forEach((prop) => {
                     this.$watch(prop, () => {
                         if (prop === 'viewMode' || prop === 'programFilter' || prop === 'yearFilter') {
                             this.syncSectionEntityGuard();
                         }
-                        if (prop === 'mode') {
-                            this.syncPrintPageOrientation();
+                        if (prop !== 'mode') {
+                            this.listPage = 1;
                         }
+                        this.syncFiltersToWire();
                         this.syncBrowserUrl();
                         this.broadcastFilterState();
                     });
@@ -228,12 +239,12 @@
                 } else {
                     url.searchParams.delete('viewFilter');
                 }
-                if (this.viewMode === 'section' && this.programFilter) {
+                if ((this.viewMode === 'section' || this.viewMode === 'whole') && this.programFilter) {
                     url.searchParams.set('programFilter', this.programFilter);
                 } else {
                     url.searchParams.delete('programFilter');
                 }
-                if (this.viewMode === 'section' && this.yearFilter) {
+                if ((this.viewMode === 'section' || this.viewMode === 'whole') && this.yearFilter) {
                     url.searchParams.set('yearFilter', this.yearFilter);
                 } else {
                     url.searchParams.delete('yearFilter');
@@ -241,35 +252,30 @@
                 window.history.replaceState(window.history.state, '', url.toString());
             } catch (e) {}
         },
+        syncFiltersToWire() {
+            if (!this.interactive || !this.$wire) return;
+            try {
+                this.$wire.timetableView = this.viewMode || 'section';
+                this.$wire.timetableFormat = this.mode === 'list' ? 'list' : 'week';
+                this.$wire.viewFilter = this.viewMode === 'whole' ? null : (this.entityFilter || null);
+                this.$wire.programFilter = (this.viewMode === 'section' || this.viewMode === 'whole') ? (this.programFilter || null) : null;
+                this.$wire.yearFilter = (this.viewMode === 'section' || this.viewMode === 'whole') ? (this.yearFilter || null) : null;
+                this.$wire.tableSearch = this.searchQuery || '';
+            } catch (e) {}
+        },
         syncServerFilters(nextFilters) {
             if (!this.interactive || !nextFilters || typeof nextFilters !== 'object') return;
             const nextView = ['whole', 'section', 'faculty', 'room'].includes(nextFilters.viewMode) ? nextFilters.viewMode : 'section';
             this.viewMode = nextView;
-            this.programFilter = nextView === 'section' ? String(nextFilters.programFilter || '') : '';
-            this.yearFilter = nextView === 'section' ? String(nextFilters.yearFilter || '') : '';
+            this.programFilter = (nextView === 'section' || nextView === 'whole') ? String(nextFilters.programFilter || '') : '';
+            this.yearFilter = (nextView === 'section' || nextView === 'whole') ? String(nextFilters.yearFilter || '') : '';
             this.entityFilter = nextView === 'whole' ? '' : String(nextFilters.entityFilter || '');
             this.searchQuery = String(nextFilters.searchQuery || '');
             this.mode = nextFilters.format === 'list' ? 'list' : 'weekly';
             this.entitySearch = '';
+            this.listPage = 1;
             this.syncSectionEntityGuard();
-            this.syncPrintPageOrientation();
             this.broadcastFilterState();
-        },
-        syncPrintPageOrientation() {
-            if (!this.interactive || typeof document === 'undefined') {
-                return;
-            }
-            const id = 'tala-timetable-print-page-rule';
-            let styleEl = document.getElementById(id);
-            if (!styleEl) {
-                styleEl = document.createElement('style');
-                styleEl.id = id;
-                document.head.appendChild(styleEl);
-            }
-            const isWeek = this.mode !== 'list';
-            styleEl.textContent = isWeek
-                ? '@page { size: A4 landscape; margin: 10mm; }'
-                : '@page { size: A4 portrait; margin: 12mm; }';
         },
         get canSelectSection() {
             return true;
@@ -335,8 +341,8 @@
             const snapshot = {
                 viewMode: this.viewMode,
                 entityFilter: this.entityFilter,
-                programFilter: this.viewMode === 'section' ? this.programFilter : '',
-                yearFilter: this.viewMode === 'section' ? this.yearFilter : '',
+                programFilter: (this.viewMode === 'section' || this.viewMode === 'whole') ? this.programFilter : '',
+                yearFilter: (this.viewMode === 'section' || this.viewMode === 'whole') ? this.yearFilter : '',
                 searchQuery: this.searchQuery,
                 triageFilter: this.triageFilter,
                 mode: this.mode,
@@ -344,33 +350,6 @@
             };
             window.__talaTimetableFilterState = snapshot;
             window.dispatchEvent(new CustomEvent('tala-timetable-filter-sync', { detail: snapshot }));
-        },
-        applyPrintFilters(detail) {
-            if (!this.interactive || !detail || typeof detail !== 'object') return;
-            const nextView = ['whole', 'section', 'faculty', 'room'].includes(detail.viewMode) ? detail.viewMode : 'section';
-            this.viewMode = nextView;
-            this.programFilter = nextView === 'section' ? String(detail.programFilter || '') : '';
-            this.yearFilter = nextView === 'section' ? String(detail.yearFilter || '') : '';
-            this.entityFilter = nextView === 'whole' ? '' : String(detail.entityFilter || '');
-            this.entitySearch = '';
-            this.syncSectionEntityGuard();
-            if (typeof detail.searchQuery === 'string') {
-                this.searchQuery = detail.searchQuery;
-            }
-            if (typeof detail.triageFilter === 'string') {
-                this.triageFilter = detail.triageFilter;
-            }
-            this.mode = detail.format === 'list' ? 'list' : 'weekly';
-            this.selectedListDay = 'all';
-            this.syncPrintPageOrientation();
-            this.syncBrowserUrl();
-            this.broadcastFilterState();
-            if (detail.triggerPrint) {
-                this.$nextTick(() => {
-                    this.syncPrintPageOrientation();
-                    window.setTimeout(() => window.print(), 200);
-                });
-            }
         },
         normalizeModalityCode(m) {
             if (!m) return '';
@@ -410,6 +389,9 @@
                         this.syncEditForm(matched);
                     }
                 }
+            }
+            if (this.listPage > this.listTotalPages) {
+                this.listPage = this.listTotalPages;
             }
         },
         syncEditForm(m) {
@@ -457,7 +439,6 @@
         },
         setFormat(newFormat) {
             this.mode = newFormat === 'list' ? 'list' : 'weekly';
-            this.syncPrintPageOrientation();
         },
         toggleTriageFilter(key) {
             this.triageFilter = this.triageFilter === key ? 'all' : key;
@@ -576,7 +557,7 @@
             } else if (this.viewMode === 'room' && this.entityFilter !== '') {
                 if (meeting.room !== this.entityFilter) return false;
             }
-            if (this.viewMode === 'section' && (this.programFilter !== '' || this.yearFilter !== '')) {
+            if ((this.viewMode === 'section' || this.viewMode === 'whole') && (this.programFilter !== '' || this.yearFilter !== '')) {
                 const progYearMatch = (meeting.sections || []).some(s => {
                     const pOk = !this.programFilter || s.program === this.programFilter;
                     const yOk = !this.yearFilter || (s.years || []).includes(this.yearFilter);
@@ -658,6 +639,104 @@
         },
         get visibleCount() {
             return this.meetings.filter(meeting => this.matches(meeting)).length;
+        },
+        get filteredListMeetings() {
+            return (this.meetings || []).filter(m => this.matches(m) && this.matchesListDay(m));
+        },
+        get listTotalPages() {
+            const total = this.filteredListMeetings.length;
+            if (this.listPageSize === 'all' || total <= 25) return 1;
+            const size = Math.max(1, Number(this.listPageSize) || 25);
+            return Math.max(1, Math.ceil(total / size));
+        },
+        get listStartIndex() {
+            const total = this.filteredListMeetings.length;
+            if (total === 0) return 0;
+            if (this.listPageSize === 'all' || total <= 25) return 1;
+            const size = Math.max(1, Number(this.listPageSize) || 25);
+            const page = Math.min(Math.max(1, Number(this.listPage) || 1), this.listTotalPages);
+            return ((page - 1) * size) + 1;
+        },
+        get listEndIndex() {
+            const total = this.filteredListMeetings.length;
+            if (total === 0) return 0;
+            if (this.listPageSize === 'all' || total <= 25) return total;
+            const size = Math.max(1, Number(this.listPageSize) || 25);
+            const page = Math.min(Math.max(1, Number(this.listPage) || 1), this.listTotalPages);
+            return Math.min(total, page * size);
+        },
+        get paginatedListIdMap() {
+            const items = this.filteredListMeetings;
+            if (this.listPageSize === 'all' || items.length <= 25) {
+                const allMap = {};
+                for (const item of items) {
+                    allMap[String(item.id)] = true;
+                }
+                return allMap;
+            }
+            const size = Math.max(1, Number(this.listPageSize) || 25);
+            const page = Math.min(Math.max(1, Number(this.listPage) || 1), this.listTotalPages);
+            const start = (page - 1) * size;
+            const slice = items.slice(start, start + size);
+            const map = {};
+            for (const item of slice) {
+                map[String(item.id)] = true;
+            }
+            return map;
+        },
+        isListRowOnCurrentPage(id) {
+            if (this.mode !== 'list') return true;
+            return Boolean(this.paginatedListIdMap[String(id)]);
+        },
+        setListPage(nextPage) {
+            const clamped = Math.min(Math.max(1, Number(nextPage) || 1), this.listTotalPages);
+            this.listPage = clamped;
+        },
+        get listPageNumbers() {
+            const total = this.listTotalPages;
+            const current = Math.min(Math.max(1, Number(this.listPage) || 1), total);
+            if (total <= 7) {
+                return Array.from({ length: total }, (_, idx) => idx + 1);
+            }
+            const pages = [1];
+            const start = Math.max(2, current - 1);
+            const end = Math.min(total - 1, current + 1);
+            if (start > 2) pages.push('…');
+            for (let p = start; p <= end; p++) pages.push(p);
+            if (end < total - 1) pages.push('…');
+            pages.push(total);
+            return pages;
+        },
+        parsedFreeWindows(facultyId) {
+            const avail = this.availabilityForFaculty(facultyId);
+            const raw = String(avail?.freeSummary || '').trim();
+            if (raw === '') return [];
+            return raw.split(',').map((part) => {
+                const trimmed = part.trim();
+                const match = trimmed.match(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)\s+(.+)$/i);
+                if (match) {
+                    return { day: match[1].slice(0, 3), hours: match[2].trim() };
+                }
+                return { day: '', hours: trimmed };
+            }).filter((item) => item.hours !== '');
+        },
+        inspectorLocationLine(meeting) {
+            if (!meeting) return '—';
+            const comp = meeting.component || (this.meetingBadge(meeting) === 'LAB' ? 'Laboratory' : 'Lecture');
+            if (this.isOnlineMeeting(meeting)) {
+                return 'Online · ' + comp;
+            }
+            return [meeting.room || 'Unassigned', meeting.modality || 'Face-to-face', comp].filter(Boolean).join(' · ');
+        },
+        inspectorStatusInfo(meeting) {
+            if (!meeting) return { label: 'Ready', tone: 'is-ready' };
+            if (meeting.status === 'Conflict recorded' || meeting.offGrid || meeting.plottable === false) {
+                return { label: meeting.offGrid ? 'Outside grid' : 'Needs review', tone: 'is-danger' };
+            }
+            if (meeting.isLateImpact) {
+                return { label: 'Late impact', tone: 'is-warning' };
+            }
+            return { label: 'Ready', tone: 'is-ready' };
         },
         get maxVisibleLanes() {
             let maxLanes = 1;
@@ -771,25 +850,41 @@
             return Boolean(state && state.valid && !state.isCurrent);
         },
         startDragging(id, event) {
-            if (!this.editable) return;
+            if (!this.editable || this.isMovingSlot) return;
             this.isKeyboardMoveMode = false;
             this.draggingId = id;
-            this.activeMoveId = id;
-            const target = this.activeMoveMeeting;
+            const target = this.meetings.find(item => item.id === id) ?? null;
             this.computeSlotEvaluations(target);
             if (target) {
-                this.liveAnnouncement = 'Move mode started for ' + (target.courseCode || 'meeting') + (target.class ? ' ' + target.class : '') + '. Choose a highlighted available slot or press Escape to cancel.';
+                this.liveAnnouncement = 'Move mode started for ' + (target.courseCode || 'meeting') + (target.class ? ' ' + target.class : '') + '. Drop on a highlighted available slot or press Escape to cancel.';
             }
             if (event && event.dataTransfer) {
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData('text/plain', String(id));
             }
+            window.requestAnimationFrame(() => {
+                if (this.draggingId === id) {
+                    this.activeMoveId = id;
+                }
+            });
         },
         stopDragging() {
             this.draggingId = null;
             this.hoverSlotKey = null;
             if (!this.isKeyboardMoveMode) {
                 this.cancelMoveMode(false);
+            }
+        },
+        showMoveFeedback(message) {
+            this.moveFeedbackMessage = String(message || '');
+            if (this.moveFeedbackTimer) {
+                window.clearTimeout(this.moveFeedbackTimer);
+            }
+            if (this.moveFeedbackMessage !== '') {
+                this.moveFeedbackTimer = window.setTimeout(() => {
+                    this.moveFeedbackMessage = '';
+                    this.moveFeedbackTimer = null;
+                }, 4500);
             }
         },
         startMoveOnGrid() {
@@ -1165,8 +1260,11 @@
             }
             return dayLabel + ', ' + label + ': Unavailable (' + check.reason + ').';
         },
-        onDragOverSlot(dayNumber, startsAt) {
+        onDragOverSlot(dayNumber, startsAt, event = null) {
             if (!this.editable || !this.activeMoveMeeting) return;
+            if (event && event.dataTransfer) {
+                event.dataTransfer.dropEffect = this.isSlotAvailable(dayNumber, startsAt) ? 'move' : 'none';
+            }
             const key = dayNumber + ':' + startsAt;
             if (this.hoverSlotKey !== key) {
                 this.hoverSlotKey = key;
@@ -1178,8 +1276,8 @@
                 this.hoverSlotKey = null;
             }
         },
-        moveToSlot(dayNumber, startsAt, dayLabel = '', timeLabel = '') {
-            if (!this.editable || !this.activeMoveMeeting) return;
+        async moveToSlot(dayNumber, startsAt, dayLabel = '', timeLabel = '') {
+            if (!this.editable || !this.activeMoveMeeting || this.isMovingSlot) return;
             const check = this.slotEvaluation(dayNumber, startsAt);
             if (check && check.isCurrent) {
                 this.liveAnnouncement = 'Meeting is already scheduled in this slot.';
@@ -1189,7 +1287,9 @@
                 return;
             }
             if (check && !check.valid) {
-                this.liveAnnouncement = 'Cannot move here: ' + check.reason + '.';
+                const msg = 'Cannot move here: ' + check.reason + '.';
+                this.liveAnnouncement = msg;
+                this.showMoveFeedback(msg);
                 if (!this.isKeyboardMoveMode) {
                     this.cancelMoveMode(false);
                 }
@@ -1198,11 +1298,22 @@
             const meeting = this.activeMoveMeeting;
             const rowId = Number(meeting.rowId || meeting.id);
             const targetName = (meeting.courseCode || 'Meeting') + (meeting.class ? ' ' + meeting.class : '');
-            this.persistSelectedMeeting(meeting);
+            this.selected = meeting.id;
             this.liveAnnouncement = 'Moving ' + targetName + (dayLabel && timeLabel ? (' to ' + dayLabel + ' at ' + timeLabel) : '') + '.';
             this.cancelMoveMode(false);
             if (rowId > 0 && this.$wire && typeof this.$wire.moveCandidateMeeting === 'function') {
-                this.$wire.moveCandidateMeeting(rowId, Number(dayNumber), String(startsAt));
+                this.syncFiltersToWire();
+                this.isMovingSlot = true;
+                this.movingMeetingId = meeting.id;
+                try {
+                    await this.$wire.moveCandidateMeeting(rowId, Number(dayNumber), String(startsAt));
+                    this.moveFeedbackMessage = '';
+                } catch (e) {
+                    this.showMoveFeedback('Could not move meeting to that slot.');
+                } finally {
+                    this.isMovingSlot = false;
+                    this.movingMeetingId = null;
+                }
             }
         },
         onDropSlot(dayNumber, startsAt, dayLabel = '', timeLabel = '') {
@@ -1211,13 +1322,22 @@
         onClickMoveSlot(dayNumber, startsAt, dayLabel = '', timeLabel = '') {
             this.moveToSlot(dayNumber, startsAt, dayLabel, timeLabel);
         },
-        togglePinSelected() {
-            if (!this.editable || !this.selectedMeeting) return;
+        async togglePinSelected() {
+            if (!this.editable || !this.selectedMeeting || this.isTogglingPin) return;
             const target = this.selectedMeeting;
             const rowId = Number(target.rowId || target.id);
-            target.isPinned = !target.isPinned;
+            const prevPinned = Boolean(target.isPinned);
+            target.isPinned = !prevPinned;
             if (rowId > 0 && this.$wire && typeof this.$wire.togglePinMeeting === 'function') {
-                this.$wire.togglePinMeeting(rowId);
+                this.syncFiltersToWire();
+                this.isTogglingPin = true;
+                try {
+                    await this.$wire.togglePinMeeting(rowId);
+                } catch (e) {
+                    target.isPinned = prevPinned;
+                } finally {
+                    this.isTogglingPin = false;
+                }
             }
         },
         compatibleRoomsFor(meeting) {
@@ -1255,10 +1375,10 @@
             );
             const isCurrent = Number(this.selectedMeeting.day) === Number(this.editForm.day)
                 && this.selectedMeeting.startsAt === slot.value;
-            if (isCurrent && check.valid) {
-                return slot.label + ' · Current slot';
+            if (isCurrent) {
+                return check.valid ? (slot.label + ' · Current') : (slot.label + ' · Conflict');
             }
-            return slot.label + ' · ' + (check.valid ? 'Available' : check.reason);
+            return slot.label + (check.valid ? ' · Available' : ' · Conflict');
         },
         formatUnits(val) {
             const num = Number(val || 0);
@@ -1354,7 +1474,7 @@
             );
         },
         async submitExpandAvailability() {
-            if (!this.canOfferAvailabilityExpansion()) return;
+            if (!this.canOfferAvailabilityExpansion() || this.isExpandingAvailability || this.isSavingEdit) return;
             const reason = String(this.expandAvailabilityReason || '').trim();
             if (reason === '') return;
             const rowId = Number(this.selectedMeeting.rowId || this.selectedMeeting.id);
@@ -1364,15 +1484,21 @@
             const roomId = isOnlineMeeting ? null : (this.editForm.roomId ? Number(this.editForm.roomId) : null);
             const facultyId = this.editForm.facultyId ? Number(this.editForm.facultyId) : null;
             if (rowId > 0 && this.$wire && typeof this.$wire.moveAndExpandTeacherAvailability === 'function') {
+                this.syncFiltersToWire();
+                this.isExpandingAvailability = true;
                 try {
                     await this.$wire.moveAndExpandTeacherAvailability(rowId, day, startsAt, roomId, facultyId, reason);
                     this.expandAvailabilityReason = '';
                     this.liveAnnouncement = 'Schedule saved and teacher availability expanded.';
-                } catch (e) {}
+                    this.closeInspector();
+                } catch (e) {
+                } finally {
+                    this.isExpandingAvailability = false;
+                }
             }
         },
         async submitInlineEdit() {
-            if (!this.editable || !this.selectedMeeting) return;
+            if (!this.editable || !this.selectedMeeting || this.isSavingEdit || this.isExpandingAvailability) return;
             if (!this.evaluateProposedEdit().valid) return;
             const rowId = Number(this.selectedMeeting.rowId || this.selectedMeeting.id);
             const day = Number(this.editForm.day || this.selectedMeeting.day || 1);
@@ -1381,23 +1507,30 @@
             const roomId = isOnlineMeeting ? null : (this.editForm.roomId ? Number(this.editForm.roomId) : null);
             const facultyId = this.editForm.facultyId ? Number(this.editForm.facultyId) : null;
             if (rowId > 0 && this.$wire && typeof this.$wire.updateCandidateMeeting === 'function') {
+                this.syncFiltersToWire();
+                this.isSavingEdit = true;
                 try {
                     await this.$wire.updateCandidateMeeting(rowId, day, startsAt, roomId, facultyId);
-                } catch (e) {}
+                    this.closeInspector();
+                } catch (e) {
+                } finally {
+                    this.isSavingEdit = false;
+                }
             }
         }
     }"
     x-on:keydown.escape.window="if (activeMoveId !== null) { cancelMoveMode() }"
-    x-on:tala-timetable-apply-print-filters.window="applyPrintFilters($event.detail)"
 >
     @if ($interactive)
         <div wire:key="meetings-payload-{{ md5(json_encode($renderMeetings)) }}" x-init="syncServerMeetings({{ \Illuminate\Support\Js::from($renderMeetings) }})" hidden aria-hidden="true"></div>
-        <div
-            wire:key="filters-payload-{{ md5(json_encode([$resolvedInitialView, $initialFormat, $initialEntity, $initialProgram, $initialYear, $initialSearch])) }}"
-            x-init="syncServerFilters({{ \Illuminate\Support\Js::from(['viewMode' => $resolvedInitialView, 'format' => $initialFormat, 'entityFilter' => (string) ($initialEntity ?? ''), 'programFilter' => (string) ($initialProgram ?? ''), 'yearFilter' => (string) ($initialYear ?? ''), 'searchQuery' => (string) ($initialSearch ?? '')]) }})"
-            hidden
-            aria-hidden="true"
-        ></div>
+        @if ((int) $serverFilterSyncVersion > 0)
+            <div
+                wire:key="filters-payload-v{{ (int) $serverFilterSyncVersion }}"
+                x-init="syncServerFilters({{ \Illuminate\Support\Js::from(['viewMode' => $resolvedInitialView, 'format' => $initialFormat, 'entityFilter' => (string) ($initialEntity ?? ''), 'programFilter' => (string) ($initialProgram ?? ''), 'yearFilter' => (string) ($initialYear ?? ''), 'searchQuery' => (string) ($initialSearch ?? '')]) }})"
+                hidden
+                aria-hidden="true"
+            ></div>
+        @endif
     @endif
     @if (! $embedded)<div class="tala-timetable-heading">
         <div>
@@ -1421,25 +1554,6 @@
     @else
         @if ($interactive)
             <div class="tala-timetable-studio-main is-full-width">
-                <header class="tala-timetable-print-header">
-                    <div class="tala-timetable-print-header__main">
-                        <p class="tala-timetable-print-header__inst">{{ config('institution.name') }}</p>
-                        <div class="tala-timetable-print-header__title-row">
-                            <h2>{{ $presentation['title'] }} · {{ $presentation['source'] }}</h2>
-                            @if (! $isOfficial)
-                                <span class="tala-timetable-print-badge is-draft">DRAFT — NOT OFFICIAL</span>
-                            @else
-                                <span class="tala-timetable-print-badge">Official</span>
-                            @endif
-                        </div>
-                    </div>
-                    <div class="tala-timetable-print-header__meta">
-                        <span x-text="printFilterSummary"></span>
-                        <span>Layout: <strong x-text="mode === 'list' ? 'List view' : 'Weekly grid'"></strong></span>
-                        <span><strong x-text="visibleCount"></strong> <span x-text="visibleCount === 1 ? 'meeting' : 'meetings'"></span></span>
-                        <span>Generated: <strong>{{ now()->timezone('Asia/Manila')->format('M j, Y g:i A') }}</strong></span>
-                    </div>
-                </header>
                 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true" x-text="liveAnnouncement"></div>
 
                 @php
@@ -1524,9 +1638,9 @@
                     </div>
 
                     <div class="tala-filterbar-secondary">
-                        <div class="tala-filterbar-scope-group" x-cloak x-show="viewMode !== 'whole'">
+                        <div class="tala-filterbar-scope-group" x-cloak x-show="viewMode !== 'whole' || {{ ($hasBarPrograms || $hasBarYears) ? 'true' : 'false' }}">
                             @if ($hasBarPrograms || $hasBarYears)
-                                <div class="tala-filterbar-narrowing" x-cloak x-show="viewMode === 'section'">
+                                <div class="tala-filterbar-narrowing" x-cloak x-show="viewMode === 'section' || viewMode === 'whole'">
                                     @if ($hasBarPrograms)
                                         <div class="tala-filterbar-compact-select">
                                             <label for="{{ $overviewId }}-program-select" class="sr-only">Program</label>
@@ -1558,6 +1672,8 @@
 
                             <div
                                 class="tala-entity-combobox"
+                                x-cloak
+                                x-show="viewMode !== 'whole'"
                                 x-on:click.outside="entityMenuOpen = false"
                                 x-on:keydown.escape.stop="entityMenuOpen = false"
                             >
@@ -1675,7 +1791,7 @@
                             </div>
                         </div>
 
-                        <span class="tala-filterbar-divider" aria-hidden="true" x-cloak x-show="viewMode !== 'whole' && hasTriageChips"></span>
+                        <span class="tala-filterbar-divider" aria-hidden="true" x-cloak x-show="(viewMode !== 'whole' || {{ ($hasBarPrograms || $hasBarYears) ? 'true' : 'false' }}) && hasTriageChips"></span>
 
                         <div class="tala-triage-chips" x-cloak x-show="hasTriageChips" role="toolbar" aria-label="Modality and status filters">
                             <button
@@ -1835,7 +1951,7 @@
                                             :aria-disabled="activeMoveId === null || !isSlotAvailable({{ $day['number'] }}, '{{ $slot['startsAt'] }}') ? 'true' : null"
                                             :aria-label="slotAriaLabel({{ $day['number'] }}, {{ \Illuminate\Support\Js::from($day['label']) }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($slot['label']) }})"
                                             :class="slotClasses({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
-                                            x-on:dragover.prevent="onDragOverSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
+                                            x-on:dragover.prevent="onDragOverSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', $event)"
                                             x-on:dragleave="onDragLeaveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
                                             x-on:drop.prevent="onDropSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($day['label']) }}, {{ \Illuminate\Support\Js::from($slot['label']) }})"
                                             x-on:click="onClickMoveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($day['label']) }}, {{ \Illuminate\Support\Js::from($slot['label']) }})"
@@ -1896,7 +2012,7 @@
                                             draggable="true"
                                             x-on:dragstart="startDragging({{ \Illuminate\Support\Js::from($meeting['id']) }}, $event)"
                                             x-on:dragend="stopDragging()"
-                                            :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-dragging': draggingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-pinned': isMeetingPinned({{ \Illuminate\Support\Js::from($meeting['id']) }}) }"
+                                            :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-dragging': draggingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-moving': movingMeetingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-pinned': isMeetingPinned({{ \Illuminate\Support\Js::from($meeting['id']) }}) }"
                                         @elseif ($interactive)
                                             :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} }"
                                         @endif
@@ -2005,37 +2121,6 @@
                     </div>
                 @endif
             </div>
-            @if ($interactive)
-                <div
-                    x-cloak
-                    x-show="mode === 'weekly' && maxVisibleLanes > 4"
-                    class="tala-print-week-columns"
-                    style="--timetable-days: {{ max(1, count($presentation['days'])) }};"
-                >
-                    @foreach ($presentation['days'] as $day)
-                        <section class="tala-print-week-col">
-                            <header class="tala-print-week-col__head">
-                                <strong>{{ $day['label'] }}</strong>
-                                <span x-text="visibleMeetingsForDay({{ $day['number'] }}).length"></span>
-                            </header>
-                            <div class="tala-print-week-col__list">
-                                <template x-for="m in visibleMeetingsForDay({{ $day['number'] }})" :key="'pcol-' + m.id">
-                                    <article class="tala-print-week-col__item" :class="(m.componentBadge === 'LAB' || m.component === 'Laboratory') ? 'is-lab' : 'is-lec'">
-                                        <div class="tala-print-week-col__time">
-                                            <span x-text="m.time"></span>
-                                            <span class="tala-print-week-col__badge" x-text="m.componentBadge || (m.component === 'Laboratory' ? 'LAB' : 'LEC')"></span>
-                                        </div>
-                                        <div class="tala-print-week-col__course" x-text="m.courseCode + (m.courseTitle ? ' · ' + m.courseTitle : '')"></div>
-                                        <div class="tala-print-week-col__meta" x-show="viewMode !== 'section' && (m.sectionDisplay || m.class)" x-text="'Sec: ' + (m.sectionDisplay || m.class)"></div>
-                                        <div class="tala-print-week-col__meta" x-text="(m.room || '') + (m.faculty ? ' · ' + m.faculty : '')"></div>
-                                    </article>
-                                </template>
-                                <div class="tala-print-week-col__empty" x-show="visibleMeetingsForDay({{ $day['number'] }}).length === 0">No meetings</div>
-                            </div>
-                        </section>
-                    @endforeach
-                </div>
-            @endif
         @endif
 
         <div class="tala-timetable-list" :class="{'tala-timetable-list-active': mode === 'list'}">
@@ -2084,7 +2169,7 @@
                     }
                 @endphp
                 @if ($nativeDetails)
-                    <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
+                    <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))@if ($interactive) && isListRowOnCurrentPage({{ \Illuminate\Support\Js::from($meeting['id']) }})@endif" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
                         <button type="button" aria-haspopup="dialog" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
                             <span class="tala-timetable-list-time">
                                 <strong class="tala-timetable-list-day">{{ $meeting['dayLabel'] }}</strong>
@@ -2114,7 +2199,7 @@
                         </button>
                     </div>
                 @else
-                <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
+                <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))@if ($interactive) && isListRowOnCurrentPage({{ \Illuminate\Support\Js::from($meeting['id']) }})@endif" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
                     <button
                         type="button"
                         class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}"
@@ -2156,6 +2241,84 @@
                 </div>
                 @endif
             @endforeach
+            @if ($interactive)
+                <nav
+                    class="fi-pagination tala-timetable-list-pagination"
+                    aria-label="Pagination navigation"
+                    x-cloak
+                    x-show="mode === 'list' && filteredListMeetings.length > 25"
+                >
+                    <span class="fi-pagination-overview">
+                        Showing <span x-text="listStartIndex"></span> to <span x-text="listEndIndex"></span> of <span x-text="filteredListMeetings.length"></span> results
+                    </span>
+
+                    <div class="fi-pagination-records-per-page-select-ctn">
+                        <label class="fi-pagination-records-per-page-select fi-compact">
+                            <x-filament::input.wrapper>
+                                <x-filament::input.select x-model="listPageSize" aria-label="Per page">
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="all">All</option>
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                            <span class="fi-sr-only">Per page</span>
+                        </label>
+
+                        <label class="fi-pagination-records-per-page-select">
+                            <x-filament::input.wrapper prefix="Per page">
+                                <x-filament::input.select x-model="listPageSize" aria-label="Per page">
+                                    <option value="25">25</option>
+                                    <option value="50">50</option>
+                                    <option value="all">All</option>
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                        </label>
+                    </div>
+
+                    <ol class="fi-pagination-items" x-show="listPageSize !== 'all' && listTotalPages > 1">
+                        <li class="fi-pagination-item" x-show="listPage > 1">
+                            <button
+                                type="button"
+                                class="fi-pagination-item-btn"
+                                aria-label="Previous"
+                                rel="prev"
+                                x-on:click="setListPage(listPage - 1)"
+                            >
+                                <x-filament::icon icon="heroicon-m-chevron-left" class="fi-icon fi-size-md" aria-hidden="true" />
+                            </button>
+                        </li>
+
+                        <template x-for="(p, pIdx) in listPageNumbers" :key="'pg-' + pIdx + '-' + p">
+                            <li
+                                class="fi-pagination-item"
+                                :class="{ 'fi-active': Number(p) === Number(listPage), 'fi-disabled': p === '…' }"
+                            >
+                                <button
+                                    type="button"
+                                    class="fi-pagination-item-btn"
+                                    :disabled="p === '…'"
+                                    :aria-current="Number(p) === Number(listPage) ? 'page' : null"
+                                    x-on:click="if (p !== '…') setListPage(p)"
+                                >
+                                    <span class="fi-pagination-item-label" x-text="p"></span>
+                                </button>
+                            </li>
+                        </template>
+
+                        <li class="fi-pagination-item" x-show="listPage < listTotalPages">
+                            <button
+                                type="button"
+                                class="fi-pagination-item-btn"
+                                aria-label="Next"
+                                rel="next"
+                                x-on:click="setListPage(listPage + 1)"
+                            >
+                                <x-filament::icon icon="heroicon-m-chevron-right" class="fi-icon fi-size-md" aria-hidden="true" />
+                            </button>
+                        </li>
+                    </ol>
+                </nav>
+            @endif
         </div>
         @if (collect($renderMeetings)->contains('plottable', false))
             <p class="tala-timetable-guide">Some meetings have an invalid or missing day or time. They remain visible in the meeting list.</p>
@@ -2170,10 +2333,10 @@
                     class="tala-studio-draft-dock"
                     role="toolbar"
                     aria-label="Draft timetable actions"
-                    :class="{ 'is-move-mode': activeMoveMeeting !== null }"
+                    :class="{ 'is-move-mode': activeMoveMeeting !== null || isMovingSlot || moveFeedbackMessage !== '' }"
                     @if (! $hasDockSlot)
                         x-cloak
-                        x-show="activeMoveMeeting !== null"
+                        x-show="activeMoveMeeting !== null || isMovingSlot || moveFeedbackMessage !== ''"
                     @endif
                 >
                     @if ($editable)
@@ -2188,9 +2351,18 @@
                                 Cancel (Esc)
                             </button>
                         </div>
+                        <div class="tala-studio-draft-dock__move is-saving" x-cloak x-show="activeMoveMeeting === null && isMovingSlot" role="status">
+                            <x-filament::loading-indicator class="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span class="tala-studio-draft-dock__move-text">Saving moved slot…</span>
+                        </div>
+                        <div class="tala-studio-draft-dock__move is-feedback" x-cloak x-show="activeMoveMeeting === null && !isMovingSlot && moveFeedbackMessage !== ''" role="alert">
+                            <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                            <span class="tala-studio-draft-dock__move-text" x-text="moveFeedbackMessage"></span>
+                            <button type="button" class="tala-move-slot-banner__cancel" x-on:click="moveFeedbackMessage = ''">Dismiss</button>
+                        </div>
                     @endif
                     @if ($hasDockSlot)
-                        <div class="tala-studio-draft-dock__actions" x-show="activeMoveMeeting === null">
+                        <div class="tala-studio-draft-dock__actions" x-show="activeMoveMeeting === null && !isMovingSlot && moveFeedbackMessage === ''">
                             {{ $draftDock }}
                         </div>
                     @endif

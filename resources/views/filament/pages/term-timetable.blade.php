@@ -167,16 +167,16 @@
                             </x-filament::button>
                         @endif
 
-                        @if (($showOfficial && $selectedVersion) || ($activeRun && ! $pendingGeneration))
+                        @if (($showOfficial && $selectedVersion) || (! $showOfficial && $activeRun && ! $pendingGeneration && $scopeMeetingCount > 0))
                             <x-filament::button
                                 type="button"
                                 color="gray"
                                 size="sm"
                                 icon="heroicon-o-printer"
                                 x-on:click="$dispatch('tala-open-print-options'); $dispatch('open-modal', { id: 'timetable-print-options' })"
-                                title="Choose print scope and filters"
+                                :title="$showOfficial ? 'Choose print scope and filters' : 'Print draft copy for internal review'"
                             >
-                                Print<span class="sr-only"> timetable options</span>
+                                {{ $showOfficial ? 'Print' : 'Print draft' }}<span class="sr-only"> timetable options</span>
                             </x-filament::button>
                         @endif
 
@@ -440,7 +440,7 @@
                     $showTopConflictGuide = $hasConflictGuideItems && ! $isEmptyFailedDraft;
                     $hasVisibleStatusStrip = $hasDraftValidationWarning || $showTopFailureCard || $showTopConflictGuide;
                 @endphp
-                <div wire:loading.delay.long wire:target="chooseTimetable,showTimetableView,showTimetableFormat,viewFilter,programFilter,yearFilter,tableSearch,clearViewFilters,moveCandidateMeeting,updateCandidateMeeting,togglePinMeeting,undoLastChangeFromNotification" class="tala-studio-status"><p class="tala-studio-message"><x-filament::loading-indicator aria-hidden="true" />Updating timetable…</p></div>
+                <div wire:loading.delay.long wire:target="chooseTimetable,showTimetableView,showTimetableFormat,viewFilter,programFilter,yearFilter,tableSearch,clearViewFilters,moveCandidateMeeting,togglePinMeeting,undoLastChangeFromNotification" class="tala-studio-status"><p class="tala-studio-message"><x-filament::loading-indicator aria-hidden="true" />Updating timetable…</p></div>
                 @if ($hasVisibleStatusStrip)
                     <section class="tala-studio-status" aria-label="Timetable result">
                         @if ($showTopFailureCard)
@@ -585,45 +585,40 @@
                             @class(['tala-studio-stage__layer', 'is-grid', 'tala-studio-canvas', 'is-week' => $timetableFormat === 'week', 'has-draft-dock' => $hasDraftDock])
                             wire:key="timetable-board-grid-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft' }}"
                         >
-                            @if (! count($timetablePresentation['meetings']))
-                                <p class="tala-studio-empty-filter">No meetings match this view. <x-filament::button color="gray" size="sm" wire:click="clearViewFilters">Clear filters</x-filament::button></p>
-                            @elseif (in_array($timetableView, ['whole', 'section', 'faculty', 'room']) && ($timetableView === 'whole' || $viewFilter))
-                                <x-tala-timetable
-                                    :presentation="$timetablePresentation"
-                                    :interactive="true"
-                                    :editable="$isEditableDraft"
-                                    :is-official="$showOfficial"
-                                    :schedule-context="$interactiveContext ?? []"
-                                    :initial-view="$timetableView"
-                                    :initial-format="$timetableFormat"
-                                    :initial-entity="$viewFilter ?? ''"
-                                    :initial-program="$programFilter ?? ''"
-                                    :initial-year="$yearFilter ?? ''"
-                                    :initial-search="$tableSearch ?? ''"
-                                    :overview-id="$stableOverviewId"
-                                    focused
-                                    controlled
-                                    embedded
-                                    :show-window="false"
-                                    wire:key="guide-week-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft' }}"
-                                >
-                                    @if ($showDraftDockActions)
-                                        <x-slot name="draftDock">
-                                            @if ($this->canUndoLastChange())
-                                                {{ $this->undoLastChangeAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
-                                            @endif
-                                            @if ($this->canResetToSolverDraft())
-                                                {{ $this->resetToSolverDraftAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--warning']) }}
-                                            @endif
-                                            @if ($showDockRegenerate)
-                                                {{ $this->regenerateTimetableAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
-                                            @endif
-                                        </x-slot>
-                                    @endif
-                                </x-tala-timetable>
-                            @else
-                                <p class="tala-studio-empty-filter">{{ match ($timetableView) {'section' => 'Choose a student section to see its weekly meetings.', 'faculty' => 'Choose a teacher to see their weekly meetings.', default => 'Choose a room to see its weekly meetings.'} }}</p>
-                            @endif
+                            <x-tala-timetable
+                                :presentation="$timetablePresentation"
+                                :interactive="true"
+                                :editable="$isEditableDraft"
+                                :is-official="$showOfficial"
+                                :schedule-context="$interactiveContext ?? []"
+                                :initial-view="$timetableView"
+                                :initial-format="$timetableFormat"
+                                :initial-entity="$viewFilter ?? ''"
+                                :initial-program="$programFilter ?? ''"
+                                :initial-year="$yearFilter ?? ''"
+                                :initial-search="$tableSearch ?? ''"
+                                :server-filter-sync-version="$serverFilterSyncVersion ?? 0"
+                                :overview-id="$stableOverviewId"
+                                focused
+                                controlled
+                                embedded
+                                :show-window="false"
+                                wire:key="guide-week-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft' }}"
+                            >
+                                @if ($showDraftDockActions)
+                                    <x-slot name="draftDock">
+                                        @if ($this->canUndoLastChange())
+                                            {{ $this->undoLastChangeAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
+                                        @endif
+                                        @if ($this->canResetToSolverDraft())
+                                            {{ $this->resetToSolverDraftAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--warning']) }}
+                                        @endif
+                                        @if ($showDockRegenerate)
+                                            {{ $this->regenerateTimetableAction->size('sm')->extraAttributes(['class' => 'tala-dock-btn tala-dock-btn--neutral']) }}
+                                        @endif
+                                    </x-slot>
+                                @endif
+                            </x-tala-timetable>
                         </div>
                     @endif
 
@@ -1165,11 +1160,13 @@
                         ->all();
                     $printBaseUrl = ($showOfficial && $selectedVersion)
                         ? route('timetable.version.print', ['version' => $selectedVersion])
-                        : '';
+                        : ((! $showOfficial && $activeRun && $scopeMeetingCount > 0)
+                            ? route('timetable.draft.print', ['run' => $activeRun])
+                            : '');
                 @endphp
                 <x-filament::modal id="timetable-print-options" width="lg" teleport="body">
-                    <x-slot name="heading">Print timetable</x-slot>
-                    <x-slot name="description">Choose which classes and layout to include in your printout.</x-slot>
+                    <x-slot name="heading">{{ $showOfficial ? 'Print official timetable' : 'Print draft timetable' }}</x-slot>
+                    <x-slot name="description">{{ $showOfficial ? 'Choose which classes and layout to include in your official printout.' : 'Opens a formatted draft review document stamped DRAFT · NOT OFFICIAL.' }}</x-slot>
 
                     <div
                         wire:key="print-options-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft-'.($activeRun?->id ?? '0') }}-{{ count($printMeetingsPayload) }}"
@@ -1193,15 +1190,14 @@
                                 const src = state || window.__talaTimetableFilterState;
                                 if (!src || typeof src !== 'object') return;
                                 this.scope = ['whole', 'section', 'faculty', 'room'].includes(src.viewMode) ? src.viewMode : 'section';
-                                this.program = this.scope === 'section' ? String(src.programFilter || '') : '';
-                                this.year = this.scope === 'section' ? String(src.yearFilter || '') : '';
+                                this.program = (this.scope === 'section' || this.scope === 'whole') ? String(src.programFilter || '') : '';
+                                this.year = (this.scope === 'section' || this.scope === 'whole') ? String(src.yearFilter || '') : '';
                                 this.entity = this.scope === 'whole' ? '' : String(src.entityFilter || '');
                                 this.onProgramOrYearChange();
                                 this.format = (src.format === 'list' || src.mode === 'list') ? 'list' : 'week';
                                 this.search = String(src.searchQuery || '');
                             },
                             onScopeChange() {
-                                const prevScope = this.scope;
                                 this.entity = '';
                                 this.program = '';
                                 this.year = '';
@@ -1249,7 +1245,7 @@
                                 } else if (this.scope === 'room' && this.entity !== '') {
                                     if (m.room !== this.entity) return false;
                                 }
-                                if (this.scope === 'section' && (this.program !== '' || this.year !== '')) {
+                                if ((this.scope === 'section' || this.scope === 'whole') && (this.program !== '' || this.year !== '')) {
                                     const progYearMatch = (m.sections || []).some(s => {
                                         const pOk = !this.program || s.program === this.program;
                                         const yOk = !this.year || (s.years || []).includes(this.year);
@@ -1281,7 +1277,7 @@
                             get matchingCount() {
                                 return (this.meetings || []).filter(m => this.matchesMeeting(m)).length;
                             },
-                            officialPrintUrl() {
+                            buildPrintUrl() {
                                 if (!this.printBaseUrl) return '#';
                                 const params = new URLSearchParams();
                                 params.set('timetableView', this.scope);
@@ -1290,10 +1286,10 @@
                                 if (this.scope !== 'whole' && this.entity !== '') {
                                     params.set('viewFilter', this.entity);
                                 }
-                                if (this.program !== '') {
+                                if ((this.scope === 'section' || this.scope === 'whole') && this.program !== '') {
                                     params.set('programFilter', this.program);
                                 }
-                                if (this.year !== '') {
+                                if ((this.scope === 'section' || this.scope === 'whole') && this.year !== '') {
                                     params.set('yearFilter', this.year);
                                 }
                                 if ((this.search || '').trim() !== '') {
@@ -1303,29 +1299,21 @@
                                 return this.printBaseUrl + sep + params.toString();
                             },
                             executePrint() {
-                                if (this.matchingCount === 0) return;
-                                if (this.isOfficial && this.printBaseUrl) {
-                                    window.open(this.officialPrintUrl(), '_blank', 'noopener');
-                                    this.$dispatch('close-modal', { id: 'timetable-print-options' });
-                                    return;
-                                }
+                                if (this.matchingCount === 0 || !this.printBaseUrl) return;
+                                window.open(this.buildPrintUrl(), '_blank', 'noopener');
                                 this.$dispatch('close-modal', { id: 'timetable-print-options' });
-                                window.dispatchEvent(new CustomEvent('tala-timetable-apply-print-filters', {
-                                    detail: {
-                                        viewMode: this.scope,
-                                        entityFilter: this.scope === 'whole' ? '' : this.entity,
-                                        programFilter: this.program,
-                                        yearFilter: this.year,
-                                        searchQuery: this.search,
-                                        format: this.format,
-                                        triggerPrint: true,
-                                    },
-                                }));
                             },
                         }"
                         x-on:tala-open-print-options.window="syncFromActiveView()"
                         x-on:tala-timetable-filter-sync.window="syncFromActiveView($event.detail)"
                     >
+                        @if (! $showOfficial)
+                            <div class="flex items-start gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200" role="note">
+                                <x-filament::icon icon="heroicon-m-exclamation-triangle" class="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                                <span><strong>Draft review copy:</strong> Prints with a <strong>DRAFT · NOT OFFICIAL</strong> watermark for internal review. Publish the timetable before issuing official schedules.</span>
+                            </div>
+                        @endif
+
                         <div class="grid gap-1.5">
                             <label for="print-opt-scope" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">View by</label>
                             <x-filament::input.wrapper>
@@ -1338,7 +1326,7 @@
                             </x-filament::input.wrapper>
                         </div>
 
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" x-cloak x-show="scope === 'section' && (programOptions.length > 0 || yearOptions.length > 0)">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-2" x-cloak x-show="(scope === 'section' || scope === 'whole') && (programOptions.length > 0 || yearOptions.length > 0)">
                             <div class="grid gap-1.5" x-show="programOptions.length > 0">
                                 <label for="print-opt-program" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Program</label>
                                 <x-filament::input.wrapper>
@@ -1420,6 +1408,9 @@
                                     List view
                                 </x-filament::tabs.item>
                             </x-tala-navigation>
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400" x-cloak x-show="(scope === 'whole' || (scope === 'section' && entity === '')) && format === 'week'">
+                                Prints 1 landscape weekly calendar per student section (multi-page packet).
+                            </p>
                         </div>
 
                         <div
@@ -1454,10 +1445,10 @@
                                 type="button"
                                 color="primary"
                                 icon="heroicon-o-printer"
-                                x-bind:disabled="matchingCount === 0"
+                                x-bind:disabled="matchingCount === 0 || !printBaseUrl"
                                 x-on:click="executePrint()"
                             >
-                                Print schedule
+                                {{ $showOfficial ? 'Print schedule' : 'Print draft copy' }}
                             </x-filament::button>
                         </div>
                     </div>

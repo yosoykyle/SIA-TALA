@@ -22,6 +22,7 @@ use App\Http\Controllers\StaffEmailChangeController;
 use App\Http\Controllers\StaffInvitationActivationController;
 use App\Http\Controllers\StudentProfilePhotoController;
 use App\Http\Controllers\StudentSchedulePrintController;
+use App\Http\Controllers\TimetableDraftPrintController;
 use App\Http\Controllers\TimetableVersionPrintController;
 use App\Http\Controllers\TranscriptPreviewController;
 use App\Http\Controllers\TranscriptSnapshotController;
@@ -135,6 +136,8 @@ Route::middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 
         ->name('student.schedule.print');
     Route::get('/outputs/schedules/timetable/{version}', TimetableVersionPrintController::class)
         ->name('timetable.version.print');
+    Route::get('/outputs/schedules/timetable-draft/{run}', TimetableDraftPrintController::class)
+        ->name('timetable.draft.print');
     Route::get('/outputs/grade-rosters/{roster}/print', [GradeRosterOutputController::class, 'print'])
         ->name('grade-rosters.print');
     Route::get('/outputs/grade-rosters/{roster}/csv', [GradeRosterOutputController::class, 'csv'])

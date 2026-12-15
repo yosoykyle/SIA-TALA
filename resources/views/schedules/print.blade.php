@@ -1,13 +1,18 @@
 @php
     $facultyOutput = $schedule['is_faculty_output'] ?? false;
     $timetableOutput = $schedule['is_timetable_output'] ?? false;
+    $isDraftOutput = $timetableOutput && (bool) ($schedule['is_draft_output'] ?? false);
     $studentOutput = ! $facultyOutput && ! $timetableOutput;
     $timetableFormat = $timetableOutput && ($schedule['timetable_format'] ?? 'list') === 'week' ? 'week' : 'list';
     $isWeeklyTimetablePrint = $timetableOutput && $timetableFormat === 'week';
     $weeklyPresentation = $isWeeklyTimetablePrint ? ($schedule['weekly_presentation'] ?? null) : null;
     $weeklyMaxLanes = (int) ($schedule['weekly_max_lanes'] ?? 1);
+    $weeklySectionPackets = $isWeeklyTimetablePrint && is_array($schedule['weekly_section_packets'] ?? null)
+        ? $schedule['weekly_section_packets']
+        : [];
+    $hasWeeklySectionPackets = $weeklySectionPackets !== [] && ! empty($weeklyPresentation['slots']) && ! empty($weeklyPresentation['days']);
     $singleSectionScope = (bool) ($schedule['single_section_scope'] ?? false);
-    $useDenseWeeklyColumns = $isWeeklyTimetablePrint && ($weeklyMaxLanes > 4 || empty($weeklyPresentation['slots']) || empty($weeklyPresentation['days']));
+    $useDenseWeeklyColumns = $isWeeklyTimetablePrint && ! $hasWeeklySectionPackets && ($weeklyMaxLanes > 4 || empty($weeklyPresentation['slots']) || empty($weeklyPresentation['days']));
     $externallyArranged = $schedule['externally_arranged'] ?? [];
     $studentTerms = collect($schedule['rows'])
         ->pluck('term')
@@ -24,7 +29,7 @@
             $timetableAcademicYear !== null
                 ? (str_starts_with(strtoupper($timetableAcademicYear), 'AY ') ? $timetableAcademicYear : 'AY '.$timetableAcademicYear)
                 : null,
-            ($schedule['version_state'] ?? null) === \App\Models\PublishedTimetableVersion::StateSuperseded ? 'Superseded' : null,
+            ! $isDraftOutput && ($schedule['version_state'] ?? null) === \App\Models\PublishedTimetableVersion::StateSuperseded ? 'Superseded' : null,
         ])->filter()->implode(' · '),
         $studentOutput => $studentTerms !== '' ? $studentTerms : ($schedule['version_label'] ?? ''),
         default => $schedule['version_label'].' · '.$schedule['version_state'],
@@ -36,7 +41,7 @@
         default => 'landscape',
     };
     $resolvedPageMargin = match (true) {
-        $isWeeklyTimetablePrint => '10mm',
+        $timetableOutput => '0.5in',
         $studentOutput => '9mm',
         default => $schedule['page_margin'] ?? '12mm',
     };
@@ -207,8 +212,74 @@
                 padding-bottom: 10px;
             }
             .tt-print-wrap {
+                position: relative;
                 color: var(--tala-text, #18181b);
                 font-variant-numeric: tabular-nums;
+            }
+            .tt-draft-banner {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 6px 14px;
+                margin: 0 0 10px 0;
+                padding: 7px 12px;
+                border-radius: 4px;
+                border: 1px solid #b91c1c;
+                background: #fef2f2;
+                color: #7f1d1d;
+                font-size: 10.5px;
+                line-height: 1.4;
+            }
+            .tt-draft-banner.is-verified {
+                border-color: #d97706;
+                background: #fffbeb;
+                color: #78350f;
+            }
+            .tt-draft-watermark {
+                position: fixed;
+                inset: 0;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                pointer-events: none;
+                z-index: 50;
+                overflow: hidden;
+            }
+            .tt-draft-watermark span {
+                font-size: 68px;
+                font-weight: 800;
+                letter-spacing: 0.14em;
+                text-transform: uppercase;
+                color: rgba(153, 27, 27, 0.09);
+                transform: rotate(-28deg);
+                white-space: nowrap;
+                user-select: none;
+            }
+            @if ($isDraftOutput)
+            .official-output-context {
+                border: 1.5px solid #991b1b !important;
+                background: #fef2f2 !important;
+                color: #991b1b !important;
+                letter-spacing: 0.04em;
+            }
+            @endif
+            .tt-week-packet {
+                position: relative;
+                z-index: 1;
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            .tt-week-packet + .tt-week-packet {
+                margin-top: 20px;
+                break-before: page;
+                page-break-before: always;
+            }
+            .tt-week-packet__program {
+                font-size: 9.5px;
+                font-weight: 600;
+                color: var(--tala-muted, #52525c);
+                margin-left: 6px;
             }
             .tt-doc-ref {
                 font-size: 9.5px;
@@ -314,14 +385,14 @@
                 letter-spacing: 0.05em;
                 color: var(--tala-text, #27272a);
                 background: var(--tala-surface-sunken, #f4f4f5);
-                padding: 7px 8px;
+                padding: 7px 9px;
                 border: 0;
                 border-bottom: 1.5px solid var(--tala-brand-foreground, #1f5f2c);
                 white-space: nowrap;
             }
             .tt-table tbody th,
             .tt-table tbody td {
-                padding: 7px 8px;
+                padding: 7px 9px;
                 border: 0;
                 border-bottom: 1px solid var(--tala-border, #e4e4e7);
                 vertical-align: top;
@@ -611,6 +682,9 @@
             }
 
             @media print {
+                .official-output {
+                    padding: 0 !important;
+                }
                 .tt-print-wrap {
                     -webkit-print-color-adjust: exact;
                     print-color-adjust: exact;
@@ -622,7 +696,7 @@
                     display: table-header-group;
                 }
                 .official-output .tt-table thead th {
-                    padding: 6px 6px !important;
+                    padding: 6px 7px !important;
                     border: 0 !important;
                     border-top: 1.5px solid var(--tala-brand-foreground, #1f5f2c) !important;
                     border-bottom: 1.5px solid var(--tala-brand-foreground, #1f5f2c) !important;
@@ -631,7 +705,7 @@
                 }
                 .official-output .tt-table tbody th,
                 .official-output .tt-table tbody td {
-                    padding: 5.5px 6px !important;
+                    padding: 5.5px 7px !important;
                     border: 0 !important;
                     border-bottom: 1px solid var(--tala-border, #d4d4d8) !important;
                     overflow-wrap: break-word !important;
@@ -655,18 +729,46 @@
                     break-inside: avoid;
                     page-break-inside: avoid;
                 }
+                .tt-week-axis-body,
+                .tt-week-day-body {
+                    min-height: 405px;
+                    height: 405px;
+                }
+                .tt-week-packet:first-of-type .tt-week-axis-body,
+                .tt-week-packet:first-of-type .tt-week-day-body {
+                    min-height: 385px;
+                    height: 385px;
+                }
+                .tt-week-packet + .tt-week-packet .tt-week-axis-body,
+                .tt-week-packet + .tt-week-packet .tt-week-day-body {
+                    min-height: 525px;
+                    height: 525px;
+                }
+                .tt-week-packet + .tt-week-packet {
+                    margin-top: 0;
+                }
+                .tt-draft-watermark span {
+                    color: rgba(153, 27, 27, 0.09) !important;
+                }
             }
         </style>
+        @if ($isDraftOutput)
+            <div class="tt-draft-watermark" aria-hidden="true"><span>DRAFT — NOT OFFICIAL</span></div>
+        @endif
         <div class="tt-print-wrap">
+            @if ($isDraftOutput)
+                <div class="tt-draft-banner {{ ($schedule['draft_is_verified'] ?? false) ? 'is-verified' : '' }}" role="note" aria-label="Draft timetable notice">
+                    <span><strong>Unpublished working copy for internal review only.</strong> Not valid for student or faculty distribution.</span>
+                    <span><strong>{{ $schedule['reference'] ?? 'Draft' }}</strong> · {{ $schedule['draft_status_label'] ?? 'Unverified draft' }}</span>
+                </div>
+            @endif
+            @php
+                $totalRowCount = count($schedule['rows'] ?? []);
+                $scopeMetaValue = filled($schedule['filter_description'] ?? null)
+                    ? $schedule['filter_description'].' ('.$totalRowCount.' '.\Illuminate\Support\Str::plural('meeting', $totalRowCount).')'
+                    : 'All classes ('.$totalRowCount.' '.\Illuminate\Support\Str::plural('meeting', $totalRowCount).')';
+            @endphp
             <div class="tt-meta-band">
-                <div class="tt-meta-item">
-                    <span class="tt-meta-label">Academic Year</span>
-                    <span class="tt-meta-value">{{ $schedule['academic_year'] }}</span>
-                </div>
-                <div class="tt-meta-item">
-                    <span class="tt-meta-label">Term</span>
-                    <span class="tt-meta-value">{{ $schedule['term_label'] }}</span>
-                </div>
                 @if (filled($schedule['term_dates'] ?? null))
                     <div class="tt-meta-item">
                         <span class="tt-meta-label">Inclusive dates</span>
@@ -674,15 +776,21 @@
                     </div>
                 @endif
                 <div class="tt-meta-item">
+                    <span class="tt-meta-label">Scope</span>
+                    <span class="tt-meta-value">{{ $scopeMetaValue }}</span>
+                </div>
+                <div class="tt-meta-item">
                     <span class="tt-meta-label">Layout</span>
-                    <span class="tt-meta-value">{{ $isWeeklyTimetablePrint ? 'Weekly grid (Landscape)' : 'List view (Portrait)' }}</span>
+                    <span class="tt-meta-value">{{ $hasWeeklySectionPackets ? 'Section weekly packet (Landscape)' : ($isWeeklyTimetablePrint ? 'Weekly grid (Landscape)' : 'Master schedule (Portrait)') }}</span>
                 </div>
+                @if (! $isDraftOutput && filled($schedule['published_at'] ?? null))
+                    <div class="tt-meta-item">
+                        <span class="tt-meta-label">Issued</span>
+                        <span class="tt-meta-value">{{ $schedule['published_at'] }}</span>
+                    </div>
+                @endif
                 <div class="tt-meta-item">
-                    <span class="tt-meta-label">Issued</span>
-                    <span class="tt-meta-value">{{ $schedule['published_at'] }}</span>
-                </div>
-                <div class="tt-meta-item">
-                    <span class="tt-meta-label">Copy</span>
+                    <span class="tt-meta-label">Prepared for</span>
                     <span class="tt-meta-value">{{ $schedule['owner'] }}</span>
                 </div>
                 @if (filled($schedule['authority_reference'] ?? null))
@@ -692,12 +800,6 @@
                     </div>
                 @endif
             </div>
-            @if (filled($schedule['filter_description'] ?? null))
-                <p class="tt-scope-banner">
-                    <span><strong>Filtered scope:</strong> {{ $schedule['filter_description'] }}</span>
-                    <span>{{ count($schedule['rows'] ?? []) }} {{ \Illuminate\Support\Str::plural('meeting', count($schedule['rows'] ?? [])) }}</span>
-                </p>
-            @endif
         </div>
     @endif
 
@@ -829,6 +931,81 @@
                     $weekBreaks = $weeklyPresentation['blockedPeriods'] ?? [];
                 @endphp
                 <div class="tt-print-wrap">
+                    @if ($hasWeeklySectionPackets)
+                        @foreach ($weeklySectionPackets as $packetIndex => $packet)
+                            <section class="tt-week-packet" aria-label="Section {{ $packet['label'] }} weekly timetable">
+                                <div class="tt-week-caption">
+                                    <div>
+                                        <strong>Section: {{ $packet['label'] }}</strong>
+                                        @if (filled($packet['program'] ?? null))
+                                            <span class="tt-week-packet__program">{{ $packet['program'] }}</span>
+                                        @endif
+                                    </div>
+                                    <span>{{ $packet['meeting_count'] }} {{ \Illuminate\Support\Str::plural('meeting', $packet['meeting_count']) }} · Section {{ $packetIndex + 1 }} of {{ count($weeklySectionPackets) }}</span>
+                                </div>
+                                <div class="tt-week-grid" style="--tt-days: {{ max(1, count($weekDays)) }};">
+                                    <div class="tt-week-axis" aria-hidden="true">
+                                        <div class="tt-week-day-head">Time</div>
+                                        <div class="tt-week-axis-body">
+                                            @foreach ($weekTicks as $tick)
+                                                @if (str_contains($tick['label'], ':00 ') || $loop->first || $loop->last)
+                                                    <span @class([
+                                                        'tt-week-axis-label',
+                                                        'is-hour' => str_contains($tick['label'], ':00 '),
+                                                        'is-first' => $loop->first,
+                                                        'is-last' => $loop->last,
+                                                    ]) style="top: {{ $tick['offset'] }}%;">{{ $tick['label'] }}</span>
+                                                @endif
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                    @foreach ($weekDays as $day)
+                                        <section class="tt-week-day" aria-label="{{ $day['label'] }}">
+                                            <div class="tt-week-day-head">{{ $day['label'] }}</div>
+                                            <div class="tt-week-day-body">
+                                                @foreach ($weekTicks as $tick)
+                                                    <span @class(['tt-week-rule', 'is-hour' => str_contains($tick['label'], ':00 ')]) style="top: {{ $tick['offset'] }}%;"></span>
+                                                @endforeach
+                                                @foreach ($weekBreaks as $period)
+                                                    @if (($period['day'] ?? null) === $day['number'])
+                                                        <div class="tt-week-break" style="top: {{ $period['top'] }}%; height: {{ $period['height'] }}%;">
+                                                            {{ ($period['label'] ?? '') === 'Approved break' ? 'Lunch break' : ($period['label'] ?? 'Break') }}
+                                                        </div>
+                                                    @endif
+                                                @endforeach
+                                                @foreach ($packet['meetings'] as $meeting)
+                                                    @if (($meeting['plottable'] ?? false) && ($meeting['day'] ?? null) === $day['number'])
+                                                        @php
+                                                            $badge = $meeting['componentBadge'] ?? (($meeting['component'] ?? '') === 'Laboratory' ? 'LAB' : 'LEC');
+                                                            $isLab = $badge === 'LAB';
+                                                            $lanes = max(1, (int) ($meeting['lanes'] ?? 1));
+                                                            $lane = (int) ($meeting['lane'] ?? 0);
+                                                            $colorSlot = $weeklyPresentation['courseColors'][$meeting['courseCode'] ?? ''] ?? ((crc32((string) ($meeting['courseCode'] ?? '')) % 4) + 1);
+                                                        @endphp
+                                                        <div
+                                                            class="tt-week-card {{ $isLab ? 'is-lab' : '' }}"
+                                                            data-course-color="{{ $colorSlot }}"
+                                                            style="top: {{ $meeting['top'] }}%; height: {{ $meeting['height'] }}%; left: {{ $lane / $lanes * 100 }}%; width: {{ 100 / $lanes }}%;"
+                                                        >
+                                                            <div class="tt-week-card-head">
+                                                                <span class="tt-week-card-code">{{ $meeting['courseCode'] }}</span>
+                                                                <span class="tt-week-card-badge">{{ $badge }}</span>
+                                                            </div>
+                                                            @if (filled($meeting['courseTitle'] ?? null))
+                                                                <div class="tt-week-card-title">{{ $meeting['courseTitle'] }}</div>
+                                                            @endif
+                                                            <div class="tt-week-card-meta">{{ $meeting['time'] }} · {{ $meeting['room'] }}</div>
+                                                            <div class="tt-week-card-meta">{{ $meeting['faculty'] ?: 'Not assigned' }}</div>
+                                                        </div>
+                                                    @endif
+                                                @endforeach
+                                            </div>
+                                        </section>
+                                    @endforeach
+                                </div>
+                            </section>
+                        @endforeach
+                    @else
                     <div class="tt-week-caption">
                         <strong>{{ $schedule['identity_line'] ?? $schedule['version_label'] }}</strong>
                         <span>{{ count($weekMeetings) }} {{ \Illuminate\Support\Str::plural('meeting', count($weekMeetings)) }}</span>
@@ -939,27 +1116,28 @@
                             @endforeach
                         </div>
                     @endif
+                    @endif
                 </div>
             @elseif ($timetableOutput)
                 <div class="official-output-table tt-print-wrap">
                     <table class="tt-table">
-                        <caption>{{ $schedule['identity_line'] ?? $schedule['version_label'] }}</caption>
+                        <caption class="tala-sr-only">{{ $schedule['identity_line'] ?? $schedule['version_label'] }}</caption>
                         <colgroup>
                             @if ($showRevisionColumn)
-                                <col style="width: 24%;">
-                                <col style="width: 13%;">
-                                <col style="width: 7%;">
-                                <col style="width: 17%;">
-                                <col style="width: 14%;">
+                                <col style="width: 22%;">
                                 <col style="width: 16%;">
+                                <col style="width: 8%;">
+                                <col style="width: 17%;">
+                                <col style="width: 13%;">
+                                <col style="width: 15%;">
                                 <col style="width: 9%;">
                             @else
-                                <col style="width: 27%;">
-                                <col style="width: 14%;">
-                                <col style="width: 7%;">
+                                <col style="width: 25%;">
+                                <col style="width: 17%;">
+                                <col style="width: 9%;">
                                 <col style="width: 18%;">
-                                <col style="width: 15%;">
-                                <col style="width: 19%;">
+                                <col style="width: 14%;">
+                                <col style="width: 17%;">
                             @endif
                         </colgroup>
                         <thead>
@@ -977,6 +1155,10 @@
                             @foreach ($schedule['rows'] as $row)
                                 @php
                                     $isLabRow = str_contains(strtolower((string) ($row['component'] ?? '')), 'lab');
+                                    $typeBadgeLabel = $isLabRow ? 'LAB' : 'LEC';
+                                    $roomText = trim((string) ($row['room'] ?? ''));
+                                    $modalityText = trim((string) ($row['modality'] ?? ''));
+                                    $showModalitySubline = $modalityText !== '' && strcasecmp($roomText, $modalityText) !== 0;
                                 @endphp
                                 <tr>
                                     <th scope="row" data-label="Course">
@@ -985,15 +1167,17 @@
                                     </th>
                                     <td data-label="Section"><span class="tt-cell-primary">{{ $row['section'] }}</span></td>
                                     <td data-label="Type" class="tt-nowrap">
-                                        <span class="tt-type-pill {{ $isLabRow ? 'is-lab' : 'is-lec' }}">{{ $row['component'] }}</span>
+                                        <span class="tt-type-pill {{ $isLabRow ? 'is-lab' : 'is-lec' }}">{{ $typeBadgeLabel }}</span>
                                     </td>
                                     <td data-label="Schedule">
                                         <span class="tt-cell-primary tt-nowrap">{{ $row['day'] }}</span>
                                         <span class="tt-cell-sub tt-tabular tt-nowrap">{{ $row['time'] }}</span>
                                     </td>
                                     <td data-label="Room &amp; Mode">
-                                        <span class="tt-cell-primary">{{ $row['room'] }}</span>
-                                        <span class="tt-cell-sub">{{ $row['modality'] }}</span>
+                                        <span class="tt-cell-primary">{{ $roomText }}</span>
+                                        @if ($showModalitySubline)
+                                            <span class="tt-cell-sub">{{ $modalityText }}</span>
+                                        @endif
                                     </td>
                                     <td data-label="Faculty">{{ $row['faculty'] ?: 'Not assigned' }}</td>
                                     @if ($showRevisionColumn)<td data-label="Notes">{{ filled($row['revision_marker'] ?? null) ? $row['revision_marker'] : '—' }}</td>@endif
@@ -1070,19 +1254,27 @@
             </div>
         @endif
         @if ($timetableOutput)
-            <section class="tt-signatories" aria-label="Timetable authorization">
-                <div class="tt-sign-line">
-                    <strong>Prepared by (Registrar)</strong>
-                    <span>Office of the Registrar</span>
-                </div>
-                <div class="tt-sign-line">
-                    <strong>Reviewed &amp; Approved by (Academic Head)</strong>
-                    <span>Office of the Academic Head</span>
-                </div>
-            </section>
-            <p class="official-output-meta tt-doc-ref">
-                {{ $schedule['reference'] }} · {{ $schedule['version_label'] }} ({{ $schedule['version_state'] }}) · Issued {{ $schedule['published_at'] }} · Use Term Planning to confirm the current official version and later revisions · Generated through TALA
-            </p>
+            @if (! $isDraftOutput)
+                <section class="tt-signatories" aria-label="Timetable authorization">
+                    <div class="tt-sign-line">
+                        <strong>Prepared by (Registrar)</strong>
+                        <span>Office of the Registrar</span>
+                    </div>
+                    <div class="tt-sign-line">
+                        <strong>Reviewed &amp; Approved by (Academic Head)</strong>
+                        <span>Office of the Academic Head</span>
+                    </div>
+                </section>
+            @endif
+            <x-slot:documentFooter>
+                <footer class="official-output-footer tt-doc-ref">
+                    @if ($isDraftOutput)
+                        {{ $schedule['reference'] }} · {{ config('institution.name') }} — Office of the Registrar (Internal review copy)
+                    @else
+                        {{ $schedule['reference'] }} · {{ config('institution.name') }} — Office of the Registrar
+                    @endif
+                </footer>
+            </x-slot:documentFooter>
         @endif
     @endif
 </x-official-output-layout>

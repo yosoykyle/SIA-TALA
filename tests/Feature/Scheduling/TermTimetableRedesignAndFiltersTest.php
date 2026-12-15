@@ -736,7 +736,123 @@ class TermTimetableRedesignAndFiltersTest extends TestCase
             'run' => $run,
             'secBsit' => $secBsit,
             'secBscs' => $secBscs,
+            'facultyOne' => $facultyOne,
         ];
+    }
+
+    #[Test]
+    public function draft_print_route_renders_watermarked_document_section_packets_and_enforces_access_guards(): void
+    {
+        $fixture = $this->createMultiSectionDraftFixture();
+        $fixture['registrar']->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $fixture['registrar']->saveAppAuthenticationRecoveryCodes(['draft-print-reg']);
+        $academicHead = $this->staff(User::StaffRoleAcademicHead, 'Dr. Academic Head');
+        $academicHead->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $academicHead->saveAppAuthenticationRecoveryCodes(['draft-print-ah']);
+        $facultyUser = $this->staff(User::StaffRoleFaculty, 'Prof. Unauthorized');
+        $facultyUser->saveAppAuthenticationSecret('JBSWY3DPEHPK3PXP');
+        $facultyUser->saveAppAuthenticationRecoveryCodes(['draft-print-fac']);
+
+        // Registrar can print Draft All classes in List view (multi-page institutional table, no signatories)
+        $listResponse = $this->actingAs($fixture['registrar'])
+            ->get(route('timetable.draft.print', [
+                'run' => $fixture['run'],
+                'timetableView' => 'whole',
+                'timetableFormat' => 'list',
+                'applyFilters' => 1,
+            ]));
+
+        $listResponse->assertOk()
+            ->assertSee('DRAFT TIMETABLE')
+            ->assertSee('DRAFT · NOT OFFICIAL')
+            ->assertSee('tt-draft-watermark', false)
+            ->assertSee('IT 101')
+            ->assertSee('IT 201')
+            ->assertDontSee('Prepared by (Registrar)')
+            ->assertDontSee('Reviewed &amp; Approved by (Academic Head)', false);
+
+        $this->assertDatabaseHas('output_access_logs', [
+            'output_type' => 'TIMETABLE_DRAFT',
+            'source_record_id' => $fixture['run']->id,
+            'actor_user_id' => $fixture['registrar']->id,
+            'copy_context' => 'DRAFT_REVIEW',
+        ]);
+
+        // All classes + Weekly grid prints Section-by-Section Weekly Grid Packets (Option 2A)
+        $packetResponse = $this->actingAs($academicHead)
+            ->get(route('timetable.draft.print', [
+                'run' => $fixture['run'],
+                'timetableView' => 'whole',
+                'timetableFormat' => 'week',
+                'applyFilters' => 1,
+            ]));
+
+        $packetResponse->assertOk()
+            ->assertSee('tt-week-packet', false)
+            ->assertSee('Section weekly packet (Landscape)')
+            ->assertSee('Section 1 of 2')
+            ->assertSee('Section 2 of 2')
+            ->assertDontSee('<div class="tt-week-columns"', false);
+
+        // Unauthorized role is blocked (403)
+        $this->actingAs($facultyUser)
+            ->get(route('timetable.draft.print', ['run' => $fixture['run']]))
+            ->assertForbidden();
+
+        // Empty draft run cannot be printed (409)
+        $emptyRun = ScheduleGenerationRun::factory()->create([
+            'term_id' => $fixture['term']->id,
+            'status' => ScheduleGenerationRun::StatusFailed,
+            'requested_by' => $fixture['registrar']->id,
+        ]);
+
+        $this->actingAs($fixture['registrar'])
+            ->get(route('timetable.draft.print', ['run' => $emptyRun]))
+            ->assertStatus(409);
+    }
+
+    #[Test]
+    public function saving_or_moving_draft_meeting_preserves_teacher_filter_and_renders_clean_controls(): void
+    {
+        $fixture = $this->createMultiSectionDraftFixture();
+        $row = $fixture['run']->candidateRows()->orderBy('id')->firstOrFail();
+        $teacherName = (string) $fixture['facultyOne']->name;
+
+        $component = Livewire::actingAs($fixture['registrar'])
+            ->test(TermTimetable::class, [
+                'termId' => $fixture['term']->id,
+                'timetableView' => 'faculty',
+                'viewFilter' => $teacherName,
+            ]);
+
+        $component
+            ->assertOk()
+            ->assertSee('Print draft')
+            ->assertSee('Saving changes…')
+            ->assertSee('tala-timetable-list-pagination', false)
+            ->assertDontSee('persistSelectedMeeting', false)
+            ->assertDontSee('tala-timetable-apply-print-filters', false);
+
+        $initialSyncVersion = (int) $component->get('serverFilterSyncVersion');
+
+        $component
+            ->call('moveCandidateMeeting', $row->id, 1, '10:00')
+            ->assertSet('timetableView', 'faculty')
+            ->assertSet('viewFilter', $teacherName)
+            ->assertSet('serverFilterSyncVersion', $initialSyncVersion);
+
+        $latestRunId = (int) $component->get('selectedRunId');
+        $this->assertGreaterThan(0, $latestRunId);
+        $movedRow = CandidateScheduleRow::query()
+            ->where('schedule_run_id', $latestRunId)
+            ->where('scheduling_demand_id', $row->scheduling_demand_id)
+            ->firstOrFail();
+
+        $component
+            ->call('updateCandidateMeeting', $movedRow->id, 3, '08:00', $movedRow->room_id, $movedRow->faculty_user_id)
+            ->assertSet('timetableView', 'faculty')
+            ->assertSet('viewFilter', $teacherName)
+            ->assertSet('serverFilterSyncVersion', $initialSyncVersion);
     }
 
     private function staff(string $role, ?string $name = null): User

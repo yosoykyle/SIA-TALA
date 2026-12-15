@@ -182,6 +182,10 @@
 }
 .tala-timetable-meeting:active { box-shadow:var(--tala-control-pressed); }
 .tala-timetable-meeting:focus-visible { outline:2px solid var(--tala-focus); outline-offset:2px; z-index:4; }
+.tala-timetable-editable .tala-timetable-meeting[draggable="true"] { cursor:grab; }
+.tala-timetable-editable .tala-timetable-meeting[draggable="true"]:active,
+.tala-timetable-meeting.is-dragging { cursor:grabbing; opacity:.55; }
+.tala-timetable-meeting.is-moving { opacity:.6; pointer-events:none; }
 
 .tala-timetable-tile-header {
     display:flex;
@@ -717,14 +721,14 @@
     gap:1.125rem;
 }
 .tala-inspector-quick-actions {
-    display:flex;
-    flex-wrap:wrap;
+    display:grid;
+    grid-template-columns:repeat(2, minmax(0, 1fr));
     gap:.5rem;
     padding-block-start:.75rem;
     border-block-start:1px solid var(--tala-edge);
 }
 .tala-inspector-pin-helper {
-    flex:1 1 100%;
+    grid-column:1 / -1;
     margin:.125rem 0 0;
     font-size:.75rem;
     line-height:1.4;
@@ -759,10 +763,11 @@
         background:var(--tala-surface-sunken);
     }
 }
-.tala-inspector-btn.is-pinned {
-    background:var(--tala-status-warning-bg);
-    color:var(--tala-status-warning-fg);
-    border-color:var(--tala-status-warning-border);
+.tala-inspector-btn.is-pinned,
+.tala-inspector-btn--pinned {
+    background:var(--tala-status-warning-bg) !important;
+    color:var(--tala-status-warning-fg) !important;
+    border-color:var(--tala-status-warning-border) !important;
 }
 .tala-inspector-edit-card {
     display:grid;
@@ -806,10 +811,31 @@
     color:var(--danger-200, #ffc0cc);
     border-color:var(--tala-status-danger-border, color-mix(in srgb, #ffc0cc 35%, transparent));
 }
+.tala-inspector-conflict-alert {
+    display: flex;
+    align-items: flex-start;
+    gap: .5rem;
+    padding: .625rem .75rem;
+    border-radius: .5rem;
+    border: 1px solid var(--tala-status-danger-border, color-mix(in srgb, var(--tala-status-danger-fg) 32%, transparent));
+    background: var(--tala-status-danger-bg, #fef2f2);
+    color: var(--tala-status-danger-fg, #991b1b);
+    font-size: .785rem;
+    font-weight: 500;
+    line-height: 1.4;
+}
+.dark .tala-inspector-conflict-alert {
+    background: var(--tala-status-danger-bg, #3f1d26);
+    color: var(--danger-200, #ffc0cc);
+    border-color: color-mix(in srgb, #ffc0cc 28%, transparent);
+}
 .tala-inspector-edit-grid {
     display:grid;
     grid-template-columns:repeat(2, minmax(0, 1fr));
     gap:.75rem;
+}
+.tala-inspector-field.is-full {
+    grid-column: 1 / -1;
 }
 .tala-inspector-field {
     display:grid;
@@ -1804,17 +1830,78 @@
 .tala-inspector-facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .75rem 1rem;
+    align-items: start;
+    gap: .875rem 1rem;
     margin: 0;
-    padding: .875rem;
+    padding: 1rem;
     border: 1px solid var(--tala-edge);
     border-radius: .625rem;
     background: var(--tala-surface-sunken);
 }
 .tala-inspector-facts__row {
     display: grid;
-    gap: .15rem;
+    gap: .2rem;
     min-inline-size: 0;
+    align-content: start;
+}
+.tala-inspector-facts__schedule {
+    grid-column: 1 / -1;
+    padding-block-end: .75rem;
+    border-block-end: 1px solid var(--tala-edge);
+}
+.tala-inspector-facts__schedule-val {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: .25rem .75rem;
+}
+.tala-inspector-facts__when {
+    font-size: .925rem;
+    font-weight: 600;
+    color: var(--tala-text);
+    font-variant-numeric: tabular-nums;
+}
+.tala-inspector-facts__when-meta {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .375rem;
+    font-size: .75rem;
+    font-weight: 500;
+    color: var(--tala-muted);
+    font-variant-numeric: tabular-nums;
+}
+.tala-inspector-facts__when-meta > span {
+    padding: .0625rem .45rem;
+    border-radius: 999px;
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface);
+}
+.tala-inspector-status-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: .1rem .5rem;
+    border-radius: 999px;
+    font-size: .75rem;
+    font-weight: 600;
+    line-height: 1.3;
+    border: 1px solid var(--tala-edge);
+}
+.tala-inspector-status-pill.is-ready {
+    background: var(--tala-brand-tint);
+    border-color: var(--tala-selected-edge);
+    color: var(--tala-on-brand-tint);
+}
+.tala-inspector-status-pill.is-warning {
+    background: var(--tala-status-warning-bg);
+    border-color: var(--tala-status-warning-border);
+    color: var(--tala-status-warning-fg);
+}
+.tala-inspector-status-pill.is-danger {
+    background: var(--tala-status-danger-bg);
+    border-color: var(--tala-status-danger-border);
+    color: var(--tala-status-danger-fg);
 }
 .tala-inspector-facts__row dt {
     font-size: .725rem;
@@ -3360,13 +3447,12 @@
 }
 .tala-availability-summary {
     display: grid;
-    gap: 0.25rem;
-    margin-top: 0.375rem;
-    padding: 0.5rem 0.625rem;
+    gap: 0.5rem;
+    padding: 0.75rem 0.875rem;
     border: 1px solid var(--tala-edge);
     border-radius: var(--tala-card-radius, 0.5rem);
-    background: var(--tala-surface-sunken);
-    font-size: 0.75rem;
+    background: var(--tala-surface);
+    font-size: 0.785rem;
     line-height: 1.4;
     color: var(--tala-muted);
 }
@@ -3374,7 +3460,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 0.375rem;
+    gap: 0.5rem;
 }
 .tala-availability-summary__title {
     font-weight: 600;
@@ -3388,6 +3474,60 @@
 .tala-availability-summary__line strong {
     color: var(--tala-text);
     font-weight: 600;
+}
+.tala-availability-windows {
+    display: grid;
+    gap: 0.4rem;
+    padding-block-start: 0.5rem;
+    border-block-start: 1px solid var(--tala-edge);
+}
+.tala-availability-windows__label {
+    font-size: 0.7rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--tala-muted);
+}
+.tala-availability-days {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.375rem 0.625rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.tala-availability-days__item {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-inline-size: 0;
+    padding: 0.3rem 0.5rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--tala-edge);
+    background: var(--tala-surface-sunken);
+    font-variant-numeric: tabular-nums;
+}
+.tala-availability-days__day {
+    flex: none;
+    min-inline-size: 2.15rem;
+    text-align: center;
+    padding: 0.075rem 0.3rem;
+    border-radius: 0.25rem;
+    background: var(--tala-surface);
+    border: 1px solid var(--tala-edge-strong);
+    color: var(--tala-text);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+.tala-availability-days__hours {
+    color: var(--tala-text);
+    font-size: 0.725rem;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 .tala-availability-badge {
     display: inline-flex;
@@ -3462,274 +3602,15 @@
 }
 
 /* === Draft / In-Page Timetable Print Styles (Weekly grid & List view) === */
-@media screen {
-    .tala-timetable-print-header,
-    .tala-print-week-columns {
-        display: none;
-    }
+/* Native Filament Pagination spacing for All-Classes / List View */
+.tala-timetable-list-pagination {
+    margin-block-start: 0.75rem;
+    padding-block: 0.75rem 0.25rem;
+    border-block-start: 1px solid var(--tala-edge);
 }
-
-@media print {
-    .fi-body:has(.tala-timetable-workspace) {
-        background: #ffffff !important;
-        color: #18181b !important;
-        color-scheme: light !important;
-        --tala-canvas: #ffffff;
-        --tala-surface: #ffffff;
-        --tala-surface-sunken: #f4f4f5;
-        --tala-text: #18181b;
-        --tala-muted: #52525b;
-        --tala-edge: #d4d4d8;
-        --tala-edge-strong: #a1a1aa;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-    }
-    .fi-body:has(.tala-timetable-workspace) :is(
-        .fi-sidebar,
-        .fi-sidebar-close-overlay,
-        .fi-topbar,
-        .tala-planning-heading,
-        .tala-studio-stepper,
-        .tala-timetable-toolbar,
-        .tala-studio-context-strip,
-        .tala-studio-pending-revision,
-        .tala-timetable-filterbar,
-        .tala-inspector-layer,
-        .tala-studio-draft-dock,
-        .tala-timetable-next-strip,
-        .tala-timetable-guide,
-        .tala-timetable-window,
-        .tala-timetable-list-toolbar,
-        .tala-move-slot-banner,
-        .fi-modal
-    ) {
-        display: none !important;
-    }
-    .fi-body:has(.tala-timetable-workspace) :is(.fi-layout, .fi-main, .fi-main-ctn, .fi-page, .tala-timetable-studio, .tala-timetable-studio-main) {
-        display: block !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        max-inline-size: none !important;
-        inline-size: 100% !important;
-        min-block-size: 0 !important;
-        background: #ffffff !important;
-        border: 0 !important;
-        box-shadow: none !important;
-    }
-    .fi-body:has(.tala-timetable-workspace) .tala-timetable {
-        --timetable-slot-height: 1.48rem;
-        --guide-course-1-bg: #e8f5ec;
-        --guide-course-1-ink: #17451e;
-        --guide-course-1-edge: #2f7d3b;
-        --guide-course-2-bg: #fff0dc;
-        --guide-course-2-ink: #703b0c;
-        --guide-course-2-edge: #b97a28;
-        --guide-course-3-bg: #f9e6eb;
-        --guide-course-3-ink: #7e122f;
-        --guide-course-3-edge: #b4113f;
-        --guide-course-4-bg: #f4f4f5;
-        --guide-course-4-ink: #27272a;
-        --guide-course-4-edge: #52525b;
-        color: #18181b !important;
-    }
-    .tala-timetable-print-header {
-        display: flex !important;
-        flex-wrap: wrap;
-        align-items: flex-end;
-        justify-content: space-between;
-        gap: 6px 16px;
-        margin-block-end: 10px;
-        padding-block-end: 8px;
-        border-block-end: 2px solid #1f5f2c;
-    }
-    .tala-timetable-print-header__title-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 6px 10px;
-    }
-    .tala-timetable-print-badge {
-        display: inline-flex;
-        align-items: center;
-        padding: 2px 7px;
-        border-radius: 4px;
-        border: 1.5px solid #18181b;
-        background: #f4f4f5;
-        color: #18181b;
-        font-size: 10px;
-        font-weight: 800;
-        letter-spacing: 0.05em;
-        line-height: 1.2;
-        text-transform: uppercase;
-        white-space: nowrap;
-    }
-    .tala-timetable-print-badge.is-draft {
-        border-color: #991b1b;
-        background: #fef2f2;
-        color: #991b1b;
-    }
-    .tala-timetable-print-header__inst {
-        margin: 0;
-        font-size: 10px;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.05em;
-        color: #3f3f46;
-    }
-    .tala-timetable-print-header h2 {
-        margin: 2px 0 0;
-        font-size: 14px;
-        font-weight: 700;
-        color: #18181b;
-    }
-    .tala-timetable-print-header__meta {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px 14px;
-        font-size: 10px;
-        color: #27272a;
-        font-variant-numeric: tabular-nums;
-    }
-    .fi-body .tala-timetable-studio .tala-studio-canvas.is-week .tala-timetable-day-heading,
-    .fi-body .tala-timetable-studio .tala-studio-canvas.is-week .tala-timetable-axis-heading,
-    .tala-timetable-axis {
-        position: static !important;
-        box-shadow: none !important;
-        background: #f4f4f5 !important;
-        color: #18181b !important;
-    }
-    .fi-body .tala-timetable-studio .tala-studio-canvas.is-week .tala-timetable-weekly {
-        overflow: visible !important;
-        grid-template-columns: 3.35rem repeat(var(--timetable-days), minmax(0, 1fr)) !important;
-        border-color: #a1a1aa !important;
-        background: #ffffff !important;
-        break-inside: avoid;
-        page-break-inside: avoid;
-    }
-    .fi-body .tala-timetable-studio .tala-studio-canvas.is-week .tala-timetable-weekly.is-print-dense {
-        display: none !important;
-    }
-    .tala-print-week-columns {
-        display: grid !important;
-        grid-template-columns: repeat(var(--timetable-days, 6), minmax(0, 1fr));
-        gap: 6px;
-        align-items: start;
-    }
-    .tala-print-week-columns[style*="display: none"] {
-        display: none !important;
-    }
-    .tala-print-week-col {
-        border: 1px solid #d4d4d8;
-        border-radius: 4px;
-        background: #ffffff;
-        min-inline-size: 0;
-    }
-    .tala-print-week-col__head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 5px 7px;
-        background: #f4f4f5;
-        border-block-end: 1.5px solid #1f5f2c;
-        font-size: 10px;
-        font-weight: 700;
-        color: #18181b;
-    }
-    .tala-print-week-col__head span {
-        font-size: 8.5px;
-        font-weight: 600;
-        color: #52525b;
-    }
-    .tala-print-week-col__list {
-        display: grid;
-        gap: 4px;
-        padding: 5px;
-    }
-    .tala-print-week-col__item {
-        break-inside: avoid;
-        page-break-inside: avoid;
-        border: 1px solid #e4e4e7;
-        border-inline-start: 3px solid #15803d;
-        border-radius: 3px;
-        padding: 4px 5px;
-        background: #fafafa;
-        font-size: 8.5px;
-        line-height: 1.25;
-        color: #18181b;
-    }
-    .tala-print-week-col__item.is-lab {
-        border-inline-start-color: #b45309;
-        background: #fffbeb;
-    }
-    .tala-print-week-col__time {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 4px;
-        font-weight: 700;
-        font-size: 8px;
-        color: #18181b;
-    }
-    .tala-print-week-col__badge {
-        font-size: 7.5px;
-        font-weight: 700;
-        padding: 0 3px;
-        border-radius: 2px;
-        border: 1px solid #d4d4d8;
-        background: #ffffff;
-    }
-    .tala-print-week-col__course {
-        font-weight: 700;
-        color: #18181b;
-    }
-    .tala-print-week-col__meta {
-        font-size: 8px;
-        color: #3f3f46;
-    }
-    .tala-print-week-col__empty {
-        padding: 8px;
-        text-align: center;
-        font-size: 9px;
-        color: #71717a;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-meeting {
-        padding: 2px 4px !important;
-        box-shadow: none !important;
-        overflow: hidden !important;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-meeting .tala-timetable-course-title {
-        font-size: 8.5px !important;
-        line-height: 1.15 !important;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-meeting :is(.tala-timetable-tile-identity, .tala-timetable-tile-class, .tala-timetable-tile-subline, .tala-timetable-tile-teacher) {
-        font-size: 8px !important;
-        line-height: 1.15 !important;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-list.tala-timetable-list-active {
-        display: block !important;
-        padding: 0 !important;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-list.tala-timetable-list-active .tala-timetable-list-meeting {
-        border-block-end: 1px solid #d4d4d8 !important;
-        margin: 0 !important;
-        break-inside: avoid;
-        page-break-inside: avoid;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-mobile-meeting {
-        display: grid !important;
-        grid-template-columns: 9rem minmax(0, 1fr) 12.5rem !important;
-        align-items: start !important;
-        gap: 0.75rem !important;
-        padding: 6px 4px !important;
-        border: 0 !important;
-        border-radius: 0 !important;
-        background: transparent !important;
-        box-shadow: none !important;
-        color: #18181b !important;
-        font-size: 10px !important;
-    }
-    .fi-body .tala-timetable-studio .tala-timetable-mobile-meeting .tala-timetable-meeting-room {
-        justify-content: flex-end !important;
-        text-align: end !important;
-    }
+.tala-studio-draft-dock__move.is-feedback {
+    color: var(--tala-status-danger-fg);
+}
+.tala-studio-draft-dock__move.is-saving {
+    color: var(--tala-text);
 }

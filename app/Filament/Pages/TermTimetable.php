@@ -125,6 +125,9 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     #[Locked]
     public ?int $watchingPendingRunId = null;
 
+    #[Locked]
+    public int $serverFilterSyncVersion = 0;
+
     /** @return array<string, array<string, mixed>> */
     protected function queryString(): array
     {
@@ -212,6 +215,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $this->viewFilter = null;
         $this->resetTableSearch();
         $this->resetTable();
+        $this->serverFilterSyncVersion++;
     }
 
     public function generateTimetableAction(): Action
@@ -593,6 +597,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $this->yearFilter = null;
         $this->resetTableSearch();
         $this->resetTable();
+        $this->serverFilterSyncVersion++;
         $this->dispatch('close-modal', id: 'timetable-review-details');
     }
 
@@ -624,6 +629,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $this->yearFilter = null;
             $this->viewFilter = null;
             $this->resetTable();
+            $this->serverFilterSyncVersion++;
 
             return;
         }
@@ -641,6 +647,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         }
 
         $this->resetTable();
+        $this->serverFilterSyncVersion++;
     }
 
     public function showTimetableFormat(string $format): void
@@ -648,6 +655,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         abort_unless(in_array($format, ['week', 'list'], true), 404);
         $this->timetableFormat = $format;
         $this->resetTable();
+        $this->serverFilterSyncVersion++;
     }
 
     public function updatedProgramFilter(): void
@@ -1364,6 +1372,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             'masterGroups' => $groups, 'programOptions' => $programs, 'yearOptions' => $years, 'viewOptions' => $options,
             'scopeMeetingCount' => count($allMeetings), 'generationReadiness' => $readiness,
             'interactiveContext' => $interactiveContext, 'conflictDiagnosis' => $conflictDiagnosis,
+            'serverFilterSyncVersion' => $this->serverFilterSyncVersion,
             'justCompletedSolverRun' => $justCompletedSolverRun && ! $official && $allMeetings !== []];
     }
 

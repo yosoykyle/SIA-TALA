@@ -18,7 +18,7 @@
     class="tala-inspector-layer"
     x-cloak
     x-show="inspectorOpen && selectedMeeting"
-    x-on:keydown.escape.window="if (inspectorOpen) { closeInspector(); }"
+    x-on:keydown.escape.window="if (inspectorOpen && !isSavingEdit && !isExpandingAvailability) { closeInspector(); }"
     aria-live="off"
 >
     <div
@@ -30,7 +30,7 @@
         x-transition:leave="tala-fade-leave"
         x-transition:leave-start="is-start"
         x-transition:leave-end="is-end"
-        x-on:click="closeInspector()"
+        x-on:click="if (!isSavingEdit && !isExpandingAvailability) { closeInspector(); }"
         aria-hidden="true"
     ></div>
 
@@ -79,7 +79,8 @@
                 x-ref="inspectorCloseBtn"
                 data-inspector-close
                 class="tala-inspector-drawer__close"
-                x-on:click="closeInspector()"
+                x-on:click="if (!isSavingEdit && !isExpandingAvailability) { closeInspector(); }"
+                x-bind:disabled="isSavingEdit || isExpandingAvailability"
                 aria-label="Close class inspector"
                 title="Close (Esc)"
             >
@@ -89,27 +90,26 @@
 
         <div class="tala-inspector-drawer__body">
             <dl class="tala-inspector-facts">
-                <div class="tala-inspector-facts__row">
-                    <dt>When</dt>
-                    <dd>
-                        <span x-text="selectedMeeting?.dayLabel"></span> · <span x-text="selectedMeeting?.time"></span>
-                        <template x-if="(selectedMeeting?.meetingCount || 1) > 1">
-                            <span> · Session <span x-text="selectedMeeting?.meetingSequence || 1"></span> of <span x-text="selectedMeeting?.meetingCount"></span></span>
-                        </template>
-                        <template x-if="selectedMeeting?.duration">
-                            <span> (<span x-text="selectedMeeting?.duration"></span>)</span>
-                        </template>
+                <div class="tala-inspector-facts__row tala-inspector-facts__schedule">
+                    <dt>Schedule</dt>
+                    <dd class="tala-inspector-facts__schedule-val">
+                        <strong class="tala-inspector-facts__when">
+                            <span x-text="selectedMeeting?.dayLabel"></span> · <span x-text="selectedMeeting?.time"></span>
+                        </strong>
+                        <span class="tala-inspector-facts__when-meta">
+                            <template x-if="selectedMeeting?.duration">
+                                <span x-text="selectedMeeting?.duration"></span>
+                            </template>
+                            <template x-if="(selectedMeeting?.meetingCount || 1) > 1">
+                                <span>Session <span x-text="selectedMeeting?.meetingSequence || 1"></span> of <span x-text="selectedMeeting?.meetingCount"></span></span>
+                            </template>
+                        </span>
                     </dd>
                 </div>
 
                 <div class="tala-inspector-facts__row" x-show="selectedClassLabel(selectedMeeting) !== ''">
                     <dt>Section</dt>
                     <dd x-text="selectedClassLabel(selectedMeeting)"></dd>
-                </div>
-
-                <div class="tala-inspector-facts__row">
-                    <dt>Room</dt>
-                    <dd x-text="selectedMeeting?.room || 'Unassigned'"></dd>
                 </div>
 
                 <div class="tala-inspector-facts__row">
@@ -123,13 +123,19 @@
                 </div>
 
                 <div class="tala-inspector-facts__row">
-                    <dt>Delivery</dt>
-                    <dd><span x-text="selectedMeeting?.modality"></span> · <span x-text="selectedMeeting?.component"></span></dd>
+                    <dt>Room &amp; delivery</dt>
+                    <dd x-text="inspectorLocationLine(selectedMeeting)"></dd>
                 </div>
 
                 <div class="tala-inspector-facts__row">
                     <dt>Status</dt>
-                    <dd x-text="selectedMeeting?.status"></dd>
+                    <dd>
+                        <span
+                            class="tala-inspector-status-pill"
+                            :class="inspectorStatusInfo(selectedMeeting).tone"
+                            x-text="inspectorStatusInfo(selectedMeeting).label"
+                        ></span>
+                    </dd>
                 </div>
             </dl>
 
@@ -145,10 +151,19 @@
                             ></span>
                         </div>
                         <p class="tala-availability-summary__line" x-text="availabilityForFaculty(selectedMeeting.facultyId).declaredSummary"></p>
-                        <p class="tala-availability-summary__line" x-show="availabilityForFaculty(selectedMeeting.facultyId).freeSummary">
-                            <strong>Free windows:</strong>
-                            <span x-text="availabilityForFaculty(selectedMeeting.facultyId).freeSummary"></span>
-                        </p>
+                        <template x-if="parsedFreeWindows(selectedMeeting.facultyId).length > 0">
+                            <div class="tala-availability-windows">
+                                <span class="tala-availability-windows__label">Free windows</span>
+                                <ul class="tala-availability-days">
+                                    <template x-for="win in parsedFreeWindows(selectedMeeting.facultyId)" :key="win.day + win.hours">
+                                        <li class="tala-availability-days__item">
+                                            <span class="tala-availability-days__day" x-text="win.day"></span>
+                                            <span class="tala-availability-days__hours" x-text="win.hours"></span>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </div>
+                        </template>
                     </div>
                 </template>
             @endif
@@ -162,26 +177,35 @@
 
             @if ($editable)
                 <div class="tala-inspector-quick-actions">
-                    <button
+                    <x-filament::button
                         type="button"
-                        class="tala-inspector-btn"
-                        :class="{ 'is-pinned': selectedMeeting?.isPinned }"
+                        color="gray"
+                        size="sm"
+                        class="w-full justify-center"
+                        x-bind:class="{ 'tala-inspector-btn--pinned': selectedMeeting?.isPinned }"
                         title="Keeps this class fixed to this day, time, room, and teacher if you regenerate."
                         x-on:click="togglePinSelected()"
+                        x-bind:disabled="isSavingEdit || isExpandingAvailability || isTogglingPin"
                     >
-                        <span class="tala-inspector-btn__icon" x-show="selectedMeeting?.isPinned" x-cloak><x-filament::icon icon="heroicon-o-lock-open" aria-hidden="true" /></span>
-                        <span class="tala-inspector-btn__icon" x-show="!selectedMeeting?.isPinned"><x-filament::icon icon="heroicon-m-lock-closed" aria-hidden="true" /></span>
-                        <span x-text="selectedMeeting?.isPinned ? 'Unlock slot' : 'Lock slot'">Lock slot</span>
-                    </button>
+                        <span class="inline-flex items-center gap-1.5">
+                            <span class="tala-inspector-btn__icon" x-show="isTogglingPin" x-cloak><x-filament::loading-indicator class="h-4 w-4" aria-hidden="true" /></span>
+                            <span class="tala-inspector-btn__icon" x-show="!isTogglingPin && selectedMeeting?.isPinned" x-cloak><x-filament::icon icon="heroicon-o-lock-open" class="h-4 w-4" aria-hidden="true" /></span>
+                            <span class="tala-inspector-btn__icon" x-show="!isTogglingPin && !selectedMeeting?.isPinned"><x-filament::icon icon="heroicon-m-lock-closed" class="h-4 w-4" aria-hidden="true" /></span>
+                            <span x-text="isTogglingPin ? 'Updating…' : (selectedMeeting?.isPinned ? 'Unlock slot' : 'Lock slot')">Lock slot</span>
+                        </span>
+                    </x-filament::button>
 
-                    <button
+                    <x-filament::button
                         type="button"
-                        class="tala-inspector-btn"
+                        color="gray"
+                        size="sm"
+                        icon="heroicon-o-arrows-pointing-out"
+                        class="w-full justify-center"
                         x-on:click="startMoveOnGrid()"
+                        x-bind:disabled="isSavingEdit || isExpandingAvailability || isTogglingPin"
                     >
-                        <x-filament::icon icon="heroicon-o-arrows-pointing-out" aria-hidden="true" />
-                        <span>Move on grid</span>
-                    </button>
+                        Move on grid
+                    </x-filament::button>
                     <p class="tala-inspector-pin-helper">Keeps this class fixed to this day, time, room, and teacher if you regenerate.</p>
                 </div>
 
@@ -192,9 +216,19 @@
                             id="{{ $idBase }}-slot-check"
                             class="tala-inspector-slot-check"
                             :class="evaluateProposedEdit().valid ? 'is-valid' : 'is-conflict'"
-                            x-text="evaluateProposedEdit().reason"
+                            x-text="evaluateProposedEdit().valid ? 'Available' : 'Conflict'"
                         ></span>
                     </header>
+
+                    <div
+                        class="tala-inspector-conflict-alert"
+                        role="alert"
+                        x-cloak
+                        x-show="selectedMeeting && !evaluateProposedEdit().valid"
+                    >
+                        <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span x-text="evaluateProposedEdit().reason"></span>
+                    </div>
 
                     <div class="tala-inspector-edit-grid">
                         <div class="tala-inspector-field">
@@ -203,6 +237,7 @@
                                 <x-filament::input.select
                                     id="{{ $idBase }}-day"
                                     x-model.number="editForm.day"
+                                    x-bind:disabled="isSavingEdit || isExpandingAvailability"
                                     required
                                     x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
                                     aria-describedby="{{ $idBase }}-slot-check"
@@ -220,6 +255,7 @@
                                 <x-filament::input.select
                                     id="{{ $idBase }}-starts-at"
                                     x-model="editForm.startsAt"
+                                    x-bind:disabled="isSavingEdit || isExpandingAvailability"
                                     required
                                     x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
                                     aria-describedby="{{ $idBase }}-slot-check"
@@ -237,6 +273,7 @@
                                 <x-filament::input.select
                                     id="{{ $idBase }}-room"
                                     x-model="editForm.roomId"
+                                    x-bind:disabled="isSavingEdit || isExpandingAvailability"
                                     x-bind:required="selectedMeeting && !isOnlineMeeting(selectedMeeting)"
                                     x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
                                     aria-describedby="{{ $idBase }}-slot-check"
@@ -248,12 +285,13 @@
                             </x-filament::input.wrapper>
                         </div>
 
-                        <div class="tala-inspector-field">
+                        <div class="tala-inspector-field" :class="{ 'is-full': selectedMeeting && isOnlineMeeting(selectedMeeting) }">
                             <label for="{{ $idBase }}-faculty">Qualified teacher</label>
                             <x-filament::input.wrapper>
                                 <x-filament::input.select
                                     id="{{ $idBase }}-faculty"
                                     x-model="editForm.facultyId"
+                                    x-bind:disabled="isSavingEdit || isExpandingAvailability"
                                     required
                                     x-bind:aria-invalid="!evaluateProposedEdit().valid ? 'true' : 'false'"
                                     aria-describedby="{{ $idBase }}-slot-check"
@@ -263,26 +301,35 @@
                                     </template>
                                 </x-filament::input.select>
                             </x-filament::input.wrapper>
+                        </div>
+                    </div>
 
-                            <template x-if="availabilityForFaculty(editForm.facultyId)">
-                                <div class="tala-availability-summary">
-                                    <div class="tala-availability-summary__head">
-                                        <span class="tala-availability-summary__title">Declared availability</span>
-                                        <span
-                                            class="tala-availability-badge"
-                                            :class="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'is-no-response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'is-blocked' : 'is-ready')"
-                                            x-text="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'No response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'Unavailable' : 'Recorded')"
-                                        ></span>
-                                    </div>
-                                    <p class="tala-availability-summary__line" x-text="availabilityForFaculty(editForm.facultyId).declaredSummary"></p>
-                                    <p class="tala-availability-summary__line" x-show="availabilityForFaculty(editForm.facultyId).freeSummary">
-                                        <strong>Free windows:</strong>
-                                        <span x-text="availabilityForFaculty(editForm.facultyId).freeSummary"></span>
-                                    </p>
+                    <template x-if="availabilityForFaculty(editForm.facultyId)">
+                        <div class="tala-availability-summary">
+                            <div class="tala-availability-summary__head">
+                                <span class="tala-availability-summary__title">Declared availability</span>
+                                <span
+                                    class="tala-availability-badge"
+                                    :class="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'is-no-response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'is-blocked' : 'is-ready')"
+                                    x-text="availabilityForFaculty(editForm.facultyId).status === 'NoResponse' || !availabilityForFaculty(editForm.facultyId).hasDeclaration ? 'No response' : (availabilityForFaculty(editForm.facultyId).mode === 'cannot_teach' ? 'Unavailable' : 'Recorded')"
+                                ></span>
+                            </div>
+                            <p class="tala-availability-summary__line" x-text="availabilityForFaculty(editForm.facultyId).declaredSummary"></p>
+                            <template x-if="parsedFreeWindows(editForm.facultyId).length > 0">
+                                <div class="tala-availability-windows">
+                                    <span class="tala-availability-windows__label">Free windows</span>
+                                    <ul class="tala-availability-days">
+                                        <template x-for="win in parsedFreeWindows(editForm.facultyId)" :key="win.day + win.hours">
+                                            <li class="tala-availability-days__item">
+                                                <span class="tala-availability-days__day" x-text="win.day"></span>
+                                                <span class="tala-availability-days__hours" x-text="win.hours"></span>
+                                            </li>
+                                        </template>
+                                    </ul>
                                 </div>
                             </template>
                         </div>
-                    </div>
+                    </template>
 
                     <template x-if="selectedTeacherLoadSummary()">
                         <div class="tala-load-guard tala-load-guard--compact" :class="selectedTeacherLoadSummary().tone">
@@ -324,7 +371,6 @@
                     </template>
 
                     <div class="tala-conflict-suggestions" x-cloak x-show="selectedMeeting && !evaluateProposedEdit().valid" role="region" aria-label="Conflict resolution suggestions">
-                        <p x-text="evaluateProposedEdit().reason"></p>
                         <span x-show="suggestedFreeSlots(3).length > 0">Conflict-free slots you can switch to:</span>
                         <template x-for="slot in suggestedFreeSlots(3)" :key="slot.day + ':' + slot.start">
                             <button
@@ -357,10 +403,13 @@
                             color="warning"
                             size="sm"
                             class="w-full justify-center"
-                            x-bind:disabled="expandAvailabilityReason.trim().length === 0"
+                            x-bind:disabled="expandAvailabilityReason.trim().length === 0 || isExpandingAvailability || isSavingEdit"
                             x-on:click="submitExpandAvailability()"
                         >
-                            Move &amp; expand teacher's availability (outside original request)
+                            <span class="inline-flex items-center gap-2">
+                                <x-filament::loading-indicator class="h-4 w-4" x-cloak x-show="isExpandingAvailability" aria-hidden="true" />
+                                <span x-text="isExpandingAvailability ? 'Saving & expanding availability…' : 'Move & expand teacher\'s availability (outside original request)'">Move &amp; expand teacher's availability (outside original request)</span>
+                            </span>
                         </x-filament::button>
                     </div>
                 </section>
@@ -399,6 +448,7 @@
                     type="button"
                     color="gray"
                     size="sm"
+                    x-bind:disabled="isSavingEdit || isExpandingAvailability"
                     x-on:click="closeInspector()"
                 >
                     Cancel
@@ -407,11 +457,15 @@
                     type="button"
                     color="primary"
                     size="sm"
-                    icon="heroicon-m-check"
-                    x-bind:disabled="!evaluateProposedEdit().valid"
+                    x-bind:disabled="!evaluateProposedEdit().valid || isSavingEdit || isExpandingAvailability"
+                    x-bind:aria-busy="isSavingEdit ? 'true' : 'false'"
                     x-on:click="submitInlineEdit()"
                 >
-                    Save schedule changes
+                    <span class="inline-flex items-center gap-1.5">
+                        <x-filament::loading-indicator class="h-4 w-4" x-cloak x-show="isSavingEdit" aria-hidden="true" />
+                        <span x-show="!isSavingEdit" class="inline-flex"><x-filament::icon icon="heroicon-m-check" class="h-4 w-4" aria-hidden="true" /></span>
+                        <span x-text="isSavingEdit ? 'Saving changes…' : 'Save schedule changes'">Save schedule changes</span>
+                    </span>
                 </x-filament::button>
             @else
                 <x-filament::button
