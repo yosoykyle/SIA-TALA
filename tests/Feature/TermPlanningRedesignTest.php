@@ -295,14 +295,14 @@ final class TermPlanningRedesignTest extends TestCase
             foreach ($matchingIds as $meetingId) {
                 $focused->assertSeeHtml("wire:key=\"list-meeting-{$meetingId}\"");
             }
-            $focused->set('tableSearch', 'NO-MEETING-MATCH')->assertSee('No meetings match this view.')
+            $focused->set('tableSearch', 'NO-MEETING-MATCH')->assertSee('No meetings match these filters.')
                 ->call('clearViewFilters')->assertSet('tableSearch', '');
             foreach (['faculty', 'room'] as $blankCriterion) {
                 $focused->call('showTimetableView', $blankCriterion)->call('showTimetableFormat', 'list')
                     ->assertSet('viewFilter', null)
                     ->assertSee(match ($blankCriterion) {
-                        'faculty' => 'Choose a teacher to see their weekly meetings.',
-                        default => 'Choose a room to see its weekly meetings.',
+                        'faculty' => 'All teachers',
+                        default => 'All rooms',
                     })->assertDontSeeHtml('class="fi-ta-table');
             }
             foreach (['faculty', 'room'] as $criterion) {
@@ -433,7 +433,7 @@ final class TermPlanningRedesignTest extends TestCase
             $response = $this->get(route('timetable.version.print', ['version' => $version, ...$criteria]))
                 ->assertSee('Return to official timetable')
                 ->assertSee($returnUrl)
-                ->assertSee('Use Term Planning to confirm')
+                ->assertSee('Office of the Registrar')
                 ->assertDontSee('Use the Student Hub or Faculty Workspace');
             $this->assertCount(2, $response->viewData('schedule')['rows']);
             $this->getJson(route('timetable.version.print', ['version' => $version, 'timetableFormat' => 'invalid']))->assertUnprocessable();

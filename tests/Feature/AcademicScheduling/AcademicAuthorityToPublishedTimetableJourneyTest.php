@@ -280,8 +280,8 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             ->assertSee('Published version v1')
             ->assertDontSee('TALA-TT-')
             ->assertDontSee('Approval reference')
-            ->assertSee('Timetable v1 (Published)')
-            ->assertSee('margin: 12mm', escape: false)
+            ->assertSee('Office of the Registrar')
+            ->assertSee('margin: 0.5in', escape: false)
             ->assertDontSee('fi-sidebar');
 
         $failedDelivery = OperationalEvent::query()

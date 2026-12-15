@@ -281,11 +281,11 @@ class Issue93TermPlanningQaGuardrailsTest extends TestCase
 
         $this->get(route('timetable.version.print', ['version' => $version]))
             ->assertSuccessful()
-            ->assertSee('Academic Year')
+            ->assertSee('Scope')
             ->assertDontSee('Solver generated')
             ->assertDontSee('Not recorded')
             ->assertDontSee('Initial publication')
-            ->assertSee('Generated through TALA');
+            ->assertSee('Office of the Registrar');
     }
 
     public function test_printed_timetable_respects_weekly_grid_landscape_and_list_view_portrait_layouts(): void
@@ -302,14 +302,14 @@ class Issue93TermPlanningQaGuardrailsTest extends TestCase
         $this->get(route('timetable.version.print', ['version' => $version, 'timetableFormat' => 'week']))
             ->assertSuccessful()
             ->assertSee('size: A4 landscape;', false)
-            ->assertSee('Weekly grid (Landscape)')
+            ->assertSee('Section weekly packet (Landscape)')
             ->assertSee('tt-week-grid', false)
             ->assertDontSee('<table class="tt-table">', false);
 
         $this->get(route('timetable.version.print', ['version' => $version, 'timetableFormat' => 'list']))
             ->assertSuccessful()
             ->assertSee('size: A4 portrait;', false)
-            ->assertSee('List view (Portrait)')
+            ->assertSee('Master schedule (Portrait)')
             ->assertSee('<table class="tt-table">', false)
             ->assertDontSee('<div class="tt-week-grid"', false);
     }
