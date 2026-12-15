@@ -62,7 +62,7 @@
     <section class="tala-info-content__section" aria-labelledby="tala-privacy-retention-heading">
         <h3 class="h5 tala-info-content__heading" id="tala-privacy-retention-heading">Retention &amp; Disposal</h3>
         <p>
-            Records are retained under Servitech Institute Asia Inc.&rsquo;s institutional retention schedule in compliance with <strong>RA 10173</strong>, <strong>RA 9470 (National Archives of the Philippines)</strong>, <strong>CHED/TESDA</strong> regulations, and <strong>BIR</strong> rules:
+            Records are retained under Servitech Institute Asia Inc.&rsquo;s institutional retention schedule in compliance with <strong>RA 10173</strong>, <strong>RA 9470 (National Archives of the Philippines)</strong>, <strong>CHED and TESDA</strong> regulations, and <strong>BIR</strong> rules:
         </p>
         <ul class="tala-info-content__list">
             <li><strong>Permanent academic credentials:</strong> Student permanent records, finalized grades, Transcript of Records (TOR), and conferral history are preserved permanently; graduated learners transition to <strong>Read-Only Alumni</strong> status.</li>
