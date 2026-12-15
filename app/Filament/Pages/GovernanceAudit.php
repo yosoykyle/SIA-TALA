@@ -47,7 +47,7 @@ class GovernanceAudit extends Page implements HasTable
 
     public function getSubheading(): ?string
     {
-        return 'Read-only institutional audit trail across access, academic, finance, system, and output events.';
+        return 'Read-only institutional audit trail across access, academic, finance, system, and output events for SIA.';
     }
 
     /** @return array<string|int, string> */
@@ -94,6 +94,39 @@ class GovernanceAudit extends Page implements HasTable
     public function getTabsProperty(): array
     {
         return GovernanceEvidenceProjection::tabs();
+    }
+
+    /**
+     * @return array{
+     *     metrics: array{
+     *         active_students: int,
+     *         alumni_students: int,
+     *         archived_students: int,
+     *         closed_admissions: int,
+     *         prunable_notifications: int,
+     *         private_storage_bytes: int,
+     *         private_storage_files: int,
+     *         private_storage_display: string,
+     *     },
+     *     schedule: list<array{
+     *         bucket: string,
+     *         figure: string,
+     *         tone: string,
+     *         icon: string,
+     *         summary: string,
+     *         basis: string,
+     *         in_system: string,
+     *         outside_system: string,
+     *     }>,
+     * }|null
+     */
+    public function getRetentionOverviewProperty(): ?array
+    {
+        if ($this->activeTab !== GovernanceEvidenceProjection::PrivacyRetention) {
+            return null;
+        }
+
+        return $this->projection()->retentionOverview();
     }
 
     public function setActiveTab(string $tab): void
@@ -231,7 +264,7 @@ class GovernanceAudit extends Page implements HasTable
             Action::make('exportCsv')
                 ->label('Export CSV')
                 ->icon(Heroicon::OutlinedArrowDownTray)
-                ->color('gray')
+                ->color(fn (): string => $this->activeTab === GovernanceEvidenceProjection::PrivacyRetention ? 'gray' : 'primary')
                 ->disabled(fn (): bool => $this->activeTab === GovernanceEvidenceProjection::PrivacyRetention)
                 ->tooltip(fn (): ?string => $this->activeTab === GovernanceEvidenceProjection::PrivacyRetention
                     ? 'Switch to an evidence tab to export records.'

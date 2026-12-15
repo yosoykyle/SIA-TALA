@@ -260,7 +260,7 @@ class SystemHealth extends Page
             Action::make('refreshLocalEvidence')
                 ->label('Refresh status')
                 ->icon(Heroicon::OutlinedArrowPath)
-                ->color('gray')
+                ->color('primary')
                 ->action(fn () => $this->refreshLocalEvidence()),
         ];
     }

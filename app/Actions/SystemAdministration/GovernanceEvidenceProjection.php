@@ -3,6 +3,7 @@
 namespace App\Actions\SystemAdministration;
 
 use App\Models\AcademicYear;
+use App\Models\AdmissionApplication;
 use App\Models\AdmissionCycle;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumVersion;
@@ -10,6 +11,7 @@ use App\Models\FaqEntry;
 use App\Models\FeePlan;
 use App\Models\Program;
 use App\Models\PublicNotice;
+use App\Models\StudentProfile;
 use App\Models\SystemSetting;
 use App\Models\Term;
 use App\Models\User;
@@ -20,6 +22,9 @@ use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use SplFileInfo;
 use Throwable;
 
 class GovernanceEvidenceProjection
@@ -957,5 +962,171 @@ class GovernanceEvidenceProjection
             'NotReady',
             'ReviewRequired',
         ];
+    }
+
+    /**
+     * Live record footprint and Philippine institutional retention schedule for Governance & Audit -> Privacy & retention.
+     *
+     * @return array{
+     *     metrics: array{
+     *         active_students: int,
+     *         alumni_students: int,
+     *         archived_students: int,
+     *         closed_admissions: int,
+     *         prunable_notifications: int,
+     *         private_storage_bytes: int,
+     *         private_storage_files: int,
+     *         private_storage_display: string,
+     *     },
+     *     schedule: list<array{
+     *         bucket: string,
+     *         figure: string,
+     *         tone: string,
+     *         icon: string,
+     *         summary: string,
+     *         basis: string,
+     *         in_system: string,
+     *         outside_system: string,
+     *     }>,
+     * }
+     */
+    public function retentionOverview(): array
+    {
+        $activeStudents = StudentProfile::query()
+            ->where('lifecycle_status', StudentProfile::LifecycleActive)
+            ->whereNull('archived_at')
+            ->whereNull('merged_into_id')
+            ->count();
+
+        $alumniStudents = StudentProfile::query()
+            ->where('lifecycle_status', StudentProfile::LifecycleCompleted)
+            ->whereNull('merged_into_id')
+            ->count();
+
+        $archivedStudents = StudentProfile::query()
+            ->whereNull('merged_into_id')
+            ->where(function ($query): void {
+                $query->where('lifecycle_status', StudentProfile::LifecycleArchived)
+                    ->orWhereNotNull('archived_at');
+            })
+            ->count();
+
+        $closedAdmissions = AdmissionApplication::query()
+            ->whereIn('application_state', [
+                AdmissionApplication::StateNotAdmitted,
+                AdmissionApplication::StateWithdrawn,
+            ])
+            ->count();
+
+        $prunableNotifications = DB::table('notifications')
+            ->whereNotNull('read_at')
+            ->where('read_at', '<', now()->subDays(90))
+            ->count();
+
+        [$privateBytes, $privateFiles] = $this->measurePrivateStorage();
+
+        return [
+            'metrics' => [
+                'active_students' => $activeStudents,
+                'alumni_students' => $alumniStudents,
+                'archived_students' => $archivedStudents,
+                'closed_admissions' => $closedAdmissions,
+                'prunable_notifications' => $prunableNotifications,
+                'private_storage_bytes' => $privateBytes,
+                'private_storage_files' => $privateFiles,
+                'private_storage_display' => $this->formatBytes($privateBytes),
+            ],
+            'schedule' => [
+                [
+                    'bucket' => 'Academic Credentials',
+                    'figure' => 'Permanent',
+                    'tone' => 'success',
+                    'icon' => 'heroicon-o-academic-cap',
+                    'summary' => 'Student records, finalized grades, TORs, and graduation history.',
+                    'basis' => 'CHED / TESDA · RA 9470',
+                    'in_system' => 'Kept permanently. Graduates switch to Read-Only Alumni; never auto-deleted.',
+                    'outside_system' => 'SIA keeps official physical and exported records permanently.',
+                ],
+                [
+                    'bucket' => 'Financial & Payment Ledgers',
+                    'figure' => '5–10 yrs',
+                    'tone' => 'default',
+                    'icon' => 'heroicon-o-banknotes',
+                    'summary' => 'Assessments, official receipts, promissory notes, and ledger logs.',
+                    'basis' => 'BIR · Institutional Audit',
+                    'in_system' => 'Kept indefinitely (append-only). Corrections use reversal entries, never deletion.',
+                    'outside_system' => 'After 5–10 yrs, SIA may cold-archive or export ledgers per BIR & audit rules.',
+                ],
+                [
+                    'bucket' => 'Closed Admissions',
+                    'figure' => '1–5 yrs',
+                    'tone' => 'warning',
+                    'icon' => 'heroicon-o-document-text',
+                    'summary' => 'Not-admitted or withdrawn applications and unsubmitted drafts.',
+                    'basis' => 'RA 10173 · SIA Records Policy',
+                    'in_system' => 'Kept stored in the database; this system performs no automatic deletion.',
+                    'outside_system' => 'SIA manually reviews and disposes expired files after 1–5 yrs.',
+                ],
+                [
+                    'bucket' => 'Notifications & Backups',
+                    'figure' => '14–90 days',
+                    'tone' => 'default',
+                    'icon' => 'heroicon-o-clock',
+                    'summary' => 'Read in-app alerts, session cache, and encrypted off-site backups.',
+                    'basis' => 'NPC Circular 2023-06',
+                    'in_system' => 'Auto-prunes read alerts older than 90 days every night at 02:30.',
+                    'outside_system' => 'Server and off-site backups rotate every 14–90 days at the hosting level.',
+                ],
+            ],
+        ];
+    }
+
+    /** @return array{0: int, 1: int} */
+    private function measurePrivateStorage(): array
+    {
+        $path = storage_path('app/private');
+        if (! is_dir($path)) {
+            return [0, 0];
+        }
+
+        $bytes = 0;
+        $files = 0;
+
+        try {
+            $iterator = new RecursiveIteratorIterator(
+                new RecursiveDirectoryIterator($path, RecursiveDirectoryIterator::SKIP_DOTS),
+            );
+
+            foreach ($iterator as $file) {
+                if (! $file instanceof SplFileInfo || ! $file->isFile()) {
+                    continue;
+                }
+
+                $size = $file->getSize();
+                if ($size !== false) {
+                    $bytes += $size;
+                }
+                $files++;
+            }
+        } catch (Throwable) {
+            return [$bytes, $files];
+        }
+
+        return [$bytes, $files];
+    }
+
+    private function formatBytes(int $bytes): string
+    {
+        if ($bytes <= 0) {
+            return '0 B';
+        }
+
+        $units = ['B', 'KB', 'MB', 'GB', 'TB'];
+        $power = min((int) floor(log($bytes, 1024)), count($units) - 1);
+        $value = $bytes / (1024 ** $power);
+
+        return $power === 0
+            ? sprintf('%d %s', $bytes, $units[$power])
+            : sprintf('%.1f %s', $value, $units[$power]);
     }
 }

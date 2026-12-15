@@ -10,7 +10,7 @@
     <section class="tala-info-content__section" aria-labelledby="tala-privacy-controller-heading">
         <h3 class="h5 tala-info-content__heading" id="tala-privacy-controller-heading">Personal Information Controller</h3>
         <p>
-            <strong>Servitech Institute Asia Inc.</strong>@if ($campusAddress !== '') ({{ $campusAddress }})@endif acts as the Personal Information Controller for all personal data collected and processed through TALA.
+            <strong>Servitech Institute Asia Inc.</strong>@if ($campusAddress !== '') ({{ $campusAddress }})@endif acts as the Personal Information Controller for all personal data collected and processed through the SIA portal.
         </p>
     </section>
 
@@ -30,7 +30,7 @@
     <section class="tala-info-content__section" aria-labelledby="tala-privacy-collected-heading">
         <h3 class="h5 tala-info-content__heading" id="tala-privacy-collected-heading">Personal Data Collected</h3>
         <p>
-            During account registration and sign-in, TALA collects your email address, a securely hashed password representation, your Privacy Notice acknowledgment, and security and email-verification audit records. Once signed in, TALA processes the admission, academic, and enrollment information you submit for your official school journey. Creating an Applicant account does not automatically create an Admission Application or Student record, and TALA never displays your password in plain text.
+            During account registration and sign-in, SIA collects your email address, a securely hashed password representation, your Privacy Notice acknowledgment, and security and email-verification audit records. Once signed in, SIA processes the admission, academic, and enrollment information you submit for your official school journey. Creating an Applicant account does not automatically create an Admission Application or Student record, and SIA never displays your password in plain text.
         </p>
         <p>
             Application updates, requirements and corrections are available only through your signed-in Applicant account. Access to private application records and evidence is checked against the account and the authorized school role.
@@ -62,7 +62,16 @@
     <section class="tala-info-content__section" aria-labelledby="tala-privacy-retention-heading">
         <h3 class="h5 tala-info-content__heading" id="tala-privacy-retention-heading">Retention &amp; Disposal</h3>
         <p>
-            Account, admission, and academic records are retained in accordance with institutional academic record policies and applicable CHED and TESDA regulations. When retention periods expire and records are no longer required by law or school policy, they are lawfully disposed of so that personal data cannot be reconstructed or retrieved.
+            Records are retained under Servitech Institute Asia Inc.&rsquo;s institutional retention schedule in compliance with <strong>RA 10173</strong>, <strong>RA 9470 (National Archives of the Philippines)</strong>, <strong>CHED/TESDA</strong> regulations, and <strong>BIR</strong> rules:
+        </p>
+        <ul class="tala-info-content__list">
+            <li><strong>Permanent academic credentials:</strong> Student permanent records, finalized grades, Transcript of Records (TOR), and conferral history are preserved permanently; graduated learners transition to <strong>Read-Only Alumni</strong> status.</li>
+            <li><strong>Financial &amp; payment ledgers:</strong> Assessments, official receipts, and ledger entries are preserved on an append-only basis for at least 5&ndash;10 years in accordance with BIR and institutional audit rules.</li>
+            <li><strong>Non-permanent administrative records:</strong> Not-admitted or withdrawn applications and unsubmitted drafts are retained under the institution&rsquo;s Records Disposition Schedule (typically 1&ndash;5 years) until manual institutional disposition.</li>
+            <li><strong>Operational data:</strong> Read in-app notifications older than 90 days are automatically pruned nightly, and encrypted backups rotate on a rolling institutional schedule.</li>
+        </ul>
+        <p>
+            When non-permanent retention periods expire and records are no longer required by law or school policy, Servitech Institute Asia Inc. performs manual lawful disposal so that personal data cannot be reconstructed or retrieved.
         </p>
     </section>
 

@@ -1025,6 +1025,355 @@ const initTalaPublicContentDraftRecovery = () => {
     });
 };
 
+const TALA_MODAL_SENSITIVE_FIELD_RE = /password|secret|token|otp|mfa|recovery|two_factor|auth_code/i;
+const TALA_MODAL_EXCLUDED_INPUT_TYPES = new Set(['password', 'file', 'hidden', 'submit', 'button', 'reset', 'image']);
+const talaModalDraftStates = new WeakMap();
+let talaModalDraftLifecycleBound = false;
+
+const getTalaModalFieldKey = (el) => {
+    const id = typeof el.id === 'string' ? el.id.trim() : '';
+    const name = typeof el.name === 'string' ? el.name.trim() : '';
+    const wireModel = (
+        el.getAttribute?.('wire:model')
+        ?? el.getAttribute?.('wire:model.live')
+        ?? el.getAttribute?.('wire:model.blur')
+        ?? el.getAttribute?.('wire:model.defer')
+        ?? ''
+    ).trim();
+
+    const baseKey = id || name || wireModel;
+    if (! baseKey) {
+        return '';
+    }
+
+    const tag = (el.tagName ?? '').toUpperCase();
+    const type = tag === 'INPUT' ? (el.type ?? el.getAttribute?.('type') ?? 'text').toLowerCase() : '';
+    if (type === 'radio' && ! id) {
+        return `${baseKey}::${String(el.value ?? '')}`;
+    }
+
+    return baseKey;
+};
+
+const isEligibleTalaModalField = (el) => {
+    if (! el || typeof el !== 'object') {
+        return false;
+    }
+
+    const tag = (el.tagName ?? '').toUpperCase();
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        return false;
+    }
+
+    if (el.disabled || el.readOnly || el.hasAttribute?.('disabled') || el.hasAttribute?.('readonly')) {
+        return false;
+    }
+
+    if (tag === 'INPUT') {
+        const type = (el.type ?? el.getAttribute?.('type') ?? 'text').toLowerCase();
+        if (TALA_MODAL_EXCLUDED_INPUT_TYPES.has(type)) {
+            return false;
+        }
+    }
+
+    const autocomplete = (el.getAttribute?.('autocomplete') ?? '').toLowerCase();
+    if (autocomplete.includes('password') || autocomplete.includes('one-time-code')) {
+        return false;
+    }
+
+    const id = typeof el.id === 'string' ? el.id : '';
+    const name = typeof el.name === 'string' ? el.name : '';
+    const fieldKey = getTalaModalFieldKey(el);
+
+    if (! fieldKey) {
+        return false;
+    }
+
+    if (
+        TALA_MODAL_SENSITIVE_FIELD_RE.test(fieldKey)
+        || TALA_MODAL_SENSITIVE_FIELD_RE.test(id)
+        || TALA_MODAL_SENSITIVE_FIELD_RE.test(name)
+    ) {
+        return false;
+    }
+
+    return true;
+};
+
+const readTalaModalFieldValue = (el) => {
+    const tag = (el.tagName ?? '').toUpperCase();
+    if (tag === 'INPUT') {
+        const type = (el.type ?? el.getAttribute?.('type') ?? 'text').toLowerCase();
+        if (type === 'checkbox' || type === 'radio') {
+            return Boolean(el.checked);
+        }
+    }
+
+    if (tag === 'SELECT' && el.multiple && el.options) {
+        return Array.from(el.options)
+            .filter((opt) => Boolean(opt.selected))
+            .map((opt) => String(opt.value ?? ''));
+    }
+
+    return String(el.value ?? '');
+};
+
+const writeTalaModalFieldValue = (el, value) => {
+    const tag = (el.tagName ?? '').toUpperCase();
+    if (tag === 'INPUT') {
+        const type = (el.type ?? el.getAttribute?.('type') ?? 'text').toLowerCase();
+        if (type === 'checkbox' || type === 'radio') {
+            el.checked = Boolean(value);
+            el.dispatchEvent?.(new Event('input', { bubbles: true }));
+            el.dispatchEvent?.(new Event('change', { bubbles: true }));
+            return;
+        }
+    }
+
+    if (tag === 'SELECT' && el.multiple && el.options && Array.isArray(value)) {
+        const selectedSet = new Set(value.map((item) => String(item)));
+        Array.from(el.options).forEach((opt) => {
+            opt.selected = selectedSet.has(String(opt.value ?? ''));
+        });
+        el.dispatchEvent?.(new Event('input', { bubbles: true }));
+        el.dispatchEvent?.(new Event('change', { bubbles: true }));
+        return;
+    }
+
+    el.value = String(value ?? '');
+    el.dispatchEvent?.(new Event('input', { bubbles: true }));
+    el.dispatchEvent?.(new Event('change', { bubbles: true }));
+};
+
+const readTalaModalFields = (form) => {
+    const values = {};
+    const fields = form.querySelectorAll?.('input, textarea, select') ?? [];
+    fields.forEach((el) => {
+        if (! isEligibleTalaModalField(el)) {
+            return;
+        }
+        const key = getTalaModalFieldKey(el);
+        if (key) {
+            values[key] = readTalaModalFieldValue(el);
+        }
+    });
+    return values;
+};
+
+const applyTalaModalFields = (form, values) => {
+    const fields = form.querySelectorAll?.('input, textarea, select') ?? [];
+    fields.forEach((el) => {
+        if (! isEligibleTalaModalField(el)) {
+            return;
+        }
+        const key = getTalaModalFieldKey(el);
+        if (key && Object.prototype.hasOwnProperty.call(values, key)) {
+            writeTalaModalFieldValue(el, values[key]);
+        }
+    });
+};
+
+const getTalaModalStorageKey = (modal, form) => {
+    const heading = (modal.querySelector?.('.fi-modal-heading')?.textContent ?? '').trim().replace(/\s+/g, ' ');
+    const formAction = (form.getAttribute?.('wire:submit') ?? form.getAttribute?.('action') ?? '').trim();
+    const modalId = (modal.getAttribute?.('id') ?? modal.id ?? '').trim();
+    const modalKey = heading || formAction || modalId;
+
+    if (! modalKey) {
+        return '';
+    }
+
+    return `tala_modal_draft:${window.location.pathname}::${modalKey}`;
+};
+
+const removeTalaModalRestoredNotice = (modal) => {
+    modal.querySelector?.('[data-tala-modal-restored]')?.remove?.();
+};
+
+const mountTalaModalRestoredNotice = (modal, form, state) => {
+    if (modal.querySelector?.('[data-tala-modal-restored]')) {
+        return;
+    }
+
+    const host = modal.querySelector?.('.fi-modal-content') ?? form;
+    if (! host || typeof document.createElement !== 'function') {
+        return;
+    }
+
+    const notice = document.createElement('div');
+    notice.setAttribute('data-tala-modal-restored', 'true');
+    notice.setAttribute('role', 'status');
+    notice.className = 'mb-3 flex items-center justify-between gap-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs text-zinc-600 dark:border-zinc-700/70 dark:bg-zinc-900/60 dark:text-zinc-300';
+
+    const label = document.createElement('span');
+    label.textContent = 'Restored your unsaved entries from this session.';
+
+    const clearButton = document.createElement('button');
+    clearButton.type = 'button';
+    clearButton.setAttribute('data-tala-modal-clear', 'true');
+    clearButton.className = 'shrink-0 font-semibold text-zinc-700 underline decoration-zinc-400 underline-offset-2 transition hover:text-zinc-900 dark:text-zinc-200 dark:hover:text-white';
+    clearButton.textContent = 'Clear';
+    clearButton.addEventListener('click', () => {
+        try {
+            window.sessionStorage?.removeItem(state.storageKey);
+        } catch {
+            // Ignore storage errors.
+        }
+        state.suppressPersist = true;
+        try {
+            applyTalaModalFields(form, state.initialValues);
+        } finally {
+            state.suppressPersist = false;
+        }
+        notice.remove();
+    });
+
+    notice.appendChild(label);
+    notice.appendChild(clearButton);
+
+    if (typeof host.prepend === 'function') {
+        host.prepend(notice);
+    } else if (typeof host.insertBefore === 'function') {
+        host.insertBefore(notice, host.firstChild ?? null);
+    }
+};
+
+// System-wide silent modal input recovery (tab-scoped sessionStorage, zero "Save draft" UI).
+const initTalaModalDraftRecovery = () => {
+    if (typeof document?.querySelectorAll !== 'function' || typeof window?.sessionStorage === 'undefined') {
+        return;
+    }
+
+    if (! talaModalDraftLifecycleBound && typeof window.addEventListener === 'function') {
+        talaModalDraftLifecycleBound = true;
+        window.addEventListener('close-modal', () => {
+            document.querySelectorAll?.('.fi-modal form')?.forEach((form) => {
+                if (form.dataset) {
+                    form.dataset.talaModalDraftOpen = 'false';
+                }
+            });
+        });
+    }
+
+    document.querySelectorAll('.fi-modal').forEach((modal) => {
+        const isOpen = modal.classList?.contains('fi-modal-open') ?? false;
+        const form = modal.querySelector?.('form');
+        if (! form) {
+            return;
+        }
+
+        if (! isOpen) {
+            if (form.dataset) {
+                form.dataset.talaModalDraftOpen = 'false';
+            }
+            removeTalaModalRestoredNotice(modal);
+            return;
+        }
+
+        if (form.dataset?.talaModalDraftOpen === 'true') {
+            return;
+        }
+
+        const storageKey = getTalaModalStorageKey(modal, form);
+        if (! storageKey) {
+            return;
+        }
+
+        const initialValues = readTalaModalFields(form);
+        if (Object.keys(initialValues).length === 0) {
+            return;
+        }
+
+        const initialSnapshot = JSON.stringify(initialValues);
+        const state = {
+            storageKey,
+            initialValues,
+            initialSnapshot,
+            suppressPersist: false,
+        };
+        talaModalDraftStates.set(form, state);
+
+        if (form.dataset) {
+            form.dataset.talaModalDraftOpen = 'true';
+        }
+
+        try {
+            const savedRaw = window.sessionStorage.getItem(storageKey);
+            if (savedRaw) {
+                const saved = JSON.parse(savedRaw);
+                if (saved && saved.initialSnapshot === initialSnapshot && saved.values && typeof saved.values === 'object') {
+                    const hasDiff = Object.keys(saved.values).some(
+                        (key) => Object.prototype.hasOwnProperty.call(initialValues, key)
+                            && JSON.stringify(saved.values[key]) !== JSON.stringify(initialValues[key]),
+                    );
+                    if (hasDiff) {
+                        state.suppressPersist = true;
+                        try {
+                            applyTalaModalFields(form, saved.values);
+                        } finally {
+                            state.suppressPersist = false;
+                        }
+                        mountTalaModalRestoredNotice(modal, form, state);
+                    } else {
+                        window.sessionStorage.removeItem(storageKey);
+                    }
+                } else {
+                    window.sessionStorage.removeItem(storageKey);
+                }
+            }
+        } catch {
+            // Ignore storage or JSON errors in restricted environments.
+        }
+
+        if (form.dataset?.talaModalDraftListenersBound === 'true') {
+            return;
+        }
+
+        if (form.dataset) {
+            form.dataset.talaModalDraftListenersBound = 'true';
+        }
+
+        const persist = () => {
+            const currentState = talaModalDraftStates.get(form);
+            if (! currentState || currentState.suppressPersist) {
+                return;
+            }
+            try {
+                const currentValues = readTalaModalFields(form);
+                if (JSON.stringify(currentValues) === currentState.initialSnapshot) {
+                    window.sessionStorage.removeItem(currentState.storageKey);
+                } else {
+                    window.sessionStorage.setItem(currentState.storageKey, JSON.stringify({
+                        initialSnapshot: currentState.initialSnapshot,
+                        values: currentValues,
+                    }));
+                }
+            } catch {
+                // Ignore storage errors.
+            }
+        };
+
+        const clearOnSubmit = () => {
+            const currentState = talaModalDraftStates.get(form);
+            if (! currentState) {
+                return;
+            }
+            try {
+                window.sessionStorage.removeItem(currentState.storageKey);
+            } catch {
+                // Ignore storage errors.
+            }
+            removeTalaModalRestoredNotice(modal);
+        };
+
+        form.addEventListener('input', persist);
+        form.addEventListener('change', persist);
+        form.addEventListener('submit', clearOnSubmit);
+    });
+};
+
+window.initTalaModalDraftRecovery = initTalaModalDraftRecovery;
+
 const isTalaCharCounterOnlyMutation = (mutation) => {
     const isCounterNode = (node) => (
         typeof Element !== 'undefined'
@@ -1033,6 +1382,7 @@ const isTalaCharCounterOnlyMutation = (mutation) => {
             node.classList?.contains('tala-char-counter')
             || node.classList?.contains('tala-char-counter-row')
             || node.classList?.contains('tala-char-counter-sr')
+            || node.hasAttribute?.('data-tala-modal-restored')
         )
     );
 
@@ -1061,14 +1411,21 @@ const registerTalaCharCounterLivewireHooks = () => {
         if (hasHook) {
             window.Livewire.hook('morph.updated', () => {
                 initTalaCharCounters();
-                scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                initTalaModalDraftRecovery();
+                scheduleTalaCharMicrotask(() => {
+                    initTalaCharCounters();
+                    initTalaModalDraftRecovery();
+                });
             });
         }
         if (hasInterceptMessage) {
             window.Livewire.interceptMessage(({ onSuccess }) => {
                 if (typeof onSuccess === 'function') {
                     onSuccess(({ onRender } = {}) => {
-                        const resync = () => scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                        const resync = () => scheduleTalaCharMicrotask(() => {
+                            initTalaCharCounters();
+                            initTalaModalDraftRecovery();
+                        });
                         if (typeof onRender === 'function') {
                             onRender(resync);
                         } else {
@@ -1081,7 +1438,10 @@ const registerTalaCharCounterLivewireHooks = () => {
             window.Livewire.hook('commit', ({ succeed }) => {
                 if (typeof succeed === 'function') {
                     succeed(() => {
-                        scheduleTalaCharMicrotask(() => initTalaCharCounters());
+                        scheduleTalaCharMicrotask(() => {
+                            initTalaCharCounters();
+                            initTalaModalDraftRecovery();
+                        });
                     });
                 }
             });
@@ -1113,6 +1473,7 @@ const bootTalaPublicContentEnhancements = () => {
     initTalaInlineSortableTables();
     initTalaCharCounters();
     initTalaPublicContentDraftRecovery();
+    initTalaModalDraftRecovery();
 };
 
 bootTalaPublicContentEnhancements();
@@ -1121,9 +1482,17 @@ document.addEventListener('livewire:init', registerTalaCharCounterLivewireHooks)
 document.addEventListener('livewire:navigated', bootTalaPublicContentEnhancements);
 document.addEventListener('livewire:morph.updated', () => {
     initTalaCharCounters();
-    scheduleTalaCharMicrotask(() => initTalaCharCounters());
+    initTalaModalDraftRecovery();
+    scheduleTalaCharMicrotask(() => {
+        initTalaCharCounters();
+        initTalaModalDraftRecovery();
+    });
 });
 window.addEventListener('open-modal', () => {
     initTalaCharCounters();
-    scheduleTalaCharMicrotask(() => initTalaCharCounters());
+    initTalaModalDraftRecovery();
+    scheduleTalaCharMicrotask(() => {
+        initTalaCharCounters();
+        initTalaModalDraftRecovery();
+    });
 });

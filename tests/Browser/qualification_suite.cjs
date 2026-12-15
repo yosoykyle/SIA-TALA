@@ -290,9 +290,9 @@ const ledger = {};
         const ariaSyncPassed = (isSelected === 'true' && tabindex === '0' && labelledBy === 'tab-privacy-retention' && keyboardActivationPassed);
         ledger.sys004_wai_aria_click_sync = ariaSyncPassed ? 'PASS' : 'FAIL';
 
-        await page.locator('text=Automatic record disposal is not available in TALA').waitFor({ timeout: 10000 });
+        await page.locator('text=Automatic record disposal is not enabled in SIA').waitFor({ timeout: 10000 });
         const privacyContent = await page.content();
-        const expectedNotice = "Automatic record disposal is not available in TALA. Follow the institution's approved privacy and records procedure.";
+        const expectedNotice = "Automatic record disposal is not enabled in SIA. Follow Servitech Institute Asia's approved privacy and records procedure; this page performs no disposal action.";
         const hasCanonicalNotice = privacyContent.includes(expectedNotice);
         console.log('[SYS-004] Canonical statutory copy present on Privacy tab:', hasCanonicalNotice);
         ledger.sys004_canonical_privacy = hasCanonicalNotice ? 'PASS' : 'FAIL';

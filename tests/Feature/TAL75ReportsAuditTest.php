@@ -75,8 +75,8 @@ final class TAL75ReportsAuditTest extends TestCase
         Livewire::test(GovernanceAudit::class)
             ->assertSee('Updated')
             ->call('setActiveTab', GovernanceEvidenceProjection::PrivacyRetention)
-            ->assertSee('Automatic retention disposal: Not provided in this MVP')
-            ->assertSee('External compliance status: Not evaluated by TALA');
+            ->assertSee("Automatic record disposal is not enabled in SIA. Follow Servitech Institute Asia's approved privacy and records procedure; this page performs no disposal action.", escape: false)
+            ->assertSee('External compliance status is not evaluated by SIA.');
 
         $this->assertSame($before, DB::table('activity_log')->count());
     }

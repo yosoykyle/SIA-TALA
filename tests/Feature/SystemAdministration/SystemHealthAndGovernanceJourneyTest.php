@@ -679,8 +679,24 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
         $this->assertSafeGovernanceHtml($component->html());
 
         $component->call('setActiveTab', GovernanceEvidenceProjection::PrivacyRetention)
-            ->assertSee('Automatic retention disposal: Not provided in this MVP')
-            ->assertSee('External compliance status: Not evaluated by TALA');
+            ->assertSee('Active learners')
+            ->assertSee('Closed admissions')
+            ->assertSee('Auto-prune queue')
+            ->assertSee('Private storage')
+            ->assertSee('SIA record retention schedule')
+            ->assertSee('Academic Credentials')
+            ->assertSee('Permanent')
+            ->assertSee('Financial & Payment Ledgers')
+            ->assertSee('5–10 yrs')
+            ->assertSee('Closed Admissions')
+            ->assertSee('1–5 yrs')
+            ->assertSee('Notifications & Backups')
+            ->assertSee('14–90 days')
+            ->assertSee('In this system')
+            ->assertSee('Outside this system')
+            ->assertSee("Automatic record disposal is not enabled in SIA. Follow Servitech Institute Asia's approved privacy and records procedure; this page performs no disposal action.", escape: false)
+            ->assertSee('External compliance status is not evaluated by SIA.')
+            ->assertDontSee('Authoritative record preservation');
     }
 
     #[Test]
@@ -966,7 +982,7 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
         Livewire::test(GovernanceAudit::class)
             ->call('setActiveTab', GovernanceEvidenceProjection::PrivacyRetention)
             ->assertSee('performs no disposal action')
-            ->assertSee("Automatic record disposal is not available in TALA. Follow the institution's approved privacy and records procedure.", escape: false);
+            ->assertSee("Automatic record disposal is not enabled in SIA. Follow Servitech Institute Asia's approved privacy and records procedure; this page performs no disposal action.", escape: false);
     }
 
     #[Test]
@@ -1772,8 +1788,7 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
 
         $component = Livewire::test(GovernanceAudit::class)
             ->assertOk()
-            ->assertSee('Read-only institutional audit trail across access, academic, finance, system, and output events.')
-            ->assertSee('Records academic, curriculum, admissions, enrollment, grade, finance, content, and access changes across TALA.')
+            ->assertSee('Read-only institutional audit trail across access, academic, finance, system, and output events for SIA.')
             ->assertSee('Institutional change')
             ->assertSee('Grade outcome');
 

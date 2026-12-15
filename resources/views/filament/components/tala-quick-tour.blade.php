@@ -40,7 +40,7 @@
         <div class="tala-quick-tour-invite__actions">
             <x-filament::button
                 size="sm"
-                color="gray"
+                color="primary"
                 class="tala-quick-tour-invite__start"
                 data-tour-start
             >
