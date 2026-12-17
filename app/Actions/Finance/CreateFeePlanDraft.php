@@ -219,24 +219,21 @@ class CreateFeePlanDraft
         if (($hasPerUnit || $hasScopedCharges) && ! $usesVariableSchedule) {
             throw ValidationException::withMessages([
                 $errorKey => $hasPerUnit
-                    ? 'Use Percentage (%) or Remaining balance for payment installments because per-unit tuition varies by year level and enrolled units.'
-                    : 'Use Percentage (%) or Remaining balance for payment installments because scoped charges vary by year level or entrant status.',
+                    ? 'Add a Remaining balance payment (or Percentage payments totaling 100%) so each student’s total bill is fully covered as enrolled units vary.'
+                    : 'Add a Remaining balance payment (or Percentage payments totaling 100%) so each student’s total bill is fully covered across year levels and entrant statuses.',
             ]);
         }
 
         $percentageBasisPoints = 0;
-        $lastFixedIndex = null;
 
-        foreach ($obligations as $index => $row) {
+        foreach ($obligations as $row) {
             $mode = (string) ($row['allocation_mode'] ?? FeePlanObligation::AllocationFixed);
 
-            if ($mode === FeePlanObligation::AllocationFixed) {
-                $lastFixedIndex = $index;
-            } elseif ($mode === FeePlanObligation::AllocationPercentage) {
+            if ($mode === FeePlanObligation::AllocationPercentage) {
                 $rawPercentage = str_replace(',', '', trim((string) ($row['percentage'] ?? '')));
                 if ($rawPercentage === '' || ! preg_match('/^\d+(\.\d{1,2})?$/', $rawPercentage) || (float) $rawPercentage <= 0 || (float) $rawPercentage > 100) {
                     throw ValidationException::withMessages([
-                        $errorKey => 'Percentage payment installments must specify a percentage greater than 0 and up to 100.',
+                        $errorKey => 'Percentage payments must be greater than 0% and up to 100%.',
                     ]);
                 }
 
@@ -246,31 +243,96 @@ class CreateFeePlanDraft
 
         if (! $hasBalance && $hasPercentage && $percentageBasisPoints !== 10000) {
             throw ValidationException::withMessages([
-                $errorKey => 'Percentage payment installments must add up to 100% (or add a Remaining balance installment).',
+                $errorKey => 'Percentage payments must total 100% when no Remaining balance payment is included.',
             ]);
         }
 
         if ($hasBalance && $hasPercentage && $percentageBasisPoints >= 10000) {
             throw ValidationException::withMessages([
-                $errorKey => 'Percentage installments must total less than 100% when a Remaining balance installment is included.',
+                $errorKey => 'Percentage payments must total less than 100% when a Remaining balance payment is included.',
+            ]);
+        }
+    }
+
+    /**
+     * Enforce the mid-term regulatory charge lock by ensuring charges and payment structure
+     * remain identical to the active Published Fee Plan (only due_at dates may change).
+     *
+     * @param  list<array<string, mixed>>  $charges
+     * @param  list<array<string, mixed>>  $obligations
+     */
+    public function assertLockedChargesUnchanged(
+        FeePlan $publishedBaseline,
+        array $charges,
+        array $obligations,
+        string $errorKey = 'charges',
+    ): void {
+        $publishedBaseline->loadMissing(['charges', 'obligations', 'term']);
+
+        $baselineCharges = $publishedBaseline->charges
+            ->values()
+            ->map(fn (FeePlanCharge $charge): array => [
+                'label' => trim((string) $charge->label),
+                'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                'applies_to_year_levels' => FeePlanCharge::normalizeYearLevels($charge->applies_to_year_levels),
+                'new_entrants_only' => (bool) $charge->new_entrants_only,
+                'amount_cents' => $this->money->toCents((string) $charge->amount),
+            ])->all();
+
+        $submittedCharges = collect($charges)
+            ->values()
+            ->map(fn (array $charge): array => [
+                'label' => trim((string) ($charge['label'] ?? '')),
+                'calculation_type' => ($charge['calculation_type'] ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit
+                    ? FeePlanCharge::CalculationPerUnit
+                    : FeePlanCharge::CalculationFixed,
+                'applies_to_year_levels' => FeePlanCharge::normalizeYearLevels($charge['applies_to_year_levels'] ?? null),
+                'new_entrants_only' => (bool) ($charge['new_entrants_only'] ?? false),
+                'amount_cents' => $this->money->toCents((string) ($charge['amount'] ?? '0.00')),
+            ])->all();
+
+        if ($baselineCharges !== $submittedCharges) {
+            throw ValidationException::withMessages([
+                $errorKey => 'Tuition and fee charges are locked because classes for this term have already started (BP Blg. 232 §42; CHED CMO No. 40, s. 2008 Art. XXV §127; CMO No. 3, s. 2012). Only payment due dates may be changed.',
             ]);
         }
 
-        if ($lastFixedIndex !== null) {
-            $tail = array_slice($obligations, $lastFixedIndex + 1);
-            $tailHasAbsorber = collect($tail)->contains(
-                fn (array $row): bool => in_array(
-                    $row['allocation_mode'] ?? FeePlanObligation::AllocationFixed,
-                    [FeePlanObligation::AllocationBalance, FeePlanObligation::AllocationPercentage],
-                    true,
-                ),
-            );
+        $baselineObligations = $publishedBaseline->obligations
+            ->values()
+            ->map(fn (FeePlanObligation $obligation): array => [
+                'label' => trim((string) $obligation->label),
+                'allocation_mode' => $obligation->allocation_mode ?? FeePlanObligation::AllocationFixed,
+                'amount_cents' => ($obligation->allocation_mode ?? FeePlanObligation::AllocationFixed) === FeePlanObligation::AllocationFixed
+                    ? $this->money->toCents((string) $obligation->amount)
+                    : 0,
+                'percentage' => ($obligation->allocation_mode ?? FeePlanObligation::AllocationFixed) === FeePlanObligation::AllocationPercentage && $obligation->percentage !== null
+                    ? number_format((float) $obligation->percentage, 2, '.', '')
+                    : null,
+                'required_for_enrollment' => (bool) $obligation->required_for_enrollment,
+            ])->all();
 
-            if (! $tailHasAbsorber) {
-                throw ValidationException::withMessages([
-                    $errorKey => 'Include a Percentage (100%) or Remaining balance installment after fixed downpayments to absorb varying balances.',
-                ]);
-            }
+        $submittedObligations = collect($obligations)
+            ->values()
+            ->map(function (array $obligation): array {
+                $mode = (string) ($obligation['allocation_mode'] ?? FeePlanObligation::AllocationFixed);
+
+                return [
+                    'label' => trim((string) ($obligation['label'] ?? '')),
+                    'allocation_mode' => $mode,
+                    'amount_cents' => $mode === FeePlanObligation::AllocationFixed
+                        ? $this->money->toCents((string) ($obligation['amount'] ?? '0.00'))
+                        : 0,
+                    'percentage' => $mode === FeePlanObligation::AllocationPercentage && filled($obligation['percentage'] ?? null)
+                        ? number_format((float) str_replace(',', '', (string) $obligation['percentage']), 2, '.', '')
+                        : null,
+                    'required_for_enrollment' => (bool) ($obligation['required_for_enrollment'] ?? false),
+                ];
+            })->all();
+
+        if ($baselineObligations !== $submittedObligations) {
+            throw ValidationException::withMessages([
+                $errorKey === 'fee_plan' ? 'fee_plan' : 'obligations' => 'Payment amounts and installment structure are locked because classes for this term have already started (BP Blg. 232 §42; CHED CMO No. 40, s. 2008 Art. XXV §127; CMO No. 3, s. 2012). Only payment due dates may be adjusted.',
+            ]);
         }
     }
 

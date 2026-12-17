@@ -35,6 +35,10 @@
         <p class="accounting-fee-plan-meta">{{ $reviewed['term'] }} · Current plan published {{ \App\Actions\Finance\AccountingDisplay::dateTime($reviewed['published_at'] ?? null, 'M j, Y', 'date unavailable') }}</p>
     </div>
 
+    @if (($reviewed['charges_locked'] ?? false) && filled($reviewed['charge_lock_notice'] ?? null))
+        @include('filament.admin.fee-plans.charge-lock-notice', ['notice' => $reviewed['charge_lock_notice']])
+    @endif
+
     <div class="accounting-plan-confirmation__grid">
         <div class="accounting-fee-plan-confirmation__group">
             <div class="accounting-fee-plan-confirmation__group-head">
@@ -67,7 +71,11 @@
                 <h4>What copying does</h4>
             </div>
             <div class="accounting-fee-plan-confirmation__notes">
-                <p>The new draft copies these charges and payment dates. This plan stays current until the draft is approved and published.</p>
+                @if ($reviewed['charges_locked'] ?? false)
+                    <p>The new draft preserves all tuition and fee charges unchanged. Only payment due dates may be updated before publishing.</p>
+                @else
+                    <p>The new draft copies these charges and payment dates. This plan stays current until the draft is approved and published.</p>
+                @endif
                 <p>Existing assessments and payments stay unchanged.</p>
                 @if (filled($reviewed['authority_reference'] ?? null))
                     <p class="accounting-fee-plan-meta">Current approval: {{ $reviewed['authority_reference'] }}</p>

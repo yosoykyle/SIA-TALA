@@ -284,7 +284,8 @@ final class FeePlanAndTimetableEnrollmentGateTest extends TestCase
             ->test(ListEnrollments::class)
             ->assertSee('Needs review')
             ->assertSee('3 programs missing published Fee Plans')
-            ->assertSee('Show 1 more program (BSIT)')
+            ->assertSee('BSIT')
+            ->assertDontSee('Show 1 more program (BSIT)')
             ->assertSee('create_program='.$progA->id, false)
             ->assertSee('create_program='.$progB->id, false)
             ->assertSee('create_program='.$progC->id, false)
@@ -294,7 +295,8 @@ final class FeePlanAndTimetableEnrollmentGateTest extends TestCase
         $singleTermFeePlans = Livewire::actingAs($accounting)
             ->test(ListFeePlans::class)
             ->assertSee('3 programs missing published Fee Plans')
-            ->assertSee('Show 1 more program (BSIT)');
+            ->assertSee('BSIT')
+            ->assertDontSee('Show 1 more program (BSIT)');
         $this->assertSame(1, substr_count($singleTermFeePlans->html(), 'accounting-readiness-banner'));
 
         // Add 2 more open/soon terms + 4th program -> 3 terms total, term #3 + program #4 collapsed cleanly into <details>

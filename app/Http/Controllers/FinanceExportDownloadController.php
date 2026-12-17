@@ -31,6 +31,10 @@ class FinanceExportDownloadController extends Controller
 
         $exports->logOutputAccess($export, $actor, 'download', 'generated', $requestContext);
 
-        return Storage::disk($export->disk)->download($export->path, $export->downloadFilename(), ['Content-Type' => 'text/csv; charset=UTF-8']);
+        $contentType = $export->isXlsx()
+            ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+            : 'text/csv; charset=UTF-8';
+
+        return Storage::disk($export->disk)->download($export->path, $export->downloadFilename(), ['Content-Type' => $contentType]);
     }
 }

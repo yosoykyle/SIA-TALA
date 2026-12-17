@@ -13,7 +13,6 @@ use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
 use App\Queries\Academics\ActiveTermResolver;
-use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Select;
@@ -29,7 +28,6 @@ use Filament\Support\Facades\FilamentView;
 use Filament\Support\Icons\Heroicon;
 use Filament\View\PanelsRenderHook;
 use Illuminate\Support\Arr;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 
 class ListFeePlans extends ListRecords
@@ -432,21 +430,13 @@ class ListFeePlans extends ListRecords
                     $actor = auth()->user();
                     abort_unless($actor instanceof User, 403);
                     $rows = FeePlanForm::rows($data);
-                    try {
-                        $plan = app(CreateFeePlanDraft::class)->execute(
-                            Program::query()->findOrFail($data['program_id']),
-                            Term::query()->findOrFail($data['term_id']),
-                            $rows['charges'],
-                            $actor,
-                            $rows['obligations'],
-                        );
-                    } catch (ValidationException $exception) {
-                        SafeUserNotification::sendValidationError(
-                            title: 'Draft was not saved',
-                            exception: $exception,
-                        );
-                        throw $exception;
-                    }
+                    $plan = app(CreateFeePlanDraft::class)->execute(
+                        Program::query()->findOrFail($data['program_id']),
+                        Term::query()->findOrFail($data['term_id']),
+                        $rows['charges'],
+                        $actor,
+                        $rows['obligations'],
+                    );
                     Notification::make()->title('Fee plan draft created')->body('Review the charges and payment schedule, then publish when approved.')->success()->send();
                     $url = FeePlanResource::getUrl('view', ['record' => $plan]);
                     $this->redirect($url, navigate: FilamentView::hasSpaMode($url));

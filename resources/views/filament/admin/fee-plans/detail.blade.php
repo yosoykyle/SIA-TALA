@@ -29,54 +29,79 @@
             default => \App\Actions\Finance\AccountingDisplay::money($enrollmentPayment),
         };
     }
+    $statusMeta = match (true) {
+        $draft && filled($readiness) => 'Needs attention before publishing',
+        $draft => $plan->supersedes ? 'Ready · Updates current plan' : 'Ready for approval',
+        $superseded => 'Replaced by a newer plan',
+        $plan->published_at !== null => 'Published '.\App\Actions\Finance\AccountingDisplay::dateTime($plan->published_at, 'M j, Y'),
+        default => 'Current for new assessments',
+    };
+
+    $summaryMetricItems = [
+        [
+            'label' => 'Plan status',
+            'value' => $status,
+            'icon' => $draft && $readiness
+                ? 'heroicon-o-exclamation-triangle'
+                : ($superseded ? 'heroicon-o-archive-box' : 'heroicon-o-check-circle'),
+            'tone' => $draft && $readiness
+                ? 'warning'
+                : ($plan->state === \App\Models\FeePlan::StatePublished || ($draft && ! $readiness) ? 'success' : 'default'),
+            'meta' => $statusMeta,
+        ],
+        [
+            'label' => $hasPerUnit ? 'Fee structure' : 'Total charges',
+            'value' => $summaryChargesText,
+            'icon' => 'heroicon-o-banknotes',
+            'tone' => 'default',
+            'meta' => $chargeCount.' '.str('charge')->plural($chargeCount).($hasPerUnit ? ' · Varies by units' : ' · Fixed total'),
+        ],
+        [
+            'label' => 'Enrollment payment',
+            'value' => $summaryEnrollmentText,
+            'icon' => 'heroicon-o-credit-card',
+            'tone' => 'default',
+            'meta' => $enrollmentObligation?->due_at
+                ? 'Due '.\App\Actions\Finance\AccountingDisplay::dateTime($enrollmentObligation->due_at, 'M j, Y')
+                : 'Required for enrollment',
+        ],
+        [
+            'label' => 'Schedule',
+            'value' => $paymentCount.' '.str('payment')->plural($paymentCount),
+            'icon' => 'heroicon-o-calendar-days',
+            'tone' => 'default',
+            'meta' => $superseded ? 'Existing assessments unchanged' : 'Applies to new assessments',
+        ],
+    ];
 @endphp
 <div class="accounting-fee-plan-detail">
-    <section class="accounting-fee-plan-summary tala-task-surface" aria-label="Fee plan summary">
-        <div class="accounting-fee-plan-summary__status">
-            <div class="accounting-fee-plan-summary__badges">
-                <x-filament::badge :color="$statusColor">{{ $status }}</x-filament::badge>
-                @if ($plan->published_at)
-                    <span class="accounting-fee-plan-meta">Published {{ \App\Actions\Finance\AccountingDisplay::dateTime($plan->published_at, 'M j, Y') }}</span>
-                @elseif ($plan->supersedes)
-                    <span class="accounting-fee-plan-meta">Updates current plan</span>
+    <x-tala-metric-bar :items="$summaryMetricItems" aria-label="Fee plan summary" />
+
+    @if ($draft && $readiness)
+        <x-tala-access-alert variant="warning" title="Draft needs attention before publishing" icon="heroicon-o-exclamation-triangle" class="accounting-inline-alert">
+            <div class="accounting-inline-alert__row">
+                <span class="accounting-inline-alert__copy">{{ $readiness }}</span>
+                @if ($currentPlan && $currentPlan->id !== $plan->id)
+                    <x-filament::link icon="heroicon-m-arrow-right" icon-position="after" :href="\App\Filament\Resources\FeePlans\FeePlanResource::getUrl('view', ['record' => $currentPlan])">Open current plan</x-filament::link>
                 @endif
             </div>
-            @if ($draft && $readiness)
-                <p class="accounting-fee-plan-summary__message is-blocker">
-                    <x-filament::icon icon="heroicon-o-exclamation-triangle" aria-hidden="true" />
-                    <span>{{ $readiness }}</span>
-                </p>
-            @elseif ($draft)
-                <p class="accounting-fee-plan-summary__message is-ready">
-                    <x-filament::icon icon="heroicon-o-check-circle" aria-hidden="true" />
-                    <span>{{ $hasPerUnit ? 'Ready for approval. Per-unit rates and payment schedule rules are valid.' : 'Ready for approval. Charges and payment dates balance.' }}</span>
-                </p>
-            @elseif ($superseded)
-                <p class="accounting-fee-plan-summary__message">Replaced by a newer plan. Existing assessments stay unchanged.</p>
-            @else
-                <p class="accounting-fee-plan-summary__message">Current for new assessments in this program and term. Existing assessments stay unchanged.</p>
-            @endif
-            @if ($currentPlan && $currentPlan->id !== $plan->id)
-                <div class="accounting-fee-plan-summary__link">
-                    <x-filament::link icon="heroicon-m-arrow-right" icon-position="after" :href="\App\Filament\Resources\FeePlans\FeePlanResource::getUrl('view', ['record' => $currentPlan])">Open current plan</x-filament::link>
-                </div>
-            @endif
-        </div>
-        <dl class="accounting-fee-plan-summary__metrics">
-            <div>
-                <dt>{{ $hasPerUnit ? 'Fee structure' : 'Total charges' }}</dt>
-                <dd>{{ $summaryChargesText }}</dd>
+        </x-tala-access-alert>
+    @elseif ($currentPlan && $currentPlan->id !== $plan->id)
+        <x-tala-access-alert :variant="$superseded ? 'neutral' : 'info'" :icon="$superseded ? 'heroicon-o-archive-box' : 'heroicon-o-information-circle'" class="accounting-inline-alert">
+            <div class="accounting-inline-alert__row">
+                <span class="accounting-inline-alert__copy">
+                    {{ $superseded
+                        ? 'Replaced by a newer plan. Existing assessments stay unchanged.'
+                        : 'Updates the current published plan once approved. Existing assessments stay unchanged.' }}
+                </span>
+                <x-filament::link icon="heroicon-m-arrow-right" icon-position="after" :href="\App\Filament\Resources\FeePlans\FeePlanResource::getUrl('view', ['record' => $currentPlan])">Open current plan</x-filament::link>
             </div>
-            <div>
-                <dt>Enrollment payment</dt>
-                <dd>{{ $summaryEnrollmentText }}</dd>
-            </div>
-            <div>
-                <dt>Schedule</dt>
-                <dd>{{ $paymentCount }} {{ str('payment')->plural($paymentCount) }} · {{ $chargeCount }} {{ str('charge')->plural($chargeCount) }}</dd>
-            </div>
-        </dl>
-    </section>
+        </x-tala-access-alert>
+    @endif
+
+    @if ($plan->isChargeEditingLocked())
+        @include('filament.admin.fee-plans.charge-lock-notice', ['notice' => $plan->chargeLockNotice()])
+    @endif
 
     <div class="accounting-fee-plan-workspace accounting-fee-plan-workspace--full">
         <div class="accounting-fee-plan-top-grid">

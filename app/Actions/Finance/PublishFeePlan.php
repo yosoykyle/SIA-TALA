@@ -59,6 +59,15 @@ class PublishFeePlan
                 && (int) $locked->supersedes_fee_plan_id !== (int) $otherPublished->id) {
                 throw ValidationException::withMessages(['fee_plan' => 'Publish the prepared update draft instead of creating two current Fee Plans.']);
             }
+            if ($otherPublished instanceof FeePlan
+                && FeePlan::isChargeEditingLockedForScope((int) $locked->program_id, (int) $locked->term_id, $locked->term)) {
+                $this->draftCreator->assertLockedChargesUnchanged(
+                    $otherPublished,
+                    $locked->charges->toArray(),
+                    $locked->obligations->toArray(),
+                    errorKey: 'fee_plan',
+                );
+            }
             if ($otherPublished instanceof FeePlan) {
                 $otherPublished->update(['state' => FeePlan::StateSuperseded]);
             }

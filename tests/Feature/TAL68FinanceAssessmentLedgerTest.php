@@ -382,7 +382,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $reviewed = $component->get('mountedActions.0.data.reviewed_content_fingerprint');
         $plan->charges()->sole()->update(['label' => 'Saved by another Accounting user']);
 
-        $component->callMountedAction()->assertHasErrors(['fee_plan'])->assertNotified('Draft was not saved');
+        $component->callMountedAction()->assertHasErrors(['fee_plan'])->assertDispatched('tala-validation-errors');
 
         $this->assertNotSame($reviewed, $plan->contentFingerprint());
         $this->assertSame('Saved by another Accounting user', $plan->charges()->sole()->label);
@@ -413,6 +413,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
     public function test_mounted_publication_reviews_the_successor_and_rejects_changed_rows_without_changing_existing_assessments(): void
     {
         [$case, $predecessor, $assessment] = $this->fixedAssessment();
+        $predecessor->term->update(['starts_on' => now()->addDays(5)->toDateString()]);
         $actor = $this->staff(User::StaffRoleAccounting);
         $source = $assessment->fresh()->getAttributes();
         $oldCharges = $predecessor->charges->map->only(['code', 'label', 'amount'])->all();
@@ -450,6 +451,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
     public function test_an_unrelated_draft_shows_the_current_plan_blocker_before_publication(): void
     {
         [$case, $predecessor, $assessment] = $this->fixedAssessment();
+        $predecessor->term->update(['starts_on' => now()->addDays(5)->toDateString()]);
         $actor = $this->staff(User::StaffRoleAccounting);
         $draft = app(CreateSuccessorFeePlan::class)->execute($predecessor, $actor);
         $draft->update(['supersedes_fee_plan_id' => null]);

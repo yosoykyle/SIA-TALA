@@ -1174,8 +1174,13 @@ class ListEnrollments extends ListRecords
     }
 
     /** @return array<string, mixed> */
-    public function accountStatusExportData(?Collection $selectedRecords = null): array
-    {
+    public function accountStatusExportData(
+        ?Collection $selectedRecords = null,
+        string $exportType = 'account_status',
+        string $format = 'xlsx',
+        ?string $paidFrom = null,
+        ?string $paidUntil = null,
+    ): array {
         abort_unless($this->isAccounting(), 403);
         $query = clone $this->getFilteredSortedTableQuery();
 
@@ -1186,21 +1191,55 @@ class ListEnrollments extends ListRecords
         $excluded = (clone $query)->whereDoesntHave('termAccount')->count();
         $accounts = (clone $query)->whereHas('termAccount');
         $count = (clone $accounts)->count();
-        $preview = app(CreateContextualFinanceExport::class)->accountStatusPreview(
-            auth()->user(), $accounts->limit(5)->get(),
+        $exporter = app(CreateContextualFinanceExport::class);
+        $preview = $exporter->accountStatusPreview(
+            auth()->user(), (clone $accounts)->limit(5)->get(),
         );
+        $auditSummary = null;
+        if ($count > 0 && $count <= 10000) {
+            /** @var \Illuminate\Database\Eloquent\Collection<int, Enrollment> $auditEnrollments */
+            $auditEnrollments = (clone $accounts)->limit(10000)->get();
+            $auditSummary = $exporter->auditSummaryForEnrollments(
+                auth()->user(),
+                $auditEnrollments,
+                paidFrom: $paidFrom,
+                paidUntil: $paidUntil,
+            );
+        }
         $termId = data_get($this->tableFilters, 'term.value');
         $programId = data_get($this->tableFilters, 'program.value');
+        $yearLevel = data_get($this->tableFilters, 'year_level.value');
+        $sectionId = data_get($this->tableFilters, 'section.value');
+        $balanceStatus = data_get($this->tableFilters, 'balance_status.value');
 
         $term = filled($termId) ? Term::query()->with('academicYear')->find($termId) : null;
+        $sectionLabel = filled($sectionId) ? (StudentAccountsTable::sectionFilterOptions()[(int) $sectionId] ?? 'Selected section') : null;
+        $cohortBadges = collect([
+            filled($yearLevel) ? 'Year '.$yearLevel : null,
+            $sectionLabel,
+            match ($balanceStatus) {
+                'with_balance' => 'Has balance',
+                'cleared' => 'Fully paid / cleared',
+                'no_assessment' => 'Not yet assessed',
+                default => null,
+            },
+        ])->filter()->implode(' · ');
 
         return [
             'count' => $count,
             'excluded' => $excluded,
             'term' => filled($termId) ? ($term instanceof Term ? StudentAccountsTable::formatTermLabel($term) : 'Selected term') : 'All terms',
             'program' => filled($programId) ? (Program::find($programId)?->name ?? 'Selected program') : 'All programs',
+            'cohort_filter' => $cohortBadges !== '' ? $cohortBadges : null,
             'search' => $this->getTableSearch(),
-            'purpose' => CreateContextualFinanceExport::AccountStatusPurpose,
+            'export_type' => $exportType,
+            'format' => $format,
+            'paid_from' => $paidFrom,
+            'paid_until' => $paidUntil,
+            'purpose' => $exportType === 'verified_collections'
+                ? CreateContextualFinanceExport::BatchCollectionsPurpose
+                : CreateContextualFinanceExport::AccountStatusPurpose,
+            'audit_summary' => $auditSummary,
             'headers' => $preview['headers'],
             'rows' => $preview['rows'],
         ];

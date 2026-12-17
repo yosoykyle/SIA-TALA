@@ -43,6 +43,7 @@ use App\Models\TermOffering;
 use App\Models\TimetableRevision;
 use App\Models\User;
 use App\Support\PlanningTableRecords;
+use App\Support\SafeUserNotification;
 use App\Support\TermPlanningStepState;
 use App\Support\TimetablePresentation;
 use BackedEnum;
@@ -1788,11 +1789,11 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         } catch (ValidationException $exception) {
             $message = collect($exception->errors())->flatten()->first();
 
-            Notification::make()
-                ->title('Cannot revert draft timetable')
-                ->body(is_string($message) ? $message : 'The previous draft could not be restored.')
-                ->danger()
-                ->send();
+            SafeUserNotification::sendValidationError(
+                title: 'Cannot revert draft timetable',
+                body: is_string($message) ? $message : 'The previous draft could not be restored.',
+                exception: $exception,
+            );
 
             throw $exception;
         }
@@ -2146,11 +2147,11 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         } catch (ValidationException $exception) {
             $message = collect($exception->errors())->flatten()->first();
 
-            Notification::make()
-                ->title($failureTitle)
-                ->body(is_string($message) ? $message : 'The selected assignment violates a hard scheduling rule.')
-                ->danger()
-                ->send();
+            SafeUserNotification::sendValidationError(
+                title: $failureTitle,
+                body: is_string($message) ? $message : 'The selected assignment violates a hard scheduling rule.',
+                exception: $exception,
+            );
 
             throw $exception;
         }

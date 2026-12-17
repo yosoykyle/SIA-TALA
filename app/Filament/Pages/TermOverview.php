@@ -15,6 +15,7 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
 use App\Support\DisplayDate;
+use App\Support\SafeUserNotification;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
@@ -606,12 +607,11 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
                             }, attempts: 3);
                         } catch (ValidationException $exception) {
                             $message = collect($exception->errors())->flatten()->first();
-                            Notification::make()
-                                ->title('Cannot delete academic year')
-                                ->body(is_string($message) ? $message : 'This academic year is still in use.')
-                                ->danger()
-                                ->persistent()
-                                ->send();
+                            SafeUserNotification::sendValidationError(
+                                title: 'Cannot delete academic year',
+                                body: is_string($message) ? $message : 'This academic year is still in use.',
+                                exception: $exception,
+                            );
 
                             throw $exception;
                         } catch (QueryException) {
@@ -863,12 +863,11 @@ class TermOverview extends TermPlanningWorkbench implements HasTable
             }, attempts: 3);
         } catch (ValidationException $exception) {
             $message = collect($exception->errors())->flatten()->first();
-            Notification::make()
-                ->title('Cannot update academic year')
-                ->body(is_string($message) ? $message : 'Review the academic year dates and try again.')
-                ->danger()
-                ->persistent()
-                ->send();
+            SafeUserNotification::sendValidationError(
+                title: 'Cannot update academic year',
+                body: is_string($message) ? $message : 'Review the academic year dates and try again.',
+                exception: $exception,
+            );
 
             throw $exception;
         }

@@ -78,8 +78,7 @@ class AdmissionCyclesTable
                         AdmissionCycle::StateCancelled => 'danger',
                         default => 'gray',
                     })
-                    ->sortable()
-                    ->toggleable(),
+                    ->sortable(),
                 TextColumn::make('correction_closes_at')
                     ->label('Corrections end')
                     ->dateTime('M j, Y · g:i A')

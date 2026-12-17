@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\DisplayDate;
 use Database\Factories\FeePlanFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -90,6 +91,57 @@ class FeePlan extends Model
                 true,
             ),
         );
+    }
+
+    public function isChargeEditingLocked(): bool
+    {
+        return self::isChargeEditingLockedForScope((int) $this->program_id, (int) $this->term_id, $this->relationLoaded('term') ? $this->term : null);
+    }
+
+    public static function isChargeEditingLockedForScope(int $programId, int $termId, ?Term $term = null): bool
+    {
+        $resolvedTerm = $term ?? Term::query()->find($termId);
+        if (! $resolvedTerm instanceof Term) {
+            return false;
+        }
+
+        $termStart = DisplayDate::parseDate($resolvedTerm->starts_on);
+        if ($termStart === null || DisplayDate::today()->lt($termStart)) {
+            return false;
+        }
+
+        return self::publishedPlanForScope($programId, $termId) instanceof self;
+    }
+
+    public static function publishedPlanForScope(int $programId, int $termId): ?self
+    {
+        return self::query()
+            ->with(['charges', 'obligations'])
+            ->where('program_id', $programId)
+            ->where('term_id', $termId)
+            ->where('state', self::StatePublished)
+            ->latest('version')
+            ->first();
+    }
+
+    public function chargeLockNotice(): ?string
+    {
+        if (! $this->isChargeEditingLocked()) {
+            return null;
+        }
+
+        $this->loadMissing('term');
+
+        return self::chargeLockNoticeForTerm($this->term);
+    }
+
+    public static function chargeLockNoticeForTerm(?Term $term): string
+    {
+        $startLabel = $term?->starts_on !== null
+            ? $term->starts_on->format('M j, Y')
+            : 'the start of classes';
+
+        return 'Mid-term tuition and fee changes are prohibited once classes start ('.$startLabel.'). Only payment due dates can be adjusted. Legal basis: Batas Pambansa Blg. 232 §42 · CHED MORPHE (CMO No. 40, s. 2008) Art. XXV §127 · CHED CMO No. 3, s. 2012.';
     }
 
     public function contentFingerprint(): string

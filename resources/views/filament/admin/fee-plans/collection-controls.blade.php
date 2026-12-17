@@ -1,19 +1,13 @@
 @php
     $outsideDraftCount = $this->outsideDraftFeePlanCount();
-    $scope = $this->feePlanScopeDetails();
 @endphp
 @if ($outsideDraftCount > 0)
-    <x-record-scope-bar
-        class="accounting-fee-plan-controls"
-        label="Draft fee plans outside this view"
-        :icon="$scope['icon']"
-        :scope-title="$scope['title']"
-        :urgent-notice="$outsideDraftCount === 1 ? '1 draft outside this view.' : $outsideDraftCount.' drafts outside this view.'"
-    >
-        <x-slot:notice>
+    <x-tala-access-alert variant="warning" class="accounting-fee-plan-controls accounting-inline-alert" aria-label="Draft fee plans outside this view">
+        <div class="accounting-inline-alert__row">
+            <span class="accounting-inline-alert__copy">{{ $outsideDraftCount === 1 ? '1 draft outside this view.' : $outsideDraftCount.' drafts outside this view.' }}</span>
             <x-filament::button color="gray" size="xs" wire:click="showDraftFeePlans">
                 Review drafts
             </x-filament::button>
-        </x-slot:notice>
-    </x-record-scope-bar>
+        </div>
+    </x-tala-access-alert>
 @endif

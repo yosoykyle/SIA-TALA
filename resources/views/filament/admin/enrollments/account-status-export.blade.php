@@ -1,12 +1,61 @@
 @assets
     @vite('resources/css/tala-enrollment.css')
 @endassets
+@php
+    $exportType = $export_type ?? 'account_status';
+    $formatLabel = ($format ?? 'csv') === 'xlsx' ? 'Excel (.xlsx)' : 'CSV';
+    $auditSummary = is_array($audit_summary ?? null) ? $audit_summary : null;
+    $auditMetricItems = [];
+    if ($auditSummary !== null) {
+        $uncollectedCents = (int) $auditSummary['uncollected_balance_cents'];
+        $auditMetricItems = [
+            [
+                'label' => 'Expected assessed',
+                'value' => \App\Actions\Finance\AccountingDisplay::cents((int) $auditSummary['expected_assessed_cents']),
+                'icon' => 'heroicon-o-banknotes',
+                'tone' => 'default',
+                'meta' => number_format((int) $auditSummary['total_accounts']).' '.str('account')->plural((int) $auditSummary['total_accounts']),
+            ],
+            [
+                'label' => 'Verified collected',
+                'value' => \App\Actions\Finance\AccountingDisplay::cents((int) $auditSummary['verified_total_cents']),
+                'icon' => 'heroicon-o-check-circle',
+                'tone' => 'success',
+                'meta' => 'Cash '.\App\Actions\Finance\AccountingDisplay::cents((int) $auditSummary['verified_cash_cents'])
+                    .' · Bank '.\App\Actions\Finance\AccountingDisplay::cents((int) $auditSummary['verified_bank_cents'])
+                    .' · E-Wallet '.\App\Actions\Finance\AccountingDisplay::cents((int) $auditSummary['verified_ewallet_cents']),
+            ],
+            [
+                'label' => 'Uncollected balance',
+                'value' => \App\Actions\Finance\AccountingDisplay::cents($uncollectedCents),
+                'icon' => 'heroicon-o-clock',
+                'tone' => $uncollectedCents > 0 ? 'warning' : 'success',
+                'meta' => number_format((int) $auditSummary['with_balance_count']).' with balance · '.number_format((int) $auditSummary['cleared_count']).' cleared',
+            ],
+        ];
+    }
+@endphp
 <div class="accounting-export">
-    <dl class="tala-context-inset accounting-export-scope">
-        <div><dt>{{ number_format($count) }} {{ str('matching account')->plural($count) }}</dt><dd>{{ number_format($excluded) }} {{ str('preparation case')->plural($excluded) }} excluded (no account yet)</dd></div>
-        <div><dt>{{ $program }} · {{ $term }}</dt><dd @class(['accounting-export-empty-search' => blank($search)])>{{ filled($search) ? 'Search: '.$search : 'No search' }}</dd></div>
-        <div class="accounting-export-purpose"><dt>Purpose</dt><dd>{{ $purpose }}</dd></div>
+    <dl class="accounting-export-scope">
+        <div>
+            <dt>{{ number_format($count) }} {{ str('matching account')->plural($count) }}</dt>
+            <dd>{{ number_format($excluded) }} {{ str('preparation case')->plural($excluded) }} excluded (no account yet)</dd>
+        </div>
+        <div>
+            <dt>{{ $program }} · {{ $term }}</dt>
+            <dd @class(['accounting-export-empty-search' => blank($search) && blank($cohort_filter ?? null)])>
+                {{ collect([filled($cohort_filter ?? null) ? $cohort_filter : null, filled($search) ? 'Search: '.$search : null])->filter()->implode(' · ') ?: 'All cohorts · No search' }}
+            </dd>
+        </div>
+        <div class="accounting-export-purpose">
+            <dt>Purpose</dt>
+            <dd>{{ $purpose }}</dd>
+        </div>
     </dl>
+
+    @if ($auditMetricItems !== [])
+        <x-tala-metric-bar :items="$auditMetricItems" aria-label="Audit reconciliation summary" />
+    @endif
 
     @if ($count > 10000)
         <x-tala-access-alert variant="warning" class="accounting-export-notice">
@@ -48,5 +97,11 @@
         <p class="accounting-export-note">Preview of the first {{ count($rows) }} matching {{ str('account')->plural(count($rows)) }} in the current list order. Current sources are rechecked when you download.</p>
     @endif
 
-    <p class="accounting-export-note">CSV ({{ count($headers) }} columns · up to 10,000 accounts) includes learner and account identifiers, term charges, verified payments, and approval references (PHP · private to you).</p>
+    <p class="accounting-export-note">
+        @if ($exportType === 'verified_collections')
+            {{ $formatLabel }} includes a Cash / Bank Transfer / E-Wallet cashflow reconciliation summary and all verified payment transactions for the filtered cohort (PHP · private to you).
+        @else
+            {{ $formatLabel }} includes the cohort audit reconciliation summary plus student account balances, verified payments by channel, and approval references (PHP · private to you).
+        @endif
+    </p>
 </div>

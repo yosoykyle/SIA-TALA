@@ -43,6 +43,17 @@ class UpdateFeePlanDraft
                 exemptPastFromPlan: $locked->supersedes_fee_plan_id !== null ? $locked : null,
             );
 
+            if (FeePlan::isChargeEditingLockedForScope((int) $locked->program_id, (int) $locked->term_id, $locked->term)) {
+                $publishedBaseline = FeePlan::publishedPlanForScope((int) $locked->program_id, (int) $locked->term_id);
+                if ($publishedBaseline instanceof FeePlan) {
+                    $this->draftCreator->assertLockedChargesUnchanged(
+                        $publishedBaseline,
+                        $normalized['charges'],
+                        $normalized['obligations'],
+                    );
+                }
+            }
+
             $locked->charges()->delete();
             $locked->obligations()->delete();
 

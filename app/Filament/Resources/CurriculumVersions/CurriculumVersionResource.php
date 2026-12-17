@@ -12,9 +12,9 @@ use App\Models\AcademicYear;
 use App\Models\CurriculumVersion;
 use App\Models\Program;
 use App\Models\User;
+use App\Support\SafeUserNotification;
 use BackedEnum;
 use Filament\Actions\CreateAction;
-use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Width;
@@ -118,11 +118,11 @@ class CurriculumVersionResource extends Resource
                         activateProgramIfInactive: $activateIfInactive,
                     );
                 } catch (ValidationException $exception) {
-                    Notification::make()
-                        ->title('Could not create draft curriculum')
-                        ->body(collect($exception->errors())->flatten()->implode(' '))
-                        ->danger()
-                        ->send();
+                    SafeUserNotification::sendValidationError(
+                        title: 'Could not create draft curriculum',
+                        body: collect($exception->errors())->flatten()->implode(' '),
+                        exception: $exception,
+                    );
                     $action->halt();
 
                     throw $exception;

@@ -51,6 +51,7 @@ use App\Models\User;
 use App\Queries\Academics\ActiveTermResolver;
 use App\Support\DisplayDate;
 use App\Support\HasClassPreparationActions;
+use App\Support\SafeUserNotification;
 use App\Support\TermPlanningStepState;
 use App\Support\TimetablePresentation;
 use BackedEnum;
@@ -1317,12 +1318,11 @@ class TermPlanningWorkbench extends Page
                     }, attempts: 3);
                 } catch (ValidationException $exception) {
                     $message = collect($exception->errors())->flatten()->first();
-                    Notification::make()
-                        ->title('Term cannot be closed')
-                        ->body(is_string($message) ? $message : 'Resolve active scheduling or admission blockers before closing this term.')
-                        ->danger()
-                        ->persistent()
-                        ->send();
+                    SafeUserNotification::sendValidationError(
+                        title: 'Term cannot be closed',
+                        body: is_string($message) ? $message : 'Resolve active scheduling or admission blockers before closing this term.',
+                        exception: $exception,
+                    );
 
                     throw $exception;
                 }
@@ -2228,12 +2228,11 @@ class TermPlanningWorkbench extends Page
                         );
                     }
                 } catch (ValidationException $exception) {
-                    Notification::make()
-                        ->title('Cannot send availability reminder')
-                        ->body(collect($exception->errors())->flatten()->unique()->implode(' '))
-                        ->danger()
-                        ->persistent()
-                        ->send();
+                    SafeUserNotification::sendValidationError(
+                        title: 'Cannot send availability reminder',
+                        body: collect($exception->errors())->flatten()->unique()->implode(' '),
+                        exception: $exception,
+                    );
 
                     throw $exception;
                 }

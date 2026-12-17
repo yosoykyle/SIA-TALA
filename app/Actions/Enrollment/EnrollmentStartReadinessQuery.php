@@ -226,7 +226,7 @@ class EnrollmentStartReadinessQuery
      *     status: string,
      *     opens_at: CarbonImmutable,
      *     closes_at: CarbonImmutable,
-     *     missing_programs: list<array{id: int, code: string, name: string, is_active: bool}>,
+     *     missing_programs: list<array{id: int, code: string, name: string, is_active: bool, draft_fee_plan_id: ?int, draft_fee_plan_version: ?int}>,
      *     first_program_id: int,
      * }>
      */
@@ -260,6 +260,15 @@ class EnrollmentStartReadinessQuery
             ->pluck('term_id')
             ->map(fn (mixed $id): int => (int) $id)
             ->all();
+
+        $draftPlansByScope = FeePlan::query()
+            ->whereIn('term_id', $terms->pluck('id'))
+            ->where('state', FeePlan::StateDraft)
+            ->orderByDesc('version')
+            ->orderByDesc('id')
+            ->get(['id', 'term_id', 'program_id', 'version'])
+            ->groupBy(fn (FeePlan $plan): string => "{$plan->term_id}:{$plan->program_id}")
+            ->map(fn (Collection $plans): FeePlan => $plans->first());
 
         $alerts = [];
 
@@ -307,12 +316,18 @@ class EnrollmentStartReadinessQuery
                 'status' => $isOpen ? 'open' : 'opening_soon',
                 'opens_at' => $opensAt,
                 'closes_at' => $closesAt,
-                'missing_programs' => $missingPrograms->map(fn (Program $program): array => [
-                    'id' => (int) $program->id,
-                    'code' => (string) $program->code,
-                    'name' => (string) $program->name,
-                    'is_active' => (bool) $program->is_active,
-                ])->values()->all(),
+                'missing_programs' => $missingPrograms->map(function (Program $program) use ($termId, $draftPlansByScope): array {
+                    $draft = $draftPlansByScope->get("{$termId}:{$program->id}");
+
+                    return [
+                        'id' => (int) $program->id,
+                        'code' => (string) $program->code,
+                        'name' => (string) $program->name,
+                        'is_active' => (bool) $program->is_active,
+                        'draft_fee_plan_id' => $draft instanceof FeePlan ? (int) $draft->id : null,
+                        'draft_fee_plan_version' => $draft instanceof FeePlan ? (int) $draft->version : null,
+                    ];
+                })->values()->all(),
                 'first_program_id' => (int) $missingPrograms->first()->id,
             ];
         }

@@ -147,6 +147,16 @@ final class SafeUserNotification
         $hasOrphanKeys = collect($items)->contains(
             static fn (array $item): bool => self::isOrphanValidationKey($item['key'], $target),
         );
+        $allOrphanKeys = collect($items)->every(
+            static fn (array $item): bool => self::isOrphanValidationKey($item['key'], $target),
+        );
+
+        self::$notifiedExceptions ??= new WeakMap;
+        $alreadyNotified = self::$notifiedExceptions->offsetExists($exception);
+
+        if ($alreadyNotified && $allOrphanKeys) {
+            return;
+        }
 
         if ($target !== null && method_exists($target, 'dispatch')) {
             $target->dispatch(
@@ -156,11 +166,11 @@ final class SafeUserNotification
                 count: count($items),
                 hasOrphanKeys: $hasOrphanKeys,
             );
+
+            return;
         }
 
-        self::$notifiedExceptions ??= new WeakMap;
-
-        if (($hasOrphanKeys || $target === null) && ! self::$notifiedExceptions->offsetExists($exception)) {
+        if (! $alreadyNotified) {
             $count = count($items);
             $title = $count === 1 ? 'Check the highlighted issue' : "Please fix {$count} issues before continuing";
 

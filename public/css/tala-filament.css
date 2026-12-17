@@ -1975,7 +1975,6 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
         .accounting-payment-dates,
         .accounting-recent-records,
         .accounting-source-comparison,
-        .accounting-fee-plan-summary__metrics,
         .accounting-fee-plan-panel,
         .accounting-fee-plan-confirmation__group,
         .registrar-case-grid > section:not(.accounting-assessment-sources),
@@ -2028,7 +2027,6 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
         .accounting-charge-summary,
         .accounting-record-workspace .accounting-recent-records,
         .accounting-current-payment,
-        .accounting-fee-plan-summary,
         .accounting-fee-plan-panel
     ) {
         padding: var(--tala-card-pad);
@@ -2041,7 +2039,7 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
         background-color: color-mix(in srgb, var(--tala-surface-sunken) 55%, var(--tala-overlay));
     }
 
-    .fi-body .fi-modal-window .fi-fo-repeater-item {
+    .fi-body .fi-modal-window :is(.fi-fo-repeater-item, .accounting-tuition-calculator) {
         background-color: var(--tala-surface-raised);
         border: 1px solid var(--tala-edge-strong);
         border-radius: var(--tala-card-radius);
@@ -2396,7 +2394,6 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 
 .fi-body :is(
     .accounting-source-details,
-    .accounting-fee-plan-summary__metrics,
     .accounting-fee-plan-confirmation__group,
     .tala-how-to-pay--compact,
     .tala-where-to-pay--compact,

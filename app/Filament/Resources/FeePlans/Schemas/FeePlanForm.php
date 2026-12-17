@@ -16,7 +16,6 @@ use App\Support\DisplayDate;
 use Carbon\CarbonImmutable;
 use Closure;
 use Filament\Actions\Action;
-use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
@@ -36,28 +35,70 @@ use Illuminate\Support\Str;
 
 class FeePlanForm
 {
-    public static function components(bool $includeScope = false, ?int $includeTermId = null, ?int $includeProgramId = null): array
-    {
+    public static function components(
+        bool $includeScope = false,
+        ?int $includeTermId = null,
+        ?int $includeProgramId = null,
+        bool $chargesLocked = false,
+        ?string $lockNotice = null,
+    ): array {
         $resolveProgramId = static fn (Get $get): ?int => filled($get('program_id')) ? (int) $get('program_id') : $includeProgramId;
         $resolveTermId = static fn (Get $get): ?int => filled($get('term_id')) ? (int) $get('term_id') : $includeTermId;
 
         return [
             View::make('filament.admin.fee-plans.styles')->columnSpanFull(),
-            ...($includeScope ? [Grid::make()->gridContainer()->columns(['default' => 1, '@md' => 2])->schema([
-                Select::make('program_id')->label('Program')->options(fn (): array => self::programOptions($includeProgramId))->default($includeProgramId)->required()->searchable()->live(),
-                Select::make('term_id')->label('Term')->options(fn (): array => self::termOptions($includeTermId))->default($includeTermId)->required()->searchable()->live(),
-            ])->columnSpanFull()] : []),
+            ...($chargesLocked && filled($lockNotice) ? [
+                View::make('filament.admin.fee-plans.charge-lock-notice')
+                    ->viewData(['notice' => $lockNotice])
+                    ->columnSpanFull(),
+            ] : []),
+            ...($includeScope ? [
+                Select::make('copy_from_fee_plan_id')
+                    ->label('Copy from existing fee plan (optional)')
+                    ->placeholder('Start blank or pick a previous fee plan to copy')
+                    ->helperText('Copies tuition rate, charges, and payment schedule structure. Payment due dates are cleared so you can set dates for the new term.')
+                    ->options(fn (Get $get): array => self::copyablePlanOptions($resolveProgramId($get)))
+                    ->searchable()
+                    ->preload()
+                    ->dehydrated(false)
+                    ->live()
+                    ->afterStateUpdated(function (mixed $state, Set $set): void {
+                        if (! filled($state)) {
+                            return;
+                        }
+
+                        $source = FeePlan::query()
+                            ->with(['charges', 'obligations'])
+                            ->find((int) $state);
+
+                        if (! $source instanceof FeePlan) {
+                            return;
+                        }
+
+                        $payload = self::copyPayloadFromPlan($source);
+                        $set('tuition_rate_per_unit', $payload['tuition_rate_per_unit']);
+                        $set('charges', $payload['charges']);
+                        $set('obligations', $payload['obligations']);
+                    })
+                    ->columnSpanFull(),
+                Grid::make()->gridContainer()->columns(['default' => 1, '@md' => 2])->schema([
+                    Select::make('program_id')->label('Program')->options(fn (): array => self::programOptions($includeProgramId))->default($includeProgramId)->required()->searchable()->live(),
+                    Select::make('term_id')->label('Term')->options(fn (): array => self::termOptions($includeTermId))->default($includeTermId)->required()->searchable()->live(),
+                ])->columnSpanFull(),
+            ] : []),
             Hidden::make('reviewed_content_fingerprint'),
             SchemaSection::make('Charges')
-                ->description('Add fixed or per-unit charges for this program and term.')
+                ->description($chargesLocked
+                    ? 'Locked for this ongoing term. Tuition and fee charges cannot be modified after classes start.'
+                    : 'What students are billed (tuition per unit, miscellaneous, lab, and other fees).')
                 ->contained(false)
                 ->extraAttributes(['class' => 'accounting-finance-form-section'])
                 ->schema([
-                    self::perUnitTuitionHelperSection(),
+                    ...($chargesLocked ? [] : [self::perUnitTuitionHelperSection()]),
                     Repeater::make('charges')->label('Charges')->hiddenLabel()->schema([
                         Hidden::make('code')->default(fn (): string => 'CHG-'.Str::uuid()),
                         Hidden::make('category'),
-                        TextInput::make('label')->label('Charge name')->required()->maxLength(255),
+                        TextInput::make('label')->label('Charge name')->required()->maxLength(255)->disabled($chargesLocked),
                         Select::make('calculation_type')
                             ->label('Calculation')
                             ->options([
@@ -68,15 +109,17 @@ class FeePlanForm
                             ->selectablePlaceholder(false)
                             ->dehydrateStateUsing(fn (?string $state): string => filled($state) ? $state : FeePlanCharge::CalculationFixed)
                             ->native(false)
+                            ->disabled($chargesLocked)
                             ->live(),
                         self::amount(
                             label: fn (Get $get): string => ($get('calculation_type') ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit
                                 ? 'Rate per unit (PHP)'
                                 : 'Amount (PHP)',
-                            readOnly: fn (Get $get): bool => self::isHelperDrivenPerUnitTuitionRow($get),
-                            helperText: fn (Get $get): ?string => self::isHelperDrivenPerUnitTuitionRow($get)
+                            readOnly: fn (Get $get): bool => $chargesLocked || self::isHelperDrivenPerUnitTuitionRow($get),
+                            helperText: fn (Get $get): ?string => ! $chargesLocked && self::isHelperDrivenPerUnitTuitionRow($get)
                                 ? 'Synced from the per-unit tuition rate above. Clear that rate to edit this row directly.'
                                 : null,
+                            disabled: $chargesLocked,
                         ),
                         Select::make('applies_to_year_levels')
                             ->label('Applies to year levels')
@@ -85,12 +128,21 @@ class FeePlanForm
                             ->options(fn (Get $get): array => self::yearLevelOptions($resolveProgramId($get)))
                             ->native(false)
                             ->dehydrateStateUsing(fn (mixed $state): ?array => FeePlanCharge::normalizeYearLevels($state))
+                            ->disabled($chargesLocked)
                             ->columnSpan(['default' => 1, '@sm' => 2])
                             ->live(),
-                        Checkbox::make('new_entrants_only')
-                            ->label('New entrants / 1st-term intake only')
-                            ->default(false)
-                            ->inline(false)
+                        Select::make('new_entrants_only')
+                            ->label('Applies to students')
+                            ->options([
+                                0 => 'All students',
+                                1 => 'New entrants / 1st-term intake only',
+                            ])
+                            ->default(0)
+                            ->selectablePlaceholder(false)
+                            ->native(false)
+                            ->formatStateUsing(fn (mixed $state): int => (bool) $state ? 1 : 0)
+                            ->dehydrateStateUsing(fn (mixed $state): bool => (bool) $state)
+                            ->disabled($chargesLocked)
                             ->live(),
                     ])
                         ->afterStateHydrated(function (Repeater $component, ?array $state): void {
@@ -139,8 +191,9 @@ class FeePlanForm
                         ->defaultItems(1)
                         ->gridContainer()
                         ->columns(['default' => 1, '@sm' => 3])
-                        ->reorderableWithButtons(fn (?array $state): bool => count($state ?? []) > 1)
-                        ->deletable(fn (?array $state): bool => count($state ?? []) > 1)
+                        ->addable(! $chargesLocked)
+                        ->reorderableWithButtons(fn (?array $state): bool => ! $chargesLocked && count($state ?? []) > 1)
+                        ->deletable(fn (?array $state): bool => ! $chargesLocked && count($state ?? []) > 1)
                         ->reorderableWithDragAndDrop(false)
                         ->addActionLabel('Add charge')
                         ->addAction(fn (Action $action): Action => $action->icon(Heroicon::OutlinedPlus)->size('sm'))
@@ -154,7 +207,7 @@ class FeePlanForm
                         )),
                 ])->columnSpanFull(),
             SchemaSection::make('Payment dates')
-                ->description(fn (Get $get): string => self::paymentDatesDescription($resolveTermId($get)))
+                ->description(fn (Get $get): string => self::paymentDatesDescription($resolveTermId($get), $chargesLocked))
                 ->contained(false)
                 ->extraAttributes(['class' => 'accounting-finance-form-section'])
                 ->schema([
@@ -162,7 +215,7 @@ class FeePlanForm
                         Hidden::make('code')->default(fn (): string => 'PAY-'.Str::uuid()),
                         Hidden::make('purpose'),
                         Hidden::make('required_for_enrollment'),
-                        TextInput::make('label')->label('Payment name')->required()->maxLength(255),
+                        TextInput::make('label')->label('Payment name')->required()->maxLength(255)->disabled($chargesLocked),
                         Select::make('allocation_mode')
                             ->label('Allocation')
                             ->options([
@@ -173,6 +226,14 @@ class FeePlanForm
                             ->default(function (Get $get): string {
                                 $obligations = $get('../../obligations');
                                 if (is_array($obligations) && $obligations !== []) {
+                                    $hasBalance = collect($obligations)->contains(
+                                        fn (mixed $row): bool => is_array($row) && ($row['allocation_mode'] ?? null) === FeePlanObligation::AllocationBalance,
+                                    );
+
+                                    if ($hasBalance) {
+                                        return FeePlanObligation::AllocationFixed;
+                                    }
+
                                     $hasVariable = collect($obligations)->contains(
                                         fn (mixed $row): bool => is_array($row) && in_array(
                                             $row['allocation_mode'] ?? null,
@@ -182,13 +243,7 @@ class FeePlanForm
                                     );
 
                                     if ($hasVariable) {
-                                        $hasBalance = collect($obligations)->contains(
-                                            fn (mixed $row): bool => is_array($row) && ($row['allocation_mode'] ?? null) === FeePlanObligation::AllocationBalance,
-                                        );
-
-                                        return $hasBalance
-                                            ? FeePlanObligation::AllocationPercentage
-                                            : FeePlanObligation::AllocationBalance;
+                                        return FeePlanObligation::AllocationBalance;
                                     }
                                 }
 
@@ -208,6 +263,7 @@ class FeePlanForm
                             ->selectablePlaceholder(false)
                             ->dehydrateStateUsing(fn (?string $state): string => filled($state) ? $state : FeePlanObligation::AllocationFixed)
                             ->native(false)
+                            ->disabled($chargesLocked)
                             ->live()
                             ->afterStateUpdated(function (?string $state, Set $set): void {
                                 if ($state === FeePlanObligation::AllocationBalance) {
@@ -222,12 +278,13 @@ class FeePlanForm
                         self::amount(
                             visible: fn (Get $get): bool => ($get('allocation_mode') ?? FeePlanObligation::AllocationFixed) === FeePlanObligation::AllocationFixed,
                             required: fn (Get $get): bool => ($get('allocation_mode') ?? FeePlanObligation::AllocationFixed) === FeePlanObligation::AllocationFixed,
+                            disabled: $chargesLocked,
                         ),
-                        self::percentageInput(),
+                        self::percentageInput($chargesLocked),
                         TextInput::make('balance_display')
                             ->label('Amount')
                             ->placeholder('Remaining balance')
-                            ->helperText('Calculated automatically for each student’s assessed total.')
+                            ->helperText('Automatically covers whatever balance remains after all fixed and percentage installments.')
                             ->disabled()
                             ->dehydrated(false)
                             ->visible(fn (Get $get): bool => $get('allocation_mode') === FeePlanObligation::AllocationBalance),
@@ -277,11 +334,51 @@ class FeePlanForm
                         ->minItems(1)
                         ->gridContainer()
                         ->columns(['default' => 1, '@sm' => 2, '@xl' => 4])
-                        ->reorderableWithButtons(fn (?array $state): bool => count($state ?? []) > 1)
-                        ->deletable(fn (?array $state): bool => count($state ?? []) > 1)
+                        ->addable(! $chargesLocked)
+                        ->reorderableWithButtons(fn (?array $state): bool => ! $chargesLocked && count($state ?? []) > 1)
+                        ->deletable(fn (?array $state): bool => ! $chargesLocked && count($state ?? []) > 1)
                         ->reorderableWithDragAndDrop(false)
                         ->addActionLabel('Add payment date')
-                        ->addAction(fn (Action $action): Action => $action->icon(Heroicon::OutlinedPlus)->size('sm'))
+                        ->addAction(fn (Action $action): Action => $action
+                            ->icon(Heroicon::OutlinedPlus)
+                            ->size('sm')
+                            ->after(function (Repeater $component): void {
+                                $state = $component->getRawState();
+                                if (! is_array($state) || count($state) < 2) {
+                                    return;
+                                }
+
+                                $keys = array_keys($state);
+                                $lastKey = end($keys);
+                                $prevKey = $keys[count($keys) - 2] ?? null;
+
+                                if ($prevKey === null) {
+                                    return;
+                                }
+
+                                $prevRow = $state[$prevKey] ?? null;
+                                $newRow = $state[$lastKey] ?? null;
+
+                                if (is_array($prevRow)
+                                    && ($prevRow['allocation_mode'] ?? null) === FeePlanObligation::AllocationBalance
+                                    && is_array($newRow)
+                                    && ($newRow['allocation_mode'] ?? null) !== FeePlanObligation::AllocationBalance) {
+                                    $reordered = [];
+                                    foreach ($state as $key => $row) {
+                                        if ($key === $prevKey) {
+                                            $reordered[$lastKey] = $newRow;
+                                            $reordered[$prevKey] = $prevRow;
+
+                                            continue;
+                                        }
+                                        if ($key === $lastKey) {
+                                            continue;
+                                        }
+                                        $reordered[$key] = $row;
+                                    }
+                                    $component->rawState($reordered);
+                                }
+                            }))
                         ->live(onBlur: true),
                 ])->columnSpanFull(),
             View::make('filament.admin.fee-plans.form-totals')
@@ -333,12 +430,100 @@ class FeePlanForm
             ->all();
     }
 
+    /** @return array<int, string> */
+    public static function copyablePlanOptions(?int $preferredProgramId = null): array
+    {
+        return FeePlan::query()
+            ->with(['program', 'term.academicYear'])
+            ->whereIn('state', [FeePlan::StatePublished, FeePlan::StateDraft])
+            ->when(
+                $preferredProgramId !== null,
+                fn (Builder $query): Builder => $query->orderByRaw('CASE WHEN program_id = ? THEN 0 ELSE 1 END', [$preferredProgramId]),
+            )
+            ->orderByRaw('CASE WHEN state = ? THEN 0 ELSE 1 END', [FeePlan::StatePublished])
+            ->orderByDesc('published_at')
+            ->orderByDesc('updated_at')
+            ->limit(60)
+            ->get()
+            ->mapWithKeys(function (FeePlan $plan): array {
+                $program = $plan->program;
+                $programCode = $program instanceof Program
+                    ? (filled($program->code) ? $program->code : $program->name)
+                    : 'Program';
+                $termLabel = collect([$plan->term?->academicYear?->label, $plan->term?->label])->filter()->implode(' · ');
+                $stateLabel = $plan->state === FeePlan::StatePublished ? 'Published' : 'Draft';
+
+                return [
+                    $plan->getKey() => "{$programCode} — {$termLabel} (v{$plan->version} · {$stateLabel})",
+                ];
+            })
+            ->all();
+    }
+
+    /**
+     * Build a clean form payload cloned from an existing FeePlan with fresh codes and cleared due dates.
+     *
+     * @return array{
+     *     tuition_rate_per_unit: ?string,
+     *     charges: array<string, array<string, mixed>>,
+     *     obligations: array<string, array<string, mixed>>
+     * }
+     */
+    public static function copyPayloadFromPlan(FeePlan $source): array
+    {
+        $source->loadMissing(['charges', 'obligations']);
+
+        $tuitionRate = null;
+        $charges = [];
+        foreach ($source->charges as $charge) {
+            $isPerUnit = ($charge->calculation_type ?? FeePlanCharge::CalculationFixed) === FeePlanCharge::CalculationPerUnit;
+            if ($isPerUnit && $tuitionRate === null && self::isTuitionChargeRow($charge->code, $charge->label)) {
+                $tuitionRate = number_format((float) $charge->amount, 2, '.', '');
+            }
+
+            $charges[(string) Str::uuid()] = [
+                'code' => 'CHG-'.Str::uuid(),
+                'category' => $charge->category,
+                'label' => $charge->label,
+                'calculation_type' => $charge->calculation_type ?? FeePlanCharge::CalculationFixed,
+                'applies_to_year_levels' => $charge->applies_to_year_levels ?? [],
+                'new_entrants_only' => $charge->new_entrants_only ? 1 : 0,
+                'amount' => number_format((float) $charge->amount, 2, '.', ''),
+            ];
+        }
+
+        $obligations = [];
+        foreach ($source->obligations->values() as $index => $obligation) {
+            $mode = $obligation->allocation_mode ?? FeePlanObligation::AllocationFixed;
+
+            $obligations[(string) Str::uuid()] = [
+                'code' => 'PAY-'.Str::uuid(),
+                'label' => $obligation->label,
+                'purpose' => $obligation->purpose ?: ($index === 0 ? 'Enrollment' : 'TermPayment'),
+                'allocation_mode' => $mode,
+                'amount' => $mode === FeePlanObligation::AllocationFixed ? number_format((float) $obligation->amount, 2, '.', '') : null,
+                'percentage' => $mode === FeePlanObligation::AllocationPercentage && $obligation->percentage !== null
+                    ? rtrim(rtrim(number_format((float) $obligation->percentage, 2, '.', ''), '0'), '.')
+                    : null,
+                'due_at' => null,
+                'required_for_enrollment' => $index === 0,
+            ];
+        }
+
+        return [
+            'tuition_rate_per_unit' => $tuitionRate,
+            'charges' => $charges,
+            'obligations' => $obligations,
+        ];
+    }
+
     private static function amount(
         string|Closure $label = 'Amount',
         ?Closure $readOnly = null,
         ?Closure $helperText = null,
         ?Closure $visible = null,
         bool|Closure $required = true,
+        bool $disabled = false,
     ): TextInput {
         $input = TextInput::make('amount')
             ->label($label)
@@ -355,6 +540,7 @@ class FeePlanForm
             ])
             ->prefix('PHP')
             ->extraInputAttributes(['inputmode' => 'decimal'])
+            ->disabled($disabled)
             ->required($required);
 
         if ($readOnly !== null) {
@@ -372,11 +558,11 @@ class FeePlanForm
         return $input;
     }
 
-    private static function percentageInput(): TextInput
+    private static function percentageInput(bool $disabled = false): TextInput
     {
         return TextInput::make('percentage')
             ->label('Percentage (%)')
-            ->helperText('Percentage of remaining balance after fixed downpayments.')
+            ->helperText('Percentage of the balance remaining after fixed installments.')
             ->numeric()
             ->minValue(0.01)
             ->maxValue(100)
@@ -392,6 +578,7 @@ class FeePlanForm
             ])
             ->suffix('%')
             ->extraInputAttributes(['inputmode' => 'decimal'])
+            ->disabled($disabled)
             ->visible(fn (Get $get): bool => $get('allocation_mode') === FeePlanObligation::AllocationPercentage)
             ->required(fn (Get $get): bool => $get('allocation_mode') === FeePlanObligation::AllocationPercentage);
     }
@@ -495,10 +682,9 @@ class FeePlanForm
         $percentageBasisPoints = 0;
         $invalidPercentage = false;
         $invalidFixed = false;
-        $lastFixedIndex = null;
         $obligationsList = array_values($obligations);
 
-        foreach ($obligationsList as $index => $row) {
+        foreach ($obligationsList as $row) {
             $mode = $row['allocation_mode'] ?? FeePlanObligation::AllocationFixed;
             if ($mode === FeePlanObligation::AllocationBalance) {
                 $balanceCount++;
@@ -510,23 +696,11 @@ class FeePlanForm
                     $percentageBasisPoints += (int) round(((float) $pct) * 100);
                 }
             } else {
-                $lastFixedIndex = $index;
                 $amt = self::normalizeMoneyInput($row['amount'] ?? '');
                 if (! preg_match('/^\d+(\.\d{1,2})?$/', $amt)) {
                     $invalidFixed = true;
                 }
             }
-        }
-
-        $tailHasAbsorber = true;
-        if ($lastFixedIndex !== null) {
-            $tailHasAbsorber = collect(array_slice($obligationsList, $lastFixedIndex + 1))->contains(
-                fn (array $row): bool => in_array(
-                    $row['allocation_mode'] ?? FeePlanObligation::AllocationFixed,
-                    [FeePlanObligation::AllocationBalance, FeePlanObligation::AllocationPercentage],
-                    true,
-                ),
-            );
         }
 
         $scheduleReady = false;
@@ -535,16 +709,14 @@ class FeePlanForm
             $scheduleMessage = 'Add at least one payment date.';
         } elseif (($hasPerUnit || $hasScopedCharges) && ! $usesVariableSchedule) {
             $scheduleMessage = $hasPerUnit
-                ? 'Totals vary by enrolled units. Use Percentage (%) or Remaining balance for at least one payment.'
-                : 'Totals vary by year level or entrant status. Use Percentage (%) or Remaining balance for at least one payment.';
+                ? 'Totals vary by enrolled units. Add a Remaining balance payment (or Percentage payments totaling 100%).'
+                : 'Totals vary by year level or entrant status. Add a Remaining balance payment (or Percentage payments totaling 100%).';
         } elseif ($invalidFixed || $invalidPercentage) {
             $scheduleMessage = 'Enter valid amounts and percentages (0.01% to 100%) for each payment.';
         } elseif ($balanceCount > 0 && $percentageBasisPoints >= 10000) {
-            $scheduleMessage = 'Percentage installments must total less than 100% when a Remaining balance installment is included.';
+            $scheduleMessage = 'Percentage payments must total less than 100% when a Remaining balance payment is included.';
         } elseif ($balanceCount === 0 && $percentageBasisPoints !== 10000) {
-            $scheduleMessage = 'Percentages must total 100% (currently '.number_format($percentageBasisPoints / 100, 2).'%) or include a Remaining balance payment.';
-        } elseif (! $tailHasAbsorber) {
-            $scheduleMessage = 'Include a Percentage (100%) or Remaining balance installment after fixed downpayments to absorb varying balances.';
+            $scheduleMessage = 'Percentage payments must total 100% (currently '.number_format($percentageBasisPoints / 100, 2).'%) or include a Remaining balance payment.';
         } else {
             $scheduleReady = true;
             $scheduleMessage = match (true) {
@@ -777,9 +949,11 @@ class FeePlanForm
         return str_contains($formatted, '.') ? rtrim(rtrim($formatted, '0'), '.') : $formatted;
     }
 
-    private static function paymentDatesDescription(?int $termId): string
+    private static function paymentDatesDescription(?int $termId, bool $chargesLocked = false): string
     {
-        $base = 'The first payment is required for enrollment. Later payments remain due on their dates.';
+        $base = $chargesLocked
+            ? 'Payment amounts and structure are locked for this ongoing term. You may update due dates below.'
+            : 'When students pay their total bill in installments (add individual fees like miscellaneous or lab fees in Charges above). The first payment is required for enrollment.';
 
         if ($termId === null) {
             return $base;

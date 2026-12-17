@@ -402,7 +402,7 @@ final class WaveB4FinanceGovernanceFixesTest extends TestCase
         $successor = app(CreateSuccessorFeePlan::class)->execute($published, $accounting);
         $updatedSuccessor = app(UpdateFeePlanDraft::class)->execute(
             $successor,
-            [['code' => 'TUIT', 'label' => 'Tuition Revised', 'amount' => '5000.00']],
+            [['code' => 'TUIT', 'label' => 'Tuition', 'amount' => '5000.00']],
             [
                 ['code' => 'PAY-1', 'label' => 'Enrollment', 'purpose' => 'Enrollment', 'amount' => '2000.00', 'due_at' => '2026-10-20 09:00:00', 'required_for_enrollment' => true],
                 ['code' => 'PAY-2', 'label' => 'Midterm', 'purpose' => 'TermPayment', 'amount' => '3000.00', 'due_at' => '2026-12-01 09:00:00', 'required_for_enrollment' => false],

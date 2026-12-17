@@ -21,6 +21,7 @@ use App\Models\ScheduleRevisionEvent;
 use App\Models\Term;
 use App\Models\User;
 use App\Support\HasTermPlanningContext;
+use App\Support\SafeUserNotification;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Navigation\NavigationItem;
@@ -213,12 +214,11 @@ class ViewScheduleGenerationRun extends ViewRecord
                         $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                     }
                 } catch (ValidationException $exception) {
-                    Notification::make()
-                        ->title('Solver retry blocked')
-                        ->body($this->validationMessage($exception))
-                        ->danger()
-                        ->persistent()
-                        ->send();
+                    SafeUserNotification::sendValidationError(
+                        title: 'Solver retry blocked',
+                        body: $this->validationMessage($exception),
+                        exception: $exception,
+                    );
 
                     throw $exception;
                 } finally {

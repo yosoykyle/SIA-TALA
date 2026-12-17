@@ -506,7 +506,7 @@
 .accounting-finance-form-section .fi-fo-repeater-item-header-label{font-size:var(--tala-type-caption);font-weight:var(--tala-weight-emphasis);color:var(--tala-muted);}
 .accounting-finance-form-section .fi-fo-repeater-item-content{padding:0.75rem;}
 .accounting-finance-form-section .fi-fo-repeater-add{justify-content:flex-start;margin-block-start:0.125rem;}
-.accounting-tuition-calculator{padding:0.75rem 0.875rem;border:1px dashed var(--tala-edge-strong);border-radius:calc(var(--tala-card-radius) * 0.75);background:var(--tala-surface-sunken);}
+.accounting-tuition-calculator{padding:0.75rem 0.875rem;border:1px solid var(--tala-edge-strong);border-radius:calc(var(--tala-card-radius) * 0.75);background:var(--tala-surface-raised);box-shadow:var(--tala-material-detail);}
 .accounting-tuition-calculator>.fi-section{padding-block:0;border-block-end:0;}
 .accounting-tuition-calculator .fi-section-header{padding:0 0 0.625rem;gap:0.1875rem;}
 .accounting-tuition-calculator .fi-section-header-heading{font-family:var(--tala-font-heading);font-size:0.8125rem;line-height:1.3;font-weight:var(--tala-weight-emphasis);color:var(--tala-text);}
@@ -1044,18 +1044,18 @@
 }
 :where(.fi-page:has(.accounting-fee-plan-controls,.accounting-fee-plan-detail)) .fi-sc.fi-sc-has-gap{gap:var(--tala-card-gap);}
 .accounting-fee-plan-detail{display:grid;gap:var(--tala-card-gap);color:var(--tala-text);container-type:inline-size;min-inline-size:0;}
-.accounting-fee-plan-summary{display:grid;grid-template-columns:minmax(14rem,1fr) auto;align-items:center;gap:var(--tala-card-gap) calc(var(--tala-card-gap)*2);padding:calc(var(--tala-card-gap)*2);}
-.accounting-fee-plan-summary__status{display:grid;gap:var(--tala-card-gap);min-inline-size:0;}
-.accounting-fee-plan-summary__badges{display:flex;flex-wrap:wrap;align-items:center;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}
-.accounting-fee-plan-summary__message{display:flex;align-items:flex-start;gap:calc(var(--tala-card-gap)/2);margin:0;max-inline-size:62ch;font-size:var(--tala-type-body);line-height:1.55;color:var(--tala-muted);}
-.accounting-fee-plan-summary__message .fi-icon{inline-size:1.125rem;block-size:1.125rem;flex:none;margin-block-start:.1875rem;}
-.accounting-fee-plan-summary__message.is-ready{color:var(--tala-status-success-fg);font-weight:var(--tala-weight-emphasis);}
-.accounting-fee-plan-summary__message.is-blocker{color:var(--tala-status-warning-fg);font-weight:var(--tala-weight-emphasis);}
-.accounting-fee-plan-summary__link{justify-self:start;}
-.accounting-fee-plan-summary__metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--tala-card-gap) calc(var(--tala-card-gap)*1.5);margin:0;padding:var(--tala-card-gap) calc(var(--tala-card-gap)*2);border:1px solid var(--tala-edge);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
-.accounting-fee-plan-summary__metrics>div{display:grid;gap:calc(var(--tala-card-gap)/2);min-inline-size:0;}
-.accounting-fee-plan-summary__metrics dt{font-size:var(--tala-type-caption);line-height:1.4;color:var(--tala-muted);}
-.accounting-fee-plan-summary__metrics dd{margin:0;font-size:1rem;line-height:1.35;font-weight:var(--tala-weight-heading);color:var(--tala-text);font-variant-numeric:tabular-nums;overflow-wrap:break-word;}
+.accounting-inline-alert{align-items:center;}
+.accounting-inline-alert .tala-access-alert__content{flex:1 1 auto;}
+.accounting-inline-alert__row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem 1rem;}
+.accounting-inline-alert__copy{font-size:0.875rem;font-weight:500;color:var(--tala-text);}
+.accounting-lock-citation{margin-block-start:0.25rem !important;font-size:0.75rem;line-height:1.45;color:var(--tala-muted);}
+.accounting-readiness__term-group{display:grid;gap:0.5rem;padding-block:0.75rem;border-block-start:1px solid var(--tala-edge);}
+.accounting-readiness__term-group:first-child{border-block-start:0;padding-block-start:0.25rem;}
+.accounting-readiness__term-group:last-child{padding-block-end:0;}
+.accounting-readiness__term-head{display:grid;gap:0.125rem;}
+.accounting-readiness__sublist{display:grid;gap:0;margin:0;padding:0;list-style:none;border:1px solid var(--tala-edge);border-radius:var(--tala-control-radius);background:var(--tala-surface-sunken);overflow:hidden;}
+.accounting-readiness__sublist .accounting-readiness__row{padding:0.5rem 0.75rem;border-block-start:1px solid var(--tala-edge);}
+.accounting-readiness__sublist .accounting-readiness__row:first-child{border-block-start:0;}
 .accounting-fee-plan-workspace{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(19rem,1fr);align-items:start;gap:var(--tala-card-gap);}
 .accounting-fee-plan-workspace--full{display:grid;grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);min-inline-size:0;}
 .accounting-fee-plan-top-grid,
@@ -1105,7 +1105,7 @@ tfoot > tr.accounting-fee-plan-table-total:last-child :is(th,td){border-block-en
 .accounting-fee-plan-versions>li>a:focus-visible{outline:3px solid var(--tala-focus);outline-offset:2px;}
 .accounting-fee-plan-versions [aria-current="page"],.accounting-fee-plan-versions .is-current>span{background:var(--tala-brand-tint);border-color:var(--tala-selected-edge);color:var(--tala-on-brand-tint);}
 .accounting-fee-plan-versions [aria-current="page"]>span,.accounting-fee-plan-versions .is-current>span>span{color:inherit;font-weight:var(--tala-weight-emphasis);}
-@media(forced-colors:active){.accounting-fee-plan-summary__metrics,.accounting-fee-plan-payments>li,.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals,.accounting-fee-plan-confirmation__group,.tala-context-inset{background:Canvas;color:CanvasText;border-color:CanvasText;}.accounting-fee-plan-payments>li.is-enrollment-required{background:Canvas;color:CanvasText;border-color:Highlight;}.accounting-fee-plan-required{background:Canvas;color:CanvasText;border:1px solid Highlight;}}
+@media(forced-colors:active){.accounting-fee-plan-payments>li,.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals,.accounting-fee-plan-confirmation__group,.tala-context-inset{background:Canvas;color:CanvasText;border-color:CanvasText;}.accounting-fee-plan-payments>li.is-enrollment-required{background:Canvas;color:CanvasText;border-color:Highlight;}.accounting-fee-plan-required{background:Canvas;color:CanvasText;border:1px solid Highlight;}}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals){padding:0.875rem 1rem;border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals).is-balanced{border-color:var(--tala-selected-edge);}
 :is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals).is-unbalanced{border-color:var(--tala-status-warning-border);}
@@ -1151,8 +1151,8 @@ tfoot > tr.accounting-fee-plan-table-total:last-child :is(th,td){border-block-en
 .accounting-fee-plan-confirmation__notes p{margin:0;font-size:.875rem;line-height:1.55;color:var(--tala-text);overflow-wrap:anywhere;}
 .accounting-fee-plan-confirmation__notes p.accounting-fee-plan-meta{color:var(--tala-muted);}
 .accounting-fee-plan-publish dt span{display:block;}
-@container(max-width:51.999rem){.accounting-fee-plan-summary{grid-template-columns:minmax(0,1fr);}.accounting-fee-plan-workspace{grid-template-columns:minmax(0,1fr);}}
-@container(max-width:36rem){.accounting-fee-plan-summary,.accounting-fee-plan-panel{padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics{grid-template-columns:minmax(0,1fr);padding:var(--tala-card-gap);}.accounting-fee-plan-summary__metrics :is(dt,dd){white-space:normal;}.accounting-fee-plan-detail :is(th,td){padding:var(--tala-card-gap) calc(var(--tala-card-gap)/2);}.accounting-fee-plan-payments>li{grid-template-columns:3.5rem minmax(0,1fr);gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);padding:var(--tala-card-gap);}.accounting-fee-plan-payment-amount{grid-column:2;justify-self:start;}}
+@container(max-width:51.999rem){.accounting-fee-plan-workspace{grid-template-columns:minmax(0,1fr);}}
+@container(max-width:36rem){.accounting-fee-plan-panel{padding:var(--tala-card-gap);}.accounting-fee-plan-detail :is(th,td){padding:var(--tala-card-gap) calc(var(--tala-card-gap)/2);}.accounting-fee-plan-payments>li{grid-template-columns:3.5rem minmax(0,1fr);gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);padding:var(--tala-card-gap);}.accounting-fee-plan-payment-amount{grid-column:2;justify-self:start;}}
 @media(max-width:40rem){:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl{grid-template-columns:minmax(0,1fr);gap:var(--tala-card-gap);}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div{padding-inline:0;border-inline-start:0;}:is(.accounting-fee-plan-form-totals,.tala-live-totals,.tala-draft-totals) dl>div+div{padding-block-start:var(--tala-card-gap);border-block-start:1px solid var(--tala-edge);}.accounting-fee-plan-confirmation dl>div,.accounting-fee-plan-publish dl>div{flex-wrap:wrap;gap:calc(var(--tala-card-gap)/2) var(--tala-card-gap);}.accounting-fee-plan-publish dt{flex:1 1 11rem;}}
 .accounting-export-notice,.accounting-export-empty{padding:var(--tala-card-pad);border:1px solid var(--tala-edge-strong);border-radius:var(--tala-card-radius);background:var(--tala-surface-sunken);}
 .accounting-export-empty h3{font-weight:600;}

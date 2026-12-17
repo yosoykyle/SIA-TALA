@@ -184,6 +184,7 @@ class AppServiceProvider extends ServiceProvider
         });
         Table::configureUsing(function (Table $table): void {
             $table
+                ->columnManager(false)
                 ->paginationPageOptions([10, 15, 25, 50])
                 ->defaultPaginationPageOption(15);
         });

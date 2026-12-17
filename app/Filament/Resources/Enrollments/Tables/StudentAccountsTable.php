@@ -16,9 +16,15 @@ use App\Models\FinancialAccommodation;
 use App\Models\PaymentEvidenceVersion;
 use App\Models\Program;
 use App\Models\Term;
+use App\Models\TermCohort;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Notifications\Notification;
+use Filament\Schemas\Components\Component;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\Width;
@@ -67,7 +73,7 @@ class StudentAccountsTable
                 'class' => 'tala-data-table accounting-records-table student-accounts-table',
             ])
             ->modifyQueryUsing(fn (Builder $query, $livewire): Builder => $query->with([
-                'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'term.academicYear',
+                'credentialUser', 'admissionApplication.program', 'studentProfile.program', 'studentSection', 'term.academicYear',
                 'currentProposalVersion.curriculumVersion', 'currentProposalVersion.items.reservation',
                 'currentProposalVersion.items.termOffering.curriculumEntry.courseSpecification.course',
                 'currentProposalVersion.items.section.termOffering.curriculumEntry.courseSpecification.course',
@@ -97,7 +103,6 @@ class StudentAccountsTable
                     ->description(fn (Enrollment $record): ?string => $record->term?->academicYear?->label)
                     ->extraHeaderAttributes(['class' => 'accounting-col-term'])
                     ->extraCellAttributes(['class' => 'accounting-col-term'])
-                    ->toggleable()
                     ->wrap(),
                 TextColumn::make('account_status')
                     ->label('Status')
@@ -119,7 +124,7 @@ class StudentAccountsTable
                     ->alignStart(),
             ])
             ->searchable([fn (Builder $query, string $search): Builder => self::searchLearner($query, $search)])
-            ->searchPlaceholder('Name, student number, or ref')
+            ->searchPlaceholder('Name, student no., or ref')
             ->filters([
                 SelectFilter::make('term')
                     ->label('Term')
@@ -139,6 +144,49 @@ class StudentAccountsTable
                             ->whereHas('admissionApplication', fn (Builder $application): Builder => $application->where('program_id', $programId))
                             ->orWhereHas('studentProfile', fn (Builder $profile): Builder => $profile->where('program_id', $programId))),
                     )),
+                SelectFilter::make('year_level')
+                    ->label('Year level')
+                    ->placeholder('All year levels')
+                    ->options([
+                        '1' => '1st Year',
+                        '2' => '2nd Year',
+                        '3' => '3rd Year',
+                        '4' => '4th Year',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        filled($data['value'] ?? null),
+                        function (Builder $query) use ($data): Builder {
+                            $yearLevel = (int) $data['value'];
+
+                            return $query->where(function (Builder $scope) use ($yearLevel): void {
+                                $scope->whereHas('studentSection', fn (Builder $section): Builder => $section->where('year_level', $yearLevel));
+                                if ($yearLevel === 1) {
+                                    $scope->orWhere(fn (Builder $newEntrants): Builder => $newEntrants
+                                        ->whereNull('student_section_id')
+                                        ->where('student_type', 'NEW'));
+                                }
+                            });
+                        },
+                    )),
+                SelectFilter::make('section')
+                    ->label('Section / block')
+                    ->placeholder('All sections')
+                    ->searchable()
+                    ->preload()
+                    ->options(fn (): array => self::sectionFilterOptions())
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        filled($data['value'] ?? null),
+                        fn (Builder $query): Builder => $query->where('student_section_id', (int) $data['value']),
+                    )),
+                SelectFilter::make('balance_status')
+                    ->label('Balance status')
+                    ->placeholder('All balances')
+                    ->options([
+                        'with_balance' => 'Has remaining balance',
+                        'cleared' => 'Fully paid / cleared',
+                        'no_assessment' => 'Not yet assessed',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => self::applyBalanceStatusFilter($query, $data['value'] ?? null)),
                 Filter::make('pending_promissory_notes')
                     ->label('Pending promissory notes')
                     ->query(fn (Builder $query): Builder => $query->whereExists(function ($sub): void {
@@ -165,7 +213,7 @@ class StudentAccountsTable
             ])
             ->toolbarActions([
                 Action::make('exportAccountStatus')
-                    ->label('Export filtered CSV')
+                    ->label('Export filtered')
                     ->color('gray')
                     ->icon(Heroicon::OutlinedArrowDownTray)
                     ->extraAttributes(['x-show' => '! getSelectedRecordsCount()'])
@@ -179,22 +227,27 @@ class StudentAccountsTable
                         && ! (clone $livewire->getFilteredSortedTableQuery())->whereHas('termAccount')->exists())
                         ? 'No term accounts match the current view.'
                         : null)
-                    ->modalHeading('Export account status')
-                    ->modalDescription('Review the current account position before downloading.')
+                    ->modalHeading('Export accounting audit report')
+                    ->modalDescription('Choose a contextual audit report and format for the current filtered cohort.')
                     ->modalIcon(null)
                     ->modalWidth(Width::FiveExtraLarge)
                     ->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])
                     ->stickyModalHeader()
                     ->modalFooterActionsAlignment(Alignment::End)
                     ->stickyModalFooter()
-                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download CSV')
+                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download export')
                     ->modalCancelActionLabel('Close')
                     ->fillForm(function ($livewire): array {
                         if ($livewire instanceof ListEnrollments) {
                             $livewire->financeExportFailed = false;
                         }
 
-                        return [];
+                        return [
+                            'export_type' => 'account_status',
+                            'format' => 'xlsx',
+                            'paid_from' => null,
+                            'paid_until' => null,
+                        ];
                     })
                     ->modalSubmitAction(fn (Action $action, $livewire): Action => $action->disabled(function () use ($livewire): bool {
                         if (! ($livewire instanceof ListEnrollments) || $livewire->activeTab === 'overview') {
@@ -208,33 +261,65 @@ class StudentAccountsTable
                     ->schema([
                         SchemaView::make('filament.admin.enrollments.finance-export-failure')
                             ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->financeExportFailed),
+                        ...self::exportOptionsSchema(),
                         SchemaView::make('filament.admin.enrollments.account-status-export')
-                            ->viewData(fn ($livewire): array => $livewire instanceof ListEnrollments ? $livewire->accountStatusExportData() : []),
+                            ->viewData(fn (Get $get, $livewire): array => $livewire instanceof ListEnrollments
+                                ? $livewire->accountStatusExportData(
+                                    selectedRecords: null,
+                                    exportType: (string) ($get('export_type') ?: 'account_status'),
+                                    format: (string) ($get('format') ?: 'xlsx'),
+                                    paidFrom: filled($get('paid_from')) ? (string) $get('paid_from') : null,
+                                    paidUntil: filled($get('paid_until')) ? (string) $get('paid_until') : null,
+                                )
+                                : []),
                     ])
-                    ->action(function (Action $action, $livewire): void {
+                    ->action(function (array $data, Action $action, $livewire): void {
                         abort_unless($livewire instanceof ListEnrollments && $livewire->isAccounting(), 403);
                         try {
                             $query = clone $livewire->getFilteredSortedTableQuery();
                             $excluded = (clone $query)->whereDoesntHave('termAccount')->count();
+                            /** @var EloquentCollection<int, Enrollment> $enrollments */
                             $enrollments = $query->whereHas('termAccount')->limit(10001)->get();
-                            $export = app(CreateContextualFinanceExport::class)->createAccountStatus(
-                                auth()->user(),
-                                CreateContextualFinanceExport::AccountStatusPurpose,
-                                $enrollments,
-                                [
-                                    'active_tab' => $livewire->activeTab,
-                                    'filters' => $livewire->tableFilters ?? [],
-                                    'search' => $livewire->getTableSearch(),
-                                    'sort' => [
-                                        'column' => $livewire->getTableSortColumn(),
-                                        'direction' => $livewire->getTableSortDirection(),
-                                    ],
-                                    'preparation_cases_excluded' => $excluded,
+                            $exportType = (string) ($data['export_type'] ?? 'account_status');
+                            $format = (string) ($data['format'] ?? 'csv');
+                            $scope = [
+                                'active_tab' => $livewire->activeTab,
+                                'filters' => $livewire->tableFilters ?? [],
+                                'search' => $livewire->getTableSearch(),
+                                'sort' => [
+                                    'column' => $livewire->getTableSortColumn(),
+                                    'direction' => $livewire->getTableSortDirection(),
                                 ],
-                            );
+                                'preparation_cases_excluded' => $excluded,
+                            ];
+
+                            $export = $exportType === 'verified_collections'
+                                ? app(CreateContextualFinanceExport::class)->createBatchVerifiedCollections(
+                                    auth()->user(),
+                                    CreateContextualFinanceExport::BatchCollectionsPurpose,
+                                    $enrollments,
+                                    $scope,
+                                    format: $format,
+                                    paidFrom: filled($data['paid_from'] ?? null) ? (string) $data['paid_from'] : null,
+                                    paidUntil: filled($data['paid_until'] ?? null) ? (string) $data['paid_until'] : null,
+                                )
+                                : app(CreateContextualFinanceExport::class)->createAccountStatus(
+                                    auth()->user(),
+                                    CreateContextualFinanceExport::AccountStatusPurpose,
+                                    $enrollments,
+                                    $scope,
+                                    format: $format,
+                                    includeSummary: true,
+                                );
+
                             if ($export->outcome === FinanceExport::OutcomeNoRows) {
-                                Notification::make()->title('No accounts to export')
-                                    ->body('No matching cases have an account yet. Adjust the search or filters.')->info()->send();
+                                Notification::make()
+                                    ->title($exportType === 'verified_collections' ? 'No verified payments to export' : 'No accounts to export')
+                                    ->body($exportType === 'verified_collections'
+                                        ? 'No verified payments match the current filters or date range.'
+                                        : 'No matching cases have an account yet. Adjust the search or filters.')
+                                    ->info()
+                                    ->send();
 
                                 return;
                             }
@@ -249,28 +334,33 @@ class StudentAccountsTable
                         }
                     }),
                 BulkAction::make('exportSelectedAccountStatus')
-                    ->label('Export selected CSV')
+                    ->label('Export selected')
                     ->color('primary')
                     ->icon(Heroicon::OutlinedArrowDownTray)
                     ->authorize(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->isAccounting())
                     ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->activeTab !== 'overview')
                     ->deselectRecordsAfterCompletion()
-                    ->modalHeading('Export selected account statuses')
-                    ->modalDescription('Review the selected accounts before downloading.')
+                    ->modalHeading('Export selected accounting records')
+                    ->modalDescription('Choose an audit report and file format for the selected student accounts.')
                     ->modalIcon(null)
                     ->modalWidth(Width::FiveExtraLarge)
                     ->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])
                     ->stickyModalHeader()
                     ->modalFooterActionsAlignment(Alignment::End)
                     ->stickyModalFooter()
-                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download CSV')
+                    ->modalSubmitActionLabel(fn ($livewire): string => $livewire instanceof ListEnrollments && $livewire->financeExportFailed ? 'Try download again' : 'Download export')
                     ->modalCancelActionLabel('Close')
                     ->fillForm(function ($livewire): array {
                         if ($livewire instanceof ListEnrollments) {
                             $livewire->financeExportFailed = false;
                         }
 
-                        return [];
+                        return [
+                            'export_type' => 'account_status',
+                            'format' => 'xlsx',
+                            'paid_from' => null,
+                            'paid_until' => null,
+                        ];
                     })
                     ->modalSubmitAction(fn (Action $action, EloquentCollection $records): Action => $action->disabled(
                         fn (): bool => $records->filter(fn (Enrollment $record): bool => $record->termAccount !== null)->isEmpty()
@@ -278,14 +368,22 @@ class StudentAccountsTable
                     ->schema([
                         SchemaView::make('filament.admin.enrollments.finance-export-failure')
                             ->visible(fn ($livewire): bool => $livewire instanceof ListEnrollments && $livewire->financeExportFailed),
+                        ...self::exportOptionsSchema(),
                         SchemaView::make('filament.admin.enrollments.account-status-export')
-                            ->viewData(fn (EloquentCollection $records, $livewire): array => $livewire instanceof ListEnrollments
-                                ? $livewire->accountStatusExportData($records)
+                            ->viewData(fn (Get $get, EloquentCollection $records, $livewire): array => $livewire instanceof ListEnrollments
+                                ? $livewire->accountStatusExportData(
+                                    selectedRecords: $records,
+                                    exportType: (string) ($get('export_type') ?: 'account_status'),
+                                    format: (string) ($get('format') ?: 'xlsx'),
+                                    paidFrom: filled($get('paid_from')) ? (string) $get('paid_from') : null,
+                                    paidUntil: filled($get('paid_until')) ? (string) $get('paid_until') : null,
+                                )
                                 : []),
                     ])
-                    ->action(function (EloquentCollection $records, BulkAction $action, $livewire): void {
+                    ->action(function (array $data, EloquentCollection $records, BulkAction $action, $livewire): void {
                         abort_unless($livewire instanceof ListEnrollments && $livewire->isAccounting(), 403);
                         try {
+                            /** @var EloquentCollection<int, Enrollment> $withAccounts */
                             $withAccounts = $records->filter(fn (Enrollment $record): bool => $record->termAccount !== null)->values();
                             $excluded = $records->count() - $withAccounts->count();
 
@@ -299,21 +397,39 @@ class StudentAccountsTable
                                 return;
                             }
 
-                            $export = app(CreateContextualFinanceExport::class)->createAccountStatus(
-                                auth()->user(),
-                                CreateContextualFinanceExport::AccountStatusPurpose,
-                                $withAccounts,
-                                [
-                                    'active_tab' => $livewire->activeTab,
-                                    'selected_enrollment_ids' => $withAccounts->pluck('id')->all(),
-                                    'preparation_cases_excluded' => $excluded,
-                                ],
-                            );
+                            $exportType = (string) ($data['export_type'] ?? 'account_status');
+                            $format = (string) ($data['format'] ?? 'csv');
+                            $scope = [
+                                'active_tab' => $livewire->activeTab,
+                                'selected_enrollment_ids' => $withAccounts->pluck('id')->all(),
+                                'preparation_cases_excluded' => $excluded,
+                            ];
+
+                            $export = $exportType === 'verified_collections'
+                                ? app(CreateContextualFinanceExport::class)->createBatchVerifiedCollections(
+                                    auth()->user(),
+                                    CreateContextualFinanceExport::BatchCollectionsPurpose,
+                                    $withAccounts,
+                                    $scope,
+                                    format: $format,
+                                    paidFrom: filled($data['paid_from'] ?? null) ? (string) $data['paid_from'] : null,
+                                    paidUntil: filled($data['paid_until'] ?? null) ? (string) $data['paid_until'] : null,
+                                )
+                                : app(CreateContextualFinanceExport::class)->createAccountStatus(
+                                    auth()->user(),
+                                    CreateContextualFinanceExport::AccountStatusPurpose,
+                                    $withAccounts,
+                                    $scope,
+                                    format: $format,
+                                    includeSummary: true,
+                                );
 
                             if ($export->outcome === FinanceExport::OutcomeNoRows) {
                                 Notification::make()
-                                    ->title('No accounts to export')
-                                    ->body('None of the selected records could be exported.')
+                                    ->title($exportType === 'verified_collections' ? 'No verified payments to export' : 'No accounts to export')
+                                    ->body($exportType === 'verified_collections'
+                                        ? 'No verified payments match the selected accounts or date range.'
+                                        : 'None of the selected records could be exported.')
                                     ->info()
                                     ->send();
 
@@ -850,5 +966,119 @@ class StudentAccountsTable
         }
 
         return isset(self::$pendingPromissoryNoteKeys["{$record->student_profile_id}:{$record->term_id}"]);
+    }
+
+    /** @return array<int, string> */
+    public static function sectionFilterOptions(): array
+    {
+        return TermCohort::query()
+            ->with(['program:id,code', 'term:id,label'])
+            ->orderByDesc('term_id')
+            ->orderBy('year_level')
+            ->orderBy('reference')
+            ->limit(250)
+            ->get()
+            ->mapWithKeys(function (TermCohort $cohort): array {
+                $meta = collect([
+                    $cohort->program?->code,
+                    $cohort->year_level !== null ? 'Year '.$cohort->year_level : null,
+                    $cohort->term?->label,
+                ])->filter()->implode(' · ');
+
+                return [$cohort->id => $meta !== '' ? "{$cohort->reference} ({$meta})" : $cohort->reference];
+            })
+            ->all();
+    }
+
+    public static function applyBalanceStatusFilter(Builder $query, mixed $status): Builder
+    {
+        if (! is_string($status) || $status === '') {
+            return $query;
+        }
+
+        if ($status === 'no_assessment') {
+            return $query->where(fn (Builder $scope): Builder => $scope
+                ->whereDoesntHave('termAccount')
+                ->orWhereHas('termAccount', fn (Builder $account): Builder => $account
+                    ->whereDoesntHave('assessments', fn (Builder $assessment): Builder => $assessment->where('state', Assessment::StateActive))));
+        }
+
+        if (! in_array($status, ['with_balance', 'cleared'], true)) {
+            return $query;
+        }
+
+        $candidates = (clone $query)
+            ->whereHas('termAccount.assessments', fn (Builder $assessment): Builder => $assessment->where('state', Assessment::StateActive))
+            ->with([
+                'termAccount.enrollment',
+                'termAccount.assessments.obligations.paymentAllocations.payment',
+                'termAccount.assessments.obligations.coverages',
+            ])
+            ->get();
+
+        $projection = app(TermAccountProjection::class);
+        $matchingIds = [];
+        foreach ($candidates as $enrollment) {
+            if (! $enrollment instanceof Enrollment || $enrollment->termAccount === null) {
+                continue;
+            }
+
+            $position = $projection->forAccount($enrollment->termAccount, useLoadedRelations: true);
+            if ($position['state'] === 'Unavailable') {
+                continue;
+            }
+
+            $hasBalance = (float) $position['remaining_balance'] > 0;
+            if (($status === 'with_balance' && $hasBalance) || ($status === 'cleared' && ! $hasBalance)) {
+                $matchingIds[] = $enrollment->id;
+            }
+        }
+
+        return $matchingIds === []
+            ? $query->whereRaw('1 = 0')
+            : $query->whereKey($matchingIds);
+    }
+
+    /** @return list<Component> */
+    private static function exportOptionsSchema(): array
+    {
+        return [
+            Grid::make()->gridContainer()->columns(['default' => 1, '@md' => 2])->schema([
+                Radio::make('export_type')
+                    ->label('Report type')
+                    ->options([
+                        'account_status' => 'Account balances & audit summary',
+                        'verified_collections' => 'Verified collections by channel (Cash / Bank / E-Wallet)',
+                    ])
+                    ->default('account_status')
+                    ->live(),
+                Radio::make('format')
+                    ->label('File format')
+                    ->options([
+                        'xlsx' => 'Excel workbook (.xlsx) — Summary + Detail sheets',
+                        'csv' => 'CSV (.csv) — Spreadsheet compatible',
+                    ])
+                    ->default('xlsx')
+                    ->live(),
+            ]),
+            Grid::make()
+                ->gridContainer()
+                ->columns(['default' => 1, '@md' => 2])
+                ->visible(fn (Get $get): bool => ($get('export_type') ?? 'account_status') === 'verified_collections')
+                ->schema([
+                    DatePicker::make('paid_from')
+                        ->label('Verified from (optional)')
+                        ->native(false)
+                        ->displayFormat('M j, Y')
+                        ->format('Y-m-d')
+                        ->live(),
+                    DatePicker::make('paid_until')
+                        ->label('Verified through (optional)')
+                        ->native(false)
+                        ->displayFormat('M j, Y')
+                        ->format('Y-m-d')
+                        ->live(),
+                ]),
+        ];
     }
 }
