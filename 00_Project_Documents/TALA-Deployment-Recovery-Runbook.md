@@ -17,7 +17,7 @@ Before activation, the institution must approve and own:
 - the named Infrastructure Custodian and escalation path;
 - cadence, retention, retry, overdue, alert, and isolated-restore schedules.
 
-Cloudflare R2/restic and the client-owned ORICO enclosure remain evaluated candidates. Neither is selected or operating merely because this runbook exists.
+**Cloudflare R2** (`tala-sis-backups`, APAC, client-side encrypted via `rclone` crypt / `restic` through `/etc/default/tala-backup` `BACKUP_OFFHOST_CMD`) is the project-selected off-host repository in the Architecture Specification, while the client-owned ORICO enclosure remains an evaluated optional offline-media candidate. Neither is operating or accepted merely because this runbook exists; provisioning, key custody, verified generations, and an isolated restore drill remain required before production acceptance.
 
 ## External backup job
 

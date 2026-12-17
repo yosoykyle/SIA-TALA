@@ -3,8 +3,8 @@
 # and validated evidence recording via php artisan tala:operations:record-backup-evidence.
 #
 # Installed by cloud/vps/provision.sh into /etc/cron.d/tala.
-# Optional off-host sync: set BACKUP_OFFHOST_CMD in /etc/default/tala-backup
-# (for example: BACKUP_OFFHOST_CMD='rclone copy "$RUN_DIR" remote:tala-backups/"$STAMP"').
+# Optional off-host sync (Cloudflare R2 via rclone crypt): set BACKUP_OFFHOST_CMD in /etc/default/tala-backup
+# (for example: BACKUP_OFFHOST_CMD='rclone copy "$RUN_DIR" r2-crypt:"$STAMP"').
 set -euo pipefail
 
 APP_USER="${APP_USER:-tala}"

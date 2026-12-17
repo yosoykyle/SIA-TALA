@@ -34,7 +34,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
 apt-get upgrade -yq
 apt-get install -yq ca-certificates curl gnupg git unzip cron ufw fail2ban supervisor nginx \
-  mysql-server certbot python3-certbot-nginx python3-venv python3-pip
+  mysql-server certbot python3-certbot-nginx python3-venv python3-pip rclone
 
 step "2/12 PHP ${PHP_VERSION} (Ubuntu packages) and Composer"
 apt-get install -yq "php${PHP_VERSION}-fpm" "php${PHP_VERSION}-cli" "php${PHP_VERSION}-mysql" \
@@ -203,4 +203,5 @@ Next steps (see the guide):
   2. Create the first administrator:
        sudo -u ${APP_USER} php ${APP_DIR}/artisan tala:create-system-admin you@school.edu.ph
   3. Open https://${DOMAIN}/admin, sign in, and set up two-factor.
+  4. Configure Cloudflare R2 client-side encrypted off-host backups via 'sudo rclone config' and /etc/default/tala-backup.
 DONE

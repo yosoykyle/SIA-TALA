@@ -24,6 +24,7 @@ check my local environment and prerequisites, and guide me through anything miss
 
 When a task requires external services, see [`00_Project_Documents/developer-guides/`](00_Project_Documents/developer-guides/):
 
+- [**VPS Production Deployment**](00_Project_Documents/developer-guides/vps-deployment.md): OVHcloud Singapore `VPS-2`, Hostinger Domain & Starter Business Email, Cloudflare R2 encrypted off-host backups, provisioning scripts, and optional OAuth 2.0 deployment MCPs.
 - [**Gmail SMTP Setup & Testing**](00_Project_Documents/developer-guides/smtp-setup.md): App Password setup, `.env` mail variables, and Tinker verification.
 - [**CP-SAT Cloud Run Solver Integration**](00_Project_Documents/developer-guides/cpsat-cloudrun-setup.md): Service account key setup, Google Cloud CLI, and `/health` verification.
 
@@ -36,6 +37,7 @@ TALA runs without any AI plugins or MCP servers. Install or connect only what yo
 - **GitHub CLI (`gh`)**: Useful for inspecting Issues and opening PRs (`gh auth login --hostname github.com --web`).
 - **Laravel Boost**: Already included in `composer.json`. Run `php artisan boost:install` if you want Boost to generate guidelines/MCP config for your preferred assistant. Note that `boost.json` is tracked in Git—review `git diff` and avoid committing personal-only tool selections unless intended for the team.
 - **Serena (Optional)**: Semantic code navigation MCP (`uv tool install -p 3.13 serena-agent`, `serena project index`). Keep `.serena/` local (it is gitignored).
+- **Deployment Provider MCPs (Optional)**: Official OAuth 2.0 MCPs for Cloudflare, Hostinger, and OVHcloud (`ca`) are documented in [vps-deployment.md](00_Project_Documents/developer-guides/vps-deployment.md#optional-agent-assisted-setup-via-official-oauth-20-mcps). Keep MCP configs and credentials strictly machine-local (never commit them).
 
 ---
 
