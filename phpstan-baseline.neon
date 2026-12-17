@@ -6475,12 +6475,6 @@ parameters:
 			path: app/Filament/Resources/Enrollments/Tables/StudentAccountsTable.php
 
 		-
-			message: '#^Parameter \#3 \$enrollments of method App\\Actions\\Finance\\CreateContextualFinanceExport\:\:createAccountStatus\(\) expects Illuminate\\Database\\Eloquent\\Collection\<int, App\\Models\\Enrollment\>, Illuminate\\Database\\Eloquent\\Collection\<int, Illuminate\\Database\\Eloquent\\Model\> given\.$#'
-			identifier: argument.type
-			count: 2
-			path: app/Filament/Resources/Enrollments/Tables/StudentAccountsTable.php
-
-		-
 			message: '#^Static property App\\Filament\\Resources\\Enrollments\\Tables\\StudentAccountsTable\:\:\$pendingPromissoryNoteKeys \(array\<string, true\>\|null\) does not accept array\<string, bool\>\.$#'
 			identifier: assign.propertyType
 			count: 1
