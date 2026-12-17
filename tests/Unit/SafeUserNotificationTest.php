@@ -143,7 +143,15 @@ class SafeUserNotificationTest extends TestCase
         $mailbox = app(NotificationMailbox::class);
         $mailbox->flush();
         $notifications = $mailbox->pull();
-        $this->assertCount(1, $notifications);
-        $this->assertSame('persistent', $notifications[0]['duration']);
+        $this->assertCount(0, $notifications);
+
+        $fallbackException = ValidationException::withMessages([
+            'package_id' => ['Choose an approved calendar package.'],
+        ]);
+        SafeUserNotification::reportValidationException($fallbackException, null);
+        $mailbox->flush();
+        $fallbackNotifications = $mailbox->pull();
+        $this->assertCount(1, $fallbackNotifications);
+        $this->assertSame('persistent', $fallbackNotifications[0]['duration']);
     }
 }

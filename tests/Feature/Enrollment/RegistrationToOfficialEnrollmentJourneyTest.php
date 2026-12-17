@@ -807,6 +807,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             $accounting,
         );
         $published = $this->publishFeePlan($draft, $accounting, 'Synthetic no-payment authority');
+        $term->update(['starts_on' => now()->addDays(7)->toDateString()]);
         $successor = app(CreateSuccessorFeePlan::class)->execute($published, $accounting);
         $this->updateFeePlanDraft(
             $successor,
@@ -2200,6 +2201,7 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             $case->fresh(), $registrar, [$replacement->id], $case->fresh()->lock_version,
         );
         app(PlaceRegistrationProposal::class)->execute($successor->fresh(), $registrar);
+        $publishedPlan->term->update(['starts_on' => now()->addDays(7)->toDateString()]);
         $successorPlan = app(CreateSuccessorFeePlan::class)->execute($publishedPlan, $accounting);
         $this->updateFeePlanDraft($successorPlan, [['code' => 'ENROLLMENT', 'label' => 'Enrollment fee', 'amount' => '1500.00']], $accounting);
         $this->publishFeePlan($successorPlan->fresh(), $accounting, 'SYN-STALE-DIALOG-SUCCESSOR-PLAN');

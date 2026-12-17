@@ -309,7 +309,7 @@ class StudentAccountsTable
                                     $enrollments,
                                     $scope,
                                     format: $format,
-                                    includeSummary: true,
+                                    includeSummary: $format === 'xlsx',
                                 );
 
                             if ($export->outcome === FinanceExport::OutcomeNoRows) {
@@ -421,7 +421,7 @@ class StudentAccountsTable
                                     $withAccounts,
                                     $scope,
                                     format: $format,
-                                    includeSummary: true,
+                                    includeSummary: $format === 'xlsx',
                                 );
 
                             if ($export->outcome === FinanceExport::OutcomeNoRows) {

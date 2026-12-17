@@ -1139,7 +1139,7 @@ final class StudentAccountsWorkbenchAcceptanceTest extends TestCase
         $this->assertSame(1, $preview['excluded']);
         $this->assertSame(['TERM-ACCOUNT-'.$fixture['account']->id], array_column($preview['rows'], 'Account reference'));
 
-        $component->callMountedAction()->assertHasNoActionErrors();
+        $component->setActionData(['format' => 'csv'])->callMountedAction()->assertHasNoActionErrors();
 
         $export = FinanceExport::query()->where('initiated_by', $accounting->id)->latest('id')->firstOrFail();
         $this->assertSame(CreateContextualFinanceExport::AccountStatusPurpose, $export->purpose);

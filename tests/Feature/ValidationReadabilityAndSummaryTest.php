@@ -11,7 +11,6 @@ use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
 use Filament\Facades\Filament;
-use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
 use Filament\Pages\BasePage;
 use Filament\Support\Colors\Color;
@@ -141,14 +140,12 @@ class ValidationReadabilityAndSummaryTest extends TestCase
                     ],
                 ],
             ])
-            ->assertDispatched('tala-validation-errors')
-            ->assertNotified(
-                Notification::make()
-                    ->title('Draft was not saved')
-                    ->body('Keep payment due dates in chronological order, starting with the enrollment payment.')
-                    ->danger()
-                    ->persistent(),
-            );
+            ->assertDispatched(
+                'tala-validation-errors',
+                fn (string $name, array $params): bool => ($params['count'] ?? 0) === 1
+                    && str_contains((string) ($params['errors'][0]['message'] ?? ''), 'Keep payment due dates in chronological order'),
+            )
+            ->assertNotNotified();
     }
 
     public function test_base_page_report_validation_error_using_handles_orphan_validation_exception_directly(): void
