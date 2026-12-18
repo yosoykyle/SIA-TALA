@@ -14,6 +14,28 @@
                 :scope-meta="$scopeMeta"
             />
 
+            @if (($activeSubstitutions ?? []) !== [])
+                <x-tala-access-alert variant="warning" title="Temporary substitute coverage">
+                    <p class="text-sm">
+                        {{ count($activeSubstitutions) === 1 ? '1 active or upcoming temporary substitution involves your schedule.' : count($activeSubstitutions).' active or upcoming temporary substitutions involve your schedule.' }}
+                    </p>
+                    <ul class="tala-faculty-affected-list mt-1">
+                        @foreach ($activeSubstitutions as $sub)
+                            <li class="tala-faculty-affected-row">
+                                <div class="tala-faculty-affected-row__main">
+                                    <x-filament::badge :color="$sub['badge_color']" size="sm">
+                                        {{ $sub['badge_label'] }}
+                                    </x-filament::badge>
+                                    <strong>{{ $sub['course_section'] }}</strong>
+                                    <span class="tabular-nums">{{ $sub['date_range'] }}</span>
+                                </div>
+                                <span class="tala-faculty-affected-row__detail">{{ $sub['detail_line'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-tala-access-alert>
+            @endif
+
             @if ($affectedMeetings !== [])
                 <x-tala-access-alert variant="warning" title="Affected by recent change">
                     <div class="flex flex-wrap items-start justify-between gap-3">

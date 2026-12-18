@@ -6053,8 +6053,23 @@ p.tala-stage-next__copy {
     }
 }
 
-
-
-
-
-
+.tala-timetable-studio.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    border: 0;
+    border-radius: 0;
+    min-block-size: 100dvh;
+    block-size: 100dvh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    background: var(--tala-surface);
+}
+.tala-timetable-studio.is-fullscreen .tala-timetable-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    background: var(--tala-surface);
+    box-shadow: 0 1px 0 var(--tala-edge);
+}

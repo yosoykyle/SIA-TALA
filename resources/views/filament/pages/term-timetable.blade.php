@@ -53,7 +53,25 @@
             $showToolbarNewDraft = ! $readOnly && ! $isTermClosed && ($canStartNewDraftAttempt ?? false)
                 && $isPastAttempt && $scopeMeetingCount > 0;
         @endphp
-        <div class="tala-timetable-studio">
+        @php
+            $activeSubstitutionsList = $activeSubstitutions ?? collect();
+            $activeSubstitutionsCount = $activeSubstitutionsList->count();
+        @endphp
+        <div
+            class="tala-timetable-studio"
+            x-data="{
+                isFullscreen: false,
+                setFullscreen(val) {
+                    this.isFullscreen = val;
+                    document.documentElement.classList.toggle('overflow-hidden', val);
+                },
+                toggleFullscreen() {
+                    this.setFullscreen(!this.isFullscreen);
+                },
+            }"
+            x-on:keydown.escape.window="if (isFullscreen) setFullscreen(false)"
+            x-bind:class="{ 'is-fullscreen': isFullscreen }"
+        >
             <div @class(['tala-timetable-toolbar flex items-center justify-between gap-3', 'is-quiet' => $pendingGeneration || ! $hasTimetableRecord]) aria-label="Timetable workspace controls">
                 <div class="tala-timetable-toolbar__status flex items-center gap-2">
                     @if ($hasTimetableRecord)
@@ -167,7 +185,20 @@
                             </x-filament::button>
                         @endif
 
-                        @if (($showOfficial && $selectedVersion) || (! $showOfficial && $activeRun && ! $pendingGeneration && $scopeMeetingCount > 0))
+                        @if ($showOfficial && $selectedVersion && $scopeMeetingCount > 0 && $activeSubstitutionsCount > 0)
+                            <x-filament::button
+                                type="button"
+                                color="warning"
+                                size="sm"
+                                icon="heroicon-o-user-group"
+                                x-on:click="$dispatch('open-modal', { id: 'timetable-substitutions' })"
+                                title="View active temporary teacher substitutions"
+                            >
+                                Substitutions ({{ $activeSubstitutionsCount }})
+                            </x-filament::button>
+                        @endif
+
+                        @if (($showOfficial && $selectedVersion && $scopeMeetingCount > 0) || (! $showOfficial && $activeRun && ! $pendingGeneration && $scopeMeetingCount > 0))
                             <x-filament::button
                                 type="button"
                                 color="gray"
@@ -178,6 +209,28 @@
                             >
                                 {{ $showOfficial ? 'Print' : 'Print draft' }}<span class="sr-only"> timetable options</span>
                             </x-filament::button>
+                            <x-filament::button
+                                type="button"
+                                color="gray"
+                                size="sm"
+                                icon="heroicon-o-arrows-pointing-out"
+                                x-show="!isFullscreen"
+                                x-on:click="toggleFullscreen()"
+                                aria-label="Enter full screen"
+                                title="Full screen"
+                            />
+                            <x-filament::button
+                                type="button"
+                                color="gray"
+                                size="sm"
+                                icon="heroicon-o-arrows-pointing-in"
+                                x-cloak
+                                x-show="isFullscreen"
+                                x-on:click="toggleFullscreen()"
+                                title="Exit full screen (Esc)"
+                            >
+                                Exit full screen
+                            </x-filament::button>
                         @endif
 
                         <x-filament::dropdown placement="bottom-end" width="xs" teleport>
@@ -185,6 +238,25 @@
                                 <x-filament::button color="gray" size="sm" icon="heroicon-o-ellipsis-vertical" aria-label="More timetable actions" title="More timetable actions" />
                             </x-slot>
                             <x-filament::dropdown.list>
+                                @if ($showOfficial && $selectedVersion && $scopeMeetingCount > 0 && ($activeSubstitutionsCount > 0 || $canReviseOfficial))
+                                    @if ($activeSubstitutionsCount > 0)
+                                        <x-filament::dropdown.list.item
+                                            icon="heroicon-o-user-group"
+                                            color="warning"
+                                            x-on:click="close(); $dispatch('open-modal', { id: 'timetable-substitutions' })"
+                                        >
+                                            Temporary substitutions ({{ $activeSubstitutionsCount }})
+                                        </x-filament::dropdown.list.item>
+                                    @else
+                                        <x-filament::dropdown.list.item
+                                            icon="heroicon-o-user-group"
+                                            wire:click="mountAction('recordFacultySubstitution')"
+                                            x-on:click="close()"
+                                        >
+                                            Temporary substitutions
+                                        </x-filament::dropdown.list.item>
+                                    @endif
+                                @endif
                                 @if ($showOfficial && $selectedVersion)
                                     <x-filament::dropdown.list.item
                                         tag="a"
@@ -1184,8 +1256,19 @@
                             entity: {{ \Illuminate\Support\Js::from((string) ($viewFilter ?? '')) }},
                             program: {{ \Illuminate\Support\Js::from((string) ($programFilter ?? '')) }},
                             year: {{ \Illuminate\Support\Js::from((string) ($yearFilter ?? '')) }},
+                            subject: '',
                             format: {{ \Illuminate\Support\Js::from($timetableFormat === 'list' ? 'list' : 'week') }},
                             search: {{ \Illuminate\Support\Js::from((string) ($tableSearch ?? '')) }},
+                            get subjectOptions() {
+                                const seen = new Map();
+                                for (const m of (this.meetings || [])) {
+                                    const code = String(m.courseCode || '').trim();
+                                    if (!code || seen.has(code)) continue;
+                                    const title = String(m.courseTitle || '').trim();
+                                    seen.set(code, { code, label: title && title !== code ? `${code} · ${title}` : code });
+                                }
+                                return Array.from(seen.values()).sort((a, b) => a.code.localeCompare(b.code));
+                            },
                             syncFromActiveView(state = null) {
                                 const src = state || window.__talaTimetableFilterState;
                                 if (!src || typeof src !== 'object') return;
@@ -1253,6 +1336,11 @@
                                     });
                                     if (!progYearMatch) return false;
                                 }
+                                if (this.subject !== '') {
+                                    if (String(m.courseCode || '').trim().toLowerCase() !== String(this.subject).trim().toLowerCase()) {
+                                        return false;
+                                    }
+                                }
                                 const q = (this.search || '').trim().toLowerCase();
                                 if (q !== '') {
                                     const haystack = [
@@ -1291,6 +1379,9 @@
                                 }
                                 if ((this.scope === 'section' || this.scope === 'whole') && this.year !== '') {
                                     params.set('yearFilter', this.year);
+                                }
+                                if (this.subject !== '') {
+                                    params.set('subjectFilter', this.subject);
                                 }
                                 if ((this.search || '').trim() !== '') {
                                     params.set('tableSearch', this.search.trim());
@@ -1388,6 +1479,18 @@
                             </x-filament::input.wrapper>
                         </div>
 
+                        <div class="grid gap-1.5" x-cloak x-show="subjectOptions.length > 0">
+                            <label for="print-opt-subject" class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Subject (optional)</label>
+                            <x-filament::input.wrapper>
+                                <x-filament::input.select id="print-opt-subject" x-model="subject">
+                                    <option value="">All subjects</option>
+                                    <template x-for="subj in subjectOptions" :key="subj.code">
+                                        <option :value="subj.code" x-text="subj.label"></option>
+                                    </template>
+                                </x-filament::input.select>
+                            </x-filament::input.wrapper>
+                        </div>
+
                         <div class="grid gap-1.5">
                             <span class="text-sm font-medium text-zinc-800 dark:text-zinc-200">Layout format</span>
                             <x-tala-navigation compact stretch label="Print layout format" class="tala-print-format-tabs">
@@ -1408,8 +1511,10 @@
                                     List view
                                 </x-filament::tabs.item>
                             </x-tala-navigation>
-                            <p class="text-xs text-zinc-500 dark:text-zinc-400" x-cloak x-show="(scope === 'whole' || (scope === 'section' && entity === '')) && format === 'week'">
-                                Prints 1 landscape weekly calendar per student section (multi-page packet).
+                            <p class="text-xs text-zinc-500 dark:text-zinc-400" x-cloak x-show="((scope === 'whole' || (scope === 'section' && entity === '') || (scope === 'faculty' && entity === '') || (scope === 'room' && entity === '')) && format === 'week')">
+                                <span x-show="scope === 'faculty' && entity === ''">Prints 1 landscape weekly schedule per teacher (multi-page batch packet).</span>
+                                <span x-show="scope === 'room' && entity === ''">Prints 1 landscape weekly schedule per room (multi-page batch packet).</span>
+                                <span x-show="scope === 'whole' || (scope === 'section' && entity === '')">Prints 1 landscape weekly calendar per student section (multi-page batch packet).</span>
                             </p>
                         </div>
 
@@ -1451,6 +1556,91 @@
                                 {{ $showOfficial ? 'Print schedule' : 'Print draft copy' }}
                             </x-filament::button>
                         </div>
+                    </div>
+                </x-filament::modal>
+            @endif
+
+            @if ($showOfficial && $selectedVersion && $scopeMeetingCount > 0)
+                <x-filament::modal
+                    id="timetable-substitutions"
+                    width="4xl"
+                    teleport="body"
+                    :heading="'Temporary teacher substitutions'"
+                    :description="'Date-ranged relief coverage overlaid on Official Rev '.$publishedVersionNumber.'. Original grading ownership stays intact and schedules revert automatically after the end date.'"
+                >
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <p class="text-sm text-zinc-600 dark:text-zinc-400">
+                                {{ $activeSubstitutionsCount === 0 ? 'No active or upcoming temporary substitutions.' : $activeSubstitutionsCount.' active or upcoming '.\Illuminate\Support\Str::plural('substitution', $activeSubstitutionsCount).' recorded.' }}
+                            </p>
+                            @if ($canReviseOfficial)
+                                <x-filament::button
+                                    type="button"
+                                    color="primary"
+                                    size="sm"
+                                    icon="heroicon-o-user-plus"
+                                    x-on:click="$dispatch('close-modal', { id: 'timetable-substitutions' })"
+                                    wire:click="mountAction('recordFacultySubstitution')"
+                                >
+                                    Record substitution
+                                </x-filament::button>
+                            @endif
+                        </div>
+
+                        @if ($activeSubstitutionsList->isNotEmpty())
+                            <div class="divide-y divide-zinc-200 rounded-xl border border-zinc-200 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-zinc-900">
+                                @foreach ($activeSubstitutionsList as $sub)
+                                    @php
+                                        $subSpec = $sub->section?->courseRevision ?? $sub->section?->termOffering?->curriculumEntry?->courseSpecification;
+                                        $subCourseCode = $subSpec?->course?->code ?? 'Subject';
+                                        $subCourseTitle = trim((string) ($subSpec?->title ?? ''));
+                                        $subSectionCode = $sub->section?->code ?? '#'.$sub->section_id;
+                                        $isActiveNow = $sub->isCurrentlyActive();
+                                    @endphp
+                                    <div class="flex flex-wrap items-start justify-between gap-3 p-4">
+                                        <div class="min-w-0 flex-1 space-y-1">
+                                            <div class="flex flex-wrap items-center gap-2">
+                                                <span class="font-semibold text-zinc-950 dark:text-white">{{ $subCourseCode }}{{ $subCourseTitle !== '' ? ' · '.$subCourseTitle : '' }} ({{ $subSectionCode }})</span>
+                                                <x-filament::badge :color="$isActiveNow ? 'warning' : 'gray'" size="sm">
+                                                    {{ $isActiveNow ? 'Active now' : 'Scheduled' }}
+                                                </x-filament::badge>
+                                                <span class="text-xs font-medium text-zinc-600 tabular-nums dark:text-zinc-400">{{ $sub->dateRangeLabel() }}</span>
+                                            </div>
+                                            <p class="text-sm text-zinc-700 dark:text-zinc-300">
+                                                <strong>{{ $sub->originalFaculty?->name ?? 'Original' }}</strong>
+                                                &rarr;
+                                                <strong class="text-emerald-700 dark:text-emerald-400">{{ $sub->substituteFaculty?->name ?? 'Substitute' }}</strong>
+                                                @if ($sub->overload_confirmed)
+                                                    <span class="ml-1 text-xs text-amber-700 dark:text-amber-300">(Temporary overload confirmed)</span>
+                                                @endif
+                                            </p>
+                                            <p class="text-xs text-zinc-500 dark:text-zinc-400">Reason: {{ $sub->reason }}</p>
+                                        </div>
+                                        @if ($canReviseOfficial)
+                                            <div class="shrink-0">
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="warning"
+                                                    size="xs"
+                                                    icon="heroicon-o-stop-circle"
+                                                    x-on:click="$dispatch('close-modal', { id: 'timetable-substitutions' })"
+                                                    wire:click="mountAction('endFacultySubstitution', { substitutionId: {{ $sub->id }} })"
+                                                >
+                                                    End now
+                                                </x-filament::button>
+                                            </div>
+                                        @endif
+                                    </div>
+                                @endforeach
+                            </div>
+                        @else
+                            <div class="rounded-xl border border-dashed border-zinc-300 px-4 py-8 text-center dark:border-white/15">
+                                <p class="text-sm font-medium text-zinc-900 dark:text-zinc-100">No active substitute coverage</p>
+                                <p class="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
+                                    Use <strong>Record substitution</strong> for temporary date-ranged absences. For permanent takeovers that transfer grade-encoding ownership, use <strong>Revise official schedule</strong>.
+                                </p>
+                            </div>
+                        @endif
                     </div>
                 </x-filament::modal>
             @endif

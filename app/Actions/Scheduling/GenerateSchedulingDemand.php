@@ -401,7 +401,10 @@ class GenerateSchedulingDemand
             ->leftJoin('courses as c', 'c.id', '=', 'cs.course_id')
             ->leftJoin('course_components as cc', 'cc.course_specification_id', '=', 'cs.id')
             ->where('term_offerings.term_id', $term->id)
-            ->where('term_offerings.state', TermOffering::StatePendingScheduling)
+            ->whereIn('term_offerings.state', [
+                TermOffering::StatePendingScheduling,
+                TermOffering::StateScheduled,
+            ])
             ->orderBy('term_offerings.id')
             ->orderBy('cc.sequence')
             ->orderBy('cc.id')

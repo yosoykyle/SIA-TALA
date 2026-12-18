@@ -57,7 +57,6 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\GridDirection;
-use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -517,8 +516,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         ->orderBy('name')
                         ->pluck('name', 'id')
                         ->all())
-                    ->searchable()
-                    ->preload()
+                    ->native(true)
                     ->required()
                     ->live()
                     ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
@@ -551,18 +549,50 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         $set('retained_course_ids', $retainedSelected);
                         $set('assigned_filter_course_ids', $activeIds);
                     }),
-                Select::make('program_filter')
-                    ->label('Filter subjects by program')
-                    ->options(fn (): array => $this->programFilterOptions())
-                    ->default(fn (): string => $this->defaultProgramFilterForSelection([]))
-                    ->selectablePlaceholder(false)
-                    ->native(true)
-                    ->dehydrated(false)
-                    ->live()
+                Placeholder::make('teacher_context')
+                    ->hiddenLabel()
                     ->visible(fn (Get $get): bool => filled($get('faculty_user_id')))
-                    ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
-                        $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                    ->content(function (Get $get): HtmlString {
+                        $faculty = is_numeric($get('faculty_user_id'))
+                            ? User::query()->find((int) $get('faculty_user_id'))
+                            : null;
+
+                        if (! $faculty instanceof User) {
+                            return new HtmlString('');
+                        }
+
+                        return $this->renderTeacherContextBanner(
+                            $faculty->name,
+                            $faculty->email,
+                            count($this->mergeSelectedCourseIds($get('course_ids'), $get('retained_course_ids'))),
+                        );
                     }),
+                Grid::make(['default' => 1, 'md' => 2])
+                    ->visible(fn (Get $get): bool => filled($get('faculty_user_id')))
+                    ->schema([
+                        Select::make('program_filter')
+                            ->label('Filter by program')
+                            ->options(fn (): array => $this->programFilterOptions())
+                            ->default(fn (): string => $this->defaultProgramFilterForSelection([]))
+                            ->selectablePlaceholder(false)
+                            ->native(true)
+                            ->dehydrated(false)
+                            ->live()
+                            ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
+                                $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                            }),
+                        Select::make('copy_from_faculty_id')
+                            ->label('Copy from another teacher')
+                            ->placeholder('Copy checklist from a peer…')
+                            ->options(fn (Get $get): array => $this->copyFromFacultyOptions(is_numeric($get('faculty_user_id')) ? (int) $get('faculty_user_id') : null))
+                            ->native(true)
+                            ->dehydrated(false)
+                            ->live()
+                            ->helperText('Pre-checks that teacher’s active subjects.')
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $this->applyCopiedFacultySubjects($get, $set, $state);
+                            }),
+                    ]),
                 Placeholder::make('term_workload_preview')
                     ->hiddenLabel()
                     ->visible(fn (Get $get): bool => filled($get('faculty_user_id')))
@@ -1417,7 +1447,7 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                     ->button()
                     ->color('gray')
                     ->extraAttributes(['class' => 'whitespace-nowrap'])
-                    ->modalHeading(fn (array $record): string => 'Subjects for '.$record['name'])
+                    ->modalHeading('Manage qualified subjects')
                     ->modalDescription('School-wide qualification shared across all terms · Check every catalog subject this teacher is approved to teach.')
                     ->modalWidth(Width::ThreeExtraLarge)
                     ->stickyModalHeader()
@@ -1444,17 +1474,37 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                         Hidden::make('assigned_filter_course_ids')
                             ->default([])
                             ->dehydrated(false),
-                        Select::make('program_filter')
-                            ->label('Filter subjects by program')
-                            ->options(fn (): array => $this->programFilterOptions())
-                            ->default('all')
-                            ->selectablePlaceholder(false)
-                            ->native(true)
-                            ->dehydrated(false)
-                            ->live()
-                            ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
-                                $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
-                            }),
+                        Placeholder::make('teacher_context')
+                            ->hiddenLabel()
+                            ->content(fn (array $record, Get $get): HtmlString => $this->renderTeacherContextBanner(
+                                (string) ($record['name'] ?? 'Faculty'),
+                                isset($record['email']) ? (string) $record['email'] : null,
+                                count($this->mergeSelectedCourseIds($get('course_ids'), $get('retained_course_ids'))),
+                            )),
+                        Grid::make(['default' => 1, 'md' => 2])->schema([
+                            Select::make('program_filter')
+                                ->label('Filter by program')
+                                ->options(fn (): array => $this->programFilterOptions())
+                                ->default('all')
+                                ->selectablePlaceholder(false)
+                                ->native(true)
+                                ->dehydrated(false)
+                                ->live()
+                                ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
+                                    $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                                }),
+                            Select::make('copy_from_faculty_id')
+                                ->label('Copy from another teacher')
+                                ->placeholder('Copy checklist from a peer…')
+                                ->options(fn (array $record): array => $this->copyFromFacultyOptions((int) ($record['faculty_user_id'] ?? 0)))
+                                ->native(true)
+                                ->dehydrated(false)
+                                ->live()
+                                ->helperText('Pre-checks that teacher’s active subjects.')
+                                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                    $this->applyCopiedFacultySubjects($get, $set, $state);
+                                }),
+                        ]),
                         Placeholder::make('term_workload_preview')
                             ->hiddenLabel()
                             ->content(fn (Get $get, ?array $record = null): HtmlString => $this->renderWorkloadPreviewStrip(
@@ -2138,11 +2188,11 @@ class TermResources extends TermPlanningWorkbench implements HasTable
                                 ->send();
                         }),
                 ])
-                    ->label('Actions')
-                    ->icon(Heroicon::OutlinedChevronDown)
-                    ->iconPosition(IconPosition::After)
+                    ->icon(Heroicon::OutlinedEllipsisVertical)
+                    ->iconButton()
                     ->size('sm')
                     ->color('gray')
+                    ->tooltip('More actions')
                     ->visible(fn (): bool => ! ($this->getViewData()['readOnly'] ?? false) && ! $this->isTermClosed()),
             ])
             ->emptyState(view('filament.partials.collection-empty-state'))
@@ -3310,6 +3360,88 @@ class TermResources extends TermPlanningWorkbench implements HasTable
         app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
 
         ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function copyFromFacultyOptions(?int $excludeFacultyId = null): array
+    {
+        return User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+            ->when($excludeFacultyId !== null && $excludeFacultyId > 0, fn (Builder $query): Builder => $query->where('id', '!=', $excludeFacultyId))
+            ->withCount(['facultyQualifications as active_subjects_count' => fn (Builder $query): Builder => $query->where('is_active', true)])
+            ->having('active_subjects_count', '>', 0)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->mapWithKeys(fn (User $faculty): array => [
+                (int) $faculty->id => sprintf(
+                    '%s (%d %s)',
+                    $faculty->name,
+                    (int) ($faculty->active_subjects_count ?? 0),
+                    str('subject')->plural((int) ($faculty->active_subjects_count ?? 0)),
+                ),
+            ])
+            ->all();
+    }
+
+    private function applyCopiedFacultySubjects(Get $get, Set $set, mixed $sourceFacultyId): void
+    {
+        if (! is_numeric($sourceFacultyId) || (int) $sourceFacultyId <= 0) {
+            return;
+        }
+
+        $source = User::query()->find((int) $sourceFacultyId);
+        if (! $source instanceof User) {
+            return;
+        }
+
+        $copiedIds = FacultyQualification::query()
+            ->active()
+            ->where('faculty_user_id', (int) $source->id)
+            ->pluck('course_id')
+            ->unique()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->values()
+            ->all();
+
+        $targetFilter = $copiedIds !== [] ? 'assigned' : 'all';
+        [$visibleSelected, $retainedSelected] = $this->partitionSelectedCourseIds($copiedIds, $targetFilter, $copiedIds);
+
+        $set('program_filter', $targetFilter);
+        $set('course_ids', $visibleSelected);
+        $set('retained_course_ids', $retainedSelected);
+        $set('assigned_filter_course_ids', $copiedIds);
+        $set('copy_from_faculty_id', null);
+
+        Notification::make()
+            ->title('Copied '.count($copiedIds).' '.str('subject')->plural(count($copiedIds)).' from '.$source->name)
+            ->body('Review and adjust the checked subjects below, then click Save subjects.')
+            ->info()
+            ->send();
+    }
+
+    private function renderTeacherContextBanner(string $name, ?string $email, int $selectedCount): HtmlString
+    {
+        $parts = preg_split('/\s+/', trim($name)) ?: [];
+        $initials = collect($parts)
+            ->filter(fn (string $part): bool => $part !== '')
+            ->take(2)
+            ->map(fn (string $part): string => mb_strtoupper(mb_substr($part, 0, 1)))
+            ->implode('');
+
+        if ($initials === '') {
+            $initials = 'FA';
+        }
+
+        return new HtmlString(view('filament.components.faculty-subject-identity', [
+            'facultyName' => $name,
+            'facultyEmail' => $email,
+            'facultyInitials' => $initials,
+            'facultyPhotoUrl' => null,
+            'selectedCount' => $selectedCount,
+        ])->render());
     }
 
     /** @return Model|array<string, mixed>|null */

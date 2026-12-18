@@ -47,6 +47,7 @@ use App\Models\ApprovedCoverage;
 use App\Models\Assessment;
 use App\Models\CalendarEvent;
 use App\Models\CompletionReadinessVersion;
+use App\Models\CourseComponent;
 use App\Models\CourseDropRecord;
 use App\Models\CourseEnrollment;
 use App\Models\CurriculumEntry;
@@ -72,7 +73,10 @@ use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationProposalVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
+use App\Models\SectionDeliveryGroup;
+use App\Models\SectionMeeting;
 use App\Models\StaffInvitation;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
@@ -499,6 +503,83 @@ class AllStatesQaShowcaseSeeder extends Seeder
                         'location_label' => $modality === TermOffering::ModalityOnline ? 'Online' : (string) $room->code,
                     ]);
                 }
+            }
+        }
+
+        $this->ensureSectionMeetingsForQaTimetables();
+    }
+
+    private function ensureSectionMeetingsForQaTimetables(): void
+    {
+        $versions = PublishedTimetableVersion::query()
+            ->where('authority_reference', 'QA-TIMETABLE-2026-TERM2')
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->with('meetings.classOffering')
+            ->get();
+
+        foreach ($versions as $timetable) {
+            foreach ($timetable->meetings as $meeting) {
+                $section = $meeting->classOffering;
+
+                if (! $section instanceof Section) {
+                    continue;
+                }
+
+                $component = CourseComponent::query()
+                    ->where('course_specification_id', $section->course_specification_id)
+                    ->orderBy('id')
+                    ->first();
+
+                if (! $component instanceof CourseComponent) {
+                    continue;
+                }
+
+                $deliveryGroup = SectionDeliveryGroup::query()->firstOrCreate(
+                    ['section_id' => $section->id, 'name' => 'Default'],
+                    [
+                        'expected_count' => max(1, (int) $section->capacity),
+                        'modality' => $meeting->modality,
+                        'state' => SectionDeliveryGroup::StateReady,
+                    ],
+                );
+
+                $demand = SchedulingDemand::query()->firstOrCreate(
+                    ['demand_key' => "qa-showcase-v{$timetable->id}-s{$section->id}-c{$component->id}"],
+                    [
+                        'term_offering_id' => $section->term_offering_id,
+                        'course_component_id' => $component->id,
+                        'section_delivery_group_id' => $deliveryGroup->id,
+                        'required_duration_minutes' => 90,
+                        'meeting_count' => 1,
+                        'modality' => $meeting->modality,
+                        'validation_state' => SchedulingDemand::ValidationReadyForReview,
+                        'generated_by' => $this->registrar->id,
+                        'readiness_checked_at' => now(),
+                    ],
+                );
+
+                if ($meeting->scheduling_demand_id !== $demand->id) {
+                    $meeting->forceFill(['scheduling_demand_id' => $demand->id])->save();
+                }
+
+                SectionMeeting::query()->firstOrCreate(
+                    [
+                        'schedule_run_id' => $timetable->schedule_run_id,
+                        'scheduling_demand_id' => $demand->id,
+                        'meeting_sequence' => $meeting->meeting_sequence,
+                    ],
+                    [
+                        'published_timetable_version_id' => $timetable->id,
+                        'faculty_user_id' => $meeting->faculty_user_id,
+                        'room_id' => $meeting->room_id,
+                        'day_of_week' => $meeting->day_of_week,
+                        'starts_at' => $meeting->starts_at,
+                        'ends_at' => $meeting->ends_at,
+                        'modality' => $meeting->modality,
+                        'state' => SectionMeeting::StateActive,
+                        'published_at' => $timetable->published_at ?? now(),
+                    ],
+                );
             }
         }
     }

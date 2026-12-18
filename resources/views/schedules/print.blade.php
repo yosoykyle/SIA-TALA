@@ -781,7 +781,7 @@
                 </div>
                 <div class="tt-meta-item">
                     <span class="tt-meta-label">Layout</span>
-                    <span class="tt-meta-value">{{ $hasWeeklySectionPackets ? 'Section weekly packet (Landscape)' : ($isWeeklyTimetablePrint ? 'Weekly grid (Landscape)' : 'Master schedule (Portrait)') }}</span>
+                    <span class="tt-meta-value">{{ $hasWeeklySectionPackets ? (($weeklySectionPackets[0]['kind'] ?? 'Section').' weekly packet (Landscape)') : ($isWeeklyTimetablePrint ? 'Weekly grid (Landscape)' : 'Master schedule (Portrait)') }}</span>
                 </div>
                 @if (! $isDraftOutput && filled($schedule['published_at'] ?? null))
                     <div class="tt-meta-item">
@@ -933,15 +933,16 @@
                 <div class="tt-print-wrap">
                     @if ($hasWeeklySectionPackets)
                         @foreach ($weeklySectionPackets as $packetIndex => $packet)
-                            <section class="tt-week-packet" aria-label="Section {{ $packet['label'] }} weekly timetable">
+                            @php $packetKind = (string) ($packet['kind'] ?? 'Section'); @endphp
+                            <section class="tt-week-packet" aria-label="{{ $packetKind }} {{ $packet['label'] }} weekly timetable">
                                 <div class="tt-week-caption">
                                     <div>
-                                        <strong>Section: {{ $packet['label'] }}</strong>
+                                        <strong>{{ $packetKind }}: {{ $packet['label'] }}</strong>
                                         @if (filled($packet['program'] ?? null))
                                             <span class="tt-week-packet__program">{{ $packet['program'] }}</span>
                                         @endif
                                     </div>
-                                    <span>{{ $packet['meeting_count'] }} {{ \Illuminate\Support\Str::plural('meeting', $packet['meeting_count']) }} · Section {{ $packetIndex + 1 }} of {{ count($weeklySectionPackets) }}</span>
+                                    <span>{{ $packet['meeting_count'] }} {{ \Illuminate\Support\Str::plural('meeting', $packet['meeting_count']) }} · {{ $packetKind }} {{ $packetIndex + 1 }} of {{ count($weeklySectionPackets) }}</span>
                                 </div>
                                 <div class="tt-week-grid" style="--tt-days: {{ max(1, count($weekDays)) }};">
                                     <div class="tt-week-axis" aria-hidden="true">

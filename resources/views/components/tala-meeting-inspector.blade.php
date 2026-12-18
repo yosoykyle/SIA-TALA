@@ -63,6 +63,9 @@
                     <template x-if="selectedMeeting?.isLateImpact">
                         <span class="tala-timetable-late-badge">Late impact</span>
                     </template>
+                    <template x-if="selectedMeeting?.activeSubstitution">
+                        <span class="tala-timetable-late-badge" x-text="'Sub: ' + selectedMeeting.activeSubstitution.substitute_name"></span>
+                    </template>
                     <template x-if="selectedMeeting?.isPinned">
                         <span class="tala-inspector-pinned-pill">
                             <x-filament::icon icon="heroicon-m-lock-closed" aria-hidden="true" />
@@ -89,6 +92,15 @@
         </header>
 
         <div class="tala-inspector-drawer__body">
+            <template x-if="selectedMeeting?.activeSubstitution">
+                <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200" role="status">
+                    <p class="font-semibold">
+                        Temporary substitute: <span x-text="selectedMeeting.activeSubstitution.substitute_name"></span>
+                        (<span x-text="selectedMeeting.activeSubstitution.date_range"></span>)
+                    </p>
+                    <p class="mt-0.5 opacity-90" x-show="selectedMeeting.activeSubstitution.reason" x-text="'Reason: ' + selectedMeeting.activeSubstitution.reason"></p>
+                </div>
+            </template>
             <dl class="tala-inspector-facts">
                 <div class="tala-inspector-facts__row tala-inspector-facts__schedule">
                     <dt>Schedule</dt>

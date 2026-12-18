@@ -129,12 +129,40 @@ final class ScheduleRevisionNotificationService
             default => 'Class schedule update',
         };
 
+        $changeHighlights = collect($payload['changes'] ?? [])
+            ->take(2)
+            ->map(function (array $item): string {
+                $course = trim((string) ($item['course'] ?? 'Class'));
+                $section = trim((string) ($item['section'] ?? ''));
+                $after = is_array($item['after'] ?? null) ? $item['after'] : [];
+                $detail = match (true) {
+                    (bool) ($item['is_cancelled'] ?? false) => 'Cancelled',
+                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeRoom => 'Room → '.($after['room'] ?? 'Updated'),
+                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeFacultyReassignment => 'Teacher → '.($after['faculty'] ?? 'Updated'),
+                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeTime => trim(($after['day'] ?? '').' '.($after['starts_at'] ?? '').'–'.($after['ends_at'] ?? '')),
+                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeDeliveryModality => 'Mode → '.($after['modality'] ?? 'Updated'),
+                    default => 'Updated',
+                };
+
+                return ($section !== '' ? "{$course} ({$section})" : $course).": {$detail}";
+            })
+            ->filter()
+            ->values();
+
         $subjectSummary = $changesCount === 1
             ? '1 scheduled meeting'
             : "{$changesCount} scheduled meetings";
-        $body = $termLabel !== ''
-            ? "{$subjectSummary} changed in {$termLabel}. Review your updated schedule for room, teacher, or time details."
-            : "{$subjectSummary} changed. Review your updated schedule for room, teacher, or time details.";
+        if ($changeHighlights->isNotEmpty()) {
+            $suffix = $changesCount > $changeHighlights->count()
+                ? ' (+'.($changesCount - $changeHighlights->count()).' more)'
+                : '';
+            $prefix = $termLabel !== '' ? "{$termLabel}: " : '';
+            $body = $prefix.$changeHighlights->implode('; ').$suffix.'.';
+        } else {
+            $body = $termLabel !== ''
+                ? "{$subjectSummary} changed in {$termLabel}. Review your updated schedule for room, teacher, or time details."
+                : "{$subjectSummary} changed. Review your updated schedule for room, teacher, or time details.";
+        }
 
         $url = match ($recipientRole) {
             'faculty' => Route::has('filament.admin.pages.faculty-schedule')

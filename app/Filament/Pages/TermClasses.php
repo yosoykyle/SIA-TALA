@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\Grades\ManageTeachingAssignment;
 use App\Actions\Scheduling\ConfirmClassOffering;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
 use App\Actions\Scheduling\PrepareClassOffering;
@@ -16,6 +17,7 @@ use App\Filament\Resources\Sections\Schemas\SectionInfolist;
 use App\Filament\Resources\Sections\SectionResource;
 use App\Models\AcademicYear;
 use App\Models\CandidateScheduleRow;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
@@ -203,7 +205,8 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 : [];
             $this->classViewData['allCohortsHaveZeroCurriculumSubjects'] = $term instanceof Term
                 && $this->classViewData['cohorts']->isNotEmpty()
-                && $this->classViewData['cohorts']->every(fn (TermCohort $cohort): bool => $this->confirmableSubjectCountForCohort($cohort) === 0);
+                && $this->classViewData['cohorts']->every(fn (TermCohort $cohort): bool => $cohort->classOfferings->where('state', '!=', Section::StateCancelled)->isEmpty()
+                    && $this->confirmableSubjectCountForCohort($cohort) === 0);
             $this->classViewData['hasOfficialEnrollments'] = $term instanceof Term && $this->hasOfficialStudentEnrollments($term);
             $this->classViewData['sectionTriageCounts'] = $this->computeSectionTriageCounts($this->classViewData['cohorts']);
             $this->classViewData['classTriageCounts'] = $this->computeClassTriageCounts(
@@ -262,7 +265,8 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 );
             } elseif ($this->sectionTriage === 'no_subjects') {
                 $zeroSubjectCohortIds = $this->getViewData()['cohorts']
-                    ->filter(fn (TermCohort $cohort): bool => $this->confirmableSubjectCountForCohort($cohort) === 0)
+                    ->filter(fn (TermCohort $cohort): bool => $cohort->classOfferings->where('state', '!=', Section::StateCancelled)->isEmpty()
+                        && $this->confirmableSubjectCountForCohort($cohort) === 0)
                     ->pluck('id')
                     ->all();
 
@@ -581,6 +585,16 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                         : $this->demands($record)->map(fn (SchedulingDemand $demand): string => $demand->meeting_count.' × '.$demand->required_duration_minutes.' min')->unique()->implode(' · '))->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('teacher_options')->label('Qualified faculty')
                     ->state(function (Section $record): string {
+                        if ($record->isExternallyArranged()) {
+                            $assignment = $record->teachingAssignments
+                                ->first(fn (ClassOfferingTeachingAssignment $a): bool => $a->state === ClassOfferingTeachingAssignment::StateActive
+                                    && $a->role === ClassOfferingTeachingAssignment::RoleDesignated);
+                            $adviser = $assignment?->faculty;
+                            $adviserName = $adviser instanceof User ? (string) $adviser->name : '';
+
+                            return $adviserName !== '' ? 'Adviser: '.$adviserName : 'No adviser assigned';
+                        }
+
                         $course = $record->courseRevision?->course?->code ?? $record->termOffering?->curriculumEntry?->courseSpecification?->course?->code;
                         if (! $course) {
                             return 'Subject not recorded';
@@ -590,7 +604,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                         return $count ? $count.' qualified' : 'No qualified teacher';
                     })
                     ->formatStateUsing(function (string $state): HtmlString {
-                        if ($state === 'No qualified teacher') {
+                        if ($state === 'No qualified teacher' || $state === 'No adviser assigned') {
                             return new HtmlString('<span class="tala-qualified-pill is-warning">'.e($state).'</span>');
                         }
                         if ($state === 'Subject not recorded') {
@@ -599,6 +613,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
 
                         return new HtmlString('<span class="tala-qualified-pill">'.e($state).'</span>');
                     })
+                    ->description(fn (Section $record): ?string => $record->isExternallyArranged() ? 'Off-Campus / Practicum · No room required' : null)
                     ->extraCellAttributes(['class' => 'whitespace-nowrap tabular-nums']),
                 TextColumn::make('state')->label('Class lifecycle')->badge()
                     ->formatStateUsing(fn (string $state): string => Section::stateOptions()[$state] ?? $state)
@@ -786,6 +801,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     ->visible(fn (Section $record): bool => $this->canPrepareClass($record) && $this->preparation($record) === 'Needs active calendar source'),
                 $this->confirmClassAction()->label('Confirm students')->icon(Heroicon::OutlinedCheck)->button()->size('sm')->extraAttributes(['class' => 'whitespace-nowrap'])
                     ->visible(fn (Section $record): bool => $this->canPrepareClass($record) && $this->preparation($record) !== 'Needs active calendar source'),
+                $this->assignPracticumAdviserAction()->size('sm')->extraAttributes(['class' => 'whitespace-nowrap']),
                 $this->editClassAction()->size('sm')->extraAttributes(['class' => 'whitespace-nowrap']),
                 $this->deleteDraftClassAction()->size('sm')->extraAttributes(['class' => 'whitespace-nowrap']),
                 $this->cancelClassAction()->size('sm')->extraAttributes(['class' => 'whitespace-nowrap']),
@@ -1529,6 +1545,12 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 return [
                     'capacity' => (int) $record->capacity,
                     'delivery_mode' => $record->delivery_mode ?: $offering?->modality ?: TermOffering::ModalityFaceToFace,
+                    'practicum_adviser_user_id' => $record->isExternallyArranged()
+                        ? $record->teachingAssignments()
+                            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                            ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
+                            ->value('faculty_user_id')
+                        : null,
                     'lecture_room_type' => $lectureComponent instanceof CourseComponent
                         ? GenerateSchedulingDemand::resolveRoomType($offering?->room_type_override, $lectureComponent)
                         : null,
@@ -1554,12 +1576,29 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                     Select::make('delivery_mode')
                         ->label('Delivery mode')
                         ->options(TermOffering::modalityOptions())
-                        ->required()
+                        ->required(fn (): bool => ! $record->isExternallyArranged())
+                        ->visible(fn (): bool => ! $record->isExternallyArranged())
                         ->live(),
+                    Hidden::make('delivery_mode')
+                        ->dehydrated()
+                        ->visible(fn (): bool => $record->isExternallyArranged()),
+                    Select::make('practicum_adviser_user_id')
+                        ->label('Practicum Adviser / OJT Coordinator')
+                        ->placeholder('Assign 1 faculty adviser for this section…')
+                        ->options(fn (): array => User::query()
+                            ->where('status', User::StatusActive)
+                            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                            ->orderBy('name')
+                            ->pluck('name', 'id')
+                            ->all())
+                        ->searchable()
+                        ->preload()
+                        ->helperText('Designates the faculty adviser responsible for supervising this off-campus/practicum class and encoding final grades.')
+                        ->visible(fn (): bool => $record->isExternallyArranged()),
                 ]),
                 Placeholder::make('externally_arranged_notice')
-                    ->label('Externally arranged subject')
-                    ->content('This subject (OJT / practicum) does not use recurring weekly classroom meetings or room assignments.')
+                    ->label('Delivery & room setup')
+                    ->content('Off-Campus / Externally arranged (No room required) — this OJT / practicum class does not use physical campus classrooms or recurring weekly time slots.')
                     ->visible(fn (): bool => $record->isExternallyArranged()),
                 Grid::make(['default' => 1, 'md' => 2])
                     ->visible(fn (Get $get): bool => ! $record->isExternallyArranged() && $get('delivery_mode') === TermOffering::ModalityFaceToFace)
@@ -1843,6 +1882,23 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                             }
                         }
 
+                        if ($section->isExternallyArranged() && filled($data['practicum_adviser_user_id'] ?? null)) {
+                            $adviser = User::query()
+                                ->whereKey((int) $data['practicum_adviser_user_id'])
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                                ->first();
+
+                            if ($adviser instanceof User) {
+                                app(ManageTeachingAssignment::class)->designate(
+                                    $section,
+                                    $adviser,
+                                    $actor,
+                                    'Special Term / Practicum adviser assignment',
+                                );
+                            }
+                        }
+
                         ScheduleGenerationRun::markActiveCandidatesStaleForTerm((int) $term->id);
 
                         return app(GenerateSchedulingDemand::class)->forTerm($actor, $term);
@@ -1865,6 +1921,74 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 Notification::make()
                     ->title('Class and room requirements updated')
                     ->body("Schedule requirements refreshed ({$summary['ready']} ready · {$summary['action_required']} needing attention).")
+                    ->success()
+                    ->send();
+            });
+    }
+
+    public function assignPracticumAdviserAction(): Action
+    {
+        return Action::make('assignPracticumAdviser')
+            ->label(fn (Section $record): string => $record->teachingAssignments
+                ->contains(fn (ClassOfferingTeachingAssignment $a): bool => $a->state === ClassOfferingTeachingAssignment::StateActive && $a->role === ClassOfferingTeachingAssignment::RoleDesignated)
+                ? 'Change adviser'
+                : 'Assign adviser')
+            ->icon(Heroicon::OutlinedAcademicCap)
+            ->button()
+            ->color('gray')
+            ->modalHeading(fn (Section $record): string => 'Practicum Adviser · '.$record->code)
+            ->modalDescription('Assign 1 faculty member as the OJT Coordinator / Practicum Adviser for this off-campus class. No physical room or weekly timetable slot is required.')
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel('Save adviser')
+            ->visible(fn (Section $record): bool => $record->isExternallyArranged()
+                && ! in_array($record->state, [Section::StateCancelled, Section::StateClosed], true)
+                && ! ($this->getViewData()['readOnly'] ?? false)
+                && ! $this->isTermClosed()
+                && (bool) auth()->user()?->hasRole(User::StaffRoleRegistrar))
+            ->fillForm(fn (Section $record): array => [
+                'practicum_adviser_user_id' => $record->teachingAssignments()
+                    ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                    ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
+                    ->value('faculty_user_id'),
+            ])
+            ->schema([
+                Select::make('practicum_adviser_user_id')
+                    ->label('Practicum Adviser / OJT Coordinator')
+                    ->placeholder('Choose an active faculty member…')
+                    ->options(fn (): array => User::query()
+                        ->where('status', User::StatusActive)
+                        ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                        ->orderBy('name')
+                        ->pluck('name', 'id')
+                        ->all())
+                    ->searchable()
+                    ->preload()
+                    ->required(),
+            ])
+            ->action(function (Section $record, array $data): void {
+                $actor = auth()->user();
+                abort_unless($actor instanceof User && $actor->hasRole(User::StaffRoleRegistrar), 403);
+                abort_if($this->isTermClosed(), 403);
+
+                $adviser = User::query()
+                    ->whereKey((int) ($data['practicum_adviser_user_id'] ?? 0))
+                    ->where('status', User::StatusActive)
+                    ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                    ->firstOrFail();
+
+                app(ManageTeachingAssignment::class)->designate(
+                    $record,
+                    $adviser,
+                    $actor,
+                    'Special Term / Practicum adviser assignment',
+                );
+
+                $this->resetClassCaches();
+                $this->flushCachedTableRecords();
+
+                Notification::make()
+                    ->title('Practicum adviser assigned')
+                    ->body("{$adviser->name} is now the designated Practicum Adviser for {$record->code}.")
                     ->success()
                     ->send();
             });
@@ -2839,6 +2963,10 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 'cohorts.entryAcademicYear',
                 'cohorts.curriculumVersion.academicYears',
                 'deliveryGroups.schedulingDemands.courseComponent',
+                'teachingAssignments' => fn ($query) => $query
+                    ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                    ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
+                    ->with('faculty:id,name'),
                 'calendarPackage.teachingGridRows',
                 'calendarPackage.datedExceptions',
             ]);
@@ -3249,7 +3377,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
             ->whereHas('calendarPackage', fn (Builder $query): Builder => $query->where('term_id', $term->id)->where('state', TermCalendarPackage::StateActive))
             ->whereNotNull('confirmed_at')
             ->whereNotIn('state', [Section::StateClosed, Section::StateCancelled])
-            ->whereHas('termOffering', fn (Builder $query): Builder => $query->where('term_id', $term->id)->where('state', TermOffering::StatePendingScheduling))
+            ->whereHas('termOffering', fn (Builder $query): Builder => $query->where('term_id', $term->id)->whereIn('state', [TermOffering::StatePendingScheduling, TermOffering::StateScheduled]))
             ->whereHas('deliveryGroups')
             ->exists();
 
@@ -3263,7 +3391,7 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 ->whereHas('calendarPackage', fn (Builder $query): Builder => $query->where('term_id', $term->id)->where('state', TermCalendarPackage::StateActive))
                 ->whereNotNull('confirmed_at')
                 ->whereNotIn('state', [Section::StateClosed, Section::StateCancelled])
-                ->whereHas('termOffering', fn (Builder $query): Builder => $query->where('term_id', $term->id)->where('state', TermOffering::StatePendingScheduling))
+                ->whereHas('termOffering', fn (Builder $query): Builder => $query->where('term_id', $term->id)->whereIn('state', [TermOffering::StatePendingScheduling, TermOffering::StateScheduled]))
                 ->whereDoesntHave('deliveryGroups.schedulingDemands')
                 ->exists();
 
@@ -3561,7 +3689,8 @@ class TermClasses extends TermPlanningWorkbench implements HasTable
                 ->filter(fn (TermCohort $cohort): bool => $cohort->classOfferings->where('state', '!=', Section::StateCancelled)->isEmpty())
                 ->count(),
             'no_subjects' => $cohorts
-                ->filter(fn (TermCohort $cohort): bool => $this->confirmableSubjectCountForCohort($cohort) === 0)
+                ->filter(fn (TermCohort $cohort): bool => $cohort->classOfferings->where('state', '!=', Section::StateCancelled)->isEmpty()
+                    && $this->confirmableSubjectCountForCohort($cohort) === 0)
                 ->count(),
         ];
     }

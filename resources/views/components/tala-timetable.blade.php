@@ -1599,19 +1599,6 @@
                         </div>
 
                         <div class="tala-filterbar-primary-end">
-                            <div class="tala-filterbar-search">
-                                <label for="timetable-meeting-search" class="sr-only">Search meetings</label>
-                                <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
-                                    <x-filament::input
-                                        id="timetable-meeting-search"
-                                        type="search"
-                                        placeholder="Search schedule…"
-                                        maxlength="255"
-                                        x-model="searchQuery"
-                                    />
-                                </x-filament::input.wrapper>
-                            </div>
-
                             <div class="tala-filterbar-format">
                                 <x-tala-navigation compact label="Timetable format" class="tala-interactive-format-tabs">
                                     <x-filament::tabs.item
@@ -1633,6 +1620,19 @@
                                         List
                                     </x-filament::tabs.item>
                                 </x-tala-navigation>
+                            </div>
+
+                            <div class="tala-filterbar-search">
+                                <label for="timetable-meeting-search" class="sr-only">Search meetings</label>
+                                <x-filament::input.wrapper prefix-icon="heroicon-m-magnifying-glass">
+                                    <x-filament::input
+                                        id="timetable-meeting-search"
+                                        type="search"
+                                        placeholder="Search schedule…"
+                                        maxlength="255"
+                                        x-model="searchQuery"
+                                    />
+                                </x-filament::input.wrapper>
                             </div>
                         </div>
                     </div>
@@ -2065,6 +2065,11 @@
                                                     <span class="tala-timetable-status-dot is-warning" title="Affected by late faculty availability change">
                                                         <x-filament::icon icon="heroicon-m-exclamation-circle" />
                                                         <span class="sr-only">Late impact</span>
+                                                    </span>
+                                                @elseif (is_array($meeting['activeSubstitution'] ?? null))
+                                                    <span class="tala-timetable-status-dot is-warning" title="Temporary substitute: {{ $meeting['activeSubstitution']['substitute_name'] }} ({{ $meeting['activeSubstitution']['date_range'] }})">
+                                                        <x-filament::icon icon="heroicon-m-user-plus" />
+                                                        <span class="sr-only">Temporary substitute</span>
                                                     </span>
                                                 @endif
                                                 @if ($isMixedComponent)

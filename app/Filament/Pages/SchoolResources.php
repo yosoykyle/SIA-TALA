@@ -29,10 +29,12 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -50,6 +52,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Url;
 use UnitEnum;
@@ -99,14 +102,14 @@ final class SchoolResources extends Page implements HasTable
 
     public function mount(): void
     {
-        if (! in_array($this->tab, ['faculty', 'rooms'], true)) {
+        if (! in_array($this->tab, ['faculty', 'subjects', 'rooms'], true)) {
             $this->tab = 'faculty';
         }
     }
 
     public function chooseTab(string $tab): void
     {
-        if (! in_array($tab, ['faculty', 'rooms'], true)) {
+        if (! in_array($tab, ['faculty', 'subjects', 'rooms'], true)) {
             $tab = 'faculty';
         }
 
@@ -176,12 +179,30 @@ final class SchoolResources extends Page implements HasTable
             ->whereHas('facultyQualifications', fn (Builder $query): Builder => $query->where('is_active', true))
             ->count();
 
+        $subjectCoverageCounts = Course::query()
+            ->whereHas('specifications', fn (Builder $query): Builder => $query->whereIn('state', [CourseSpecification::StateActive, CourseSpecification::StateDraft]))
+            ->withCount([
+                'facultyQualifications as active_qualified_faculty_count' => fn (Builder $query): Builder => $query
+                    ->where('is_active', true)
+                    ->whereHas('faculty', fn (Builder $faculty): Builder => $faculty
+                        ->where('status', User::StatusActive)
+                        ->whereHas('roles', fn (Builder $roles): Builder => $roles->where('name', User::StaffRoleFaculty))),
+            ])
+            ->get(['id']);
+
+        $totalSubjectCount = $subjectCoverageCounts->count();
+        $uncoveredSubjectCount = $subjectCoverageCounts->filter(fn (Course $course): bool => (int) ($course->active_qualified_faculty_count ?? 0) === 0)->count();
+        $singleBackupSubjectCount = $subjectCoverageCounts->filter(fn (Course $course): bool => (int) ($course->active_qualified_faculty_count ?? 0) === 1)->count();
+
         return [
             'readOnly' => $this->isReadOnly(),
             'activeRoomCount' => $activeRoomCount,
             'totalRoomCount' => $totalRoomCount,
             'activeFacultyCount' => $activeFacultyCount,
             'qualifiedFacultyCount' => $qualifiedFacultyCount,
+            'totalSubjectCount' => $totalSubjectCount,
+            'uncoveredSubjectCount' => $uncoveredSubjectCount,
+            'singleBackupSubjectCount' => $singleBackupSubjectCount,
         ];
     }
 
@@ -189,6 +210,10 @@ final class SchoolResources extends Page implements HasTable
     {
         if ($this->tab === 'rooms') {
             return $this->roomsTable($table);
+        }
+
+        if ($this->tab === 'subjects') {
+            return $this->subjectsTable($table);
         }
 
         return $this->facultyTable($table);
@@ -524,7 +549,7 @@ final class SchoolResources extends Page implements HasTable
                     ->button()
                     ->color('gray')
                     ->extraAttributes(['class' => 'whitespace-nowrap'])
-                    ->modalHeading(fn (User $record): string => 'Subjects for '.$record->name)
+                    ->modalHeading('Manage qualified subjects')
                     ->modalDescription(fn (): string => 'Check every catalog subject this teacher is approved to teach.'.($this->hasActiveDraftTimetable() ? ' Changing this will mark active draft timetables outdated.' : ''))
                     ->modalWidth(Width::ThreeExtraLarge)
                     ->stickyModalHeader()
@@ -553,17 +578,37 @@ final class SchoolResources extends Page implements HasTable
                     ->schema([
                         Hidden::make('retained_course_ids')
                             ->default([]),
-                        Select::make('program_filter')
-                            ->label('Filter subjects by program')
-                            ->options(fn (): array => $this->programFilterOptions())
-                            ->default('all')
-                            ->selectablePlaceholder(false)
-                            ->native(true)
-                            ->dehydrated(false)
-                            ->live()
-                            ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
-                                $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
-                            }),
+                        Placeholder::make('teacher_context')
+                            ->hiddenLabel()
+                            ->content(fn (User $record, Get $get): HtmlString => $this->renderTeacherContextBanner(
+                                $record->name,
+                                $record->email,
+                                count($this->mergeSelectedCourseIds($get('course_ids'), $get('retained_course_ids'))),
+                            )),
+                        Grid::make(['default' => 1, 'md' => 2])->schema([
+                            Select::make('program_filter')
+                                ->label('Filter by program')
+                                ->options(fn (): array => $this->programFilterOptions())
+                                ->default('all')
+                                ->selectablePlaceholder(false)
+                                ->native(true)
+                                ->dehydrated(false)
+                                ->live()
+                                ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
+                                    $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                                }),
+                            Select::make('copy_from_faculty_id')
+                                ->label('Copy from another teacher')
+                                ->placeholder('Copy checklist from a peer…')
+                                ->options(fn (User $record): array => $this->copyFromFacultyOptions((int) $record->id))
+                                ->native(true)
+                                ->dehydrated(false)
+                                ->live()
+                                ->helperText('Pre-checks that teacher’s active subjects.')
+                                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                    $this->applyCopiedFacultySubjects($get, $set, $state);
+                                }),
+                        ]),
                         CheckboxList::make('course_ids')
                             ->label('Qualified subjects')
                             ->options(fn (Get $get): array => $this->filteredCatalogSubjectOptions(
@@ -659,8 +704,7 @@ final class SchoolResources extends Page implements HasTable
                         ->orderBy('name')
                         ->pluck('name', 'id')
                         ->all())
-                    ->searchable()
-                    ->preload()
+                    ->native(true)
                     ->required()
                     ->live()
                     ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
@@ -691,18 +735,50 @@ final class SchoolResources extends Page implements HasTable
                         $set('course_ids', $visibleSelected);
                         $set('retained_course_ids', $retainedSelected);
                     }),
-                Select::make('program_filter')
-                    ->label('Filter subjects by program')
-                    ->options(fn (): array => $this->programFilterOptions())
-                    ->default('all')
-                    ->selectablePlaceholder(false)
-                    ->native(true)
-                    ->dehydrated(false)
-                    ->live()
+                Placeholder::make('teacher_context')
+                    ->hiddenLabel()
                     ->visible(fn (Get $get): bool => filled($get('faculty_user_id')))
-                    ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
-                        $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                    ->content(function (Get $get): HtmlString {
+                        $faculty = is_numeric($get('faculty_user_id'))
+                            ? User::query()->find((int) $get('faculty_user_id'))
+                            : null;
+
+                        if (! $faculty instanceof User) {
+                            return new HtmlString('');
+                        }
+
+                        return $this->renderTeacherContextBanner(
+                            $faculty->name,
+                            $faculty->email,
+                            count($this->mergeSelectedCourseIds($get('course_ids'), $get('retained_course_ids'))),
+                        );
                     }),
+                Grid::make(['default' => 1, 'md' => 2])
+                    ->visible(fn (Get $get): bool => filled($get('faculty_user_id')))
+                    ->schema([
+                        Select::make('program_filter')
+                            ->label('Filter by program')
+                            ->options(fn (): array => $this->programFilterOptions())
+                            ->default('all')
+                            ->selectablePlaceholder(false)
+                            ->native(true)
+                            ->dehydrated(false)
+                            ->live()
+                            ->afterStateUpdated(function (Get $get, Set $set, ?string $state): void {
+                                $this->repartitionSelectedCourseIdsForFilter($get, $set, $state);
+                            }),
+                        Select::make('copy_from_faculty_id')
+                            ->label('Copy from another teacher')
+                            ->placeholder('Copy checklist from a peer…')
+                            ->options(fn (Get $get): array => $this->copyFromFacultyOptions(is_numeric($get('faculty_user_id')) ? (int) $get('faculty_user_id') : null))
+                            ->native(true)
+                            ->dehydrated(false)
+                            ->live()
+                            ->helperText('Pre-checks that teacher’s active subjects.')
+                            ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                                $this->applyCopiedFacultySubjects($get, $set, $state);
+                            }),
+                    ]),
                 CheckboxList::make('course_ids')
                     ->label('Qualified subjects')
                     ->options(fn (Get $get): array => $this->filteredCatalogSubjectOptions(
@@ -1688,6 +1764,319 @@ final class SchoolResources extends Page implements HasTable
     private function refreshActiveTermScheduling(User $actor): void
     {
         self::refreshActiveTermSchedulingFor($actor);
+    }
+
+    private function subjectsTable(Table $table): Table
+    {
+        return $table
+            ->query(
+                Course::query()
+                    ->whereHas('specifications', fn (Builder $query): Builder => $query->whereIn('state', [CourseSpecification::StateActive, CourseSpecification::StateDraft]))
+                    ->with([
+                        'specifications' => fn ($specQuery) => $specQuery
+                            ->whereIn('state', [CourseSpecification::StateActive, CourseSpecification::StateDraft])
+                            ->orderByRaw('CASE WHEN state = ? THEN 0 ELSE 1 END', [CourseSpecification::StateActive])
+                            ->latest('id')
+                            ->with('curriculumEntries.curriculumVersion.program'),
+                        'facultyQualifications' => fn ($qualQuery) => $qualQuery
+                            ->where('is_active', true)
+                            ->whereHas('faculty', fn (Builder $faculty): Builder => $faculty
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $roles): Builder => $roles->where('name', User::StaffRoleFaculty)))
+                            ->with('faculty'),
+                    ])
+                    ->withCount([
+                        'facultyQualifications as active_qualified_faculty_count' => fn (Builder $query): Builder => $query
+                            ->where('is_active', true)
+                            ->whereHas('faculty', fn (Builder $faculty): Builder => $faculty
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $roles): Builder => $roles->where('name', User::StaffRoleFaculty))),
+                    ])
+            )
+            ->columns([
+                TextColumn::make('code')
+                    ->label('Subject')
+                    ->weight('bold')
+                    ->searchable(query: function (Builder $query, string $search): Builder {
+                        return $query->where(function (Builder $sub) use ($search): void {
+                            $sub->where('courses.code', 'like', '%'.$search.'%')
+                                ->orWhereHas('specifications', fn (Builder $spec): Builder => $spec->where('title', 'like', '%'.$search.'%'));
+                        });
+                    })
+                    ->sortable()
+                    ->description(function (Course $record): string {
+                        $spec = $record->specifications->first();
+                        $title = $spec instanceof CourseSpecification ? trim((string) $spec->title) : '';
+                        $programs = $record->specifications
+                            ->flatMap(function ($specification): array {
+                                if (! $specification instanceof CourseSpecification) {
+                                    return [];
+                                }
+
+                                return $specification->curriculumEntries
+                                    ->map(fn (CurriculumEntry $entry): ?string => $entry->curriculumVersion?->program?->code)
+                                    ->all();
+                            })
+                            ->filter()
+                            ->unique()
+                            ->sort()
+                            ->implode(', ');
+
+                        return collect([$title, $programs !== '' ? $programs : null])->filter()->implode(' · ');
+                    })
+                    ->wrap(),
+                TextColumn::make('active_qualified_faculty_count')
+                    ->label('Substitution readiness')
+                    ->badge()
+                    ->state(fn (Course $record): int => (int) ($record->active_qualified_faculty_count ?? $record->facultyQualifications->unique('faculty_user_id')->count()))
+                    ->color(fn (int $state): string => match (true) {
+                        $state === 0 => 'danger',
+                        $state === 1 => 'warning',
+                        default => 'success',
+                    })
+                    ->formatStateUsing(fn (int $state): string => match (true) {
+                        $state === 0 => '0 teachers · Uncovered',
+                        $state === 1 => '1 teacher · No backup',
+                        default => $state.' teachers',
+                    })
+                    ->sortable()
+                    ->extraCellAttributes(['class' => 'tabular-nums whitespace-nowrap']),
+                TextColumn::make('qualified_faculty_names')
+                    ->label('Eligible faculty')
+                    ->state(function (Course $record): string {
+                        return $record->facultyQualifications
+                            ->map(function ($qualification): ?string {
+                                if (! $qualification instanceof FacultyQualification) {
+                                    return null;
+                                }
+                                $faculty = $qualification->faculty;
+
+                                return $faculty instanceof User ? (string) $faculty->name : null;
+                            })
+                            ->filter()
+                            ->unique()
+                            ->sort()
+                            ->implode(', ');
+                    })
+                    ->placeholder('No qualified faculty yet')
+                    ->wrap(),
+            ])
+            ->defaultSort('active_qualified_faculty_count', 'asc')
+            ->columnManager(false)
+            ->filters([
+                SelectFilter::make('coverage')
+                    ->label('Substitution readiness')
+                    ->placeholder('All subjects')
+                    ->options([
+                        'needs_backup' => 'Needs backup (0–1 teachers)',
+                        'uncovered' => 'No qualified teacher (0)',
+                        'single' => 'Single teacher · No backup (1)',
+                        'covered' => 'Covered with backup (2+ teachers)',
+                    ])
+                    ->query(function (Builder $query, array $data): Builder {
+                        $value = $data['value'] ?? null;
+                        if (! is_string($value) || $value === '') {
+                            return $query;
+                        }
+
+                        $activeQualConstraint = fn (Builder $q): Builder => $q
+                            ->where('is_active', true)
+                            ->whereHas('faculty', fn (Builder $faculty): Builder => $faculty
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $roles): Builder => $roles->where('name', User::StaffRoleFaculty)));
+
+                        return match ($value) {
+                            'uncovered' => $query->whereDoesntHave('facultyQualifications', $activeQualConstraint),
+                            'single' => $query->has('facultyQualifications', '=', 1, 'and', $activeQualConstraint),
+                            'needs_backup' => $query->has('facultyQualifications', '<=', 1, 'and', $activeQualConstraint),
+                            'covered' => $query->has('facultyQualifications', '>=', 2, 'and', $activeQualConstraint),
+                            default => $query,
+                        };
+                    }),
+                SelectFilter::make('program_id')
+                    ->label('Program')
+                    ->placeholder('All programs')
+                    ->options(fn (): array => Program::query()->orderBy('code')->get()->mapWithKeys(
+                        fn (Program $program): array => [$program->id => "{$program->code} · {$program->name}"],
+                    )->all())
+                    ->query(function (Builder $query, array $data): Builder {
+                        $programId = $data['value'] ?? null;
+                        if (! is_numeric($programId)) {
+                            return $query;
+                        }
+
+                        return $query->whereHas('specifications.curriculumEntries.curriculumVersion', fn (Builder $cv): Builder => $cv->where('program_id', (int) $programId));
+                    }),
+            ])
+            ->filtersTriggerAction(fn (Action $action): Action => $action->label('Filter subjects')->button()->color('gray')->size('sm'))
+            ->recordActionsColumnLabel('Actions')
+            ->recordActions([
+                Action::make('manageSubjectTeachers')
+                    ->label('Teachers')
+                    ->icon(Heroicon::OutlinedUsers)
+                    ->size('sm')
+                    ->button()
+                    ->color('gray')
+                    ->extraAttributes(['class' => 'whitespace-nowrap'])
+                    ->modalHeading(function (Course $record): string {
+                        $spec = $record->specifications->first();
+                        $title = $spec instanceof CourseSpecification ? trim((string) $spec->title) : '';
+
+                        return $title !== '' ? "Eligible teachers · {$record->code} ({$title})" : "Eligible teachers · {$record->code}";
+                    })
+                    ->modalDescription(fn (): string => 'Select every active teacher qualified to teach or substitute for this subject.'.($this->hasActiveDraftTimetable() ? ' Changing this will mark active draft timetables outdated.' : ''))
+                    ->modalWidth(Width::ThreeExtraLarge)
+                    ->stickyModalHeader()
+                    ->stickyModalFooter()
+                    ->modalSubmitActionLabel('Save teachers')
+                    ->modalCancelActionLabel('Cancel')
+                    ->visible(fn (): bool => ! $this->isReadOnly())
+                    ->fillForm(fn (Course $record): array => [
+                        'faculty_ids' => $record->facultyQualifications
+                            ->where('is_active', true)
+                            ->pluck('faculty_user_id')
+                            ->unique()
+                            ->map(fn (mixed $id): string => (string) $id)
+                            ->values()
+                            ->all(),
+                        'notes' => null,
+                    ])
+                    ->schema([
+                        CheckboxList::make('faculty_ids')
+                            ->label('Qualified faculty')
+                            ->options(fn (): array => User::query()
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                                ->orderBy('name')
+                                ->pluck('name', 'id')
+                                ->all())
+                            ->descriptions(fn (): array => User::query()
+                                ->where('status', User::StatusActive)
+                                ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+                                ->orderBy('name')
+                                ->pluck('email', 'id')
+                                ->all())
+                            ->searchable()
+                            ->searchPrompt('Search by teacher name or email...')
+                            ->bulkToggleable()
+                            ->selectAllAction(fn (Action $action): Action => $action->button()->size('xs')->color('gray')->outlined()->label('Select all'))
+                            ->deselectAllAction(fn (Action $action): Action => $action->button()->size('xs')->color('gray')->outlined()->label('Deselect all'))
+                            ->columns(['default' => 1, 'md' => 2])
+                            ->gridDirection(GridDirection::Row)
+                            ->extraAttributes(['class' => 'tala-card-picker']),
+                        Textarea::make('notes')
+                            ->label('Notes (optional)')
+                            ->rows(2)
+                            ->maxLength(1000),
+                    ])
+                    ->action(function (Course $record, array $data, Schema $schema): void {
+                        $actor = auth()->user();
+                        abort_unless($actor instanceof User && $actor->hasRole(User::StaffRoleRegistrar), 403);
+
+                        $selectedFacultyIds = collect($data['faculty_ids'] ?? [])
+                            ->filter(fn (mixed $id): bool => is_numeric($id) && (int) $id > 0)
+                            ->map(fn (mixed $id): int => (int) $id)
+                            ->unique()
+                            ->values()
+                            ->all();
+
+                        self::syncCourseFacultyWithGuard($record, $selectedFacultyIds, $actor, $data['notes'] ?? null, $schema);
+                        $this->flushCachedTableRecords();
+
+                        Notification::make()
+                            ->title('Eligible teachers updated for '.$record->code)
+                            ->body(count($selectedFacultyIds).' qualified '.str('teacher')->plural(count($selectedFacultyIds)).' active.')
+                            ->success()
+                            ->send();
+                    }),
+            ])
+            ->emptyState(view('filament.partials.collection-empty-state'))
+            ->emptyStateHeading(fn (): string => filled($this->getTableSearch()) ? 'No matching subjects' : 'No catalog subjects found')
+            ->emptyStateDescription(fn (): string => filled($this->getTableSearch())
+                ? 'Try another subject code or title, or clear the search.'
+                : 'Add subjects in Programs & Curricula to manage teacher eligibility and substitute coverage here.')
+            ->stackedOnMobile();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function copyFromFacultyOptions(?int $excludeFacultyId = null): array
+    {
+        return User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+            ->when($excludeFacultyId !== null && $excludeFacultyId > 0, fn (Builder $query): Builder => $query->where('id', '!=', $excludeFacultyId))
+            ->withCount(['facultyQualifications as active_subjects_count' => fn (Builder $query): Builder => $query->where('is_active', true)])
+            ->having('active_subjects_count', '>', 0)
+            ->orderBy('name')
+            ->get(['id', 'name'])
+            ->mapWithKeys(fn (User $faculty): array => [
+                (int) $faculty->id => sprintf(
+                    '%s (%d %s)',
+                    $faculty->name,
+                    (int) ($faculty->active_subjects_count ?? 0),
+                    str('subject')->plural((int) ($faculty->active_subjects_count ?? 0)),
+                ),
+            ])
+            ->all();
+    }
+
+    private function applyCopiedFacultySubjects(Get $get, Set $set, mixed $sourceFacultyId): void
+    {
+        if (! is_numeric($sourceFacultyId) || (int) $sourceFacultyId <= 0) {
+            return;
+        }
+
+        $source = User::query()->find((int) $sourceFacultyId);
+        if (! $source instanceof User) {
+            return;
+        }
+
+        $copiedIds = FacultyQualification::query()
+            ->active()
+            ->where('faculty_user_id', (int) $source->id)
+            ->pluck('course_id')
+            ->unique()
+            ->map(fn (mixed $id): string => (string) $id)
+            ->values()
+            ->all();
+
+        $targetFilter = $copiedIds !== [] ? 'assigned' : 'all';
+        [$visibleSelected, $retainedSelected] = $this->partitionSelectedCourseIds($copiedIds, $targetFilter, $copiedIds);
+
+        $set('program_filter', $targetFilter);
+        $set('course_ids', $visibleSelected);
+        $set('retained_course_ids', $retainedSelected);
+        $set('copy_from_faculty_id', null);
+
+        Notification::make()
+            ->title('Copied '.count($copiedIds).' '.str('subject')->plural(count($copiedIds)).' from '.$source->name)
+            ->body('Review and adjust the checked subjects below, then click Save subjects.')
+            ->info()
+            ->send();
+    }
+
+    private function renderTeacherContextBanner(string $name, ?string $email, int $selectedCount): HtmlString
+    {
+        $parts = preg_split('/\s+/', trim($name)) ?: [];
+        $initials = collect($parts)
+            ->filter(fn (string $part): bool => $part !== '')
+            ->take(2)
+            ->map(fn (string $part): string => mb_strtoupper(mb_substr($part, 0, 1)))
+            ->implode('');
+
+        if ($initials === '') {
+            $initials = 'FA';
+        }
+
+        return new HtmlString(view('filament.components.faculty-subject-identity', [
+            'facultyName' => $name,
+            'facultyEmail' => $email,
+            'facultyInitials' => $initials,
+            'facultyPhotoUrl' => null,
+            'selectedCount' => $selectedCount,
+        ])->render());
     }
 
     private function isReadOnly(): bool

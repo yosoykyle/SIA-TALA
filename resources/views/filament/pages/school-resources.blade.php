@@ -23,6 +23,18 @@
                     </x-filament::tabs.item>
                     <x-filament::tabs.item
                         tag="a"
+                        :href="\App\Filament\Pages\SchoolResources::getUrl(['tab' => 'subjects', ...($termId ? ['termId' => $termId] : [])])"
+                        :active="$tab === 'subjects'"
+                        icon="heroicon-o-book-open"
+                        wire:click.prevent="chooseTab('subjects')"
+                        :spa-mode="false"
+                        wire:loading.attr="aria-disabled"
+                        wire:target="chooseTab"
+                    >
+                        Subjects
+                    </x-filament::tabs.item>
+                    <x-filament::tabs.item
+                        tag="a"
                         :href="\App\Filament\Pages\SchoolResources::getUrl(['tab' => 'rooms', ...($termId ? ['termId' => $termId] : [])])"
                         :active="$tab === 'rooms'"
                         icon="heroicon-o-building-office-2"
@@ -49,6 +61,25 @@
                             </div>
                             <p class="tala-resource-readiness-bar__meta">
                                 Per-term availability and load limits live in Term Planning &rarr; Faculty &amp; rooms.
+                            </p>
+                        </div>
+                    </div>
+                </section>
+            @elseif ($tab === 'subjects')
+                <section class="tala-task-surface tala-resource-readiness-bar" aria-labelledby="school-subjects-summary-heading">
+                    <div class="tala-resource-readiness-bar__row">
+                        <div class="tala-resource-readiness-bar__main">
+                            <div class="tala-resource-readiness-bar__headline">
+                                <h2 id="school-subjects-summary-heading" class="tala-resource-readiness-bar__heading tabular-nums">
+                                    <strong class="tala-resource-readiness-bar__count">{{ $totalSubjectCount }}</strong>
+                                    <span>catalog {{ \Illuminate\Support\Str::plural('subject', $totalSubjectCount) }}</span>
+                                </h2>
+                                <span class="tala-resource-readiness-bar__breakdown tabular-nums">
+                                    · {{ $uncoveredSubjectCount }} uncovered · {{ $singleBackupSubjectCount }} with only 1 teacher (no backup)
+                                </span>
+                            </div>
+                            <p class="tala-resource-readiness-bar__meta">
+                                Spot single-teacher subjects early so substitute coverage and reassignments always have an eligible backup.
                             </p>
                         </div>
                     </div>

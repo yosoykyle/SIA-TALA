@@ -4,9 +4,11 @@ namespace App\Filament\Pages;
 
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
 use App\Models\ClassOfferingTeachingAssignment;
+use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
+use App\Models\FacultySubstitution;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Section;
 use App\Models\SectionMeeting;
@@ -357,6 +359,54 @@ class FacultySchedule extends Page implements HasTable
         $scheduledClassCount = $assignedMeetings->pluck('schedulingDemand.sectionDeliveryGroup.section.id')->filter()->unique()->count();
         $totalClassCount = $scheduledClassCount + count($externallyArrangedClasses);
 
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $activeSubstitutions = ($term instanceof Term && $faculty instanceof User)
+            ? FacultySubstitution::query()
+                ->where('term_id', $term->id)
+                ->currentOrUpcoming($today)
+                ->where(function (Builder $query) use ($faculty): void {
+                    $query->where('original_faculty_user_id', $faculty->id)
+                        ->orWhere('substitute_faculty_user_id', $faculty->id);
+                })
+                ->with([
+                    'section.courseRevision.course',
+                    'section.termOffering.curriculumEntry.courseSpecification.course',
+                    'originalFaculty:id,name',
+                    'substituteFaculty:id,name',
+                ])
+                ->orderBy('starts_on')
+                ->get()
+                ->map(function (FacultySubstitution $sub) use ($faculty, $today): array {
+                    $section = $sub->section;
+                    $spec = null;
+                    if ($section instanceof Section) {
+                        $spec = $section->courseRevision;
+                        if (! $spec instanceof CourseSpecification && $section->termOffering instanceof TermOffering) {
+                            $spec = $section->termOffering->courseSpecification();
+                        }
+                    }
+                    $courseCode = $spec?->course instanceof Course ? (string) $spec->course->code : 'Subject';
+                    $sectionCode = $section instanceof Section ? (string) $section->code : '#'.$sub->section_id;
+                    $isSubstitute = (int) $sub->substitute_faculty_user_id === (int) $faculty->id;
+                    $origFaculty = $sub->originalFaculty;
+                    $subFaculty = $sub->substituteFaculty;
+                    $origName = $origFaculty instanceof User ? (string) $origFaculty->name : 'assigned teacher';
+                    $subName = $subFaculty instanceof User ? (string) $subFaculty->name : 'substitute';
+
+                    return [
+                        'badge_label' => $isSubstitute ? 'Substituting' : 'Covered by sub',
+                        'badge_color' => $isSubstitute ? 'success' : 'warning',
+                        'course_section' => "{$courseCode} · {$sectionCode}",
+                        'date_range' => $sub->dateRangeLabel().($sub->isCurrentlyActive($today) ? ' · Active now' : ' · Scheduled'),
+                        'detail_line' => $isSubstitute
+                            ? "Substituting for {$origName} — {$sub->reason}"
+                            : "Covered by {$subName} — {$sub->reason}",
+                    ];
+                })
+                ->values()
+                ->all()
+            : [];
+
         return [
             'term' => $term,
             'scopeTitle' => $term instanceof Term ? $termResolver->scopeTitle($term) : null,
@@ -377,6 +427,7 @@ class FacultySchedule extends Page implements HasTable
             'availabilityStatus' => $availabilityStatus,
             'affectedMeetings' => $affectedMeetings,
             'hasLateAvailabilityImpact' => $hasLateAvailabilityImpact,
+            'activeSubstitutions' => $activeSubstitutions,
             'examinationPeriod' => $examinationPeriod,
         ];
     }

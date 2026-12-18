@@ -9,6 +9,8 @@ use App\Models\ScheduleGenerationRun;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\User;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
@@ -155,6 +157,17 @@ final class ScheduleReleaseNotificationService
         }
 
         $this->queue($deliveryEvent, $recipient);
+
+        Notification::make()
+            ->title('Official timetable published')
+            ->body("Your official teaching schedule for {$termLabel} is now live.")
+            ->success()
+            ->actions([
+                Action::make('openFacultySchedule')
+                    ->label('Open My Schedule')
+                    ->url($scheduleUrl),
+            ])
+            ->sendToDatabase($recipient);
     }
 
     private function queue(OperationalEvent $deliveryEvent, User $recipient): void

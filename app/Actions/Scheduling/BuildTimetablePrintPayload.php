@@ -30,6 +30,7 @@ final class BuildTimetablePrintPayload
             'viewFilter' => ['nullable', 'string', 'max:255'],
             'programFilter' => ['nullable', 'string', 'max:255'],
             'yearFilter' => ['nullable', 'string', 'max:255'],
+            'subjectFilter' => ['nullable', 'string', 'max:120'],
             'tableSearch' => ['nullable', 'string', 'max:255'],
             'applyFilters' => ['sometimes', 'boolean'],
         ]);
@@ -40,6 +41,7 @@ final class BuildTimetablePrintPayload
             'viewFilter',
             'programFilter',
             'yearFilter',
+            'subjectFilter',
             'tableSearch',
         ]));
 
@@ -93,6 +95,9 @@ final class BuildTimetablePrintPayload
         $yearFilter = isset($criteria['yearFilter']) && trim((string) $criteria['yearFilter']) !== ''
             ? trim((string) $criteria['yearFilter'])
             : null;
+        $subjectFilter = isset($criteria['subjectFilter']) && trim((string) $criteria['subjectFilter']) !== ''
+            ? trim((string) $criteria['subjectFilter'])
+            : null;
         $tableSearch = isset($criteria['tableSearch']) && trim((string) $criteria['tableSearch']) !== ''
             ? trim((string) $criteria['tableSearch'])
             : null;
@@ -100,6 +105,7 @@ final class BuildTimetablePrintPayload
         $hasActiveFilter = ($timetableView !== 'whole' && $viewFilter !== null)
             || $programFilter !== null
             || $yearFilter !== null
+            || $subjectFilter !== null
             || $tableSearch !== null;
 
         if (! $hasActiveFilter) {
@@ -124,6 +130,7 @@ final class BuildTimetablePrintPayload
                 $programFilter,
                 $yearFilter,
                 $tableSearch,
+                $subjectFilter,
             )) {
                 $matchingIds[(string) ($meeting['id'] ?? '')] = true;
             }
@@ -158,6 +165,10 @@ final class BuildTimetablePrintPayload
 
         if ($yearFilter !== null) {
             $filterParts[] = 'Year level: '.$yearFilter;
+        }
+
+        if ($subjectFilter !== null) {
+            $filterParts[] = 'Subject: '.$subjectFilter;
         }
 
         if ($tableSearch !== null) {
@@ -208,10 +219,18 @@ final class BuildTimetablePrintPayload
 
         $isWholeScope = ! $applyFilters || $normalizedView === 'whole';
         $isAllSectionsScope = $normalizedView === 'section' && $viewFilter === null;
+        $isAllFacultyScope = $normalizedView === 'faculty' && $viewFilter === null;
+        $isAllRoomsScope = $normalizedView === 'room' && $viewFilter === null;
 
         $packets = [];
-        if ($enrichedMeetings !== [] && ($isWholeScope || $isAllSectionsScope || ($weeklyMaxLanes > 4 && $normalizedView !== 'faculty' && $normalizedView !== 'room'))) {
-            $packets = $this->buildSectionPackets($enrichedMeetings);
+        if ($enrichedMeetings !== []) {
+            if ($isAllFacultyScope) {
+                $packets = $this->buildEntityPackets($enrichedMeetings, 'faculty', 'Teacher');
+            } elseif ($isAllRoomsScope) {
+                $packets = $this->buildEntityPackets($enrichedMeetings, 'room', 'Room');
+            } elseif ($isWholeScope || $isAllSectionsScope || ($weeklyMaxLanes > 4 && $normalizedView !== 'faculty' && $normalizedView !== 'room')) {
+                $packets = $this->buildSectionPackets($enrichedMeetings);
+            }
         }
 
         return [
@@ -289,8 +308,59 @@ final class BuildTimetablePrintPayload
             $maxLanes = max(1, (int) collect($laidOut)->max('lanes'));
 
             $packets[] = [
+                'kind' => 'Section',
                 'label' => $bucket['label'],
                 'program' => $bucket['program'],
+                'meeting_count' => count($laidOut),
+                'max_lanes' => $maxLanes,
+                'meetings' => $laidOut,
+            ];
+        }
+
+        return $packets;
+    }
+
+    /**
+     * Group meetings by teacher or room and recompute clean overlap lanes per entity (batch packets).
+     *
+     * @param  list<array<string, mixed>>  $enrichedMeetings
+     * @return list<array<string, mixed>>
+     */
+    private function buildEntityPackets(array $enrichedMeetings, string $field, string $kind): array
+    {
+        /** @var array<string, array{label: string, meetings: array<string, array<string, mixed>>}> $buckets */
+        $buckets = [];
+
+        foreach ($enrichedMeetings as $meeting) {
+            $meetingId = (string) ($meeting['id'] ?? spl_object_id((object) $meeting));
+            $label = trim((string) ($meeting[$field] ?? ''));
+            if ($label === '') {
+                $label = $kind === 'Teacher' ? 'Unassigned teacher' : 'Online / No physical room';
+            }
+            $key = mb_strtolower($label);
+
+            $buckets[$key] ??= [
+                'label' => $label,
+                'meetings' => [],
+            ];
+            $buckets[$key]['meetings'][$meetingId] = $meeting;
+        }
+
+        if ($buckets === []) {
+            return [];
+        }
+
+        uasort($buckets, static fn (array $a, array $b): int => strcasecmp($a['label'], $b['label']));
+
+        $packets = [];
+        foreach ($buckets as $bucket) {
+            $laidOut = $this->recomputeOverlapLanes(array_values($bucket['meetings']));
+            $maxLanes = max(1, (int) collect($laidOut)->max('lanes'));
+
+            $packets[] = [
+                'kind' => $kind,
+                'label' => $bucket['label'],
+                'program' => '',
                 'meeting_count' => count($laidOut),
                 'max_lanes' => $maxLanes,
                 'meetings' => $laidOut,

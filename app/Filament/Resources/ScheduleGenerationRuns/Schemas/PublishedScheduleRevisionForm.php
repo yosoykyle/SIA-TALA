@@ -5,6 +5,7 @@ namespace App\Filament\Resources\ScheduleGenerationRuns\Schemas;
 use App\Actions\Calendar\TermTeachingGrid;
 use App\Actions\Scheduling\ScheduleRevisionImpact;
 use App\Actions\Scheduling\ScheduleRevisionImpactService;
+use App\Filament\Pages\SchoolResources;
 use App\Filament\Pages\TermClasses;
 use App\Filament\Pages\TermResources;
 use App\Models\Course;
@@ -118,6 +119,7 @@ final class PublishedScheduleRevisionForm
                         ])
                         ->inline()
                         ->grouped()
+                        ->extraAttributes(['class' => 'fi-width-full tala-revision-change-tabs'])
                         ->required()
                         ->validationMessages([
                             'required' => 'Choose what you want to change.',
@@ -195,6 +197,13 @@ final class PublishedScheduleRevisionForm
                         ])
                         ->columnSpanFull()
                         ->live(),
+                    Placeholder::make('no_other_qualified_faculty_notice')
+                        ->hiddenLabel()
+                        ->content(fn (): HtmlString => self::noOtherQualifiedFacultyNoticeHtml($run))
+                        ->visible(fn (Get $get): bool => $get('change_type') === ScheduleRevisionEvent::ChangeFacultyReassignment
+                            && ! empty(self::selectedMeetingIds($get('section_meeting_ids')))
+                            && self::facultyOptions($run, $get('section_meeting_ids')) === [])
+                        ->columnSpanFull(),
                     Placeholder::make('teacher_load_guard')
                         ->hiddenLabel()
                         ->content(fn (Get $get): HtmlString => self::teacherLoadGuardHtml(
@@ -844,8 +853,11 @@ final class PublishedScheduleRevisionForm
             return [];
         }
 
-        $courseIds = self::meetingsForRun($run)
+        $selectedMeetings = self::meetingsForRun($run)
             ->whereIn('id', $meetingIds)
+            ->values();
+
+        $courseIds = $selectedMeetings
             ->map(fn (SectionMeeting $meeting): mixed => $meeting->schedulingDemand?->termOffering?->course()?->getKey())
             ->filter(fn (mixed $courseId): bool => is_numeric($courseId))
             ->map(fn (mixed $courseId): int => (int) $courseId)
@@ -856,10 +868,22 @@ final class PublishedScheduleRevisionForm
             return [];
         }
 
+        $assignedFacultyIds = $selectedMeetings
+            ->map(fn (SectionMeeting $meeting): int => (int) $meeting->faculty_user_id)
+            ->filter(fn (int $id): bool => $id > 0)
+            ->unique()
+            ->values();
+        $excludedFacultyId = $assignedFacultyIds->count() === 1 && $selectedMeetings->every(
+            fn (SectionMeeting $meeting): bool => (int) ($meeting->faculty_user_id ?? 0) === (int) $assignedFacultyIds->first(),
+        )
+            ? (int) $assignedFacultyIds->first()
+            : null;
+
         $qualifiedFaculty = FacultyQualification::query()
             ->with('faculty')
             ->where('is_active', true)
             ->whereIn('course_id', $courseIds)
+            ->when($excludedFacultyId !== null, fn (Builder $query): Builder => $query->where('faculty_user_id', '!=', $excludedFacultyId))
             ->whereHas('faculty', fn (Builder $query): Builder => $query->where('status', User::StatusActive))
             ->get()
             ->groupBy('faculty_user_id')
@@ -1049,6 +1073,22 @@ final class PublishedScheduleRevisionForm
         }
 
         return $results;
+    }
+
+    private static function noOtherQualifiedFacultyNoticeHtml(ScheduleGenerationRun $run): HtmlString
+    {
+        $url = SchoolResources::getUrl([
+            'tab' => 'subjects',
+            'termId' => $run->term_id,
+        ]);
+
+        return new HtmlString(
+            '<div class="tala-revision-status is-blocked" role="status">'
+            .'<strong>No other qualified teacher available</strong>'
+            .'<span>Only the currently assigned teacher is qualified for the selected subject(s). Add another qualified teacher in '
+            .'<a class="fi-link" href="'.e($url).'">School Resources → Subjects</a> first, then return here to reassign.</span>'
+            .'</div>',
+        );
     }
 
     private static function teacherLoadGuardHtml(ScheduleGenerationRun $run, mixed $selectedMeetingIds, ?int $facultyId): HtmlString

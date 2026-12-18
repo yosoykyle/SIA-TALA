@@ -5,15 +5,19 @@ namespace App\Filament\Student\Pages;
 use App\Actions\Enrollment\CurrentOfficialEnrollmentResolver;
 use App\Actions\StudentHub\RecordStudentScheduleAccess;
 use App\Models\ClassOfferingTeachingAssignment;
+use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\Enrollment;
+use App\Models\FacultySubstitution;
 use App\Models\ScheduleRevisionEvent;
+use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\TermDatedException;
+use App\Models\TermOffering;
 use App\Models\User;
 use App\Support\RegistrationSchedulePresentation;
 use App\Support\TeachingWeekSummary;
@@ -194,6 +198,60 @@ class ScheduleView extends Page
             $this->formatAcademicYearLabel($calendarTerm?->academicYear?->label),
         ])->filter()->implode(' · ') ?: null;
 
+        $activeSubstitutions = [];
+        if ($selectedEnrollment instanceof Enrollment) {
+            $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+            $enrolledSectionIds = CourseEnrollment::query()
+                ->where('enrollment_id', $selectedEnrollment->id)
+                ->where('status', CourseEnrollment::StatusActive)
+                ->where('is_current', true)
+                ->whereNotNull('section_id')
+                ->pluck('section_id')
+                ->unique()
+                ->values();
+
+            if ($enrolledSectionIds->isNotEmpty()) {
+                $activeSubstitutions = FacultySubstitution::query()
+                    ->where('term_id', $selectedEnrollment->term_id)
+                    ->whereIn('section_id', $enrolledSectionIds)
+                    ->currentOrUpcoming($today)
+                    ->with([
+                        'section.courseRevision.course',
+                        'section.termOffering.curriculumEntry.courseSpecification.course',
+                        'originalFaculty:id,name',
+                        'substituteFaculty:id,name',
+                    ])
+                    ->orderBy('starts_on')
+                    ->get()
+                    ->map(function (FacultySubstitution $sub) use ($today): array {
+                        $section = $sub->section;
+                        $spec = null;
+                        if ($section instanceof Section) {
+                            $spec = $section->courseRevision;
+                            if (! $spec instanceof CourseSpecification && $section->termOffering instanceof TermOffering) {
+                                $spec = $section->termOffering->courseSpecification();
+                            }
+                        }
+                        $courseCode = $spec?->course instanceof Course ? (string) $spec->course->code : 'Subject';
+                        $sectionCode = $section instanceof Section ? (string) $section->code : '#'.$sub->section_id;
+                        $origFaculty = $sub->originalFaculty;
+                        $subFaculty = $sub->substituteFaculty;
+                        $origName = $origFaculty instanceof User ? (string) $origFaculty->name : 'instructor';
+                        $subName = $subFaculty instanceof User ? (string) $subFaculty->name : 'Assigned substitute';
+
+                        return [
+                            'badge_label' => $sub->isCurrentlyActive($today) ? 'Substitute active' : 'Upcoming substitute',
+                            'badge_color' => 'warning',
+                            'course_section' => "{$courseCode} · {$sectionCode}",
+                            'date_range' => $sub->dateRangeLabel(),
+                            'detail_line' => "Substitute: {$subName} (covering for {$origName}).",
+                        ];
+                    })
+                    ->values()
+                    ->all();
+            }
+        }
+
         return [
             'activeTab' => in_array($this->activeTab, ['schedule', 'calendar'], true) ? $this->activeTab : 'schedule',
             'activeTermOptions' => $termSwitcherOptions,
@@ -206,6 +264,7 @@ class ScheduleView extends Page
             'examinationPeriod' => $examinationPeriod,
             'upcomingHolidays' => $upcomingHolidays,
             'recentScheduleRevisions' => $recentScheduleRevisions,
+            'activeSubstitutions' => $activeSubstitutions,
             'schedulePresentation' => $schedulePresentation,
             'externallyArrangedClasses' => $externallyArrangedClasses,
             'hasOfficialEnrollment' => $selectedEnrollment instanceof Enrollment,

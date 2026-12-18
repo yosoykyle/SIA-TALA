@@ -43,6 +43,28 @@
         </div>
 
         @if ($currentTab === 'schedule')
+            @if (($activeSubstitutions ?? []) !== [])
+                <x-tala-access-alert variant="warning" title="Temporary substitute instructor">
+                    <p class="text-sm">
+                        {{ count($activeSubstitutions) === 1 ? '1 of your classes has temporary substitute instructor coverage.' : count($activeSubstitutions).' of your classes have temporary substitute instructor coverage.' }}
+                    </p>
+                    <ul class="student-schedule-revisions mt-1">
+                        @foreach ($activeSubstitutions as $sub)
+                            <li class="student-schedule-revision">
+                                <div class="student-schedule-revision__main">
+                                    <x-filament::badge :color="$sub['badge_color']" size="sm">
+                                        {{ $sub['badge_label'] }}
+                                    </x-filament::badge>
+                                    <strong>{{ $sub['course_section'] }}</strong>
+                                    <span class="tabular-nums">{{ $sub['date_range'] }}</span>
+                                </div>
+                                <span class="student-schedule-revision__detail">{{ $sub['detail_line'] }}</span>
+                            </li>
+                        @endforeach
+                    </ul>
+                </x-tala-access-alert>
+            @endif
+
             @if (($recentScheduleRevisions ?? []) !== [])
                 <x-tala-access-alert variant="warning" title="Affected by recent change">
                     <p class="text-sm">

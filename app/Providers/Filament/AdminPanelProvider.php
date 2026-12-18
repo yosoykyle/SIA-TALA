@@ -158,7 +158,7 @@ class AdminPanelProvider extends PanelProvider
                 },
                 livewireComponent: LiveDatabaseNotifications::class,
             )
-            ->databaseNotificationsPolling('30s')
+            ->databaseNotificationsPolling('15s')
             ->brandName(fn (): string => ! auth()->check() && original_request()->routeIs(
                 'public.sign-in',
                 'staff-invitations.activate',

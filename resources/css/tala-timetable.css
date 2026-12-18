@@ -1067,7 +1067,7 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: space-between;
-    gap: .75rem;
+    gap: .5rem .75rem;
     padding: .5625rem 1.25rem;
     border-block-end: 1px solid var(--tala-edge);
 }
@@ -1101,9 +1101,10 @@
     display: inline-flex;
     align-items: center;
     gap: .45rem;
-    inline-size: min(21rem, 100%);
-    flex: 0 1 21rem;
-    min-inline-size: 13.5rem;
+    inline-size: auto;
+    max-inline-size: 16.5rem;
+    flex: 0 1 auto;
+    min-inline-size: 11.5rem;
 }
 .fi-body .tala-timetable-studio .tala-studio-source__label {
     flex: none;
@@ -3613,4 +3614,13 @@
 }
 .tala-studio-draft-dock__move.is-saving {
     color: var(--tala-text);
+}
+
+/* Substitution modal: compact vertically-centered subject card + proportional substitute select. */
+.tala-substitution-assignments-repeater .fi-fo-repeater-item-content {
+    padding: 0.75rem 1rem;
+}
+.tala-substitution-assignments-repeater .fi-fo-repeater-item-content > .fi-grid {
+    align-items: center;
+    gap: 0.75rem 1rem;
 }
