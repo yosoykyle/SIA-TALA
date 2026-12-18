@@ -44,6 +44,7 @@ use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
@@ -527,5 +528,101 @@ class Issue94Wave1AcademicCoreTest extends TestCase
 
         $this->assertSame(StudentProfile::StandingRegular, $student->fresh()->academic_standing);
         $this->assertSame(AcademicDecision::EffectAllowed, app(AcademicEnrollmentEffect::class)->forStudent($student->fresh())['effect']);
+    }
+
+    #[Test]
+    public function year_level_standing_uses_non_compounding_75_percent_per_year_bracket_and_pre_student_fee_parity(): void
+    {
+        $program = Program::factory()->create(['duration_years' => 3]);
+        $curriculum = CurriculumVersion::factory()->create(['program_id' => $program->id]);
+
+        $yearEntries = [1 => [], 2 => [], 3 => []];
+        foreach ([1, 2, 3] as $year) {
+            for ($i = 1; $i <= 17; $i++) {
+                $course = Course::factory()->create(['code' => "HM-{$year}".str_pad((string) $i, 2, '0', STR_PAD_LEFT)]);
+                $spec = CourseSpecification::factory()->create(['course_id' => $course->id, 'credit_units' => 3.0]);
+                $yearEntries[$year][] = CurriculumEntry::factory()->create([
+                    'curriculum_version_id' => $curriculum->id,
+                    'course_specification_id' => $spec->id,
+                    'year_level' => (string) $year,
+                    'term_label' => $i <= 9 ? 'First Semester' : 'Second Semester',
+                    'sequence' => $i,
+                ]);
+            }
+        }
+
+        $allEntries = CurriculumEntry::query()
+            ->with('courseSpecification')
+            ->where('curriculum_version_id', $curriculum->id)
+            ->get();
+
+        $courseIdsFor = fn (array $entries): Collection => collect($entries)
+            ->map(fn (CurriculumEntry $entry): int => (int) $entry->courseSpecification->course_id)
+            ->values();
+
+        // 8 of 17 Year-1 subjects (47.1%) -> stays First Year
+        $this->assertSame(1, StudentYearLevelResolver::resolveYearFromEntries(
+            $allEntries,
+            $courseIdsFor(array_slice($yearEntries[1], 0, 8)),
+        ));
+
+        // 14 of 17 Year-1 subjects (82.4%, 3 back subjects) -> promotes to Second Year
+        $this->assertSame(2, StudentYearLevelResolver::resolveYearFromEntries(
+            $allEntries,
+            $courseIdsFor(array_slice($yearEntries[1], 0, 14)),
+        ));
+
+        // 100% Year 1 + 50% Year 2 (8/17) -> stays Second Year (no compounding tolerance)
+        $this->assertSame(2, StudentYearLevelResolver::resolveYearFromEntries(
+            $allEntries,
+            $courseIdsFor(array_merge($yearEntries[1], array_slice($yearEntries[2], 0, 8))),
+        ));
+
+        // 100% Year 1 + 13/17 Year 2 (76.5% of Year 2) -> promotes to Third Year
+        $this->assertSame(3, StudentYearLevelResolver::resolveYearFromEntries(
+            $allEntries,
+            $courseIdsFor(array_merge($yearEntries[1], array_slice($yearEntries[2], 0, 13))),
+        ));
+
+        // Pre-student transferee enrollment fee standing matches transfer credit evaluation
+        $registrar = User::factory()->create(['status' => User::StatusActive]);
+        $registrar->assignRole(User::StaffRoleRegistrar);
+        $applicantUser = User::factory()->create(['status' => User::StatusActive]);
+        $application = AdmissionApplication::factory()->create([
+            'user_id' => $applicantUser->id,
+            'program_id' => $program->id,
+            'application_path' => AdmissionApplication::PathTransferee,
+        ]);
+        $submission = ApplicationSubmissionVersion::factory()->for($application, 'application')->create();
+        $application->update(['current_submission_version_id' => $submission->id]);
+        $preStudentEnrollment = Enrollment::factory()->create([
+            'credential_user_id' => $applicantUser->id,
+            'admission_application_id' => $application->id,
+            'student_profile_id' => null,
+            'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+            'canonical_outcome' => Enrollment::OutcomeInProgress,
+        ]);
+
+        $lines = collect(array_slice($yearEntries[1], 0, 14))
+            ->mapWithKeys(fn (CurriculumEntry $entry): array => [
+                $entry->id => [
+                    'source_course_code' => $entry->courseSpecification->course->code,
+                    'source_course_title' => $entry->courseSpecification->title,
+                    'source_units' => 3.0,
+                    'tor_grade' => '1.75',
+                ],
+            ])->all();
+
+        app(StoreRegistrationCreditEvaluation::class)->store(
+            ['enrollment_id' => $preStudentEnrollment->id, 'application_submission_version_id' => $submission->id],
+            $curriculum,
+            $lines,
+            true,
+            'MEMO-TRF-75',
+            CarbonImmutable::today(),
+            $registrar,
+        );
+
+        $this->assertSame(2, app(FeePlanCalculator::class)->resolveEnrollmentYearLevel($preStudentEnrollment->fresh()));
     }
 }

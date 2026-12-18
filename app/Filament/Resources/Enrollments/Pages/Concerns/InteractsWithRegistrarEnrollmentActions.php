@@ -11,7 +11,6 @@ use App\Actions\Enrollment\IssueRegistrationProposal;
 use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
 use App\Actions\Enrollment\RecordGraduatingOverloadAuthority;
-use App\Actions\Enrollment\RecordRegistrationCreditEvaluation;
 use App\Actions\Enrollment\RecordRegistrationSourceImpactReview;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
 use App\Actions\Enrollment\RegistrationClassChoices;
@@ -22,7 +21,7 @@ use App\Actions\Enrollment\StudentUnitLoadService;
 use App\Actions\Enrollment\SwitchBlockedStandardEnrollmentToAdvised;
 use App\Actions\Scheduling\ResolveTimetableRevisionRegistrationImpact;
 use App\Filament\Resources\AdmissionApplications\AdmissionApplicationResource;
-use App\Filament\Resources\Enrollments\Schemas\TransferCreditingForm;
+use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Models\AdmissionApplication;
 use App\Models\CourseEnrollment;
 use App\Models\CurriculumEntry;
@@ -36,7 +35,6 @@ use App\Models\StudentProfile;
 use App\Models\TimetableRevision;
 use App\Models\User;
 use App\Support\DisplayDate;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
@@ -159,75 +157,14 @@ trait InteractsWithRegistrarEnrollmentActions
 
     public function recordAcademicEvaluationAction(): Action
     {
-        return Action::make('recordAcademicEvaluation')->label('Credit subjects')->icon('heroicon-o-academic-cap')
+        return Action::make('recordAcademicEvaluation')
+            ->label('Credit subjects')
+            ->icon('heroicon-o-academic-cap')
             ->authorize(fn (): bool => $this->actor()->canAuthenticate() && $this->actor()->hasRole(User::StaffRoleRegistrar))
             ->visible(fn (): bool => $this->actor()->canAuthenticate() && $this->actor()->hasRole(User::StaffRoleRegistrar)
                 && $this->getRecord()->canonical_outcome === Enrollment::OutcomeInProgress
                 && $this->getRecord()->admissionApplication?->application_path === AdmissionApplication::PathTransferee)
-            ->modalHeading('Credit transferee subjects')->modalWidth(Width::Screen)->extraModalWindowAttributes(['class' => 'tala-crediting-modal'])
-            ->stickyModalHeader()->stickyModalFooter()
-            ->modalDescription('Compare the transferee’s TOR with the SIA curriculum. Choose Credited or Need to take for each subject; record the TOR grade and previous course for credited subjects. Leave every subject on Need to take for a no-credit result.')
-            ->modalSubmitActionLabel('Save crediting')->modalCancelActionLabel('Cancel')
-            ->fillForm(function (): array {
-                $case = $this->getRecord()->fresh();
-                $latest = RegistrationCreditEvaluation::query()->where('enrollment_id', $case->id)->latest('id')->first();
-                $this->reviewedAcademicEvaluation = ['submission' => (int) $case->admissionApplication->current_submission_version_id,
-                    'lock' => $case->lock_version, 'evaluation' => $latest?->id];
-                $curriculumId = $latest?->curriculum_version_id
-                    ?? app(RegistrationAcademicEligibilityQuery::class)->resolveStudentCurriculum($case)?->id
-                    ?? $this->activeTransfereeCurriculumIds()->first();
-
-                return ['curriculum_version_id' => $curriculumId,
-                    'same_curriculum' => TransferCreditingForm::sameCurriculumState($latest),
-                    'rows' => TransferCreditingForm::rowsState($curriculumId, $latest, $latest?->same_curriculum === true),
-                    'authority_reference' => null, 'approved_on' => null];
-            })
-            ->schema(fn (): array => TransferCreditingForm::withTorPreview([
-                Text::make(fn (): string => $this->getRecord()->credentialUser->getFilamentName().' · '.$this->getRecord()->admissionApplication->program->name.' · '.$this->getRecord()->term->label),
-                Select::make('curriculum_version_id')->label('SIA curriculum')->required()->live()
-                    ->options(function (): array {
-                        $case = $this->getRecord();
-                        $programId = $case->admissionApplication?->program_id;
-                        $preferredCurriculumId = app(RegistrationAcademicEligibilityQuery::class)->resolveStudentCurriculum($case)?->id;
-
-                        return CurriculumVersion::query()
-                            ->with('academicYears')
-                            ->where('program_id', $programId)
-                            ->whereIn('state', [CurriculumVersion::StateActive, CurriculumVersion::StateSuperseded])
-                            ->orderByDesc('id')
-                            ->get()
-                            ->sortBy(fn (CurriculumVersion $curriculum): array => [
-                                $curriculum->id === $preferredCurriculumId ? 0 : 1,
-                                $curriculum->state === CurriculumVersion::StateActive ? 0 : 1,
-                                -$curriculum->id,
-                            ])
-                            ->mapWithKeys(fn (CurriculumVersion $curriculum): array => [
-                                $curriculum->id => $curriculum->batchLabel(),
-                            ])
-                            ->all();
-                    })
-                    ->afterStateUpdated(fn (Get $get, Set $set, mixed $state) => $set('rows', TransferCreditingForm::rowsState(filled($state) ? (int) $state : null, null, $get('same_curriculum') === 'same'))),
-                ...TransferCreditingForm::components(fn (Get $get): ?int => filled($get('curriculum_version_id')) ? (int) $get('curriculum_version_id') : null),
-            ], $this->getRecord()->admissionApplication))->action(function (array $data, Action $action): void {
-                $review = $this->reviewedAcademicEvaluation;
-                if ($review === null) {
-                    throw ValidationException::withMessages(['evaluation' => 'Reopen the academic evaluation.']);
-                }
-                $lines = TransferCreditingForm::creditLines($data);
-                try {
-                    app(RecordRegistrationCreditEvaluation::class)->execute($this->getRecord(), $this->actor(),
-                        array_keys($lines), $data['authority_reference'], CarbonImmutable::parse($data['approved_on']), $review['submission'],
-                        (int) $data['curriculum_version_id'], $review['lock'], $review['evaluation'],
-                        creditLines: $lines, sameCurriculum: TransferCreditingForm::sameCurriculum($data),
-                        assessedYearLevel: TransferCreditingForm::assessedYearLevel($data));
-                } catch (ValidationException $exception) {
-                    Notification::make()->danger()->title('Crediting was not saved')->body(collect($exception->errors())->flatten()->first())->send();
-                    $action->halt();
-                }
-                Notification::make()->success()->title('Academic evaluation recorded')
-                    ->body(count($lines) === 0 ? 'No subjects credited.' : count($lines).' subject(s) credited.')->send();
-                $this->getRecord()->refresh();
-            });
+            ->url(fn (): string => EnrollmentResource::getUrl('crediting', ['record' => $this->getRecord()]));
     }
 
     /** @return Collection<int, int> */

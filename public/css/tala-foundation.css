@@ -2230,33 +2230,215 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 .tala-home-updates__detail{font-size:.8125rem;color:var(--tala-muted);}
 .tala-home-updates__time{font-size:.75rem;color:var(--tala-muted);}
 
-/* #99: full-screen Credit subjects modal, sticky TOR preview 3/5 on the left and the crediting table 2/5. */
-/* Reserve the scrollbar: a toggling modal scrollbar changed the preview width and looped the PDF redraw. */
-.fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window.tala-crediting-modal:not(.tala-mfa-modal) > .fi-modal-content{scrollbar-gutter:stable;}
-/* Only the content scrolls: focusing a radio deep in the table used to scroll the window itself, hiding header and table. */
-.fi-body .fi-modal.fi-width-screen > .fi-modal-window-ctn > .fi-modal-window.tala-crediting-modal.tala-crediting-modal:not(.tala-mfa-modal){overflow:clip;}
+/* #99 / #94: Dedicated Transfer Crediting workspace, optional sticky split-screen TOR preview + tabbed compact checklist + sticky footer. */
+.tala-crediting-page{display:grid;gap:1.25rem;min-inline-size:0;}
+.tala-crediting-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:1.25rem;align-items:start;min-inline-size:0;}
+.tala-crediting-layout__main{display:grid;gap:1.25rem;min-inline-size:0;}
+.tala-crediting-layout__tor{min-inline-size:0;}
 @media (min-width:64rem){
-    .tala-crediting-split{align-items:start;}
-    /* Fixed height that fills the modal: redraws on resize/full screen can no longer change the layout. */
-    .tala-crediting-preview{position:sticky;top:0;block-size:calc(100dvh - 15rem);min-block-size:24rem;display:flex;flex-direction:column;}
+    .tala-crediting-layout.is-split{grid-template-columns:minmax(0,5fr) minmax(0,7fr);}
+    .tala-crediting-layout.is-split .tala-crediting-layout__tor{position:sticky;top:5rem;}
+    .tala-crediting-preview{block-size:calc(100dvh - 10.5rem);min-block-size:26rem;display:flex;flex-direction:column;}
 }
-.tala-crediting-preview{border:1px solid var(--tala-edge,rgb(0 0 0 / .1));border-radius:.75rem;background:var(--tala-surface-sunken,transparent);padding:.75rem;min-block-size:16rem;}
-.tala-crediting-preview__body{display:flex;flex-direction:column;gap:.5rem;min-block-size:0;flex:1;}
-.tala-crediting-preview__tabs{display:flex;flex-wrap:wrap;gap:.375rem;}
-.tala-crediting-preview__tab{padding:.25rem .625rem;border:1px solid var(--tala-edge,rgb(0 0 0 / .1));border-radius:999px;font-size:.8125rem;}
-.tala-crediting-preview__tab.is-active{border-color:var(--primary-600,#16a34a);color:var(--primary-700,#15803d);font-weight:600;}
-.tala-crediting-preview__doc{display:flex;flex-direction:column;gap:.5rem;min-block-size:0;flex:1;}
-.tala-crediting-preview__head{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;}
-.tala-crediting-preview__title{font-weight:600;font-size:.875rem;}
-.tala-crediting-preview__links{font-size:.8125rem;white-space:nowrap;}
-.tala-crediting-preview__links a{text-decoration:underline;}
+.tala-crediting-preview{border:1px solid var(--tala-edge,rgb(0 0 0 / .1));border-radius:.75rem;background:var(--tala-surface,transparent);overflow:hidden;min-block-size:18rem;box-shadow:var(--tala-material-raised,none);}
+.tala-crediting-preview__body{display:flex;flex-direction:column;min-block-size:0;flex:1;}
+.tala-crediting-preview__bar{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.625rem .75rem;background:var(--tala-surface-sunken);border-block-end:1px solid var(--tala-edge);}
+.tala-crediting-preview__tabs{display:flex;flex-wrap:wrap;gap:.375rem;min-inline-size:0;}
+.tala-crediting-preview__tab{padding:.25rem .625rem;border:1px solid transparent;border-radius:var(--tala-control-radius,.5rem);background:transparent;color:var(--tala-muted);font-size:.75rem;font-weight:500;white-space:nowrap;cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease,color 140ms ease;}
+@media (hover:hover){
+    .tala-crediting-preview__tab:hover:not(.is-active){background:var(--tala-surface);color:var(--tala-text);}
+}
+.tala-crediting-preview__tab.is-active{border-color:var(--tala-selected-edge,var(--primary-600,#16a34a));background:var(--tala-surface);color:var(--tala-text);font-weight:600;box-shadow:var(--tala-material-detail,none);}
+.tala-crediting-preview__title{font-weight:600;font-size:.8125rem;color:var(--tala-text);margin:0;padding-inline:.25rem;}
+.tala-crediting-preview__actions{display:flex;align-items:center;gap:.25rem;flex:none;}
+.tala-crediting-preview__icon-btn{display:inline-flex;align-items:center;justify-content:center;inline-size:1.875rem;block-size:1.875rem;border:1px solid var(--tala-edge-strong);border-radius:var(--tala-control-radius,.5rem);background:var(--tala-surface);color:var(--tala-muted);cursor:pointer;transition:border-color 140ms ease,background-color 140ms ease,color 140ms ease;}
+@media (hover:hover){
+    .tala-crediting-preview__icon-btn:hover{border-color:var(--tala-selected-edge);color:var(--tala-text);background:var(--tala-surface-raised);}
+}
+.tala-crediting-preview__icon-btn:focus-visible{outline:2px solid var(--tala-focus-ring);outline-offset:2px;}
+.tala-crediting-preview__doc{display:flex;flex-direction:column;gap:.5rem;padding:.75rem;background:var(--tala-surface-sunken);min-block-size:0;flex:1;}
+.tala-crediting-preview__zoom-trigger{position:relative;display:flex;flex-direction:column;flex:1;min-block-size:0;cursor:zoom-in;border-radius:.5rem;}
+.tala-crediting-preview__zoom-trigger:focus-visible{outline:2px solid var(--tala-focus-ring);outline-offset:2px;}
+.tala-crediting-preview__zoom-cue{position:absolute;inset-block-end:.75rem;inset-inline-end:.75rem;z-index:2;display:inline-flex;align-items:center;gap:.3125rem;padding:.25rem .625rem;border:1px solid var(--tala-edge-strong);border-radius:999px;background:color-mix(in srgb,var(--tala-surface) 92%,transparent);color:var(--tala-text);font-size:.75rem;font-weight:600;box-shadow:var(--tala-material-raised,none);opacity:0;pointer-events:none;transition:opacity 140ms ease;}
+@media (hover:hover){
+    .tala-crediting-preview__zoom-trigger:hover .tala-crediting-preview__zoom-cue,
+    .tala-crediting-preview__zoom-trigger:focus-visible .tala-crediting-preview__zoom-cue{opacity:1;}
+}
 .tala-crediting-preview .tala-document-viewer-inline{display:flex;flex-direction:column;gap:.5rem;flex:1;min-block-size:0;overflow:hidden;}
-/* The document scrolls inside its box; a stable gutter keeps the width (and so the PDF redraw) from flip-flopping. */
 .tala-crediting-preview .tala-document-preview{flex:1;min-block-size:0;max-block-size:none;overflow-y:auto;scrollbar-gutter:stable;}
-.tala-crediting-preview .student-proof-privacy{flex:none;}
-.tala-crediting-preview__empty{display:grid;justify-items:center;gap:.5rem;padding:2rem 1rem;text-align:center;color:var(--tala-muted);font-size:.875rem;}
-/* Crediting source fields: one-line labels in the narrow 3/5 column. */
-.tala-crediting-source .fi-fo-field-label-content{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.tala-crediting-preview .student-proof-privacy{flex:none;margin:0;}
+.tala-crediting-preview-notice{
+    display:flex;
+    align-items:center;
+    gap:.5rem;
+    padding:.625rem .875rem;
+    border:1px solid var(--tala-edge,rgb(0 0 0 / .1));
+    border-radius:.625rem;
+    background:var(--tala-surface-sunken,transparent);
+    color:var(--tala-muted);
+    font-size:.8125rem;
+    line-height:1.4;
+}
+.tala-crediting-card{display:grid;gap:1rem;padding:1.25rem;min-inline-size:0;box-shadow:var(--tala-material-raised,none);}
+.tala-crediting-card__head h2{margin:0;font-size:1rem;font-weight:600;line-height:1.4;color:var(--tala-text);}
+.tala-crediting-fieldset{border:0;margin:0;padding:0;display:grid;gap:.375rem;min-inline-size:0;}
+.tala-crediting-field{display:grid;gap:.375rem;align-content:start;min-inline-size:0;}
+.tala-crediting-label{display:block;font-size:.8125rem;font-weight:600;line-height:1.4;color:var(--tala-text);}
+.tala-crediting-required{color:var(--tala-status-danger-fg,#dc2626);}
+.tala-crediting-input,
+.tala-crediting-select{
+    inline-size:100%;
+    min-block-size:2.375rem;
+    padding:.4375rem .75rem;
+    border:1px solid var(--tala-control-border,var(--tala-edge-strong));
+    border-radius:var(--tala-control-radius,.5rem);
+    background:var(--tala-surface);
+    color:var(--tala-text);
+    font-size:.875rem;
+    line-height:1.4;
+    transition:border-color 140ms ease,box-shadow 140ms ease;
+}
+.tala-crediting-input{display:block;}
+.tala-crediting-select{appearance:auto;padding-inline-end:2rem;}
+.tala-crediting-input:focus,
+.tala-crediting-select:focus{
+    outline:none;
+    border-color:var(--tala-brand);
+    box-shadow:0 0 0 2px color-mix(in srgb,var(--tala-brand) 22%,transparent);
+}
+.tala-crediting-helper{margin:0;font-size:.75rem;line-height:1.45;color:var(--tala-muted);}
+.tala-crediting-error{margin:0;font-size:.75rem;font-weight:500;line-height:1.4;color:var(--tala-status-danger-fg,#dc2626);}
+.tala-crediting-approval-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:1rem;}
+@media (min-width:44rem){
+    .tala-crediting-approval-grid{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+
+/* Tabbed Curriculum Subjects workspace */
+.tala-crediting-subjects{display:grid;gap:0;overflow:hidden;min-inline-size:0;box-shadow:var(--tala-material-raised,none);}
+.tala-crediting-subjects__top{display:grid;gap:.1875rem;padding:1rem 1.25rem;border-block-end:1px solid var(--tala-edge);}
+.tala-crediting-subjects__heading{margin:0;font-size:1rem;font-weight:600;line-height:1.35;color:var(--tala-text);}
+.tala-crediting-subjects__sub{margin:0;font-size:.8125rem;line-height:1.45;color:var(--tala-muted);}
+.tala-crediting-filterbar{display:flex;align-items:center;gap:.5rem;padding:.625rem 1.25rem;background:var(--tala-surface);border-block-end:1px solid var(--tala-edge);}
+.tala-crediting-search{position:relative;display:flex;align-items:center;flex:1 1 auto;min-inline-size:0;}
+.tala-crediting-search__icon{position:absolute;inset-inline-start:.625rem;inline-size:1rem;block-size:1rem;color:var(--tala-muted);pointer-events:none;}
+.tala-crediting-search__input{inline-size:100%;min-block-size:2.125rem;padding:.3125rem .75rem .3125rem 2rem;border:1px solid var(--tala-control-border,var(--tala-edge-strong));border-radius:var(--tala-control-radius,.5rem);background:var(--tala-surface);color:var(--tala-text);font-size:.8125rem;}
+.tala-crediting-search__input:focus{outline:none;border-color:var(--tala-brand);box-shadow:0 0 0 2px color-mix(in srgb,var(--tala-brand) 20%,transparent);}
+.tala-crediting-filter-pill{display:inline-flex;align-items:center;gap:.375rem;min-block-size:2.125rem;padding:.25rem .625rem;border:1px solid var(--tala-edge-strong);border-radius:var(--tala-control-radius,.5rem);background:var(--tala-surface);color:var(--tala-text);font-size:.8125rem;font-weight:500;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease;}
+.tala-crediting-filter-pill.is-active{border-color:var(--tala-selected-edge);background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);font-weight:600;}
+.tala-crediting-filter-pill__count{display:inline-flex;align-items:center;justify-content:center;padding:0 .375rem;border-radius:999px;background:var(--tala-surface-sunken);font-size:.75rem;font-weight:600;}
+.tala-crediting-filter-pill.is-active .tala-crediting-filter-pill__count{background:var(--tala-surface);color:var(--tala-brand-foreground);}
+.tala-crediting-tabs{display:flex;align-items:center;gap:.375rem;overflow-x:auto;padding:.625rem 1.25rem;background:var(--tala-surface-sunken);border-block-end:1px solid var(--tala-edge);scrollbar-width:thin;}
+.tala-crediting-tab{display:inline-flex;align-items:center;gap:.4375rem;flex:none;padding:.375rem .75rem;border:1px solid transparent;border-radius:var(--tala-control-radius,.5rem);background:transparent;color:var(--tala-muted);font-size:.8125rem;font-weight:500;white-space:nowrap;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,color 140ms ease;}
+@media (hover:hover){
+    .tala-crediting-tab:hover:not(.is-active){background:var(--tala-surface);color:var(--tala-text);}
+}
+.tala-crediting-tab.is-active{border-color:var(--tala-selected-edge);background:var(--tala-surface);color:var(--tala-text);font-weight:600;box-shadow:var(--tala-material-detail,none);}
+.tala-crediting-tab__count{display:inline-flex;align-items:center;padding:.0625rem .4375rem;border-radius:999px;background:var(--tala-surface);border:1px solid var(--tala-edge);color:var(--tala-muted);font-size:.7rem;font-weight:600;line-height:1.35;}
+.tala-crediting-tab__count.has-credited{border-color:var(--tala-selected-edge);background:var(--tala-brand-tint);color:var(--tala-on-brand-tint);}
+.tala-crediting-term-panel + .tala-crediting-term-panel{border-block-start:1px solid var(--tala-edge);}
+.tala-crediting-term-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1rem;padding:.75rem 1.25rem;background:var(--tala-surface);border-block-end:1px solid var(--tala-edge);}
+.tala-crediting-term-bar__meta{display:flex;flex-wrap:wrap;align-items:baseline;gap:.25rem .75rem;min-inline-size:0;}
+.tala-crediting-term-bar__title{margin:0;font-size:.9375rem;font-weight:600;line-height:1.35;color:var(--tala-text);}
+.tala-crediting-term-bar__counts{margin:0;font-size:.8125rem;color:var(--tala-muted);}
+.tala-crediting-term-bar__actions{display:flex;align-items:center;gap:.5rem;flex:none;}
+.tala-crediting-empty{margin:0;padding:1.25rem;font-size:.875rem;color:var(--tala-muted);}
+
+/* Sunken subject tray + compact checklist items */
+.tala-crediting-tray{display:grid;gap:.5rem;padding:.875rem 1.25rem;background:var(--tala-surface-sunken);}
+.tala-crediting-item{
+    border:1px solid var(--tala-edge,rgb(0 0 0 / .1));
+    border-radius:.625rem;
+    background:var(--tala-surface);
+    box-shadow:var(--tala-material-detail,none);
+    padding:.625rem .875rem;
+    transition:border-color 140ms ease,background-color 140ms ease,box-shadow 140ms ease;
+}
+@media (hover:hover){
+    .tala-crediting-item:not(.is-credited):hover{border-color:var(--tala-edge-strong);background:var(--tala-surface-raised);}
+}
+.tala-crediting-item.is-credited{
+    background:var(--tala-brand-tint,rgb(22 163 74 / .08));
+    border-color:var(--tala-selected-edge,var(--primary-500,#16a34a));
+    box-shadow:inset 0 0 0 1px var(--tala-selected-edge,var(--primary-500,#16a34a)),var(--tala-material-raised,none);
+}
+.tala-crediting-item__head{display:flex;align-items:center;justify-content:space-between;gap:.75rem;min-inline-size:0;}
+.tala-crediting-item__check{display:flex;align-items:center;gap:.6875rem;flex:1 1 auto;min-inline-size:0;cursor:pointer;}
+.tala-crediting-checkbox{flex:none;margin:0;}
+.tala-crediting-item__info{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .5rem;min-inline-size:0;}
+.tala-crediting-item__code{font-size:.8125rem;font-weight:700;letter-spacing:.01em;color:var(--tala-text);}
+.tala-crediting-item__title{font-size:.875rem;font-weight:500;line-height:1.35;color:var(--tala-text);}
+.tala-crediting-item.is-credited .tala-crediting-item__code,
+.tala-crediting-item.is-credited .tala-crediting-item__title{color:var(--tala-on-brand-tint,var(--tala-text));}
+.tala-crediting-row__units{
+    display:inline-flex;
+    align-items:center;
+    padding:.0625rem .4375rem;
+    border:1px solid var(--tala-edge,rgb(0 0 0 / .1));
+    border-radius:999px;
+    background:var(--tala-surface-sunken,transparent);
+    color:var(--tala-muted);
+    font-size:.75rem;
+    font-weight:500;
+    line-height:1.4;
+}
+.tala-crediting-item.is-credited .tala-crediting-row__units{
+    background:var(--tala-surface,transparent);
+    border-color:var(--tala-selected-edge,var(--tala-edge));
+}
+.tala-crediting-row__flag{
+    display:inline-flex;
+    align-items:center;
+    padding:.0625rem .4375rem;
+    border:1px solid var(--tala-selected-edge,var(--primary-500,#16a34a));
+    border-radius:999px;
+    background:var(--tala-surface,transparent);
+    color:var(--tala-brand-foreground,var(--primary-700,#15803d));
+    font-size:.75rem;
+    font-weight:600;
+    line-height:1.4;
+}
+
+/* Raised surface TOR details inset inside the emerald-tinted Credited item */
+.tala-crediting-source{
+    display:grid;
+    gap:.75rem;
+    margin-block-start:.6875rem;
+    padding:.75rem .875rem;
+    border:1px solid var(--tala-edge,rgb(0 0 0 / .1));
+    border-radius:.5rem;
+    background:var(--tala-surface);
+    box-shadow:var(--tala-material-detail,none);
+}
+.tala-crediting-source__grid{display:grid;grid-template-columns:minmax(0,1fr);gap:.75rem;}
+@media (min-width:44rem){
+    .tala-crediting-source__grid--same{grid-template-columns:minmax(9.5rem,12rem) minmax(0,1fr);}
+    .tala-crediting-source__grid--same:has(> :nth-child(3)){grid-template-columns:minmax(9rem,11rem) minmax(8.5rem,10.5rem) minmax(0,1fr);}
+    .tala-crediting-source__grid--diff-top{grid-template-columns:minmax(7.5rem,1fr) minmax(5.5rem,6.5rem) minmax(9rem,1.25fr);}
+    .tala-crediting-source__grid--diff-top.has-custom{grid-template-columns:repeat(2,minmax(0,1fr));}
+    .tala-crediting-source__grid--diff-bottom{grid-template-columns:minmax(0,1fr);}
+}
+
+/* Sticky bottom action bar */
+.tala-crediting-footer{
+    position:sticky;
+    bottom:.75rem;
+    z-index:20;
+    display:flex;
+    flex-wrap:wrap;
+    align-items:center;
+    justify-content:space-between;
+    gap:.75rem 1rem;
+    padding:.75rem 1.25rem;
+    border:1px solid var(--tala-edge-strong);
+    border-radius:var(--tala-card-radius,.75rem);
+    background:color-mix(in srgb,var(--tala-surface) 94%,transparent);
+    -webkit-backdrop-filter:blur(10px);
+    backdrop-filter:blur(10px);
+    box-shadow:var(--tala-shadow-surface);
+}
+.tala-crediting-footer__summary{display:flex;flex-wrap:wrap;align-items:center;gap:.25rem .375rem;font-size:.8125rem;color:var(--tala-muted);}
+.tala-crediting-footer__summary strong{color:var(--tala-text);font-weight:600;}
+.tala-crediting-footer__actions{display:flex;align-items:center;gap:.625rem;margin-inline-start:auto;}
 
 /* Announcements card: one source for the public landing page and the System Administrator preview. */
 .tala-public-announcements {

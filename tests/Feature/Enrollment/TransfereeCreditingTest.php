@@ -7,9 +7,13 @@ use App\Actions\Enrollment\CorrectRegistrationCreditEvaluation;
 use App\Actions\Enrollment\RecordRegistrationCreditEvaluation;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
 use App\Actions\Enrollment\RegistrationClassChoices;
+use App\Filament\Resources\Enrollments\EnrollmentResource;
+use App\Filament\Resources\Enrollments\Pages\EvaluateTransferCredits;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\Enrollments\Schemas\TransferCreditingForm;
+use App\Filament\Resources\StudentProfiles\Pages\CorrectTransferCredits;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
+use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use App\Models\AdmissionApplication;
 use App\Models\AdmissionRequirement;
 use App\Models\AdmissionRequirementSet;
@@ -32,7 +36,6 @@ use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
-use Filament\Schemas\Components\Section;
 use Filament\Support\Enums\Width;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -51,25 +54,29 @@ class TransfereeCreditingTest extends TestCase
         [$credited, $fewerUnits, $needed] = $entries;
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $component = Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
+        Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
             ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
-            ->mountAction('recordAcademicEvaluation')
-            ->assertMountedActionModalSee('Is the previous school’s curriculum the same as SIA’s?')
-            ->assertMountedActionModalSee('Year 1 · First Semester')
-            ->assertMountedActionModalSee($needed->courseSpecification->course->code)
-            ->assertMountedActionModalDontSee('Credit with bridging');
-        $component->setActionData([
-            'curriculum_version_id' => $curriculum->id,
-            'same_curriculum' => 'different',
-            'rows' => [
+            ->assertSee('Credit subjects')
+            ->assertSee(EnrollmentResource::getUrl('crediting', ['record' => $case]), false);
+
+        Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->assertSee('Is the previous school’s curriculum the same as SIA’s?')
+            ->set('curriculumVersionId', $curriculum->id)
+            ->set('sameCurriculum', 'different')
+            ->assertSee('Year 1 · First Semester')
+            ->assertSee($needed->courseSpecification->course->code)
+            ->assertDontSee('Credit with bridging')
+            ->set('rows', [
                 'e'.$credited->id => ['status' => 'credited', 'tor_grade' => '1.75', 'source_course_code' => 'CS 101', 'source_course_title' => 'Computer Fundamentals', 'source_units' => '3'],
                 'e'.$fewerUnits->id => ['status' => 'credited', 'tor_grade' => '2.00', 'source_course_code' => 'MATH 1', 'source_course_title' => 'College Algebra', 'source_units' => '2'],
                 'e'.$needed->id => ['status' => 'need'],
-            ],
-            'authority_reference' => 'SYN-CREDITING-MEMO',
-            'approved_on' => today()->toDateString(),
-        ]);
-        $component->callMountedAction()->assertHasNoActionErrors()->assertNotified('Academic evaluation recorded');
+            ])
+            ->set('authorityReference', 'SYN-CREDITING-MEMO')
+            ->set('approvedOn', today()->toDateString())
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Academic evaluation recorded');
 
         $evaluation = RegistrationCreditEvaluation::query()->where('enrollment_id', $case->id)->sole();
         $this->assertSame([$credited->id, $fewerUnits->id], $evaluation->credited_curriculum_entry_ids);
@@ -138,15 +145,22 @@ class TransfereeCreditingTest extends TestCase
         }
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::actingAs($registrar)->test(ViewStudentProfile::class, ['record' => $student->id])
+            ->set('recordTab', 'academic')
+            ->assertSee('Correct crediting')
+            ->assertSee(StudentProfileResource::getUrl('crediting', ['record' => $student]), false);
+
+        Livewire::actingAs($registrar)->test(CorrectTransferCredits::class, ['record' => $student->id])
+            ->set('sameCurriculum', 'different')
+            ->set('rows', ['e'.$first->id => ['status' => 'need'], 'e'.$second->id => ['status' => 'credited', ...$line[$second->id]]])
+            ->set('authorityReference', 'SYN-CORRECTION')
+            ->set('approvedOn', today()->toDateString())
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Crediting corrected');
+
         $component = Livewire::actingAs($registrar)->test(ViewStudentProfile::class, ['record' => $student->id])
-            ->set('recordTab', 'academic')->assertSee('Correct crediting')
-            ->mountAction('correctCrediting');
-        $component->setActionData([
-            'same_curriculum' => 'different',
-            'rows' => ['e'.$first->id => ['status' => 'need'], 'e'.$second->id => ['status' => 'credited', ...$line[$second->id]]],
-            'authority_reference' => 'SYN-CORRECTION', 'approved_on' => today()->toDateString(),
-        ]);
-        $component->callMountedAction()->assertHasNoActionErrors()->assertNotified('Crediting corrected');
+            ->set('recordTab', 'academic');
 
         $this->assertSame([$second->id], RegistrationCreditEvaluation::creditedEntryIdsForStudent($student));
         $statuses = collect(app(CurriculumEvaluation::class)->forStudent($student)['required'])
@@ -182,10 +196,7 @@ class TransfereeCreditingTest extends TestCase
             ]);
         }
 
-        $termSections = new \ReflectionMethod(TransferCreditingForm::class, 'termSections');
-        $headings = collect($termSections->invoke(null, $curriculum->id, null))
-            ->map(fn (Section $section): string => (string) $section->getHeading())
-            ->all();
+        $headings = array_column(TransferCreditingForm::groupedTerms($curriculum->id, null), 'label');
 
         $this->assertSame(['Year 1 · First Semester', 'First Year · First Semester', 'First Year · Second Semester', 'Second Year · First Semester', 'Second Year · Second Semester'], $headings);
     }
@@ -198,24 +209,21 @@ class TransfereeCreditingTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
-            ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
-            ->mountAction('recordAcademicEvaluation')
-            ->setActionData(['curriculum_version_id' => $curriculum->id, "rows.e{$second->id}.source_course_code" => 'OLD 200'])
-            ->setActionData(['same_curriculum' => 'same']);
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->set('curriculumVersionId', $curriculum->id)
+            ->set("rows.e{$second->id}.source_course_code", 'OLD 200')
+            ->set('sameCurriculum', 'same');
 
-        $component->assertActionDataSet([
-            "rows.e{$first->id}.source_course_code" => $first->courseSpecification->course->code,
-            "rows.e{$first->id}.source_course_title" => $first->courseSpecification->title,
-            "rows.e{$first->id}.source_units" => '3.00',
-            "rows.e{$second->id}.source_course_code" => 'OLD 200',
-        ]);
+        $component
+            ->assertSet("rows.e{$first->id}.source_course_code", $first->courseSpecification->course->code)
+            ->assertSet("rows.e{$first->id}.source_course_title", $first->courseSpecification->title)
+            ->assertSet("rows.e{$first->id}.source_units", '3.00')
+            ->assertSet("rows.e{$second->id}.source_course_code", 'OLD 200');
 
-        $component->setActionData(['same_curriculum' => 'different'])
-            ->assertActionDataSet([
-                "rows.e{$first->id}.source_course_code" => null,
-                "rows.e{$first->id}.source_course_title" => null,
-                "rows.e{$second->id}.source_course_code" => 'OLD 200',
-            ]);
+        $component->set('sameCurriculum', 'different')
+            ->assertSet("rows.e{$first->id}.source_course_code", null)
+            ->assertSet("rows.e{$first->id}.source_course_title", null)
+            ->assertSet("rows.e{$second->id}.source_course_code", 'OLD 200');
     }
 
     public function test_crediting_opens_full_screen_with_the_tor_preview_first(): void
@@ -234,11 +242,10 @@ class TransfereeCreditingTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($this->staff(User::StaffRoleRegistrar))
-            ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
-            ->mountAction('recordAcademicEvaluation')
-            ->assertMountedActionModalSee('Transcript of Records')
-            ->assertMountedActionModalSee('Honorable Dismissal');
-        $this->assertSame(Width::Screen, $component->instance()->getMountedAction()->getModalWidth());
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->assertSee('Transcript of Records')
+            ->assertSee('Honorable Dismissal');
+        $this->assertSame(Width::Full, $component->instance()->getMaxContentWidth());
     }
 
     public function test_credited_subjects_are_excluded_from_class_choices_and_choose_subjects_picker(): void
@@ -335,10 +342,9 @@ class TransfereeCreditingTest extends TestCase
 
         Filament::setCurrentPanel(Filament::getPanel('admin'));
         $component = Livewire::actingAs($registrar)
-            ->test(ViewEnrollment::class, ['record' => $case->getRouteKey()])
-            ->mountAction('recordAcademicEvaluation')
-            ->assertMountedActionModalSee('External approval date')
-            ->assertMountedActionModalDontSee('Recorded automatically by');
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->assertSee('External approval date')
+            ->assertDontSee('Recorded automatically by');
 
         $rows = [
             'e'.$credited->id => ['status' => 'credited', 'tor_grade' => '1.75', 'source_course_code' => 'CS 101', 'source_course_title' => 'Intro CS', 'source_units' => '3'],
@@ -346,26 +352,98 @@ class TransfereeCreditingTest extends TestCase
             'e'.$alsoNeeded->id => ['status' => 'need'],
         ];
 
-        $component->setActionData([
-            'curriculum_version_id' => $curriculum->id,
-            'same_curriculum' => 'different',
-            'rows' => $rows,
-            'authority_reference' => 'SYN-MANILA-FUTURE',
-            'approved_on' => '2026-12-03',
-        ])
-            ->callMountedAction()
-            ->assertHasActionErrors(['approved_on'])
-            ->assertMountedActionModalSee('External approval date cannot be in the future (Philippine Time).');
+        $component
+            ->set('curriculumVersionId', $curriculum->id)
+            ->set('sameCurriculum', 'different')
+            ->set('rows', $rows)
+            ->set('authorityReference', 'SYN-MANILA-FUTURE')
+            ->set('approvedOn', '2026-12-03')
+            ->call('save')
+            ->assertHasErrors(['approvedOn'])
+            ->assertSee('External approval date cannot be in the future (Philippine Time).');
 
-        $component->setActionData([
-            'approved_on' => '2026-12-02',
-        ])
-            ->callMountedAction()
-            ->assertHasNoActionErrors()
+        $component
+            ->set('approvedOn', '2026-12-02')
+            ->call('save')
+            ->assertHasNoErrors()
             ->assertNotified('Academic evaluation recorded');
 
         $evaluation = RegistrationCreditEvaluation::query()->where('enrollment_id', $case->id)->sole();
         $this->assertSame('2026-12-02', $evaluation->approved_on->toDateString());
+    }
+
+    public function test_mode_aware_tor_grade_supports_custom_other_rejects_failing_grades_and_preserves_standing_override_on_reopen(): void
+    {
+        [$case, $curriculum, $entries] = $this->transfereeCase();
+        [$first, $second, $third] = $entries;
+        CurriculumEntry::factory()->for($curriculum)->create([
+            'course_specification_id' => CourseSpecification::factory()->create(['credit_units' => 3.00])->id,
+            'year_level' => '2', 'term_label' => 'First Semester', 'sequence' => 1,
+        ]);
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $submission = (int) $case->admissionApplication->current_submission_version_id;
+
+        foreach (['5.00', 'INC', 'DRP', 'F', '65'] as $failingGrade) {
+            try {
+                app(RecordRegistrationCreditEvaluation::class)->execute(
+                    $case->fresh(),
+                    $registrar,
+                    [$first->id],
+                    'SYN-FAIL-GRADE',
+                    CarbonImmutable::today(),
+                    $submission,
+                    $curriculum->id,
+                    $case->fresh()->lock_version,
+                    creditLines: [
+                        $first->id => [
+                            'tor_grade' => $failingGrade,
+                            'source_course_code' => 'CS 101',
+                            'source_course_title' => 'Intro CS',
+                            'source_units' => '3',
+                        ],
+                    ],
+                    sameCurriculum: false,
+                );
+                $this->fail("Non-passing TOR grade [{$failingGrade}] should have been rejected.");
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('credit_lines', $exception->errors());
+            }
+        }
+
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::actingAs($registrar)
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->set('curriculumVersionId', $curriculum->id)
+            ->set('sameCurriculum', 'different')
+            ->set('assessedYearLevel', '2')
+            ->set('rows', [
+                'e'.$first->id => [
+                    'status' => 'credited',
+                    'tor_grade' => TransferCreditingForm::GradeOther,
+                    'tor_grade_custom' => '92',
+                    'source_course_code' => 'CS 101',
+                    'source_course_title' => 'Intro CS',
+                    'source_units' => '3',
+                ],
+                'e'.$second->id => ['status' => 'need'],
+                'e'.$third->id => ['status' => 'need'],
+            ])
+            ->set('authorityReference', 'SYN-OTHER-GRADE')
+            ->set('approvedOn', today()->toDateString())
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Academic evaluation recorded');
+
+        $evaluation = RegistrationCreditEvaluation::query()->where('enrollment_id', $case->id)->sole();
+        $this->assertSame(2, $evaluation->assessed_year_level);
+        $this->assertSame('92', $evaluation->creditLines()->sole()->tor_grade);
+
+        // Reopening the crediting workspace preserves the saved assessed_year_level and custom grade
+        Livewire::actingAs($registrar)
+            ->test(EvaluateTransferCredits::class, ['record' => $case->getRouteKey()])
+            ->assertSet('assessedYearLevel', '2')
+            ->assertSet('rows.e'.$first->id.'.tor_grade', TransferCreditingForm::GradeOther)
+            ->assertSet('rows.e'.$first->id.'.tor_grade_custom', '92');
     }
 
     private function transfereeCase(): array

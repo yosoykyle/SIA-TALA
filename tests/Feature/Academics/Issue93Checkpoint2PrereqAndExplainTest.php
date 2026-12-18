@@ -628,12 +628,15 @@ class Issue93Checkpoint2PrereqAndExplainTest extends TestCase
         $this->assertNull($projection['evaluation_url']);
         $this->assertSame(['TR-101'], $projection['credited_course_codes']);
 
-        // #110 items 6–7 (owner decision, Nov 27, 2026): pre-student Applicants no longer see the subject
-        // breakdown or its explanation; it appears in the Student account after official enrollment.
+        // Pre-student Applicants review their full proposed subjects table and inline explanation
+        // before confirming, while Study Plan / COR / Student Number still wait for official enrollment.
         Livewire::actingAs($applicantUser)
             ->test(ApplicantEnrollment::class)
-            ->assertDontSee('Why these subjects')
-            ->assertDontSee('Transfer credit evaluation')
+            ->assertSee('TR-102')
+            ->assertSee('Next Course')
+            ->assertSee('Why these subjects')
+            ->assertSee('TR-101')
+            ->assertSee('Transfer credit evaluation')
             ->assertDontSee('View study plan')
             ->assertDontSee('View full study plan');
 

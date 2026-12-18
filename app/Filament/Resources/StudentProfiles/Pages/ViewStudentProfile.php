@@ -10,7 +10,6 @@ use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Academics\OfficialCourseResultProjection;
 use App\Actions\Academics\TermWeightedAverageProjection;
 use App\Actions\Admissions\AdmissionPaperChecklist;
-use App\Actions\Enrollment\CorrectRegistrationCreditEvaluation;
 use App\Actions\Enrollment\EnrollmentAcademicContextResolver;
 use App\Actions\Enrollment\RecordStudentSection;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
@@ -21,7 +20,6 @@ use App\Actions\StudentProfiles\StudentAccountActivation;
 use App\Filament\Concerns\HasAcademicOversightReturn;
 use App\Filament\Pages\GradesAndCompletion;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
-use App\Filament\Resources\Enrollments\Schemas\TransferCreditingForm;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\GradeRosters\Tables\ReleasedResultsTable;
 use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResource;
@@ -48,7 +46,6 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCohort;
 use App\Models\User;
-use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
@@ -297,45 +294,7 @@ class ViewStudentProfile extends ViewRecord
             ->authorize(fn (): bool => auth()->user() instanceof User && auth()->user()->canAuthenticate() && auth()->user()->hasRole(User::StaffRoleRegistrar))
             ->visible(fn (): bool => auth()->user() instanceof User && auth()->user()->canAuthenticate() && auth()->user()->hasRole(User::StaffRoleRegistrar)
                 && RegistrationCreditEvaluation::effectiveForStudent($this->studentProfile()) !== null)
-            ->modalHeading('Correct transfer crediting')
-            ->modalDescription('Record a corrected crediting. It counts immediately for the study plan, enrollment and TOR; the earlier crediting stays in history. Subjects already passed or being taken at SIA are marked.')
-            ->modalWidth(Width::Screen)->extraModalWindowAttributes(['class' => 'tala-crediting-modal'])
-            ->stickyModalHeader()
-            ->stickyModalFooter()
-            ->modalSubmitActionLabel('Save crediting')
-            ->fillForm(function (): array {
-                $current = RegistrationCreditEvaluation::effectiveForStudent($this->studentProfile());
-                $this->reviewedCreditEvaluationId = $current?->id;
-
-                return [
-                    'same_curriculum' => TransferCreditingForm::sameCurriculumState($current),
-                    'rows' => TransferCreditingForm::rowsState($current?->curriculum_version_id, $current, $current?->same_curriculum === true),
-                    'assessed_year_level' => $current?->assessed_year_level,
-                    'authority_reference' => null,
-                    'approved_on' => null,
-                ];
-            })
-            ->schema(fn (): array => TransferCreditingForm::withTorPreview(
-                TransferCreditingForm::components(fn (): ?int => $this->studentProfile()->curriculum_version_id, $this->studentProfile()),
-                RegistrationCreditEvaluation::effectiveForStudent($this->studentProfile())?->enrollment?->admissionApplication,
-            ))
-            ->action(function (array $data, Action $action): void {
-                $actor = auth()->user();
-                abort_unless($actor instanceof User, 403);
-                $lines = TransferCreditingForm::creditLines($data);
-                try {
-                    app(CorrectRegistrationCreditEvaluation::class)->execute($this->studentProfile(), $actor, $lines,
-                        TransferCreditingForm::sameCurriculum($data), (string) $data['authority_reference'],
-                        CarbonImmutable::parse($data['approved_on']), (int) $this->reviewedCreditEvaluationId,
-                        TransferCreditingForm::assessedYearLevel($data));
-                } catch (ValidationException $exception) {
-                    Notification::make()->danger()->title('Crediting was not saved')->body(collect($exception->errors())->flatten()->first())->send();
-                    $action->halt();
-                }
-                unset($this->academicProfile);
-                Notification::make()->success()->title('Crediting corrected')
-                    ->body(count($lines) === 0 ? 'No subjects are credited now.' : count($lines).' subject(s) credited.')->send();
-            });
+            ->url(fn (): string => StudentProfileResource::getUrl('crediting', ['record' => $this->studentProfile()]));
     }
 
     private function studentProfile(): StudentProfile

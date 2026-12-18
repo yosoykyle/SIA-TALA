@@ -3080,7 +3080,6 @@ dialog::backdrop,
 /* The work tab bar stays under the top bar while the steps scroll (#99 Scope 10). */
 .tala-applicant-record-tabs:not(.tala-applicant-details-panel) > .fi-tabs {
     position: sticky; inset-block-start: 3.75rem; z-index: 2;
-    background: inherit; border-start-start-radius: inherit; border-start-end-radius: inherit;
 }
 .tala-applicant-record-tabs:not(.tala-applicant-details-panel) { background-clip: padding-box; }
 /* Side by side (xl): the Applicant details scroll in their own box beside the work tabs. */

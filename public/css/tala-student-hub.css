@@ -192,6 +192,112 @@
     color: var(--tala-text);
 }
 
+.student-overview-alert__heading-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.125rem;
+    min-inline-size: 0;
+}
+
+.student-overview-alert__subtitle {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+    color: var(--tala-muted);
+}
+
+.student-overview-alert__reasons {
+    margin: 0;
+    padding: 0.875rem 1rem;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: 0.75rem;
+    background: var(--tala-surface-sunken);
+}
+
+.student-overview-alert__reason-item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.student-overview-alert__reason-item + .student-overview-alert__reason-item {
+    padding-block-start: 0.75rem;
+    border-block-start: 1px solid var(--tala-edge);
+}
+
+.student-overview-alert__reason-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.student-overview-alert__count {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.0625rem 0.5rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: 999px;
+    background: var(--tala-surface);
+    color: var(--tala-muted);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.student-overview-alert__lead {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--tala-muted);
+}
+
+.student-overview-alert__chips {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+}
+
+.student-overview-alert__chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.3125rem 0.625rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: 0.5rem;
+    background: var(--tala-surface);
+    box-shadow: var(--tala-material-detail, none);
+    color: var(--tala-text);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    line-height: 1.35;
+}
+
+.student-overview-alert__toggle {
+    margin-block-start: 0.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--tala-brand-foreground, var(--tala-brand));
+    font-size: 0.8125rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.student-overview-alert__guidance {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.45;
+    color: var(--tala-text);
+}
+
 .student-overview-bento-row {
     grid-column: 1 / -1;
     display: grid;

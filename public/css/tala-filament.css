@@ -3646,9 +3646,16 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     inline-size: 100%;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius, 0.75rem);
+    background: var(--tala-surface-sunken);
+    box-shadow: var(--tala-inset-well, none);
 }
 .tala-applicant-record-tabs > .fi-tabs > .fi-tabs-item {
     justify-content: center;
+    border-radius: calc(var(--tala-card-radius, 0.75rem) - 0.25rem);
 }
 .tala-applicant-record-tabs .fi-sc-tabs-tab {
     padding: 0;

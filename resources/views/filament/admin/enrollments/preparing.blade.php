@@ -4,11 +4,29 @@
 <div class="registrar-case tala-student-profile">
     @include('filament.admin.enrollments.record-header')
     @if ($case->admissionApplication?->application_path === \App\Models\AdmissionApplication::PathTransferee && $evaluation === null)
-        <section class="registrar-requirements registrar-evaluation-task tala-task-surface" aria-labelledby="evaluation-heading">
-            <h2 id="evaluation-heading">Record transfer credit evaluation</h2>
-            <p>Use the school’s approved result before selecting subjects. Record a no-credit result when applicable.</p>
-            <div class="registrar-case-task-actions">{{ $this->getAction('recordAcademicEvaluation', isMounting: false) }}</div>
-            <div class="registrar-preparation-next"><h3>Next: choose subjects</h3><p>Subject selection becomes available after the evaluation is recorded.</p></div>
+        <section class="registrar-evaluation-card tala-task-surface" aria-labelledby="evaluation-heading">
+            <div class="registrar-evaluation-card__main">
+                <div class="registrar-evaluation-card__lead">
+                    <span class="registrar-evaluation-card__icon" aria-hidden="true">
+                        <x-filament::icon icon="heroicon-o-academic-cap" />
+                    </span>
+                    <div class="registrar-evaluation-card__copy">
+                        <span class="registrar-evaluation-card__eyebrow">Step 1 of 2</span>
+                        <h2 id="evaluation-heading">Record transfer credit evaluation</h2>
+                        <p>Use the school’s approved result before selecting subjects. Record a no-credit result when applicable.</p>
+                    </div>
+                </div>
+                <div class="registrar-evaluation-card__cta">
+                    {{ $this->getAction('recordAcademicEvaluation', isMounting: false) }}
+                </div>
+            </div>
+            <div class="registrar-evaluation-card__next">
+                <x-filament::icon icon="heroicon-o-lock-closed" class="registrar-evaluation-card__next-icon" aria-hidden="true" />
+                <div class="registrar-evaluation-card__next-copy">
+                    <h3 class="registrar-evaluation-card__next-title">Next: choose subjects</h3>
+                    <p class="registrar-evaluation-card__next-desc">Subject selection becomes available after the evaluation is recorded.</p>
+                </div>
+            </div>
         </section>
     @else
     @php
@@ -46,10 +64,12 @@
             $hasPicks = $suggestion['picked'] !== [];
             $classDetails = app(\App\Actions\Enrollment\RegistrationClassChoices::class)->sectionDescriptions($case);
         @endphp
-        <section class="registrar-requirements registrar-suggested-subjects tala-task-surface" aria-labelledby="suggested-subjects-heading">
-            <div class="registrar-requirements-heading">
-                <x-filament::icon :icon="$hasPicks ? 'heroicon-o-clipboard-document-check' : 'heroicon-o-exclamation-triangle'" aria-hidden="true" />
-                <div>
+        <section class="registrar-suggested-card tala-task-surface" aria-labelledby="suggested-subjects-heading">
+            <div class="registrar-suggested-card__head">
+                <span class="registrar-suggested-card__icon {{ $hasPicks ? '' : 'is-warning' }}" aria-hidden="true">
+                    <x-filament::icon :icon="$hasPicks ? 'heroicon-o-clipboard-document-check' : 'heroicon-o-exclamation-triangle'" />
+                </span>
+                <div class="registrar-suggested-card__copy">
                     <h2 id="suggested-subjects-heading">{{ $fromRequest ? 'Requested subjects' : ($hasPicks ? 'Suggested subjects' : 'No subjects could be suggested') }}</h2>
                     <p>{{ $fromRequest
                         ? 'The classes the student asked for in their irregular application.'
@@ -59,40 +79,111 @@
                 </div>
             </div>
             @if ($hasPicks)
-                <dl class="registrar-suggested-summary">
-                    <div><dt>Subjects</dt><dd>{{ count($suggestion['picked']) }}</dd></div>
-                    <div><dt>Units</dt><dd>{{ $formatUnits($suggestion['selected_units']) }}@if ($suggestion['normal_units'] !== null)<span> of {{ $formatUnits($suggestion['normal_units']) }}</span>@endif</dd></div>
-                    @if ($suggestion['position_label'])<div><dt>Normal load from</dt><dd>{{ $suggestion['position_label'] }}</dd></div>@endif
-                </dl>
-                <ol class="registrar-suggested-list">
-                    @foreach ($suggestion['picked'] as $row)
-                        <li>
-                            <p class="registrar-suggested-subject"><strong>{{ $row['code'] }}</strong> {{ $row['title'] }}</p>
-                            <p class="registrar-suggested-class">Class {{ $row['class'] }} · {{ $classDetails[$row['section_id']] ?? $formatUnits($row['units']).' units' }}</p>
-                        </li>
-                    @endforeach
-                </ol>
+                <div class="tala-metric-bar tala-metric-bar--flush">
+                    <dl class="tala-metric-bar__grid tala-metric-bar__grid--divided {{ $suggestion['position_label'] ? 'tala-metric-bar__grid--3' : 'registrar-suggested-metrics--2' }}">
+                        <div class="tala-metric-bar__cell">
+                            <dt class="tala-metric-bar__label">Subjects</dt>
+                            <dd class="tala-metric-bar__value">{{ count($suggestion['picked']) }}</dd>
+                        </div>
+                        <div class="tala-metric-bar__cell">
+                            <dt class="tala-metric-bar__label">Units</dt>
+                            <dd class="tala-metric-bar__value">
+                                {{ $formatUnits($suggestion['selected_units']) }}@if ($suggestion['normal_units'] !== null)<span class="registrar-suggested-metric-sub"> of {{ $formatUnits($suggestion['normal_units']) }}</span>@endif
+                            </dd>
+                        </div>
+                        @if ($suggestion['position_label'])
+                            <div class="tala-metric-bar__cell">
+                                <dt class="tala-metric-bar__label">Normal load from</dt>
+                                <dd class="tala-metric-bar__value registrar-suggested-metric-label">{{ $suggestion['position_label'] }}</dd>
+                            </div>
+                        @endif
+                    </dl>
+                </div>
+                <div class="registrar-suggested-card__body">
+                    <div class="tala-data-table-scroll registrar-suggested-table-wrap" role="region" aria-label="Suggested subjects and classes" tabindex="0">
+                        <table class="tala-data-table registrar-suggested-table">
+                            <caption class="sr-only">Suggested subjects and classes</caption>
+                            <thead>
+                                <tr>
+                                    <th scope="col">Subject</th>
+                                    <th scope="col">Class</th>
+                                    <th scope="col">Schedule &amp; location</th>
+                                    <th scope="col" class="is-end">Seats</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($suggestion['picked'] as $row)
+                                    @php
+                                        $detail = (string) ($classDetails[$row['section_id']] ?? '');
+                                        $segments = array_values(array_filter(array_map('trim', explode(' · ', $detail))));
+                                        // Format from sectionDescriptions(): "{units} units · {schedule} · {location} · {seats} left"
+                                        $seatsText = count($segments) >= 2 ? array_pop($segments) : null;
+                                        if (isset($segments[0]) && str_ends_with(strtolower($segments[0]), 'units')) {
+                                            array_shift($segments);
+                                        }
+                                        $scheduleText = $segments[0] ?? 'Externally arranged';
+                                        $locationText = count($segments) > 1 ? implode(' · ', array_slice($segments, 1)) : null;
+                                        $unitCount = $formatUnits($row['units']);
+                                    @endphp
+                                    <tr>
+                                        <th scope="row">
+                                            <div class="registrar-suggested-subject-cell">
+                                                <span class="registrar-suggested-subject-code">{{ $row['code'] }}</span>
+                                                <span class="registrar-suggested-subject-units tala-tabular-nums">{{ $unitCount }} {{ (float) $row['units'] === 1.0 ? 'unit' : 'units' }}</span>
+                                            </div>
+                                            <p class="registrar-suggested-subject-title">{{ $row['title'] }}</p>
+                                        </th>
+                                        <td class="registrar-suggested-class-cell">{{ $row['class'] }}</td>
+                                        <td>
+                                            <div class="registrar-suggested-schedule-cell">
+                                                <span>{{ $scheduleText }}</span>
+                                                @if (filled($locationText))
+                                                    <span class="registrar-suggested-location {{ strtolower($locationText) === 'online' ? 'is-online' : '' }}">{{ $locationText }}</span>
+                                                @endif
+                                            </div>
+                                        </td>
+                                        <td class="is-end registrar-suggested-seats-cell tala-tabular-nums">{{ $seatsText ?? '—' }}</td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             @endif
             @if ($suggestion['left_out'] !== [])
-                <details class="registrar-suggested-left-out" @if (! $hasPicks) open @endif>
-                    <summary>Not included <span>{{ count($suggestion['left_out']) }}</span></summary>
-                    @foreach (collect($suggestion['left_out'])->groupBy('reason') as $reason => $rows)
-                        <section class="registrar-suggested-reason-group" aria-label="{{ $reason }}">
-                            <h3>{{ $reason }} <span>{{ $rows->count() }}</span></h3>
-                            <ul>
-                                @foreach ($rows as $row)
-                                    <li><strong>{{ $row['code'] }}</strong> {{ $row['title'] }}</li>
-                                @endforeach
-                            </ul>
-                        </section>
-                    @endforeach
-                </details>
+                <div class="registrar-suggested-card__left-out">
+                    <x-supporting-details
+                        inset
+                        icon="heroicon-o-funnel"
+                        summary="Not included"
+                        :badge="count($suggestion['left_out']).' '.\Illuminate\Support\Str::plural('subject', count($suggestion['left_out']))"
+                        :open="! $hasPicks"
+                    >
+                        <div class="registrar-suggested-reasons">
+                            @foreach (collect($suggestion['left_out'])->groupBy('reason') as $reason => $rows)
+                                <section class="registrar-suggested-reason-block" aria-label="{{ $reason }}">
+                                    <div class="registrar-suggested-reason-head">
+                                        <h3>{{ $reason }}</h3>
+                                        <span class="tala-tabular-nums">{{ $rows->count() }}</span>
+                                    </div>
+                                    <ul class="registrar-suggested-chips">
+                                        @foreach ($rows as $row)
+                                            <li class="registrar-suggested-chip"><strong>{{ $row['code'] }}</strong> {{ $row['title'] }}</li>
+                                        @endforeach
+                                    </ul>
+                                </section>
+                            @endforeach
+                        </div>
+                    </x-supporting-details>
+                </div>
             @endif
-            <div class="registrar-case-task-actions">
-                {{ $this->getAction('approveSuggestedSubjects', isMounting: false) }}
-                {{ $this->getAction('prepareProposal', isMounting: false) }}
+            <div class="registrar-suggested-card__footer">
+                <p class="registrar-suggested-card__note">{{ $hasPicks ? 'Nothing is reserved until you approve. Accounting then records the assessment, and the subjects go to the student automatically.' : 'No subjects selected yet.' }}</p>
+                <div class="registrar-suggested-card__actions">
+                    {{ $this->getAction('prepareProposal', isMounting: false) }}
+                    {{ $this->getAction('approveSuggestedSubjects', isMounting: false) }}
+                </div>
             </div>
-            <p class="registrar-case-meta">{{ $hasPicks ? 'Nothing is reserved until you approve. Accounting then records the assessment, and the subjects go to the student automatically.' : 'No subjects selected yet.' }}</p>
         </section>
     @else
     <section class="registrar-case-preparation tala-task-surface" aria-labelledby="preparation-heading">

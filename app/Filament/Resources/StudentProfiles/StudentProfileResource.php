@@ -14,6 +14,7 @@ use App\Filament\Resources\Enrollments\EnrollmentResource;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\ScheduleGenerationRuns\ScheduleGenerationRunResource;
 use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResource;
+use App\Filament\Resources\StudentProfiles\Pages\CorrectTransferCredits;
 use App\Filament\Resources\StudentProfiles\Pages\ImportOngoingStudentsSpreadsheet;
 use App\Filament\Resources\StudentProfiles\Pages\ListStudentProfiles;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
@@ -957,6 +958,7 @@ class StudentProfileResource extends Resource
             'index' => ListStudentProfiles::route('/'),
             'import' => ImportOngoingStudentsSpreadsheet::route('/import'),
             'view' => ViewStudentProfile::route('/{record}'),
+            'crediting' => CorrectTransferCredits::route('/{record}/crediting'),
         ];
     }
 }

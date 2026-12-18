@@ -58,6 +58,9 @@ class StoreRegistrationCreditEvaluation
             if ($torGrade === null || mb_strlen($torGrade) > self::TorGradeMaxLength) {
                 throw ValidationException::withMessages(['credit_lines' => "Record the TOR grade for {$subject} as printed (up to ".self::TorGradeMaxLength.' characters).']);
             }
+            if ($this->isNonPassingTorGrade($torGrade)) {
+                throw ValidationException::withMessages(['credit_lines' => "Only passing TOR grades can be credited for {$subject}."]);
+            }
             if ($remarks !== null && mb_strlen($remarks) > self::RemarksMaxLength) {
                 throw ValidationException::withMessages(['credit_lines' => "Keep the remarks for {$subject} within ".self::RemarksMaxLength.' characters.']);
             }
@@ -103,6 +106,34 @@ class StoreRegistrationCreditEvaluation
         $evaluation->creditLines()->createMany($lines);
 
         return $evaluation;
+    }
+
+    private function isNonPassingTorGrade(string $grade): bool
+    {
+        $normalized = strtoupper(trim($grade));
+        $blockedTokens = [
+            '5', '5.0', '5.00',
+            'INC', 'INCOMPLETE',
+            'DRP', 'DROPPED', 'DROP',
+            'F', 'FAIL', 'FAILED',
+            'W', 'WITHDRAWN', 'UW', 'UD',
+            'NG', 'NA', 'N/A',
+            '0', '0.0', '0.00',
+        ];
+
+        if (in_array($normalized, $blockedTokens, true)) {
+            return true;
+        }
+
+        $numericCandidate = rtrim($normalized, '% ');
+        if (is_numeric($numericCandidate)) {
+            $value = (float) $numericCandidate;
+            if ($value <= 0.0 || ($value > 4.0 && $value <= 5.0) || ($value > 5.0 && $value < 75.0)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private function text(mixed $value): ?string

@@ -1,6 +1,8 @@
 @php
     $subjectsHeading = $subjectsHeading ?? 'Proposed subjects';
-    $showsSubjectDetail = $isStudent ?? false;
+    $explanationAudience = ($isStudent ?? false)
+        ? \App\Actions\Enrollment\EnrollmentProposalExplanationProjection::AudienceStudent
+        : \App\Actions\Enrollment\EnrollmentProposalExplanationProjection::AudienceApplicant;
     $isEmbedded = (bool) ($embed ?? false);
 @endphp
 <section id="enrollment-subjects" @class(['student-enrollment-subjects', 'tala-task-surface student-card--two-tone' => ! $isEmbedded]) aria-labelledby="proposed-subjects-heading">
@@ -8,23 +10,20 @@
         <div class="student-registration-subjects-heading">
             <div class="student-subjects-header-row">
                 <h2 @class(['student-record-heading' => ! $isEmbedded]) id="proposed-subjects-heading">{{ $subjectsHeading }}</h2>
-                @if (($showSummary ?? true) || ! $showsSubjectDetail)
+                @if ($showSummary ?? true)
                     <p class="student-subjects-summary tala-tabular-nums">{{ $proposal->items->count() }} {{ $proposal->items->count() === 1 ? 'subject' : 'subjects' }} · {{ (float) $proposal->items->sum('units_snapshot') }} units</p>
                 @endif
             </div>
             @if ($preparing)<p class="student-registration-purpose">Subjects may change before your enrollment is ready to confirm.</p>@endif
         </div>
-        {{-- #110 item 7 (owner decision Nov 27, 2026): Applicants keep the enrollment steps here; the subject breakdown appears in the Student account after enrollment. --}}
-        @if (! $showsSubjectDetail)
-            <p class="student-card__meta">Your subject and class list will appear in your Student account after you are officially enrolled.</p>
-        @elseif (isset($enrollment) && $enrollment)
-            <x-enrollment-proposal-explanation :enrollment="$enrollment" :proposal="$proposal" audience="student" />
+        @if (isset($enrollment) && $enrollment)
+            <x-enrollment-proposal-explanation :enrollment="$enrollment" :proposal="$proposal" :audience="$explanationAudience" />
         @endif
-        @if ($showsSubjectDetail && $proposal->items->isEmpty())
+        @if ($proposal->items->isEmpty())
             <p class="student-card__meta">Your subjects are not available yet. Check again after the Registrar updates your enrollment.</p>
         @endif
     </div>
-    @if ($showsSubjectDetail && $proposal->items->isNotEmpty())
+    @if ($proposal->items->isNotEmpty())
         <div @class(['student-card__table-flush' => ! $isEmbedded, 'tala-data-table-scroll student-academic-table-wrap'])>
             <table class="tala-data-table student-academic-table">
                 <thead><tr><th scope="col">Subject</th><th scope="col">Section / Modality</th><th scope="col">Units</th></tr></thead>

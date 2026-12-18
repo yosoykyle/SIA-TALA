@@ -26,10 +26,10 @@
     </section>
     @if ($proposal && $proposal->items->isNotEmpty())
         @include('filament.student.pages.enrollment-subjects', ['preparing' => false, 'subjectsHeading' => 'Confirmed subjects', 'showSummary' => false])
-    @elseif ($enrollment && $isStudent)
-        <x-enrollment-proposal-explanation :enrollment="$enrollment" :proposal="$proposal" audience="student" />
+    @elseif ($enrollment)
+        <x-enrollment-proposal-explanation :enrollment="$enrollment" :proposal="$proposal" :audience="($isStudent ?? false) ? 'student' : 'applicant'" />
     @endif
-    @if ($isStudent && $schedulePresentation && $schedulePresentation['meetings'] !== [])
+    @if ($schedulePresentation && $schedulePresentation['meetings'] !== [])
         @php
             $waitingMeetingCount = count($schedulePresentation['meetings']);
         @endphp

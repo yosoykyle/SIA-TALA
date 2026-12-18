@@ -105,10 +105,16 @@
             action-color="gray"
             :heading-level="2"
         />
-        <section class="registrar-records-entry tala-task-surface" aria-labelledby="registrar-records-heading">
-            <div><h2 id="registrar-records-heading">Enrollment records</h2><p>Find an enrollment, registration certificate, or previous change.</p></div>
-            <x-filament::button tag="a" :href="$queueUrl('all_cases')" color="gray" icon="heroicon-o-magnifying-glass">Find a record</x-filament::button>
-        </section>
+        <x-workspace-card
+            :href="$queueUrl('all_cases')"
+            icon="heroicon-o-folder-open"
+            label="Enrollment records"
+            description="Find an enrollment, registration certificate, or previous change."
+            note="Browse active, officially enrolled, and closed cases across all terms."
+            action="Find a record"
+            action-color="gray"
+            :heading-level="2"
+        />
     </div>
     <x-filament-actions::modals />
 </div>

@@ -14,7 +14,7 @@
     :summary="$explanation['heading']"
     :badge="$explanation['basis_label']"
     :badge-color="$explanation['selection_basis'] === \App\Models\Enrollment::SelectionIndividuallyAdvised ? 'warning' : 'gray'"
-    class="mt-3"
+    {{ $attributes->class(['tala-proposal-explanation']) }}
 >
     <div class="space-y-2 text-sm text-[var(--tala-muted)]">
         <p class="m-0">{{ $explanation['summary'] }}</p>

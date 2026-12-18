@@ -6145,18 +6145,6 @@ parameters:
 			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithEnrollmentPresentation.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>curriculum_version_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/Enrollments/Pages/Concerns/InteractsWithRegistrarEnrollmentActions.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>program_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
@@ -7659,12 +7647,6 @@ parameters:
 		-
 			message: '#^Access to an undefined property App\\Filament\\Resources\\StudentProfiles\\Pages\\ViewStudentProfile\:\:\$studentTerms\.$#'
 			identifier: property.notFound
-			count: 1
-			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
-
-		-
-			message: '#^Anonymous function never returns null so it can be removed from the return type\.$#'
-			identifier: return.unusedType
 			count: 1
 			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
 

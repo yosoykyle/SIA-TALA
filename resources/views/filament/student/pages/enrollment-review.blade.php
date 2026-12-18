@@ -42,7 +42,7 @@
             </div>
         </aside>
     </div>
-    @if ($isStudent && $schedulePresentation && $schedulePresentation['meetings'] !== [])
+    @if ($schedulePresentation && $schedulePresentation['meetings'] !== [])
         @php
             $reviewMeetingCount = count($schedulePresentation['meetings']);
         @endphp

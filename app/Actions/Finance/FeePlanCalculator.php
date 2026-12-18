@@ -11,6 +11,7 @@ use App\Models\Enrollment;
 use App\Models\FeePlanCharge;
 use App\Models\FeePlanObligation;
 use App\Models\Program;
+use App\Models\RegistrationCreditEvaluation;
 use App\Models\Term;
 use App\Support\DecimalMoney;
 use Illuminate\Support\Collection;
@@ -172,6 +173,15 @@ class FeePlanCalculator
         if ($enrollment->studentProfile !== null) {
             return app(StudentYearLevelResolver::class)
                 ->forStudent($enrollment->studentProfile, $levels)['year_number'];
+        }
+
+        $creditEvaluation = RegistrationCreditEvaluation::query()
+            ->where('enrollment_id', $enrollment->id)
+            ->latest('id')
+            ->first();
+
+        if ($creditEvaluation instanceof RegistrationCreditEvaluation) {
+            return StudentYearLevelResolver::resolveYearNumberForEvaluation($creditEvaluation);
         }
 
         return YearLevelStanding::highest($levels);

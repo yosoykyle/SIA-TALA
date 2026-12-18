@@ -39,7 +39,7 @@
         >
             <p class="student-card__meta">This earlier proposal is shown for reference; it does not reserve a current seat.</p>
             @include('filament.student.pages.enrollment-subjects', ['preparing' => false, 'embed' => true])
-            @if ($isStudent && $schedulePresentation && $schedulePresentation['meetings'] !== [])
+            @if ($schedulePresentation && $schedulePresentation['meetings'] !== [])
                 <x-enrollment-schedule :presentation="$schedulePresentation" :source-key="'proposal-'.$proposal->id" />
             @endif
         </x-supporting-details>

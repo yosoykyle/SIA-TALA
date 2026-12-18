@@ -31,7 +31,7 @@
         @endif
     </div>
     @include('filament.student.pages.enrollment-subjects', ['preparing' => true])
-    @if ($isStudent && $schedulePresentation && $schedulePresentation['meetings'] !== [])
+    @if ($schedulePresentation && $schedulePresentation['meetings'] !== [])
         @php
             $preparingMeetingCount = count($schedulePresentation['meetings']);
         @endphp

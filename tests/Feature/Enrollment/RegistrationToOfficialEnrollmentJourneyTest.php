@@ -46,6 +46,7 @@ use App\Filament\Applicant\Pages\Dashboard as ApplicantDashboard;
 use App\Filament\Applicant\Pages\Enrollment as ApplicantEnrollment;
 use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Resources\Enrollments\EnrollmentResource;
+use App\Filament\Resources\Enrollments\Pages\EvaluateTransferCredits;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment as RegistrarEnrollment;
 use App\Filament\Student\Pages\CorView;
@@ -1749,11 +1750,19 @@ class RegistrationToOfficialEnrollmentJourneyTest extends TestCase
             }
         }
         Filament::setCurrentPanel(Filament::getPanel('admin'));
-        $component = Livewire::actingAs($registrar)->test(RegistrarEnrollment::class, ['record' => $case->id])
-            ->assertSee('Record transfer credit evaluation')->assertDontSee('Choose subjects')->assertDontSee('Enrollment options');
-        $component->mountAction('recordAcademicEvaluation')->assertActionMounted('recordAcademicEvaluation');
-        $component->setActionData(['curriculum_version_id' => $curriculum->id, 'same_curriculum' => 'different', 'authority_reference' => 'SYN-EVALUATION', 'approved_on' => today()->toDateString()]);
-        $component->callMountedAction()->assertHasNoActionErrors()->assertNotified('Academic evaluation recorded');
+        Livewire::actingAs($registrar)->test(RegistrarEnrollment::class, ['record' => $case->id])
+            ->assertSee('Record transfer credit evaluation')
+            ->assertSee('Credit subjects')
+            ->assertDontSee('Choose subjects')
+            ->assertDontSee('Enrollment options');
+        Livewire::actingAs($registrar)->test(EvaluateTransferCredits::class, ['record' => $case->id])
+            ->set('curriculumVersionId', $curriculum->id)
+            ->set('sameCurriculum', 'different')
+            ->set('authorityReference', 'SYN-EVALUATION')
+            ->set('approvedOn', today()->toDateString())
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertNotified('Academic evaluation recorded');
         $first = RegistrationCreditEvaluation::latestCurrentFor($case->fresh(), $curriculum->id);
         $this->assertNotNull($first);
         $this->assertSame([], $first->credited_curriculum_entry_ids);

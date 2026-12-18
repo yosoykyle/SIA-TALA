@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Enrollments;
 
+use App\Filament\Resources\Enrollments\Pages\EvaluateTransferCredits;
 use App\Filament\Resources\Enrollments\Pages\ListEnrollments;
 use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\Enrollments\Schemas\EnrollmentInfolist;
@@ -76,6 +77,7 @@ class EnrollmentResource extends Resource
         return [
             'index' => ListEnrollments::route('/'),
             'view' => ViewEnrollment::route('/{record}'),
+            'crediting' => EvaluateTransferCredits::route('/{record}/crediting'),
         ];
     }
 }
