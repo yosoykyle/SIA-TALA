@@ -406,7 +406,7 @@ class HistoryNavigationTest extends TestCase
 
         app(AcademicRecordNotificationService::class)->resend($notice, $fixture['registrar']);
 
-        $this->assertSame(OperationalEvent::StatusPending, $notice->fresh()->status);
+        $this->assertSame(OperationalEvent::StatusProcessed, $notice->fresh()->status);
 
     }
 

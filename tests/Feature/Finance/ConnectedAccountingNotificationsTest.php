@@ -106,7 +106,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertCount(1, $applicantNotifications);
         $this->assertSame('Payment posted', data_get($applicantNotifications->first()->data, 'title'));
         $this->assertSame(
-            route('filament.applicant.pages.dashboard'),
+            route('filament.applicant.pages.dashboard', absolute: false),
             data_get($applicantNotifications->first()->data, 'actions.0.url'),
         );
         $this->assertTrue($registrar->notifications()->get()->contains(
@@ -142,7 +142,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertCount(1, $studentNotifications);
         $this->assertSame('Payment posted', data_get($studentNotifications->first()->data, 'title'));
         $this->assertSame(
-            route('filament.student.pages.finance'),
+            route('filament.student.pages.finance', absolute: false),
             data_get($studentNotifications->first()->data, 'actions.0.url'),
         );
     }
@@ -165,7 +165,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertSame('Payment receipt needs attention', data_get($studentAlert->data, 'title'));
         $this->assertSame('warning', data_get($studentAlert->data, 'status'));
         $this->assertStringContainsString('Receipt image is cropped.', (string) data_get($studentAlert->data, 'body'));
-        $this->assertSame(route('filament.student.pages.finance'), data_get($studentAlert->data, 'actions.0.url'));
+        $this->assertSame(route('filament.student.pages.finance', absolute: false), data_get($studentAlert->data, 'actions.0.url'));
 
         $applicant = User::factory()->create(['status' => User::StatusActive]);
         $applicant->assignRole('applicant');
@@ -178,7 +178,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertSame('Payment receipt needs attention', data_get($applicantAlert->data, 'title'));
         $this->assertSame('warning', data_get($applicantAlert->data, 'status'));
         $this->assertStringContainsString('Reference number does not match bank slip.', (string) data_get($applicantAlert->data, 'body'));
-        $this->assertSame(route('filament.applicant.pages.dashboard'), data_get($applicantAlert->data, 'actions.0.url'));
+        $this->assertSame(route('filament.applicant.pages.dashboard', absolute: false), data_get($applicantAlert->data, 'actions.0.url'));
     }
 
     public function test_tor_hold_placed_and_lifted_notify_active_registrars_once_per_transition(): void
@@ -208,7 +208,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertSame('warning', data_get($placedNotifications->first()->data, 'status'));
         $this->assertStringContainsString('Maria Santos', (string) data_get($placedNotifications->first()->data, 'body'));
         $this->assertSame(
-            route('filament.admin.pages.completion-and-tor', ['work' => 'tor', 'find' => '2026-00987']),
+            route('filament.admin.pages.completion-and-tor', ['work' => 'tor', 'find' => '2026-00987'], absolute: false),
             data_get($placedNotifications->first()->data, 'actions.0.url'),
         );
         $this->assertCount(0, $inactiveRegistrar->notifications()->get());
@@ -225,7 +225,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
         $this->assertSame('success', data_get($liftedNotifications->first()->data, 'status'));
         $this->assertStringContainsString('Maria Santos', (string) data_get($liftedNotifications->first()->data, 'body'));
         $this->assertSame(
-            route('filament.admin.pages.completion-and-tor', ['work' => 'tor', 'find' => '2026-00987']),
+            route('filament.admin.pages.completion-and-tor', ['work' => 'tor', 'find' => '2026-00987'], absolute: false),
             data_get($liftedNotifications->first()->data, 'actions.0.url'),
         );
     }
@@ -317,7 +317,7 @@ final class ConnectedAccountingNotificationsTest extends TestCase
             fn ($n): bool => data_get($n->data, 'actions.0.url') === route('filament.admin.resources.enrollments.view', [
                 'record' => $advisedCase->id,
                 'from_tab' => 'assessment_required',
-            ]),
+            ], absolute: false),
         ));
 
         // 4) Waiting for Registrar (blocking hold stops PlaceRegistrationProposal) -> must NOT notify Accounting.

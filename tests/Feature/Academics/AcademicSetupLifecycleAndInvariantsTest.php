@@ -291,7 +291,7 @@ final class AcademicSetupLifecycleAndInvariantsTest extends TestCase
             ->filter(fn ($n): bool => str_contains((string) data_get($n->data, 'title'), 'Admission cycle published'));
         $this->assertCount(1, $accountingNotices);
         $this->assertSame(
-            route('filament.admin.resources.fee-plans.index', ['term' => $draftFutureTerm->id]),
+            route('filament.admin.resources.fee-plans.index', ['term' => $draftFutureTerm->id], absolute: false),
             data_get($accountingNotices->first()->data, 'actions.0.url'),
         );
         $this->assertCount(0, $disabledAccounting->notifications()->get());

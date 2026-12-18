@@ -643,11 +643,14 @@ class UsersAndAccessLifecycleJourneyTest extends TestCase
         $this->assertNotNull($governanceNav);
         $this->assertSame([], collect($governanceNav->getChildItems())->all());
 
-        // Pure System Administrator hides the always-empty Notifications drawer; multi-role admin keeps it.
+        // System Administrator workspace hides the always-empty Notifications drawer; switching a multi-role admin into Registrar enables it.
         $this->assertFalse(Filament::getCurrentPanel()->hasDatabaseNotifications());
 
         $administrator->assignRole(User::StaffRoleRegistrar);
         $administrator->unsetRelation('roles');
+        $this->assertFalse(Filament::getCurrentPanel()->hasDatabaseNotifications());
+
+        $this->withSession([WorkspaceContextResolver::SessionKey => User::StaffRoleRegistrar]);
         $this->assertTrue(Filament::getCurrentPanel()->hasDatabaseNotifications());
     }
 

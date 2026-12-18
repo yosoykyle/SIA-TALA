@@ -396,7 +396,8 @@ final class Issue93RegistrarTermPlanningUiTest extends TestCase
             'user_id' => $notSentNoReply->id,
             'related_record_id' => $calendar->id,
         ]);
-        Mail::assertQueuedCount(1);
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $notSentNoReply->notifications()->count());
     }
 
     public function test_naming_and_term_infolist_history_cleanup(): void

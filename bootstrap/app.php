@@ -4,11 +4,16 @@ use App\Http\Middleware\EnsureEnrollmentEditWindowOpen;
 use App\Http\Middleware\RedirectGraduatedApplicantToStudentHub;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Contracts\Auth\Middleware\AuthenticatesRequests;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Pipeline\Pipeline;
+use Illuminate\Session\Middleware\StartSession;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 $resolveTrustedProxies = static function (mixed $raw): array|string|null {
     if (! is_string($raw)) {
@@ -69,5 +74,34 @@ return Application::configure(basePath: dirname(__DIR__))
         TrustProxies::at($trustedProxies ?? []);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        //
+        $exceptions->render(function (NotFoundHttpException $exception, Request $request): ?Response {
+            if ($request->expectsJson() || $request->hasSession()) {
+                return null;
+            }
+
+            $sessionCookie = (string) config('session.cookie');
+
+            if ($sessionCookie === '' || ! $request->cookies->has($sessionCookie)) {
+                return null;
+            }
+
+            try {
+                /** @var Response $response */
+                $response = app(Pipeline::class)
+                    ->send($request)
+                    ->through([
+                        EncryptCookies::class,
+                        StartSession::class,
+                    ])
+                    ->then(static fn (): Response => response()->view(
+                        'errors.404',
+                        ['exception' => $exception],
+                        404,
+                    ));
+
+                return $response;
+            } catch (Throwable) {
+                return null;
+            }
+        });
     })->create();

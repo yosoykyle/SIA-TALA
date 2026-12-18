@@ -152,21 +152,24 @@ class AdminPanelProvider extends PanelProvider
                         return true;
                     }
 
-                    $activeRole = $this->resolveActiveStaffRole();
-
-                    if (in_array($activeRole, [
+                    $nonNotifiableRoles = [
                         User::StaffRoleSystemSuperAdmin,
                         User::StaffRoleAcademicHead,
-                    ], true)) {
-                        return false;
+                    ];
+
+                    $selectedRole = app(WorkspaceContextResolver::class)->selected($user);
+
+                    if ($selectedRole !== null) {
+                        return ! in_array($selectedRole, $nonNotifiableRoles, true);
                     }
 
                     $roles = $user->roles->pluck('name')->values()->all();
 
-                    return ! in_array($roles, [
-                        [User::StaffRoleSystemSuperAdmin],
-                        [User::StaffRoleAcademicHead],
-                    ], true);
+                    if ($roles === []) {
+                        return true;
+                    }
+
+                    return array_diff($roles, $nonNotifiableRoles) !== [];
                 },
                 livewireComponent: LiveDatabaseNotifications::class,
             )

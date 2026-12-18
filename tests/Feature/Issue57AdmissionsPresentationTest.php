@@ -241,7 +241,7 @@ class Issue57AdmissionsPresentationTest extends TestCase
         [, $applicant] = $this->application();
         $this->actingAs($applicant)->get('/applicant/missing-issue57-page')->assertNotFound()
             ->assertSee('Page not found')->assertDontSee('HTTP 404')->assertDontSee('Pause background animation')
-            ->assertSee('Back to home')->assertDontSee('Try submitting again');
+            ->assertSee('Return to your application')->assertDontSee('Try submitting again');
     }
 
     public function test_current_review_copies_show_only_the_latest_version(): void

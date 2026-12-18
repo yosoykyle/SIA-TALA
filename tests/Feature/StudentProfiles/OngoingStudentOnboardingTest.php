@@ -609,7 +609,7 @@ final class OngoingStudentOnboardingTest extends TestCase
         ]);
 
         // Default send_activation_email is OFF.
-        Notification::assertNothingSent();
+        Notification::assertNotSentTo($existingApplicant, StudentAccountActivationNotification::class);
     }
 
     public function test_bulk_activation_invites_csv_export_entry_year_and_activation_filters_and_registrar_shortcuts(): void

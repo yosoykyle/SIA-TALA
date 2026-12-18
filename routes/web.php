@@ -157,7 +157,3 @@ Route::middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 
     Route::get('/outputs/academics/transcript-snapshots/{snapshot}', TranscriptSnapshotController::class)
         ->name('transcript-snapshots.show');
 });
-
-Route::fallback(static function (): never {
-    abort(404);
-});
