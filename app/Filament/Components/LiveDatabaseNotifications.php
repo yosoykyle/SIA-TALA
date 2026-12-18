@@ -193,7 +193,8 @@ class LiveDatabaseNotifications extends DatabaseNotifications
             ->latest('created_at')
             ->limit(10)
             ->get()
-            ->filter(static fn (DatabaseNotification $record): bool => WorkspaceNotificationMeta::isFacultyScheduleAlert($record))
+            ->filter(static fn (Model $record): bool => $record instanceof DatabaseNotification
+                && WorkspaceNotificationMeta::isFacultyScheduleAlert($record))
             ->values();
 
         if ($recentScheduleAlerts->isEmpty()) {

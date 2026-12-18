@@ -39,7 +39,7 @@ final class ScheduleReleaseNotificationService
             $facultyId = (int) $meeting->faculty_user_id;
             $meetingStatsByFaculty[$facultyId] ??= ['meetings' => 0, 'sections' => []];
             $meetingStatsByFaculty[$facultyId]['meetings']++;
-            $sectionId = (int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
+            $sectionId = (int) ($meeting->schedulingDemand?->sectionDeliveryGroup->section_id ?? 0);
             if ($sectionId > 0) {
                 $meetingStatsByFaculty[$facultyId]['sections'][$sectionId] = true;
             }

@@ -143,7 +143,7 @@ final class WorkspaceNotificationMeta
 
     public static function inferWorkspaceContext(DatabaseNotification $record): ?string
     {
-        $data = is_array($record->data) ? $record->data : [];
+        $data = $record->data;
         $tagged = data_get($data, 'viewData.'.self::WorkspaceKey);
 
         if (is_string($tagged) && $tagged !== '') {
@@ -308,7 +308,7 @@ final class WorkspaceNotificationMeta
 
     public static function isFacultyScheduleAlert(DatabaseNotification $record): bool
     {
-        $data = is_array($record->data) ? $record->data : [];
+        $data = $record->data;
         $category = data_get($data, 'viewData.'.self::CategoryKey);
 
         if ($category === self::CategoryFacultySchedule) {
@@ -348,11 +348,11 @@ final class WorkspaceNotificationMeta
         $alerts = [];
 
         foreach ($unread as $record) {
-            if (! $record instanceof DatabaseNotification || ! self::isFacultyScheduleAlert($record)) {
+            if (! self::isFacultyScheduleAlert($record)) {
                 continue;
             }
 
-            $data = is_array($record->data) ? $record->data : [];
+            $data = $record->data;
             $title = trim((string) data_get($data, 'title', ''));
 
             if ($title === '') {
@@ -418,7 +418,7 @@ final class WorkspaceNotificationMeta
             ->get();
 
         foreach ($unread as $record) {
-            if ($record instanceof DatabaseNotification && self::isFacultyScheduleAlert($record)) {
+            if (self::isFacultyScheduleAlert($record)) {
                 $record->markAsRead();
             }
         }

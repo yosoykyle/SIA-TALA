@@ -23,6 +23,7 @@ use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 final class ScheduleRevisionNotificationService
 {
@@ -196,14 +197,12 @@ final class ScheduleRevisionNotificationService
                 : "{$subjectSummary} changed. Review your updated schedule for room, teacher, or time details.";
         }
 
-        $url = match ($recipientRole) {
-            'faculty' => WorkspaceNotificationMeta::relativeUrl(
+        $url = $recipientRole === 'faculty'
+            ? WorkspaceNotificationMeta::relativeUrl(
                 'filament.admin.pages.faculty-schedule',
                 $termId > 0 ? ['termId' => $termId] : [],
-            ),
-            'student' => WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view'),
-            default => null,
-        };
+            )
+            : WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
 
         $notification = Notification::make()
             ->title($title)
@@ -273,14 +272,12 @@ final class ScheduleRevisionNotificationService
         $termId = (int) ($payload['term_id'] ?? 0);
         $termLabel = trim((string) ($payload['term_label'] ?? ''));
 
-        $url = match ($recipientRole) {
-            'faculty' => WorkspaceNotificationMeta::relativeUrl(
+        $url = $recipientRole === 'faculty'
+            ? WorkspaceNotificationMeta::relativeUrl(
                 'filament.admin.pages.faculty-schedule',
                 $termId > 0 ? ['termId' => $termId] : [],
-            ),
-            'student' => WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view'),
-            default => null,
-        };
+            )
+            : WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
 
         $notification = Notification::make()
             ->title('Class schedule update')

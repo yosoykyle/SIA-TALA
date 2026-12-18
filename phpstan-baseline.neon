@@ -2161,12 +2161,6 @@ parameters:
 			path: app/Actions/Scheduling/ConfirmClassOffering.php
 
 		-
-			message: '#^Offset ''due_at'' on non\-empty\-array\<string, mixed\> on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Actions/Scheduling/FacultyAvailabilityRequestService.php
-
-		-
 			message: '#^Access to an undefined property Illuminate\\Database\\Eloquent\\Model\:\:\$code\.$#'
 			identifier: property.notFound
 			count: 2

@@ -49,7 +49,7 @@ class NotificationActionController extends Controller
         }
 
         $actionIndex = max(0, (int) $request->query('action', 0));
-        $data = is_array($record->data) ? $record->data : [];
+        $data = $record->data;
         $rawUrl = data_get($data, "actions.{$actionIndex}.url") ?? data_get($data, 'actions.0.url');
         $normalizedUrl = WorkspaceNotificationMeta::normalizeRelativePath(is_string($rawUrl) ? $rawUrl : null);
 
