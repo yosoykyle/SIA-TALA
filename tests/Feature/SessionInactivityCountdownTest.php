@@ -139,7 +139,7 @@ final class SessionInactivityCountdownTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_all_panels_use_30s_notification_polling_and_persist_session_policy_middleware(): void
+    public function test_all_panels_use_15s_notification_polling_and_persist_session_policy_middleware(): void
     {
         $this->assertContains(
             EnforceCanonicalSessionPolicy::class,
@@ -150,7 +150,7 @@ final class SessionInactivityCountdownTest extends TestCase
         foreach (['admin', 'student', 'applicant'] as $panelId) {
             $panel = Filament::getPanel($panelId);
 
-            $this->assertSame('30s', $panel->getDatabaseNotificationsPollingInterval(), "Panel {$panelId} should poll notifications every 30s.");
+            $this->assertSame('15s', $panel->getDatabaseNotificationsPollingInterval(), "Panel {$panelId} should poll notifications every 15s.");
             $this->assertContains(
                 EnforceCanonicalSessionPolicy::class,
                 $panel->getAuthMiddleware(),

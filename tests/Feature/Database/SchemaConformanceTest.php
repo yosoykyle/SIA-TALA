@@ -28,7 +28,7 @@ final class SchemaConformanceTest extends TestCase
         'degree_conferrals', 'document_evidence', 'duplicate_profile_resolutions', 'enrollment_adjustments', 'enrollment_exceptions',
         'enrollment_seat_reservations', 'enrollments',
         'external_competency_requirements', 'external_competency_results',
-        'faculty_qualifications', 'faculty_term_load_overrides', 'faq_entries', 'fee_rules',
+        'faculty_qualifications', 'faculty_substitutions', 'faculty_term_load_overrides', 'faq_entries', 'fee_rules',
         'faculty_availability_change_requests', 'faculty_availability_deadlines', 'faculty_availability_declarations', 'fee_plan_charges', 'fee_plan_obligations', 'fee_plans',
         'finance_exports', 'financial_accommodations', 'grade_outcome_events', 'grade_roster_returned_rows', 'grade_roster_rows',
         'grade_roster_version_rows', 'grade_roster_versions', 'grade_rosters', 'graduation_applications', 'graduation_review_batches', 'graduation_review_members',
@@ -70,9 +70,9 @@ final class SchemaConformanceTest extends TestCase
         $expected = [...self::APPLICATION_TABLES, ...self::PLATFORM_TABLES];
         sort($expected);
 
-        $this->assertCount(134, self::APPLICATION_TABLES);
+        $this->assertCount(135, self::APPLICATION_TABLES);
         $this->assertCount(16, self::PLATFORM_TABLES);
-        $this->assertCount(150, $actual);
+        $this->assertCount(151, $actual);
         $this->assertSame($expected, $actual);
     }
 
@@ -131,6 +131,7 @@ final class SchemaConformanceTest extends TestCase
         $this->assertForeignKey('output_access_logs', 'student_profile_id', 'student_profiles', 'RESTRICT');
         $this->assertForeignKey('public_notices', 'previous_version_id', 'public_notices', 'RESTRICT');
         $this->assertForeignKey('faq_entries', 'previous_version_id', 'faq_entries', 'RESTRICT');
+        $this->assertForeignKey('faculty_substitutions', 'created_by', 'users', 'RESTRICT');
 
         $cascadingOfficialForeignKeys = DB::select("SELECT kcu.table_name, kcu.column_name FROM information_schema.key_column_usage kcu JOIN information_schema.referential_constraints rc ON rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.constraint_schema = DATABASE() AND rc.delete_rule = 'CASCADE' AND kcu.table_name NOT IN ('model_has_permissions', 'model_has_roles', 'role_has_permissions', 'room_features')");
         $this->assertSame([], $cascadingOfficialForeignKeys);
