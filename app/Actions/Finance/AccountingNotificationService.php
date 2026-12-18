@@ -13,6 +13,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TranscriptRequest;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
@@ -85,9 +86,10 @@ class AccountingNotificationService
         $reference = $request->external_request_reference;
 
         DB::afterCommit(function () use ($studentName, $studentNumber, $reference): void {
-            $url = Route::has('filament.admin.resources.transcript-requests.index')
-                ? route('filament.admin.resources.transcript-requests.index', array_filter(['search' => $studentNumber]))
-                : null;
+            $url = WorkspaceNotificationMeta::relativeUrl(
+                'filament.admin.resources.transcript-requests.index',
+                array_filter(['search' => $studentNumber]),
+            );
 
             $this->sendToAccountingStaff(
                 title: 'New TOR request recorded',
@@ -134,7 +136,7 @@ class AccountingNotificationService
             $routeName = $isStudent
                 ? 'filament.student.pages.finance'
                 : 'filament.applicant.pages.dashboard';
-            $url = Route::has($routeName) ? route($routeName) : null;
+            $url = WorkspaceNotificationMeta::relativeUrl($routeName);
 
             $note = trim((string) $loaded->review_note);
             $termLabel = $loaded->termAccount?->term instanceof Term
@@ -158,6 +160,7 @@ class AccountingNotificationService
                 ]);
             }
 
+            WorkspaceNotificationMeta::tag($notification, $isStudent ? 'student' : 'applicant');
             $notification->sendToDatabase($recipient);
         });
     }
@@ -267,14 +270,14 @@ class AccountingNotificationService
     private function enrollmentUrl(int $enrollmentId, string $tab): ?string
     {
         if (Route::has('filament.admin.resources.enrollments.view')) {
-            return route('filament.admin.resources.enrollments.view', [
+            return WorkspaceNotificationMeta::relativeUrl('filament.admin.resources.enrollments.view', [
                 'record' => $enrollmentId,
                 'from_tab' => $tab,
             ]);
         }
 
         if (Route::has('filament.admin.resources.enrollments.index')) {
-            return route('filament.admin.resources.enrollments.index', ['tab' => $tab]);
+            return WorkspaceNotificationMeta::relativeUrl('filament.admin.resources.enrollments.index', ['tab' => $tab]);
         }
 
         return null;
@@ -283,14 +286,14 @@ class AccountingNotificationService
     private function registrarTorUrl(?string $studentNumber): ?string
     {
         if (Route::has('filament.admin.pages.completion-and-tor')) {
-            return route('filament.admin.pages.completion-and-tor', array_filter([
+            return WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.completion-and-tor', array_filter([
                 'work' => 'tor',
                 'find' => $studentNumber,
             ]));
         }
 
         if (Route::has('filament.admin.resources.transcript-requests.index')) {
-            return route('filament.admin.resources.transcript-requests.index', array_filter([
+            return WorkspaceNotificationMeta::relativeUrl('filament.admin.resources.transcript-requests.index', array_filter([
                 'search' => $studentNumber,
             ]));
         }
@@ -383,6 +386,7 @@ class AccountingNotificationService
             ]);
         }
 
+        WorkspaceNotificationMeta::tag($notification, $role);
         $notification->sendToDatabase($staff);
     }
 }

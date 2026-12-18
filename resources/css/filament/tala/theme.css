@@ -3544,7 +3544,23 @@ dialog::backdrop,
 :is(.tala-applicant-topbar__person-name, .tala-registrar-topbar__person-name, .tala-staff-topbar__person-name) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.tala-topbar-student-number, .tala-topbar-role-badge) { display: inline-flex; align-items: center; flex: 0 0 auto; padding: 0.125rem 0.5625rem; border: 1px solid var(--tala-selected-edge); border-radius: 999px; background: var(--tala-brand-tint); color: var(--tala-on-brand-tint); font-size: 0.75rem; font-weight: 600; line-height: 1.35; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tala-student-topbar-utilities { display: none; }
-:is(.tala-applicant-topbar__end, .tala-registrar-topbar__end, .tala-staff-topbar__end) { display: flex; flex: 0 0 auto; margin-inline-start: auto; }
+:is(.tala-applicant-topbar__end, .tala-registrar-topbar__end, .tala-staff-topbar__end) { display: flex; align-items: center; gap: 0.5rem; flex: 0 0 auto; margin-inline-start: auto; }
+.tala-topbar-bell-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; inline-size: 2.5rem; block-size: 2.5rem; flex: none; padding: 0; border: 1px solid var(--tala-edge); border-radius: 9999px; background: var(--tala-surface); color: var(--tala-text); box-shadow: var(--tala-material-detail); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
+.tala-topbar-bell-btn:focus-visible { outline: 3px solid var(--tala-focus); outline-offset: 2px; }
+@media (hover: hover) {
+    .tala-topbar-bell-btn:hover { background: var(--tala-surface-sunken); border-color: var(--tala-edge-strong); color: var(--tala-brand-foreground); }
+}
+.tala-topbar-bell-btn__icon { inline-size: 1.25rem; block-size: 1.25rem; flex: none; }
+.tala-topbar-bell-btn__badge { position: absolute; inset-block-start: -0.25rem; inset-inline-end: -0.25rem; display: inline-flex; align-items: center; justify-content: center; min-inline-size: 1.125rem; block-size: 1.125rem; padding-inline: 0.3rem; border-radius: 9999px; border: 1px solid var(--tala-surface); background: var(--tala-brand-fill); color: var(--tala-on-brand); font-size: 0.6875rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; pointer-events: none; }
+.tala-topbar-bell-btn__badge[x-cloak] { display: none; }
+@media (pointer: coarse) {
+    .tala-topbar-bell-btn { inline-size: 2.75rem; block-size: 2.75rem; }
+}
+/* Single notification bell policy: when a workspace renders the unified topbar bell, hide Filament's duplicate sidebar-footer trigger while keeping the mounted #database-notifications modal and badge text in DOM for live syncing. */
+.fi-body:has([data-tala-topbar-notifications]) .fi-sidebar-footer .fi-no-database > div > .fi-modal-trigger,
+.fi-body:has([data-tala-topbar-notifications]) .fi-sidebar-database-notifications-btn {
+    display: none !important;
+}
 /* The topbar calendar button is the round Student topbar utility button; from desktop width it grows into a pill with the date and time. */
 .tala-clock { display: inline-flex; align-items: center; justify-content: center; inline-size: 2.5rem; block-size: 2.5rem; padding: 0; border: 1px solid var(--tala-edge); border-radius: 9999px; background: var(--tala-surface); color: var(--tala-text); box-shadow: var(--tala-material-detail); cursor: pointer; transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease; }
 .tala-clock[aria-expanded="true"] { background: var(--tala-surface-sunken); border-color: var(--tala-edge-strong); color: var(--tala-brand-foreground); }
@@ -5167,6 +5183,7 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 .tala-driver-popover .driver-popover-arrow-side-bottom { border-bottom-color: var(--tala-surface); }
 @media (prefers-reduced-motion: reduce) {
     .tala-clock,
+    .tala-topbar-bell-btn,
     .tala-student-topbar-utility-btn {
         transition: none;
     }
@@ -5177,6 +5194,7 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
 }
 @media (forced-colors: active) {
     .tala-topbar-student-number,
+    .tala-topbar-bell-btn,
     .tala-student-topbar-utility-btn,
     .tala-clock,
     .tala-quick-tour-invite,

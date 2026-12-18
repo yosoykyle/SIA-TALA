@@ -8,6 +8,9 @@ use App\Models\OperationalEvent;
 use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
@@ -90,6 +93,25 @@ final class ApplicantStatusNotificationService
         if (! $deliveryEvent->wasRecentlyCreated) {
             return;
         }
+
+        $relativeUrl = WorkspaceNotificationMeta::normalizeRelativePath((string) $notification['action_url']) ?? '/applicant';
+        $dbNotification = Notification::make()
+            ->title('Application status: '.$notification['status_label'])
+            ->body((string) $notification['guidance'])
+            ->actions([
+                Action::make('openApplicantPortal')
+                    ->label($intake->status === ApplicantIntake::StatusActionRequired ? 'Open Requirements' : 'Open Dashboard')
+                    ->url($relativeUrl),
+            ]);
+
+        if ($intake->status === ApplicantIntake::StatusApproved) {
+            $dbNotification->success();
+        } else {
+            $dbNotification->warning();
+        }
+
+        WorkspaceNotificationMeta::tag($dbNotification, 'applicant')
+            ->sendToDatabase($recipient);
 
         $email = trim((string) $recipient->email);
 

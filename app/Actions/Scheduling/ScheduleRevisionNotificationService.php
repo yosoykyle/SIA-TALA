@@ -2,7 +2,6 @@
 
 namespace App\Actions\Scheduling;
 
-use App\Mail\ScheduleRevisionMail;
 use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
@@ -17,15 +16,13 @@ use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 final class ScheduleRevisionNotificationService
 {
@@ -50,8 +47,6 @@ final class ScheduleRevisionNotificationService
         $recipientKinds = $eventsByRecipient['kinds'];
         $recipients = User::query()
             ->whereKey(array_keys($eventsByRecipient['events']))
-            ->whereNotNull('email')
-            ->where('email', '<>', '')
             ->with('roles')
             ->orderBy('id')
             ->get()
@@ -73,14 +68,16 @@ final class ScheduleRevisionNotificationService
                 : (isset($kinds['student']) && $recipient->hasRole('student') ? 'student' : 'faculty');
             $payload = $this->payload($recipientEvents, $roomLabels, $facultyLabels, $recipient, $recipientRole);
             $externalId = "schedule-revision:{$eventSetHash}:user:{$recipient->id}";
+            $timestamp = now();
+
             $deliveryEvent = OperationalEvent::query()->firstOrCreate(
                 [
                     'event_domain' => OperationalEvent::DomainNotifications,
                     'external_id' => $externalId,
                 ],
                 [
-                    'integration' => OperationalEvent::IntegrationMail,
-                    'channel' => OperationalEvent::ChannelEmail,
+                    'integration' => OperationalEvent::IntegrationInApp,
+                    'channel' => OperationalEvent::ChannelInApp,
                     'direction' => OperationalEvent::DirectionOutbound,
                     'event_type' => OperationalEvent::TypeScheduleRevisionEmail,
                     'event_version' => '1',
@@ -89,10 +86,10 @@ final class ScheduleRevisionNotificationService
                         'user_id' => (int) $recipient->id,
                         'email' => (string) $recipient->email,
                     ],
-                    'status' => OperationalEvent::StatusPending,
-                    'occurred_at' => now(),
-                    'processed_at' => null,
-                    'sent_at' => null,
+                    'status' => OperationalEvent::StatusProcessed,
+                    'occurred_at' => $timestamp,
+                    'processed_at' => $timestamp,
+                    'sent_at' => $timestamp,
                     'failed_at' => null,
                     'related_record_type' => ScheduleRevisionEvent::class,
                     'related_record_id' => $eventIds[0],
@@ -105,8 +102,7 @@ final class ScheduleRevisionNotificationService
                 continue;
             }
 
-            $this->queue($deliveryEvent, $recipient);
-            $this->sendDatabaseNotification($recipient, $recipientEvents, $payload, $recipientRole);
+            $this->sendDatabaseNotification($recipient, $recipientEvents, $payload, $recipientRole, $externalId);
         }
     }
 
@@ -114,14 +110,20 @@ final class ScheduleRevisionNotificationService
      * @param  EloquentCollection<int, ScheduleRevisionEvent>  $events
      * @param  array<string, mixed>  $payload
      */
-    private function sendDatabaseNotification(User $recipient, EloquentCollection $events, array $payload, string $recipientRole): void
-    {
+    private function sendDatabaseNotification(
+        User $recipient,
+        EloquentCollection $events,
+        array $payload,
+        string $recipientRole,
+        string $externalId,
+    ): void {
         $allCancelled = $events->every(
             fn (ScheduleRevisionEvent $event): bool => $event->change_type === ScheduleRevisionEvent::ChangeSectionCancellation,
         );
         $changesCount = count($payload['changes'] ?? $events->all());
         $termLabel = trim((string) ($payload['term_label'] ?? ''));
         $termId = (int) ($payload['term_id'] ?? 0);
+        $eventsById = $events->keyBy('id');
 
         $title = match (true) {
             $allCancelled => $changesCount > 1 ? 'Classes cancelled' : 'Class cancelled',
@@ -131,18 +133,48 @@ final class ScheduleRevisionNotificationService
 
         $changeHighlights = collect($payload['changes'] ?? [])
             ->take(2)
-            ->map(function (array $item): string {
+            ->map(function (array $item) use ($eventsById, $recipient, $recipientRole): string {
                 $course = trim((string) ($item['course'] ?? 'Class'));
                 $section = trim((string) ($item['section'] ?? ''));
+                $before = is_array($item['before'] ?? null) ? $item['before'] : [];
                 $after = is_array($item['after'] ?? null) ? $item['after'] : [];
-                $detail = match (true) {
-                    (bool) ($item['is_cancelled'] ?? false) => 'Cancelled',
-                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeRoom => 'Room → '.($after['room'] ?? 'Updated'),
-                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeFacultyReassignment => 'Teacher → '.($after['faculty'] ?? 'Updated'),
-                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeTime => trim(($after['day'] ?? '').' '.($after['starts_at'] ?? '').'–'.($after['ends_at'] ?? '')),
-                    ($item['change_type'] ?? null) === ScheduleRevisionEvent::ChangeDeliveryModality => 'Mode → '.($after['modality'] ?? 'Updated'),
-                    default => 'Updated',
-                };
+                $changeType = $item['change_type'] ?? null;
+
+                if ((bool) ($item['is_cancelled'] ?? false)) {
+                    $detail = 'Cancelled';
+                } elseif ($changeType === ScheduleRevisionEvent::ChangeRoom) {
+                    $beforeRoom = trim((string) ($before['room'] ?? ''));
+                    $afterRoom = trim((string) ($after['room'] ?? 'Updated'));
+                    $detail = $beforeRoom !== '' && $beforeRoom !== $afterRoom
+                        ? "Room {$beforeRoom} → {$afterRoom}"
+                        : "Room → {$afterRoom}";
+                } elseif ($changeType === ScheduleRevisionEvent::ChangeFacultyReassignment) {
+                    $rawEvent = $eventsById->get((int) ($item['revision_event_id'] ?? 0));
+                    $oldFacultyId = (int) ($rawEvent?->old_snapshot_json['faculty_user_id'] ?? 0);
+                    $newFacultyId = (int) ($rawEvent?->new_snapshot_json['faculty_user_id'] ?? 0);
+
+                    if ($recipientRole === 'faculty' && $newFacultyId === (int) $recipient->id && $oldFacultyId !== (int) $recipient->id) {
+                        $detail = 'Assigned to you';
+                    } elseif ($recipientRole === 'faculty' && $oldFacultyId === (int) $recipient->id && $newFacultyId !== (int) $recipient->id) {
+                        $detail = 'Reassigned to '.($after['faculty'] ?? 'another teacher');
+                    } else {
+                        $detail = 'Teacher → '.($after['faculty'] ?? 'Updated');
+                    }
+                } elseif ($changeType === ScheduleRevisionEvent::ChangeTime) {
+                    $beforeSlot = trim(($before['day'] ?? '').' '.($before['starts_at'] ?? '').'–'.($before['ends_at'] ?? ''));
+                    $afterSlot = trim(($after['day'] ?? '').' '.($after['starts_at'] ?? '').'–'.($after['ends_at'] ?? ''));
+                    $detail = $beforeSlot !== '' && $beforeSlot !== '–' && $beforeSlot !== $afterSlot
+                        ? "{$beforeSlot} → {$afterSlot}"
+                        : $afterSlot;
+                } elseif ($changeType === ScheduleRevisionEvent::ChangeDeliveryModality) {
+                    $beforeMod = trim((string) ($before['modality'] ?? ''));
+                    $afterMod = trim((string) ($after['modality'] ?? 'Updated'));
+                    $detail = $beforeMod !== '' && $beforeMod !== $afterMod
+                        ? "{$beforeMod} → {$afterMod}"
+                        : "Mode → {$afterMod}";
+                } else {
+                    $detail = 'Updated';
+                }
 
                 return ($section !== '' ? "{$course} ({$section})" : $course).": {$detail}";
             })
@@ -165,19 +197,19 @@ final class ScheduleRevisionNotificationService
         }
 
         $url = match ($recipientRole) {
-            'faculty' => Route::has('filament.admin.pages.faculty-schedule')
-                ? route('filament.admin.pages.faculty-schedule', $termId > 0 ? ['termId' => $termId] : [])
-                : null,
-            'student' => Route::has('filament.student.pages.schedule-view')
-                ? route('filament.student.pages.schedule-view')
-                : null,
+            'faculty' => WorkspaceNotificationMeta::relativeUrl(
+                'filament.admin.pages.faculty-schedule',
+                $termId > 0 ? ['termId' => $termId] : [],
+            ),
+            'student' => WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view'),
             default => null,
         };
 
         $notification = Notification::make()
             ->title($title)
             ->body($body)
-            ->color($allCancelled ? 'danger' : 'warning');
+            ->color($allCancelled ? 'danger' : 'warning')
+            ->viewData(['tala_key' => $externalId]);
 
         if ($allCancelled) {
             $notification->danger();
@@ -193,7 +225,11 @@ final class ScheduleRevisionNotificationService
             ]);
         }
 
-        $notification->sendToDatabase($recipient);
+        $workspaceContext = $recipientRole === 'faculty' ? User::StaffRoleFaculty : 'student';
+        $category = $recipientRole === 'faculty' ? WorkspaceNotificationMeta::CategoryFacultySchedule : null;
+
+        WorkspaceNotificationMeta::tag($notification, $workspaceContext, $category)
+            ->sendToDatabase($recipient);
     }
 
     public function resend(OperationalEvent $event, User $actor): OperationalEvent
@@ -214,38 +250,58 @@ final class ScheduleRevisionNotificationService
             }
 
             $recipient = User::query()->whereKey($locked->user_id)->firstOrFail();
+            $timestamp = now();
             $locked->forceFill([
-                'status' => OperationalEvent::StatusPending,
-                'processed_at' => null,
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
+                'status' => OperationalEvent::StatusProcessed,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
                 'failed_at' => null,
                 'diagnostics' => null,
             ])->save();
-            DB::afterCommit(fn () => $this->queue($locked, $recipient));
+            DB::afterCommit(fn () => $this->deliverInAppFromEvent($locked, $recipient));
 
             return $locked->fresh();
         }, 3);
     }
 
-    private function queue(OperationalEvent $event, User $recipient): void
+    private function deliverInAppFromEvent(OperationalEvent $event, User $recipient): void
     {
-        try {
-            Mail::to($recipient)->queue(new ScheduleRevisionMail(
-                operationalEventId: (int) $event->id,
-                recipientName: (string) $recipient->name,
-                revisionPayload: is_array($event->payload) ? $event->payload : [],
-            ));
-        } catch (Throwable $exception) {
-            $event->forceFill([
-                'status' => OperationalEvent::StatusFailed,
-                'processed_at' => now(),
-                'sent_at' => null,
-                'failed_at' => now(),
-                'diagnostics' => [
-                    'reason' => 'Mail could not be queued.',
-                    'exception_type' => class_basename($exception),
-                ],
-            ])->save();
+        $payload = is_array($event->payload) ? $event->payload : [];
+        $recipientRole = ($payload['recipient_role'] ?? null) === 'student' ? 'student' : 'faculty';
+        $termId = (int) ($payload['term_id'] ?? 0);
+        $termLabel = trim((string) ($payload['term_label'] ?? ''));
+
+        $url = match ($recipientRole) {
+            'faculty' => WorkspaceNotificationMeta::relativeUrl(
+                'filament.admin.pages.faculty-schedule',
+                $termId > 0 ? ['termId' => $termId] : [],
+            ),
+            'student' => WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view'),
+            default => null,
+        };
+
+        $notification = Notification::make()
+            ->title('Class schedule update')
+            ->body($termLabel !== ''
+                ? "Your class schedule in {$termLabel} was updated. Open your schedule to review the latest room, teacher, or time details."
+                : 'Your class schedule was updated. Open your schedule to review the latest room, teacher, or time details.')
+            ->warning();
+
+        if ($url !== null) {
+            $notification->actions([
+                Action::make('viewSchedule')
+                    ->label('View schedule')
+                    ->url($url),
+            ]);
         }
+
+        $workspaceContext = $recipientRole === 'faculty' ? User::StaffRoleFaculty : 'student';
+        $category = $recipientRole === 'faculty' ? WorkspaceNotificationMeta::CategoryFacultySchedule : null;
+
+        WorkspaceNotificationMeta::tag($notification, $workspaceContext, $category)
+            ->sendToDatabase($recipient);
     }
 
     /**

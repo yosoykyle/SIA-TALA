@@ -33,6 +33,8 @@ class OperationalEvent extends Model
 
     public const IntegrationMail = 'mail';
 
+    public const IntegrationInApp = 'in_app';
+
     public const IntegrationBackup = 'BACKUP';
 
     public const IntegrationRestore = 'RESTORE';
@@ -40,6 +42,8 @@ class OperationalEvent extends Model
     public const IntegrationAcademicRecords = 'academic_records';
 
     public const ChannelEmail = 'email';
+
+    public const ChannelInApp = 'in_app';
 
     public const ChannelEvidenceIngest = 'evidence_ingest';
 

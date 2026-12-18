@@ -7,7 +7,6 @@ use App\Actions\Scheduling\ResolveTimetableRevisionRegistrationImpact;
 use App\Actions\Scheduling\ScheduleRevisionNotificationService;
 use App\Actions\SystemAdministration\GovernanceEvidenceProjection;
 use App\Filament\Pages\GovernanceAudit;
-use App\Mail\ScheduleRevisionMail;
 use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
@@ -40,7 +39,6 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-use RuntimeException;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -94,18 +92,12 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             $reason,
         );
 
-        Mail::assertQueuedCount(3);
+        Mail::assertNothingQueued();
         foreach ([$context['faculty'], $firstStudent, $secondStudent] as $recipient) {
-            Mail::assertQueued(
-                ScheduleRevisionMail::class,
-                fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($recipient->email),
-            );
+            $this->assertSame(1, $recipient->notifications()->count());
         }
         foreach ([$registrar, $academicHead, $superAdmin, $unrelatedFaculty, $inactiveStudent] as $nonRecipient) {
-            Mail::assertNotQueued(
-                ScheduleRevisionMail::class,
-                fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($nonRecipient->email),
-            );
+            $this->assertSame(0, $nonRecipient->notifications()->count());
         }
 
         $deliveryEvents = OperationalEvent::query()->where('event_type', 'schedule_revision_email')->get();
@@ -114,14 +106,16 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             collect([$context['faculty']->id, $firstStudent->id, $secondStudent->id])->sort()->values()->all(),
             $deliveryEvents->pluck('user_id')->sort()->values()->all(),
         );
-        $this->assertSame(['PENDING'], $deliveryEvents->pluck('status')->unique()->values()->all());
+        $this->assertSame([OperationalEvent::ChannelInApp], $deliveryEvents->pluck('channel')->unique()->values()->all());
+        $this->assertSame([OperationalEvent::StatusProcessed], $deliveryEvents->pluck('status')->unique()->values()->all());
         $this->assertSame(3, $deliveryEvents->pluck('external_id')->unique()->count());
         $this->assertStringContainsString($reason, $deliveryEvents->toJson());
         $this->assertStringNotContainsString($academicHead->email, $deliveryEvents->toJson());
 
         app(ScheduleRevisionNotificationService::class)->recordAndQueue($events);
 
-        Mail::assertQueuedCount(3);
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $context['faculty']->notifications()->count());
         $this->assertSame(3, OperationalEvent::query()->where('event_type', 'schedule_revision_email')->count());
     }
 
@@ -148,9 +142,9 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             'Approved faculty reassignment.',
         );
 
-        Mail::assertQueuedCount(2);
-        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($context['faculty']->email));
-        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($replacementFaculty->email));
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $context['faculty']->notifications()->count());
+        $this->assertSame(1, $replacementFaculty->notifications()->count());
     }
 
     public function test_time_and_modality_changes_notify_the_affected_faculty(): void
@@ -189,9 +183,9 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             'Approved modality correction.',
         );
 
-        Mail::assertQueuedCount(2);
-        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($timeContext['faculty']->email));
-        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($modalityContext['faculty']->email));
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $timeContext['faculty']->notifications()->count());
+        $this->assertSame(1, $modalityContext['faculty']->notifications()->count());
     }
 
     public function test_failed_revision_creates_no_delivery_evidence_or_mail(): void
@@ -219,7 +213,7 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
         }
     }
 
-    public function test_mailable_contains_only_the_recipient_schedule_changes(): void
+    public function test_in_app_notifications_contain_only_the_recipient_schedule_changes(): void
     {
         Mail::fake();
 
@@ -239,153 +233,23 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             $reason,
         );
 
-        Mail::assertQueued(ScheduleRevisionMail::class, function (ScheduleRevisionMail $mail) use ($student, $otherStudent, $reason, $context): bool {
-            if (! $mail->hasTo($student->email)) {
-                return false;
-            }
+        Mail::assertNothingQueued();
 
-            $this->assertCount(2, $mail->scheduleChanges);
-            $successorMeetings = SectionMeeting::query()
-                ->whereIn('id', collect($mail->scheduleChanges)->pluck('section_meeting_id'))
-                ->get();
-            $this->assertCount(2, $successorMeetings);
-            $this->assertEqualsCanonicalizing(
-                collect($context['meetings'])->pluck('scheduling_demand_id')->all(),
-                $successorMeetings->pluck('scheduling_demand_id')->all(),
-            );
-            $mail->assertSeeInHtml($context['course']->code)
-                ->assertSeeInHtml($context['section']->code)
-                ->assertSeeInHtml($reason)
-                ->assertSeeInHtml('Open Class Schedule')
-                ->assertSeeInHtml('Student Hub')
-                ->assertSeeInHtml('8:00 AM–9:30 AM')
-                ->assertDontSeeInHtml('Open My Schedule')
-                ->assertDontSeeInHtml($otherStudent->email);
+        $studentNotice = $student->notifications()->latest('created_at')->first();
+        $this->assertNotNull($studentNotice);
+        $this->assertSame('student', data_get($studentNotice->data, 'viewData.tala_workspace'));
+        $this->assertSame('/student/schedule-view', data_get($studentNotice->data, 'actions.0.url'));
+        $this->assertStringContainsString($context['course']->code, (string) data_get($studentNotice->data, 'body'));
+        $this->assertStringNotContainsString($otherStudent->email, (string) data_get($studentNotice->data, 'body'));
 
-            return true;
-        });
-
-        Mail::assertQueued(ScheduleRevisionMail::class, function (ScheduleRevisionMail $mail) use ($reason, $context): bool {
-            if (! $mail->hasTo($context['faculty']->email)) {
-                return false;
-            }
-
-            $this->assertSame('faculty', $mail->recipientRole);
-            $this->assertSame(
-                route('filament.admin.pages.faculty-schedule', ['termId' => $context['term']->id]),
-                $mail->scheduleUrl,
-            );
-            $mail->assertSeeInHtml($context['course']->code)
-                ->assertSeeInHtml($reason)
-                ->assertSeeInHtml('Open My Schedule')
-                ->assertSeeInHtml('Staff Workspace')
-                ->assertSeeInHtml('8:00 AM–9:30 AM')
-                ->assertDontSeeInHtml('Student Hub');
-
-            return true;
-        });
-    }
-
-    public function test_cancellation_revision_mail_renders_cancelled_state_subject_effective_date_reason_and_12h_times(): void
-    {
-        $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
-        $mail = new ScheduleRevisionMail(
-            operationalEventId: 77,
-            recipientName: 'Student Clara',
-            revisionPayload: [
-                'recipient_role' => 'student',
-                'term_id' => 9,
-                'term_label' => '1st Semester 2026-2027',
-                'effective_date' => '2026-09-14',
-                'reason' => 'Merged into section BSIT-1B due to low enrollment.',
-                'affected_enrollments' => [['enrollment_id' => 1]],
-                'changes' => [[
-                    'revision_event_id' => 11,
-                    'section_meeting_id' => 22,
-                    'meeting_sequence' => 1,
-                    'change_type' => ScheduleRevisionEvent::ChangeSectionCancellation,
-                    'change_label' => 'Section Cancellation',
-                    'is_cancelled' => true,
-                    'course' => 'IT 101',
-                    'section' => 'BSIT-1A',
-                    'before' => [
-                        'faculty' => 'Prof. Reyes',
-                        'room' => 'Room 201',
-                        'day' => 'Monday',
-                        'starts_at' => '08:00:00',
-                        'ends_at' => '11:00:00',
-                        'modality' => 'Face-to-Face',
-                        'state' => 'Active',
-                    ],
-                    'after' => [
-                        'faculty' => 'Prof. Reyes',
-                        'room' => 'Room 201',
-                        'day' => 'Monday',
-                        'starts_at' => '08:00:00',
-                        'ends_at' => '11:00:00',
-                        'modality' => 'Face-to-Face',
-                        'state' => 'Cancelled',
-                    ],
-                ]],
-            ],
+        $facultyNotice = $context['faculty']->notifications()->latest('created_at')->first();
+        $this->assertNotNull($facultyNotice);
+        $this->assertSame(User::StaffRoleFaculty, data_get($facultyNotice->data, 'viewData.tala_workspace'));
+        $this->assertSame(
+            route('filament.admin.pages.faculty-schedule', ['termId' => $context['term']->id], absolute: false),
+            data_get($facultyNotice->data, 'actions.0.url'),
         );
-
-        $this->assertSame("{$institution} — Class cancelled — IT 101 BSIT-1A", $mail->envelope()->subject);
-        $mail->assertSeeInHtml('Class cancelled')
-            ->assertSeeInHtml('Status: Cancelled')
-            ->assertSeeInHtml('Sep 14, 2026')
-            ->assertSeeInHtml('Merged into section BSIT-1B due to low enrollment.')
-            ->assertSeeInHtml('8:00 AM–11:00 AM')
-            ->assertSeeInHtml('Open Class Schedule')
-            ->assertDontSeeInHtml('Scheduling demand #')
-            ->assertDontSeeInHtml('Meeting #')
-            ->assertDontSeeInHtml('Faculty #')
-            ->assertDontSeeInHtml('Room #');
-    }
-
-    public function test_message_sent_and_failed_hooks_update_only_the_correlated_event(): void
-    {
-        $recipient = User::factory()->create();
-        $processed = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_revision_email',
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-        ]);
-        $failed = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_revision_email',
-            'external_id' => 'schedule-revision-failure-'.Str::uuid(),
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-        ]);
-        $untouched = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_revision_email',
-            'external_id' => 'schedule-revision-untouched-'.Str::uuid(),
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-        ]);
-
-        Mail::mailer('array')->to($recipient->email)->sendNow(
-            new ScheduleRevisionMail($processed->id, $recipient->name, $this->mailPayload()),
-        );
-
-        $this->assertSame('PROCESSED', $processed->fresh()->status);
-        $this->assertNotNull($processed->fresh()->processed_at);
-        $this->assertNotNull($processed->fresh()->sent_at);
-
-        $mailable = new ScheduleRevisionMail($failed->id, $recipient->name, $this->mailPayload());
-        $mailable->failed(new RuntimeException('smtp_password=must-not-be-persisted'));
-
-        $this->assertSame('FAILED', $failed->fresh()->status);
-        $this->assertNotNull($failed->fresh()->processed_at);
-        $this->assertNotNull($failed->fresh()->failed_at);
-        $this->assertStringNotContainsString(
-            'smtp_password',
-            json_encode($failed->fresh()->diagnostics, JSON_THROW_ON_ERROR),
-        );
-        $this->assertSame('PENDING', $untouched->fresh()->status);
+        $this->assertStringContainsString($context['course']->code, (string) data_get($facultyNotice->data, 'body'));
     }
 
     public function test_governance_system_events_safely_project_delivery_states(): void

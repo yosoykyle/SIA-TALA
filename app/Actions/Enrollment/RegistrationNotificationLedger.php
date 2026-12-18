@@ -4,7 +4,6 @@ namespace App\Actions\Enrollment;
 
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
 use App\Mail\OfficialEnrollmentMail;
-use App\Mail\RegistrationJourneyMail;
 use App\Models\Assessment;
 use App\Models\CourseDropRecord;
 use App\Models\Enrollment;
@@ -16,6 +15,9 @@ use App\Models\StudentProfile;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -245,21 +247,25 @@ class RegistrationNotificationLedger
         Model $related,
         array $payload,
     ): OperationalEvent {
+        $isOfficialEnrollment = $eventType === OperationalEvent::TypeOfficialEnrollmentEmail;
+        $timestamp = now();
         $event = OperationalEvent::query()->firstOrCreate(
             [
                 'event_domain' => OperationalEvent::DomainNotifications,
                 'external_id' => "registration:{$eventType}:{$sourceKey}:user:{$recipient->id}",
             ],
             [
-                'integration' => OperationalEvent::IntegrationMail,
-                'channel' => OperationalEvent::ChannelEmail,
+                'integration' => $isOfficialEnrollment ? OperationalEvent::IntegrationMail : OperationalEvent::IntegrationInApp,
+                'channel' => $isOfficialEnrollment ? OperationalEvent::ChannelEmail : OperationalEvent::ChannelInApp,
                 'direction' => OperationalEvent::DirectionOutbound,
                 'event_type' => $eventType,
                 'event_version' => '1',
                 'user_id' => $recipient->id,
                 'recipient_snapshot' => ['user_id' => $recipient->id, 'email' => $recipient->email],
-                'status' => OperationalEvent::StatusPending,
-                'occurred_at' => now(),
+                'status' => $isOfficialEnrollment ? OperationalEvent::StatusPending : OperationalEvent::StatusProcessed,
+                'occurred_at' => $timestamp,
+                'processed_at' => $isOfficialEnrollment ? null : $timestamp,
+                'sent_at' => $isOfficialEnrollment ? null : $timestamp,
                 'related_record_type' => $related::class,
                 'related_record_id' => $related->getKey(),
                 'payload' => $payload,
@@ -267,7 +273,11 @@ class RegistrationNotificationLedger
         );
 
         if ($event->wasRecentlyCreated) {
-            $this->queue($event, $recipient);
+            $this->deliverDatabaseNotification($event, $recipient);
+
+            if ($isOfficialEnrollment) {
+                $this->queue($event, $recipient);
+            }
         }
 
         return $event;
@@ -275,37 +285,35 @@ class RegistrationNotificationLedger
 
     private function queue(OperationalEvent $event, User $recipient): void
     {
+        if ($event->event_type !== OperationalEvent::TypeOfficialEnrollmentEmail) {
+            $timestamp = now();
+            $event->update([
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
+                'status' => OperationalEvent::StatusProcessed,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
+                'failed_at' => null,
+                'diagnostics' => null,
+            ]);
+            $this->deliverDatabaseNotification($event, $recipient);
+
+            return;
+        }
+
         try {
             if (filter_var($recipient->email, FILTER_VALIDATE_EMAIL) === false) {
                 throw new \RuntimeException('Recipient email is invalid.');
             }
 
-            if ($event->event_type === OperationalEvent::TypeOfficialEnrollmentEmail) {
-                $payload = is_array($event->payload) ? $event->payload : [];
-                Mail::to($recipient)->queue(new OfficialEnrollmentMail(
-                    operationalEventId: $event->id,
-                    recipientName: $recipient->getFilamentName(),
-                    termLabel: (string) ($payload['term_label'] ?? 'Current Term'),
-                    corUrl: route('cor.print', ['enrollment' => $event->related_record_id]),
-                    paymentSummary: isset($payload['payment_summary']) ? (string) $payload['payment_summary'] : null,
-                    autoFinalized: ($payload['finalization_mode'] ?? null) === Enrollment::FinalizationModeAutomatic,
-                ));
-
-                return;
-            }
-
-            $content = $this->mailContent($event);
-            Mail::to($recipient)->queue(new RegistrationJourneyMail(
+            $payload = is_array($event->payload) ? $event->payload : [];
+            Mail::to($recipient)->queue(new OfficialEnrollmentMail(
                 operationalEventId: $event->id,
-                operationalEventType: $event->event_type,
                 recipientName: $recipient->getFilamentName(),
-                subjectLine: $content['subject'],
-                heading: $content['heading'],
-                messageLine: $content['message'],
-                actionLabel: $content['action_label'],
-                actionUrl: $recipient->hasRole('student')
-                    ? route('filament.student.pages.enrollment')
-                    : route('filament.applicant.pages.enrollment'),
+                termLabel: (string) ($payload['term_label'] ?? 'Current Term'),
+                corUrl: route('cor.print', ['enrollment' => $event->related_record_id]),
+                paymentSummary: isset($payload['payment_summary']) ? (string) $payload['payment_summary'] : null,
+                autoFinalized: ($payload['finalization_mode'] ?? null) === Enrollment::FinalizationModeAutomatic,
             ));
         } catch (Throwable $exception) {
             $event->update([
@@ -320,8 +328,59 @@ class RegistrationNotificationLedger
         }
     }
 
+    private function deliverDatabaseNotification(OperationalEvent $event, User $recipient): void
+    {
+        $isStudent = $recipient->hasRole('student');
+        $workspaceContext = $isStudent ? 'student' : 'applicant';
+        $actionUrl = $isStudent
+            ? (WorkspaceNotificationMeta::relativeUrl('filament.student.pages.enrollment') ?? '/student/enrollment')
+            : (WorkspaceNotificationMeta::relativeUrl('filament.applicant.pages.enrollment') ?? '/applicant/enrollment');
+
+        if ($event->event_type === OperationalEvent::TypeOfficialEnrollmentEmail) {
+            $payload = is_array($event->payload) ? $event->payload : [];
+            $termLabel = trim((string) ($payload['term_label'] ?? 'Current Term'));
+
+            $notification = Notification::make()
+                ->title('Officially enrolled — COR ready')
+                ->body("You are now officially enrolled for {$termLabel}. Open Enrollment to view or print your Certificate of Registration.")
+                ->success()
+                ->actions([
+                    Action::make('openEnrollment')
+                        ->label('Open Enrollment')
+                        ->url($actionUrl),
+                ]);
+
+            WorkspaceNotificationMeta::tag($notification, $workspaceContext)
+                ->sendToDatabase($recipient);
+
+            return;
+        }
+
+        $content = $this->notificationContent($event);
+        $notification = Notification::make()
+            ->title($content['heading'])
+            ->body($content['message'])
+            ->actions([
+                Action::make('openEnrollment')
+                    ->label($content['action_label'])
+                    ->url($actionUrl),
+            ]);
+
+        if (in_array($event->event_type, [
+            OperationalEvent::TypeRegistrationPaymentActionEmail,
+            OperationalEvent::TypeRegistrationCaseExpiryEmail,
+        ], true)) {
+            $notification->warning();
+        } else {
+            $notification->info();
+        }
+
+        WorkspaceNotificationMeta::tag($notification, $workspaceContext)
+            ->sendToDatabase($recipient);
+    }
+
     /** @return array{subject:string,heading:string,message:string,action_label:string} */
-    private function mailContent(OperationalEvent $event): array
+    private function notificationContent(OperationalEvent $event): array
     {
         $payload = is_array($event->payload) ? $event->payload : [];
         $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');

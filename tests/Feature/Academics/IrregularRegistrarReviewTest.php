@@ -5,7 +5,6 @@ namespace Tests\Feature\Academics;
 use App\Filament\Resources\StudentProfiles\Pages\ListStudentProfiles;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\AcademicDecision;
 use App\Models\CurriculumVersion;
 use App\Models\GradeRosterRow;
@@ -81,8 +80,10 @@ class IrregularRegistrarReviewTest extends TestCase
         $this->assertStringContainsString('Confirmed irregular – Failed subject.', $decision->reason);
         $this->assertStringContainsString('Registrar remarks: Retake IT-201 next term.', $decision->reason);
         $this->assertSame(StudentProfile::StandingIrregular, $flagged->fresh()->academic_standing);
-        Mail::assertQueued(AcademicRecordChangedMail::class, fn (AcademicRecordChangedMail $mail): bool => $mail->hasTo($flagged->user->email)
-            && $mail->changeLabel === 'Your enrollment status: Irregular – Failed subject');
+        Mail::assertNothingQueued();
+        $notice = $flagged->user->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notice);
+        $this->assertSame('Your enrollment status: Irregular – Failed subject', data_get($notice->data, 'title'));
         $this->assertNull(StudentProfileResource::getNavigationBadge());
     }
 

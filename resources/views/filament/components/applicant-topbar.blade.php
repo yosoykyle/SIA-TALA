@@ -4,7 +4,9 @@
     'roleLabel' => 'Applicant',
     'user' => null,
     'topbarUtilities' => false,
+    'showTopbarNotifications' => false,
     'unreadNotificationsCount' => 0,
+    'workspaceUnreadCounts' => [],
     'profileUrl' => null,
     'historyUrl' => null,
     'availableContexts' => [],
@@ -21,6 +23,7 @@
         'roleLabel' => $roleLabel,
         'availableContexts' => $availableContexts,
         'currentContext' => $currentContext,
+        'workspaceUnreadCounts' => $workspaceUnreadCounts,
     ])
 
     @if ($topbarUtilities)
@@ -34,6 +37,11 @@
     @endif
 
     <div class="tala-applicant-topbar__end">
+        @if ($showTopbarNotifications)
+            @include('filament.components.topbar-notifications-bell', [
+                'unreadNotificationsCount' => $unreadNotificationsCount,
+            ])
+        @endif
         @include('filament.components.applicant-clock')
     </div>
 </header>

@@ -4,8 +4,6 @@ namespace Tests\Feature;
 
 use App\Actions\Scheduling\SchedulePublishService;
 use App\Actions\Scheduling\ScheduleReleaseNotificationService;
-use App\Mail\ScheduleReleasedMail;
-use App\Mail\ScheduleRevisionMail;
 use App\Models\CandidateScheduleRow;
 use App\Models\CourseComponent;
 use App\Models\CourseSpecification;
@@ -49,7 +47,7 @@ final class TAL94E2bScheduleReleasedNotificationTest extends TestCase
         }
     }
 
-    public function test_publication_queues_one_release_email_for_each_distinct_assigned_faculty_and_records_pending_evidence(): void
+    public function test_publication_delivers_one_in_app_release_notification_for_each_distinct_assigned_faculty_without_sending_mail(): void
     {
         Mail::fake();
 
@@ -61,37 +59,30 @@ final class TAL94E2bScheduleReleasedNotificationTest extends TestCase
 
         $published = app(SchedulePublishService::class)->publish($context['run'], $registrar);
 
-        Mail::assertQueuedCount(1);
-        Mail::assertQueued(
-            ScheduleReleasedMail::class,
-            function (ScheduleReleasedMail $mail) use ($assignedFaculty, $context): bool {
-                $this->assertTrue($mail->hasTo($assignedFaculty->email));
-                $this->assertSame($context['term']->label, $mail->termLabel);
-                $this->assertSame(
-                    route('filament.admin.pages.faculty-schedule', ['termId' => $context['term']->id]),
-                    $mail->scheduleUrl,
-                );
-                $mail->assertSeeInHtml('Open My Schedule')
-                    ->assertSeeInHtml('Staff Workspace')
-                    ->assertDontSeeInHtml('Student Hub')
-                    ->assertDontSeeInHtml('publication note')
-                    ->assertDontSeeInHtml('08:00');
+        Mail::assertNothingQueued();
 
-                return true;
-            },
+        $notification = $assignedFaculty->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertStringContainsString('Official timetable', (string) data_get($notification->data, 'title'));
+        $this->assertStringContainsString($context['term']->label, (string) data_get($notification->data, 'body'));
+        $this->assertSame('Open My Schedule', data_get($notification->data, 'actions.0.label'));
+        $this->assertSame(
+            route('filament.admin.pages.faculty-schedule', ['termId' => $context['term']->id], absolute: false),
+            data_get($notification->data, 'actions.0.url'),
         );
+        $this->assertSame(User::StaffRoleFaculty, data_get($notification->data, 'viewData.tala_workspace'));
+
         foreach ([$registrar, $unrelatedFaculty, $unrelatedStudent] as $nonRecipient) {
-            Mail::assertNotQueued(
-                ScheduleReleasedMail::class,
-                fn (ScheduleReleasedMail $mail): bool => $mail->hasTo($nonRecipient->email),
-            );
+            $this->assertSame(0, $nonRecipient->notifications()->count());
         }
 
         $deliveryEvent = OperationalEvent::query()
             ->where('event_type', 'schedule_released_email')
             ->sole();
 
-        $this->assertSame('PENDING', $deliveryEvent->status);
+        $this->assertSame(OperationalEvent::ChannelInApp, $deliveryEvent->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $deliveryEvent->status);
+        $this->assertNotNull($deliveryEvent->sent_at);
         $this->assertSame($assignedFaculty->id, $deliveryEvent->user_id);
         $publishedVersion = PublishedTimetableVersion::query()->where('schedule_run_id', $published->id)->sole();
         $this->assertSame(PublishedTimetableVersion::class, $deliveryEvent->related_record_type);
@@ -103,36 +94,26 @@ final class TAL94E2bScheduleReleasedNotificationTest extends TestCase
 
         app(ScheduleReleaseNotificationService::class)->recordPublishedRun($published);
 
-        Mail::assertQueuedCount(1);
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $assignedFaculty->notifications()->count());
         $this->assertSame(1, OperationalEvent::query()->where('event_type', 'schedule_released_email')->count());
     }
 
     public function test_schedule_release_notification_service_is_strictly_faculty_only(): void
     {
         $this->assertFalse(method_exists(ScheduleReleaseNotificationService::class, 'recordOfficialEnrollment'));
-
-        $mail = new ScheduleReleasedMail(
-            operationalEventId: 1,
-            recipientName: 'Prof. Elena',
-            termLabel: '1st Semester AY 2026-2027',
-            scheduleUrl: route('filament.admin.pages.faculty-schedule', ['termId' => 42]),
-        );
-
-        $mail->assertSeeInHtml('Open My Schedule')
-            ->assertSeeInHtml('Staff Workspace')
-            ->assertSeeInHtml('/admin/faculty-schedule?termId=42')
-            ->assertDontSeeInHtml('Student Hub')
-            ->assertDontSeeInHtml('faculty before attending');
     }
 
-    public function test_missing_and_invalid_faculty_emails_record_failed_evidence_without_queueing_mail_or_reversing_publication(): void
+    public function test_missing_and_invalid_faculty_emails_still_deliver_in_app_without_queueing_mail_or_reversing_publication(): void
     {
         Mail::fake();
 
         $registrar = $this->staff(User::StaffRoleRegistrar);
+        $facultyMembers = [];
 
         foreach (['', 'not-an-email-address'] as $email) {
             $faculty = $this->staff(User::StaffRoleFaculty, ['email' => $email]);
+            $facultyMembers[] = $faculty;
             $context = $this->publicationContext($faculty);
             $published = app(SchedulePublishService::class)->publish($context['run'], $registrar);
 
@@ -146,49 +127,19 @@ final class TAL94E2bScheduleReleasedNotificationTest extends TestCase
 
         $this->assertCount(2, $deliveryEvents);
         foreach ($deliveryEvents as $deliveryEvent) {
-            $this->assertSame('FAILED', $deliveryEvent->status);
+            $this->assertSame(OperationalEvent::ChannelInApp, $deliveryEvent->channel);
+            $this->assertSame(OperationalEvent::StatusProcessed, $deliveryEvent->status);
             $this->assertNotNull($deliveryEvent->processed_at);
-            $this->assertNotNull($deliveryEvent->failed_at);
-            $diagnostics = $deliveryEvent->diagnostics;
-            $this->assertIsArray($diagnostics);
-            $this->assertArrayHasKey('reason', $diagnostics);
-            $this->assertSame('Recipient email is missing or invalid.', $diagnostics['reason']);
+            $this->assertNotNull($deliveryEvent->sent_at);
+            $this->assertNull($deliveryEvent->failed_at);
+        }
+
+        foreach ($facultyMembers as $faculty) {
+            $this->assertSame(1, $faculty->notifications()->count());
         }
     }
 
-    public function test_queue_setup_failure_records_redacted_failed_evidence_without_reversing_publication(): void
-    {
-        $registrar = $this->staff(User::StaffRoleRegistrar);
-        $faculty = $this->staff(User::StaffRoleFaculty);
-        $context = $this->publicationContext($faculty);
-
-        Mail::shouldReceive('to')
-            ->once()
-            ->andThrow(new RuntimeException('smtp_password=must-not-be-persisted'));
-
-        $published = app(SchedulePublishService::class)->publish($context['run'], $registrar);
-
-        $this->assertSame(ScheduleGenerationRun::StatusPublished, $published->status);
-        $this->assertSame(2, $published->sectionMeetings()->count());
-
-        $deliveryEvent = OperationalEvent::query()
-            ->where('event_type', 'schedule_released_email')
-            ->sole();
-
-        $this->assertSame('FAILED', $deliveryEvent->status);
-        $this->assertNotNull($deliveryEvent->processed_at);
-        $this->assertNotNull($deliveryEvent->failed_at);
-        $diagnostics = $deliveryEvent->diagnostics;
-        $this->assertIsArray($diagnostics);
-        $this->assertArrayHasKey('exception_type', $diagnostics);
-        $this->assertSame(class_basename(RuntimeException::class), $diagnostics['exception_type']);
-        $this->assertStringNotContainsString(
-            'smtp_password',
-            json_encode($diagnostics, JSON_THROW_ON_ERROR),
-        );
-    }
-
-    public function test_failed_release_notification_can_be_resent_once_by_its_recipient_or_registrar(): void
+    public function test_failed_release_notification_can_be_resent_once_in_app_by_its_recipient_or_registrar(): void
     {
         Mail::fake();
         $recipient = $this->staff(User::StaffRoleFaculty);
@@ -199,91 +150,20 @@ final class TAL94E2bScheduleReleasedNotificationTest extends TestCase
             'processed_at' => now(),
             'payload' => [
                 'term_label' => 'Retry Term',
-                'schedule_url' => route('filament.admin.pages.faculty-schedule'),
+                'schedule_url' => route('filament.admin.pages.faculty-schedule', [], false),
             ],
         ]);
 
         $resent = app(ScheduleReleaseNotificationService::class)->resend($event, $recipient);
 
-        $this->assertSame(OperationalEvent::StatusPending, $resent->status);
+        $this->assertSame(OperationalEvent::ChannelInApp, $resent->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $resent->status);
         $this->assertNull($resent->failed_at);
-        Mail::assertQueuedCount(1);
-        Mail::assertQueued(ScheduleReleasedMail::class, fn (ScheduleReleasedMail $mail): bool => $mail->hasTo($recipient->email));
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $recipient->notifications()->count());
 
         $this->expectException(ValidationException::class);
         app(ScheduleReleaseNotificationService::class)->resend($resent, $this->staff(User::StaffRoleRegistrar));
-    }
-
-    public function test_tracked_mail_sent_and_failed_hooks_record_transport_evidence_for_release_and_revision_mail(): void
-    {
-        $recipient = User::factory()->create();
-        $releaseProcessed = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_released_email',
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-            'payload' => ['trigger' => 'published_run'],
-        ]);
-        $revisionProcessed = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_revision_email',
-            'external_id' => 'schedule-revision-processed-'.Str::uuid(),
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-            'payload' => ['revision_event_ids' => [1], 'changes' => []],
-        ]);
-        $releaseFailed = OperationalEvent::factory()->forUser($recipient)->create([
-            'event_type' => 'schedule_released_email',
-            'external_id' => 'schedule-release-failed-'.Str::uuid(),
-            'status' => 'PENDING',
-            'processed_at' => null,
-            'sent_at' => null,
-            'payload' => ['trigger' => 'official_enrollment'],
-        ]);
-
-        Mail::mailer('array')->to($recipient->email)->sendNow(new ScheduleReleasedMail(
-            operationalEventId: (int) $releaseProcessed->id,
-            recipientName: (string) $recipient->name,
-            termLabel: 'Tracked Mail Term',
-            scheduleUrl: route('filament.admin.pages.faculty-schedule'),
-        ));
-        Mail::mailer('array')->to($recipient->email)->sendNow(new ScheduleRevisionMail(
-            operationalEventId: (int) $revisionProcessed->id,
-            recipientName: (string) $recipient->name,
-            revisionPayload: ['changes' => []],
-        ));
-
-        foreach ([$releaseProcessed, $revisionProcessed] as $processedEvent) {
-            $processedEvent->refresh();
-            $this->assertSame('PROCESSED', $processedEvent->status);
-            $this->assertNotNull($processedEvent->processed_at);
-            $this->assertNotNull($processedEvent->sent_at);
-            $payload = $processedEvent->payload;
-            $this->assertIsArray($payload);
-            $this->assertArrayHasKey('delivery', $payload);
-            $this->assertIsArray($payload['delivery']);
-            $this->assertArrayHasKey('transport_message_id', $payload['delivery']);
-            $this->assertArrayHasKey('accepted_at', $payload['delivery']);
-            $this->assertNotEmpty($payload['delivery']['transport_message_id']);
-            $this->assertNotEmpty($payload['delivery']['accepted_at']);
-        }
-
-        $mailable = new ScheduleReleasedMail(
-            operationalEventId: (int) $releaseFailed->id,
-            recipientName: (string) $recipient->name,
-            termLabel: 'Tracked Mail Term',
-            scheduleUrl: route('filament.admin.pages.faculty-schedule'),
-        );
-        $mailable->failed(new RuntimeException('smtp_password=must-not-be-persisted'));
-
-        $releaseFailed->refresh();
-        $this->assertSame('FAILED', $releaseFailed->status);
-        $this->assertNotNull($releaseFailed->processed_at);
-        $this->assertNotNull($releaseFailed->failed_at);
-        $this->assertStringNotContainsString(
-            'smtp_password',
-            json_encode($releaseFailed->diagnostics, JSON_THROW_ON_ERROR),
-        );
     }
 
     public function test_publication_transaction_rollback_creates_no_release_mail_or_delivery_evidence(): void

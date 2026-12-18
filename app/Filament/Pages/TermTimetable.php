@@ -10,6 +10,7 @@ use App\Actions\Scheduling\PublishedScheduleRevisionService;
 use App\Actions\Scheduling\RevertCandidateRun;
 use App\Actions\Scheduling\ReviewTimetableCandidate;
 use App\Actions\Scheduling\ScheduleGenerationService;
+use App\Actions\Scheduling\ScheduleReleaseNotificationService;
 use App\Actions\Scheduling\TermCoverageProjection;
 use App\Actions\Scheduling\TimetableConflictDiagnosticService;
 use App\Actions\Scheduling\TimetableFailureLanguage;
@@ -372,6 +373,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                             'section_ids' => $externalSections->pluck('id')->values()->all(),
                         ])
                         ->log('externally_arranged_classes_opened');
+
+                    DB::afterCommit(static fn () => app(ScheduleReleaseNotificationService::class)->recordExternallyArrangedOpened($term, $externalSections));
 
                     return $externalSections->count();
                 });

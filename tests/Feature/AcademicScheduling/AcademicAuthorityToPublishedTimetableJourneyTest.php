@@ -29,8 +29,6 @@ use App\Filament\Pages\TermOverview;
 use App\Filament\Pages\TermResources;
 use App\Filament\Pages\TermTimetable;
 use App\Filament\Resources\Programs\ProgramResource;
-use App\Mail\FacultyAvailabilityRequestedMail;
-use App\Mail\ScheduleReleasedMail;
 use App\Models\CalendarEvent;
 use App\Models\CandidateScheduleRow;
 use App\Models\Course;
@@ -271,7 +269,8 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
 
         $this->assertSame(PublishedTimetableVersion::StatePublished, $publishedVersion->state);
         $this->assertSame($faculty->id, $publishedMeeting->faculty_user_id);
-        Mail::assertQueued(ScheduleReleasedMail::class, 1);
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $faculty->notifications()->count());
 
         $this->actingAs($registrar)
             ->get(route('timetable.version.print', $publishedVersion))
@@ -293,7 +292,9 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             'failed_at' => now(),
         ])->save();
         app(ScheduleReleaseNotificationService::class)->resend($failedDelivery, $registrar);
-        Mail::assertQueued(ScheduleReleasedMail::class, 2);
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::StatusProcessed, $failedDelivery->fresh()->status);
+        $this->assertSame(2, $faculty->notifications()->count());
 
         $successorVersion = app(RevisePublishedTimetable::class)->execute(
             $publishedVersion,
@@ -871,7 +872,8 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             ->where('related_record_id', $package->id)
             ->where('user_id', $faculty->id)
             ->count());
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 1);
+        Mail::assertNothingQueued();
+        $this->assertGreaterThanOrEqual(1, $faculty->notifications()->count());
 
         Livewire::actingAs($faculty)
             ->test(MyAvailability::class, ['termId' => $term->id])
@@ -897,7 +899,8 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
         $request = $requests->sole();
         $request->forceFill(['status' => OperationalEvent::StatusFailed])->save();
         app(FacultyAvailabilityRequestService::class)->resend($request, $registrar);
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 2);
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::StatusProcessed, $request->fresh()->status);
 
         $this->actingAs($registrar);
         $this->assertFalse(MyAvailability::canAccess());
@@ -920,10 +923,10 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             ->sole()
             ->fresh();
 
+        $this->assertSame(OperationalEvent::ChannelInApp, $event->channel);
         $this->assertSame(OperationalEvent::StatusProcessed, $event->status);
         $this->assertNotNull($event->sent_at);
-        $this->assertNotEmpty(data_get($event->payload, 'delivery.transport_message_id'));
-        $this->assertNotEmpty(data_get($event->payload, 'delivery.accepted_at'));
+        $this->assertSame(1, $faculty->notifications()->count());
     }
 
     private function registrar(): User

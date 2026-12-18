@@ -203,9 +203,9 @@ The owning PRD matrices define each dependency's exact validity, correction and 
 
 ### 3.3 Contextual communication
 
-TALA uses contextual statuses plus selective transactional email. It does not build a persistent notification-center subsystem.
+TALA uses **workspace-scoped in-app notifications** (delivered via a single unified topbar bell in Registrar, Accounting, Faculty, Student, and Applicant workspaces — omitted on read-only Academic Oversight and System Admin) as the primary channel for all daily operational updates, paired with **strictly selective transactional email** reserved only for off-platform security/entry flows and official institutional receipts.
 
-The accepted V1 communication boundary is owned event by event by the relevant module PRD. Clinic 1 owns these essential security messages:
+The accepted communication boundary is owned event by event by the relevant module PRD. Clinic 1 owns these essential security emails:
 
 - Email verification and resend
 - Password recovery
@@ -214,7 +214,7 @@ The accepted V1 communication boundary is owned event by event by the relevant m
 - Account disable/reactivate notice
 - Staff-role-change notice
 
-Clinic 2 owns these admissions messages:
+Clinic 2 owns these external admissions emails (mirrored as Applicant in-app notifications):
 
 - Application submission with the stable reference
 - One consolidated Action Needed request
@@ -224,22 +224,22 @@ Clinic 2 owns these admissions messages:
 - Withdrawal confirmation
 - Enrollment-clearance deficiencies, a Registrar's Process evaluation remark, and a re-admission deadline extension (PRD 02 Section 14.2, #96)
 
-Send email when the recipient must act or an official result needs communicating. Routine progress remains in the workspace. The event ownership below supplies source and recipient boundaries; it is not a message quota or permission to notify every derived status change. Consolidate events from one action where their safe instruction and recipient are the same.
+Reserve outbound email strictly for off-platform security/entry milestones (Clinic 1 & Clinic 2) and official institutional receipts (Official Enrollment / COR and Verified Payment posted). All internal and daily operational alerts—Faculty availability requests, timetable publications and revisions, routine registration steps, grade/INC/lifecycle updates, and completion readiness/conferral—deliver immediately as workspace-scoped in-app notifications with an idempotent `OperationalEvent` (`channel = in_app`) audit trail and zero SMTP dependency.
 
 The module-level ownership is:
 
-| Owner | Authorized events | Source and failure boundary |
+| Owner | Authorized events | Delivery channel & failure boundary |
 |---|---|---|
-| Clinic 1 | Verification/resend, password recovery, Staff invitation, email-change verification/alerts, account disable/reactivate, Staff-role change | Credential/access event; failure never changes account state |
-| Clinic 2 | Submission, one consolidated Action Needed request, Admitted, Not Admitted, Ready for Enrollment, withdrawal, clearance deficiencies, process remark, deadline extension | Application/decision/readiness reference; workspace remains authoritative |
-| Clinic 3 | Faculty availability request, first timetable publication, one shared published-revision event | Availability request or published version plus recipient identity; Clinic 4 supplies affected enrolled-Student context without sending a duplicate |
-| Clinic 4 | Continuing-Student enrollment window, proposal ready/materially revised, payment/coverage action, official enrollment/COR, reservation release/case expiry, adjustment/Course Drop | Owning window/proposal/case/COR/change version; first-enrollment message also announces Student access |
-| Clinic 5 | Grade-roster action/return/release, INC release/deadline and resolution, deadline amendment, correction, progress/lifecycle, completion action, conferral | Owning roster/result/deadline-amendment/decision/conferral reference; deadline passage alone sends no email; grade values and attachments are excluded |
-| Clinic 6 | Verified payment posted | Immutable posting reference; exactly one message |
+| Clinic 1 | Verification/resend, password recovery, Staff invitation, email-change verification/alerts, account disable/reactivate, Staff-role change | **Email**; credential/access event; failure never changes account state |
+| Clinic 2 | Submission, one consolidated Action Needed request, Admitted, Not Admitted, Ready for Enrollment, withdrawal, clearance deficiencies, process remark, deadline extension | **Email + In-App**; application/decision/readiness reference; workspace remains authoritative |
+| Clinic 3 | Faculty availability request, first timetable publication, externally arranged openings, published revisions, temporary substitutions | **In-App only** (`faculty` / `student`); idempotent `OperationalEvent` audit trail; zero SMTP dependency |
+| Clinic 4 | Official enrollment/COR (**Email + In-App**); continuing-Student enrollment window, proposal ready/revised, payment action, reservation release/case expiry, adjustment/Course Drop (**In-App only**) | Owning window/proposal/case/COR/change version; first-enrollment message also announces Student access |
+| Clinic 5 | Grade-roster action/return/release, INC release/deadline and resolution, deadline amendment, correction, progress/lifecycle, completion action, conferral | **In-App only** (`student` / `faculty`); deadline passage alone sends no alert; grade values and attachments are excluded |
+| Clinic 6 | Verified payment posted (**Email + In-App**); receipt submission/rejection, promissory notes, TOR holds (**In-App only**) | Immutable posting reference; exactly one message |
 
-Every message uses its owning record plus recipient identity as the idempotency source. Grade-release email contains no grade values or attachment—only a release notice and secure portal link.
+Every message uses its owning record plus recipient identity as the idempotency source. Grade-release alerts contain no grade values or attachment—only a release notice and secure portal link.
 
-No email is sent for ordinary saves, navigation, successful or failed sign-in attempts, solver failure, internal queue movement, export, receipt submission/rejection, payment exception creation, TOR clearance, reversal, System Health change, routine calculation/readiness checks, or recurring reminders. Delivery failure is logged and retried without rolling back institutional state. Templates remain code-defined; there is no template editor.
+No email is sent for ordinary saves, navigation, successful or failed sign-in attempts, solver failure, internal queue movement, export, receipt submission/rejection, payment exception creation, TOR clearance, reversal, System Health change, routine calculation/readiness checks, Faculty schedules/availability, grades/INC/completion, routine registration steps, or recurring reminders. Delivery failure for external emails is logged and retried without rolling back institutional state. Templates remain code-defined; there is no template editor.
 
 ### 3.4 Operational views, contextual exports, and public content
 

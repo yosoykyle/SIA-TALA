@@ -10,13 +10,13 @@ use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -267,9 +267,7 @@ class SchedulePublishService
         }
 
         $termLabel = (string) ($term->label ?: $term->typeLabel());
-        $url = Route::has('filament.admin.resources.fee-plans.index')
-            ? route('filament.admin.resources.fee-plans.index', ['termId' => (int) $term->id])
-            : null;
+        $url = WorkspaceNotificationMeta::relativeUrl('filament.admin.resources.fee-plans.index', ['term' => (int) $term->id]);
 
         $notification = Notification::make()
             ->title('Official timetable published')
@@ -284,7 +282,8 @@ class SchedulePublishService
             ]);
         }
 
-        $notification->sendToDatabase($accountingStaff);
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleAccounting)
+            ->sendToDatabase($accountingStaff);
     }
 
     /**

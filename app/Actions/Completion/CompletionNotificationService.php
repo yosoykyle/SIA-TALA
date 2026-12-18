@@ -2,17 +2,16 @@
 
 namespace App\Actions\Completion;
 
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\CompletionReadinessVersion;
 use App\Models\DegreeConferral;
 use App\Models\OperationalEvent;
 use App\Models\StudentProfile;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
-use Throwable;
 
 class CompletionNotificationService
 {
@@ -73,21 +72,24 @@ class CompletionNotificationService
             return null;
         }
 
+        $timestamp = now();
         $event = OperationalEvent::query()->firstOrCreate(
             [
                 'event_domain' => OperationalEvent::DomainNotifications,
                 'external_id' => $externalId,
             ],
             [
-                'integration' => OperationalEvent::IntegrationMail,
-                'channel' => OperationalEvent::ChannelEmail,
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
                 'direction' => OperationalEvent::DirectionOutbound,
                 'event_type' => $eventType,
                 'event_version' => '1',
                 'user_id' => $recipient->id,
                 'recipient_snapshot' => ['user_id' => $recipient->id, 'email' => $recipient->email],
-                'status' => OperationalEvent::StatusPending,
-                'occurred_at' => now(),
+                'status' => OperationalEvent::StatusProcessed,
+                'occurred_at' => $timestamp,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
                 'related_record_type' => $relatedRecord->getMorphClass(),
                 'related_record_id' => $relatedRecord->getKey(),
                 'payload' => [
@@ -100,7 +102,7 @@ class CompletionNotificationService
         );
 
         if ($event->wasRecentlyCreated) {
-            DB::afterCommit(fn () => $this->queue($event->id));
+            DB::afterCommit(fn () => $this->deliverInApp($event->id));
         }
 
         return $event;
@@ -137,46 +139,37 @@ class CompletionNotificationService
         return false;
     }
 
-    private function queue(int $eventId): void
+    private function deliverInApp(int $eventId): void
     {
-        $event = OperationalEvent::query()->findOrFail($eventId);
-        $recipient = User::query()->findOrFail($event->user_id);
-        $attemptId = (string) Str::uuid();
-        $payload = is_array($event->payload) ? $event->payload : [];
-        $payload['delivery_attempts'] = [...($payload['delivery_attempts'] ?? []), [
-            'attempt_id' => $attemptId,
-            'status' => OperationalEvent::StatusPending,
-            'queued_at' => now()->toIso8601String(),
-        ]];
-        $event->update(['payload' => $payload]);
-
-        try {
-            if (filter_var($recipient->email, FILTER_VALIDATE_EMAIL) === false) {
-                throw new \RuntimeException('Recipient email is invalid.');
-            }
-
-            Mail::to($recipient)->queue(new AcademicRecordChangedMail(
-                operationalEventId: $event->id,
-                operationalEventType: $event->event_type,
-                deliveryAttemptId: $attemptId,
-                recipientName: $recipient->getFilamentName(),
-                changeLabel: (string) data_get($event->payload, 'change_label', 'A completion action'),
-                actionUrl: url('/student/academics'),
-            ));
-        } catch (Throwable $exception) {
-            $payload = is_array($event->fresh()->payload) ? $event->fresh()->payload : [];
-            $payload['delivery_attempts'] = collect($payload['delivery_attempts'] ?? [])->map(function (array $attempt) use ($attemptId): array {
-                return ($attempt['attempt_id'] ?? null) === $attemptId
-                    ? [...$attempt, 'status' => OperationalEvent::StatusFailed, 'failed_at' => now()->toIso8601String()]
-                    : $attempt;
-            })->all();
-            $event->update([
-                'status' => OperationalEvent::StatusFailed,
-                'processed_at' => now(),
-                'failed_at' => now(),
-                'diagnostics' => ['reason' => 'Mail could not be queued.', 'exception_type' => class_basename($exception)],
-                'payload' => $payload,
-            ]);
+        $event = OperationalEvent::query()->find($eventId);
+        if (! $event instanceof OperationalEvent) {
+            return;
         }
+
+        $recipient = User::query()->find($event->user_id);
+        if (! $recipient instanceof User) {
+            return;
+        }
+
+        $isConferral = $event->event_type === OperationalEvent::TypeConferralRecordedEmail;
+        $notification = Notification::make()
+            ->title($isConferral ? 'Graduation conferral recorded' : 'Completion requires action')
+            ->body($isConferral
+                ? 'Your official program completion and conferral have been recorded. Open Academics to review your graduation record.'
+                : 'One or more completion or clearance items need your attention before graduation. Open Academics to review the requirements.')
+            ->actions([
+                Action::make('openAcademics')
+                    ->label('Open Academics')
+                    ->url('/student/academics'),
+            ]);
+
+        if ($isConferral) {
+            $notification->success();
+        } else {
+            $notification->warning();
+        }
+
+        WorkspaceNotificationMeta::tag($notification, 'student')
+            ->sendToDatabase($recipient);
     }
 }

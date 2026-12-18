@@ -40,7 +40,6 @@ use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use App\Filament\Resources\TranscriptRequests\TranscriptRequestResource;
 use App\Filament\Student\Pages\Academics as StudentAcademics;
 use App\Filament\Student\Pages\ScheduleView as StudentScheduleView;
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\AcademicDecision;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CorVersion;
@@ -404,9 +403,14 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         Mail::fake();
         $overdueFixture = $this->fixture(termEndsOn: today()->subYears(2)->toDateString());
         $overdue = $this->releaseResult($overdueFixture, 'INC', 'Complete approved outstanding work.');
-        Mail::assertQueued(AcademicRecordChangedMail::class, fn (AcademicRecordChangedMail $mail): bool => $mail->operationalEventType === OperationalEvent::TypeCompletionRequiresActionEmail
-            && $mail->hasTo($overdueFixture['student']->user->email));
-        Mail::assertQueuedCount(5);
+        Mail::assertNothingQueued();
+        $this->assertTrue(OperationalEvent::query()
+            ->where('event_type', OperationalEvent::TypeCompletionRequiresActionEmail)
+            ->where('user_id', $overdueFixture['student']->user->id)
+            ->where('channel', OperationalEvent::ChannelInApp)
+            ->where('status', OperationalEvent::StatusProcessed)
+            ->exists());
+        $this->assertGreaterThanOrEqual(1, $overdueFixture['student']->user->notifications()->count());
         $this->assertSame(IncDeadlineService::StateCompletionOverdue, app(IncDeadlineService::class)->state($overdue));
         app(AmendIncDeadline::class)->execute(
             $overdue, today()->addMonth(),
@@ -414,7 +418,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         );
         $this->assertSame(IncDeadlineService::StateCompletionOpen, app(IncDeadlineService::class)->state($overdue));
         $this->assertSame('INC', $overdue->row->fresh()->current_outcome_code);
-        Mail::assertQueuedCount(7);
+        Mail::assertNothingQueued();
         $this->assertSame(2, OperationalEvent::query()->where('event_type', OperationalEvent::TypeIncDeadlineAmendedEmail)->count());
     }
 
@@ -1405,11 +1409,10 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
             ->sole()
             ->fresh();
 
+        $this->assertSame(OperationalEvent::ChannelInApp, $notification->channel);
         $this->assertSame(OperationalEvent::StatusProcessed, $notification->status);
         $this->assertNotNull($notification->sent_at);
-        $this->assertNotEmpty(data_get($notification->payload, 'delivery.transport_message_id'));
-        $this->assertSame(OperationalEvent::StatusProcessed, data_get($notification->payload, 'delivery_attempts.0.status'));
-        $this->assertNotEmpty(data_get($notification->payload, 'delivery_attempts.0.attempt_id'));
+        $this->assertGreaterThanOrEqual(1, $fixture['student']->user->notifications()->count());
     }
 
     #[Test]
@@ -1463,19 +1466,20 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $notification->update(['status' => OperationalEvent::StatusFailed]);
 
         app(AcademicRecordNotificationService::class)->resend($notification, $fixture['student']->user);
-        Mail::assertQueued(AcademicRecordChangedMail::class, function (AcademicRecordChangedMail $mail): bool {
-            return $mail->attachments() === []
-                && ! str_contains($mail->changeLabel, '2.75')
-                && ! str_contains($mail->changeLabel, 'grade value');
-        });
-        $this->assertCount(2, $notification->fresh()->payload['delivery_attempts']);
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::StatusProcessed, $notification->fresh()->status);
+        $resentNotice = $fixture['student']->user->notifications()->latest('created_at')->first();
+        $this->assertNotNull($resentNotice);
+        $this->assertStringNotContainsString('2.75', (string) data_get($resentNotice->data, 'body'));
+        $this->assertStringNotContainsString('grade value', (string) data_get($resentNotice->data, 'body'));
 
+        // Even with an invalid email address, in-app delivery still succeeds without touching released grade state.
         $fixture['student']->user?->update(['email' => 'invalid-recipient']);
         $notification->refresh()->update(['status' => OperationalEvent::StatusFailed]);
         app(AcademicRecordNotificationService::class)->resend($notification->fresh(), $fixture['student']->user->fresh());
 
-        $this->assertSame(OperationalEvent::StatusFailed, $notification->fresh()->status);
-        $this->assertSame(OperationalEvent::StatusFailed, data_get($notification->fresh()->payload, 'delivery_attempts.2.status'));
+        $this->assertSame(OperationalEvent::ChannelInApp, $notification->fresh()->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $notification->fresh()->status);
         $this->assertSame('2.75', $event->row->fresh()->current_outcome_code);
         $this->assertSame(GradeRoster::StateReleased, $event->row->roster->fresh()->state);
     }

@@ -138,7 +138,20 @@ class TAL96D4ASystemUxFoundationTest extends TestCase
         ]);
         $applicant->assignRole('applicant');
 
-        foreach ([404, 419, 429, 500, 503] as $status) {
+        foreach ([404, 429] as $status) {
+            $this->actingAs($applicant)
+                ->get("/_tal96d4a/errors/{$status}")
+                ->assertStatus($status)
+                ->assertSee('Return to your application')
+                ->assertSee('href="'.url('/applicant').'"', false)
+                ->assertDontSee('Back to home')
+                ->assertDontSee('Return to TALA home')
+                ->assertDontSee('Use another account')
+                ->assertDontSee('data-account-switch-dialog', false)
+                ->assertDontSee('Powered by TALA');
+        }
+
+        foreach ([419, 500, 503] as $status) {
             $this->actingAs($applicant)
                 ->get("/_tal96d4a/errors/{$status}")
                 ->assertStatus($status)

@@ -3,21 +3,19 @@
 namespace App\Actions\Scheduling;
 
 use App\Filament\Pages\MyAvailability;
-use App\Mail\FacultyAvailabilityRequestedMail;
 use App\Models\FacultyAvailabilityDeadline;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\OperationalEvent;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 class FacultyAvailabilityRequestService
 {
@@ -28,35 +26,41 @@ class FacultyAvailabilityRequestService
         ?string $reason = null,
     ): void {
         $termLabel = trim((string) $term->label) !== '' ? (string) $term->label : 'this term';
-        $availabilityUrl = MyAvailability::getUrl(['termId' => (int) $term->id]);
+        $availabilityUrl = MyAvailability::getUrl(['termId' => (int) $term->id], isAbsolute: false);
 
         if ($excluded) {
             $reasonSuffix = filled($reason) ? ' ('.trim((string) $reason).')' : '';
 
-            Notification::make()
-                ->title("Teaching status updated for {$termLabel}")
-                ->body("The Registrar marked you as not teaching for {$termLabel}{$reasonSuffix}. You will not be assigned classes. Contact the Registrar if this needs to be changed.")
-                ->warning()
-                ->actions([
-                    Action::make('openMyAvailability')
-                        ->label('Open My Availability')
-                        ->url($availabilityUrl),
-                ])
-                ->sendToDatabase($faculty);
+            WorkspaceNotificationMeta::tag(
+                Notification::make()
+                    ->title("Teaching status updated for {$termLabel}")
+                    ->body("The Registrar marked you as not teaching for {$termLabel}{$reasonSuffix}. You will not be assigned classes. Contact the Registrar if this needs to be changed.")
+                    ->warning()
+                    ->actions([
+                        Action::make('openMyAvailability')
+                            ->label('Open My Availability')
+                            ->url($availabilityUrl),
+                    ]),
+                User::StaffRoleFaculty,
+                WorkspaceNotificationMeta::CategoryFacultySchedule,
+            )->sendToDatabase($faculty);
 
             return;
         }
 
-        Notification::make()
-            ->title("Teaching status restored for {$termLabel}")
-            ->body("The Registrar restored your teaching eligibility for {$termLabel}. Review or submit your availability so you can be scheduled for classes.")
-            ->info()
-            ->actions([
-                Action::make('openMyAvailability')
-                    ->label('Open My Availability')
-                    ->url($availabilityUrl),
-            ])
-            ->sendToDatabase($faculty);
+        WorkspaceNotificationMeta::tag(
+            Notification::make()
+                ->title("Teaching status restored for {$termLabel}")
+                ->body("The Registrar restored your teaching eligibility for {$termLabel}. Review or submit your availability so you can be scheduled for classes.")
+                ->info()
+                ->actions([
+                    Action::make('openMyAvailability')
+                        ->label('Open My Availability')
+                        ->url($availabilityUrl),
+                ]),
+            User::StaffRoleFaculty,
+            WorkspaceNotificationMeta::CategoryFacultySchedule,
+        )->sendToDatabase($faculty);
     }
 
     /**
@@ -148,16 +152,19 @@ class FacultyAvailabilityRequestService
                     ->first();
 
                 if ($existingFailed instanceof OperationalEvent) {
+                    $timestamp = now();
                     $existingFailed->forceFill([
+                        'integration' => OperationalEvent::IntegrationInApp,
+                        'channel' => OperationalEvent::ChannelInApp,
                         'related_record_id' => $locked->id,
                         'recipient_snapshot' => [
                             'user_id' => (int) $recipient->id,
                             'email' => (string) $recipient->email,
                         ],
-                        'status' => OperationalEvent::StatusPending,
-                        'occurred_at' => now(),
-                        'processed_at' => null,
-                        'sent_at' => null,
+                        'status' => OperationalEvent::StatusProcessed,
+                        'occurred_at' => $timestamp,
+                        'processed_at' => $timestamp,
+                        'sent_at' => $timestamp,
                         'failed_at' => null,
                         'diagnostics' => null,
                         'payload' => [
@@ -165,7 +172,7 @@ class FacultyAvailabilityRequestService
                             'request_generation' => (int) $locked->version,
                             'due_at' => $deadline->toIso8601String(),
                             'deadline_source_id' => $deadlineSourceId,
-                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id]),
+                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id], isAbsolute: false),
                         ],
                     ])->save();
 
@@ -174,14 +181,15 @@ class FacultyAvailabilityRequestService
                     continue;
                 }
 
+                $timestamp = now();
                 $event = OperationalEvent::query()->firstOrCreate(
                     [
                         'event_domain' => OperationalEvent::DomainNotifications,
                         'external_id' => $externalId,
                     ],
                     [
-                        'integration' => OperationalEvent::IntegrationMail,
-                        'channel' => OperationalEvent::ChannelEmail,
+                        'integration' => OperationalEvent::IntegrationInApp,
+                        'channel' => OperationalEvent::ChannelInApp,
                         'direction' => OperationalEvent::DirectionOutbound,
                         'event_type' => OperationalEvent::TypeFacultyAvailabilityRequestedEmail,
                         'event_version' => '1',
@@ -190,8 +198,10 @@ class FacultyAvailabilityRequestService
                             'user_id' => (int) $recipient->id,
                             'email' => (string) $recipient->email,
                         ],
-                        'status' => OperationalEvent::StatusPending,
-                        'occurred_at' => now(),
+                        'status' => OperationalEvent::StatusProcessed,
+                        'occurred_at' => $timestamp,
+                        'processed_at' => $timestamp,
+                        'sent_at' => $timestamp,
                         'related_record_type' => TermCalendarPackage::class,
                         'related_record_id' => $locked->id,
                         'payload' => [
@@ -199,7 +209,7 @@ class FacultyAvailabilityRequestService
                             'request_generation' => (int) $locked->version,
                             'due_at' => $deadline->toIso8601String(),
                             'deadline_source_id' => $deadlineSourceId,
-                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id]),
+                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id], isAbsolute: false),
                         ],
                     ],
                 );
@@ -208,14 +218,16 @@ class FacultyAvailabilityRequestService
                     $created[] = ['event' => $event, 'recipient' => $recipient];
                 } elseif ($event->status === OperationalEvent::StatusFailed) {
                     $event->forceFill([
+                        'integration' => OperationalEvent::IntegrationInApp,
+                        'channel' => OperationalEvent::ChannelInApp,
                         'recipient_snapshot' => [
                             'user_id' => (int) $recipient->id,
                             'email' => (string) $recipient->email,
                         ],
-                        'status' => OperationalEvent::StatusPending,
-                        'occurred_at' => now(),
-                        'processed_at' => null,
-                        'sent_at' => null,
+                        'status' => OperationalEvent::StatusProcessed,
+                        'occurred_at' => $timestamp,
+                        'processed_at' => $timestamp,
+                        'sent_at' => $timestamp,
                         'failed_at' => null,
                         'diagnostics' => null,
                         'payload' => [
@@ -223,7 +235,7 @@ class FacultyAvailabilityRequestService
                             'request_generation' => (int) $locked->version,
                             'due_at' => $deadline->toIso8601String(),
                             'deadline_source_id' => $deadlineSourceId,
-                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id]),
+                            'availability_url' => MyAvailability::getUrl(['termId' => $locked->term_id], isAbsolute: false),
                         ],
                     ])->save();
 
@@ -233,7 +245,7 @@ class FacultyAvailabilityRequestService
         }, 3);
 
         foreach ($created as $delivery) {
-            $this->queue($delivery['event'], $delivery['recipient'], $package);
+            $this->deliverInApp($delivery['event'], $delivery['recipient'], $package);
         }
 
         return OperationalEvent::query()
@@ -263,14 +275,17 @@ class FacultyAvailabilityRequestService
 
             $recipient = User::query()->whereKey($locked->user_id)->firstOrFail();
             $package = TermCalendarPackage::query()->whereKey($locked->related_record_id)->firstOrFail();
+            $timestamp = now();
             $locked->forceFill([
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
                 'recipient_snapshot' => [
                     'user_id' => (int) $recipient->id,
                     'email' => (string) $recipient->email,
                 ],
-                'status' => OperationalEvent::StatusPending,
-                'processed_at' => null,
-                'sent_at' => null,
+                'status' => OperationalEvent::StatusProcessed,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
                 'failed_at' => null,
                 'diagnostics' => null,
             ])->save();
@@ -278,58 +293,39 @@ class FacultyAvailabilityRequestService
             return ['event' => $locked->fresh(), 'recipient' => $recipient, 'package' => $package];
         }, 3);
 
-        $this->queue($outcome['event'], $outcome['recipient'], $outcome['package']);
+        $this->deliverInApp($outcome['event'], $outcome['recipient'], $outcome['package']);
 
         return $outcome['event']->fresh();
     }
 
-    private function queue(OperationalEvent $event, User $recipient, TermCalendarPackage $package): void
+    private function deliverInApp(OperationalEvent $event, User $recipient, TermCalendarPackage $package): void
     {
-        $email = trim((string) $recipient->email);
-
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            $this->markFailed($event, 'Recipient email is missing or invalid.');
-
-            return;
-        }
-
         $package->loadMissing('term');
         $payload = is_array($event->payload) ? $event->payload : [];
-        if (blank($payload['due_at'] ?? null)) {
-            $this->markFailed($event, 'The request has no captured deadline. Review its exact-Term source before delivery.');
+        $termLabel = trim((string) $package->term?->label) !== '' ? (string) $package->term->label : 'the upcoming term';
+        $dueLabel = filled($payload['due_at'] ?? null)
+            ? CarbonImmutable::parse((string) $payload['due_at'])
+                ->timezone(config('app.display_timezone'))
+                ->format('M j, Y g:i A')
+            : null;
+        $availabilityUrl = MyAvailability::getUrl(['termId' => (int) $package->term_id], isAbsolute: false);
 
-            return;
-        }
+        $body = $dueLabel !== null
+            ? "Submit your teaching availability for {$termLabel} by {$dueLabel} so the Registrar can schedule your classes."
+            : "Submit your teaching availability for {$termLabel} so the Registrar can schedule your classes.";
 
-        try {
-            Mail::to($recipient)->queue(new FacultyAvailabilityRequestedMail(
-                operationalEventId: (int) $event->id,
-                recipientName: (string) $recipient->name,
-                termLabel: (string) $package->term?->label,
-                dueAt: CarbonImmutable::parse((string) ($payload['due_at'] ?? ''))
-                    ->timezone(config('app.display_timezone'))
-                    ->format('M j, Y g:i A'),
-                availabilityUrl: (string) ($payload['availability_url'] ?? MyAvailability::getUrl(['termId' => $package->term_id])),
-            ));
-        } catch (Throwable $exception) {
-            $this->markFailed($event, 'Mail could not be queued.', $exception);
-        }
-    }
-
-    private function markFailed(OperationalEvent $event, string $reason, ?Throwable $exception = null): void
-    {
-        $diagnostics = ['reason' => $reason];
-
-        if ($exception instanceof Throwable) {
-            $diagnostics['exception_type'] = class_basename($exception);
-        }
-
-        $event->forceFill([
-            'status' => OperationalEvent::StatusFailed,
-            'processed_at' => now(),
-            'sent_at' => null,
-            'failed_at' => now(),
-            'diagnostics' => $diagnostics,
-        ])->save();
+        WorkspaceNotificationMeta::tag(
+            Notification::make()
+                ->title("Teaching availability requested for {$termLabel}")
+                ->body($body)
+                ->info()
+                ->actions([
+                    Action::make('openMyAvailability')
+                        ->label('Submit availability')
+                        ->url($availabilityUrl),
+                ]),
+            User::StaffRoleFaculty,
+            WorkspaceNotificationMeta::CategoryFacultySchedule,
+        )->sendToDatabase($recipient);
     }
 }

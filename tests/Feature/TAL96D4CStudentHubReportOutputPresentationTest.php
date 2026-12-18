@@ -4,8 +4,6 @@ namespace Tests\Feature;
 
 use App\Filament\Student\Pages\Profile;
 use App\Mail\PaymentPostedMail;
-use App\Mail\ScheduleReleasedMail;
-use App\Mail\ScheduleRevisionMail;
 use App\Models\Program;
 use App\Models\StudentProfile;
 use App\Models\User;
@@ -77,17 +75,6 @@ final class TAL96D4CStudentHubReportOutputPresentationTest extends TestCase
         $this->assertStringContainsString('Print or save PDF', $output);
         $this->assertStringContainsString('Verified body', $output);
 
-        $released = (new ScheduleReleasedMail(
-            operationalEventId: 1,
-            recipientName: 'Prof. Elena',
-            termLabel: 'First Semester 2026-2027',
-            scheduleUrl: 'https://example.test/admin/faculty-schedule?termId=1',
-        ))->render();
-        $revised = (new ScheduleRevisionMail(
-            operationalEventId: 2,
-            recipientName: 'Test Student',
-            revisionPayload: ['recipient_role' => 'student', 'changes' => []],
-        ))->render();
         $payment = (new PaymentPostedMail(
             operationalEventId: 3,
             recipientName: 'Test Student',
@@ -95,15 +82,6 @@ final class TAL96D4CStudentHubReportOutputPresentationTest extends TestCase
             termLabel: 'First Semester 2026-2027',
             financeUrl: 'https://example.test/student/finance',
         ))->render();
-
-        foreach ([$released, $revised] as $scheduleMail) {
-            $this->assertStringContainsString('Registrar Office', $scheduleMail);
-        }
-        $this->assertStringContainsString('official timetable', $released);
-        $this->assertStringContainsString('Open My Schedule', $released);
-        $this->assertStringNotContainsString('Student Hub', $released);
-        $this->assertStringContainsString('published schedule', $revised);
-        $this->assertStringContainsString('Open Class Schedule', $revised);
 
         $this->assertStringContainsString('Accounting Office', $payment);
         $this->assertStringContainsString('official receipt', $payment);

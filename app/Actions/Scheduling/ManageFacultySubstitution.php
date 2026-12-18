@@ -18,6 +18,7 @@ use App\Models\SectionMeeting;
 use App\Models\Term;
 use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -26,7 +27,6 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
 final class ManageFacultySubstitution
@@ -584,12 +584,8 @@ final class ManageFacultySubstitution
             'substituteFaculty',
         ]);
 
-        $facultyScheduleUrl = Route::has('filament.admin.pages.faculty-schedule')
-            ? route('filament.admin.pages.faculty-schedule', ['termId' => $term->id])
-            : null;
-        $studentScheduleUrl = Route::has('filament.student.pages.schedule-view')
-            ? route('filament.student.pages.schedule-view')
-            : null;
+        $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $term->id]);
+        $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
 
         $originalFaculty = $substitutions->first()?->originalFaculty;
         $firstRange = $substitutions->first()?->dateRangeLabel() ?? '';
@@ -609,6 +605,8 @@ final class ManageFacultySubstitution
                 body: "Your classes ({$firstRange}) are covered: {$classList}.",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
         }
 
@@ -627,6 +625,8 @@ final class ManageFacultySubstitution
                 body: "You are assigned to substitute for {$origName} ({$firstRange}): {$classList}.",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
         }
 
@@ -667,6 +667,7 @@ final class ManageFacultySubstitution
                     body: "Substitute coverage scheduled: {$summaries}.",
                     url: $studentScheduleUrl,
                     actionLabel: 'Open Class Schedule',
+                    workspaceContext: 'student',
                 );
             }
         }
@@ -675,12 +676,8 @@ final class ManageFacultySubstitution
     private function notifySubstitutionEnded(FacultySubstitution $substitution): void
     {
         $termId = (int) $substitution->term_id;
-        $facultyScheduleUrl = Route::has('filament.admin.pages.faculty-schedule')
-            ? route('filament.admin.pages.faculty-schedule', ['termId' => $termId])
-            : null;
-        $studentScheduleUrl = Route::has('filament.student.pages.schedule-view')
-            ? route('filament.student.pages.schedule-view')
-            : null;
+        $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
+        $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
         $classSummary = $this->substitutionClassSummary($substitution);
         $origFac = $substitution->originalFaculty;
         $origName = $origFac instanceof User ? (string) $origFac->name : 'the original instructor';
@@ -692,6 +689,8 @@ final class ManageFacultySubstitution
                 body: "Temporary coverage for {$classSummary} has ended early. You have resumed the class.",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
         }
 
@@ -702,6 +701,8 @@ final class ManageFacultySubstitution
                 body: "Your temporary substitute assignment for {$classSummary} has ended early ({$origName} resumed).",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
         }
 
@@ -722,6 +723,7 @@ final class ManageFacultySubstitution
                 body: "Temporary substitution for {$classSummary} has ended. {$origName} has resumed teaching.",
                 url: $studentScheduleUrl,
                 actionLabel: 'Open Class Schedule',
+                workspaceContext: 'student',
             );
         }
     }
@@ -732,6 +734,8 @@ final class ManageFacultySubstitution
         string $body,
         ?string $url,
         string $actionLabel,
+        string $workspaceContext,
+        ?string $category = null,
     ): void {
         $notification = Notification::make()
             ->title($title)
@@ -746,7 +750,8 @@ final class ManageFacultySubstitution
             ]);
         }
 
-        $notification->sendToDatabase($recipient);
+        WorkspaceNotificationMeta::tag($notification, $workspaceContext, $category)
+            ->sendToDatabase($recipient);
     }
 
     private function substitutionClassSummary(FacultySubstitution $substitution): string

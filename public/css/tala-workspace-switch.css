@@ -157,6 +157,32 @@
     flex: none;
 }
 
+.tala-topbar-switcher__other-dot {
+    inline-size: 0.4375rem;
+    block-size: 0.4375rem;
+    flex: none;
+    border-radius: 9999px;
+    background: var(--tala-brand-fill, #1f6f3b);
+    box-shadow: 0 0 0 2px var(--tala-surface, #ffffff);
+}
+
+.tala-topbar-switcher__unread-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    min-inline-size: 1.25rem;
+    block-size: 1.25rem;
+    padding-inline: 0.375rem;
+    border-radius: 9999px;
+    background: var(--tala-brand-tint);
+    border: 1px solid var(--tala-selected-edge);
+    color: var(--tala-on-brand-tint);
+    font-size: 0.6875rem;
+    font-weight: 700;
+    line-height: 1;
+}
+
 /* ==========================================================================
    See-through Frosted Aura-Glow Veil + Living Mesh + Sonar Rings
    ========================================================================== */

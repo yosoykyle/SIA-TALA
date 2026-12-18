@@ -8,12 +8,12 @@ use App\Models\Section;
 use App\Models\Term;
 use App\Models\User;
 use App\Support\DisplayDate;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use DateTimeInterface;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 
 /**
  * In-app (bell) notifications to faculty about their classes' grades.
@@ -160,13 +160,17 @@ class FacultyGradeNotifications
      */
     private function send(User $faculty, Notification $notification, array $parameters, bool $sendAfterCommit = true): void
     {
-        if (Route::has(self::RouteName)) {
+        $url = WorkspaceNotificationMeta::relativeUrl(self::RouteName, $parameters);
+
+        if ($url !== null) {
             $notification->actions([
                 Action::make('openClassGrades')
                     ->label('Open Class list & grades')
-                    ->url(route(self::RouteName, $parameters)),
+                    ->url($url),
             ]);
         }
+
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleFaculty);
 
         if ($sendAfterCommit) {
             DB::afterCommit(fn () => $notification->sendToDatabase($faculty));

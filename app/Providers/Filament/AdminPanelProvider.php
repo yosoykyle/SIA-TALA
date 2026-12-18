@@ -152,9 +152,21 @@ class AdminPanelProvider extends PanelProvider
                         return true;
                     }
 
+                    $activeRole = $this->resolveActiveStaffRole();
+
+                    if (in_array($activeRole, [
+                        User::StaffRoleSystemSuperAdmin,
+                        User::StaffRoleAcademicHead,
+                    ], true)) {
+                        return false;
+                    }
+
                     $roles = $user->roles->pluck('name')->values()->all();
 
-                    return ! ($roles === [User::StaffRoleSystemSuperAdmin]);
+                    return ! in_array($roles, [
+                        [User::StaffRoleSystemSuperAdmin],
+                        [User::StaffRoleAcademicHead],
+                    ], true);
                 },
                 livewireComponent: LiveDatabaseNotifications::class,
             )

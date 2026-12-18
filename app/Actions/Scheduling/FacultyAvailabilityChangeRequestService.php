@@ -5,10 +5,10 @@ namespace App\Actions\Scheduling;
 use App\Models\FacultyAvailabilityChangeRequest;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -135,15 +135,18 @@ final class FacultyAvailabilityChangeRequestService
             ->body("{$termLabel}: “".str($request->message)->limit(160).'”')
             ->warning();
 
-        if (Route::has('filament.admin.term-planning.pages.resources')) {
+        $resourcesUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.term-planning.pages.resources', ['termId' => (int) $term->id]);
+
+        if ($resourcesUrl !== null) {
             $notification->actions([
                 Action::make('reviewAvailabilityRequest')
                     ->label('Review in Faculty & rooms')
-                    ->url(route('filament.admin.term-planning.pages.resources', ['termId' => (int) $term->id])),
+                    ->url($resourcesUrl),
             ]);
         }
 
-        $notification->sendToDatabase($registrars);
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar)
+            ->sendToDatabase($registrars);
     }
 
     private function notifyFacultyOfDecline(Term $term, User $faculty, User $registrar, FacultyAvailabilityChangeRequest $request): void
@@ -154,14 +157,17 @@ final class FacultyAvailabilityChangeRequestService
             ->body("{$registrar->name}: ".(string) $request->reply)
             ->info();
 
-        if (Route::has('filament.admin.pages.my-availability')) {
+        $availabilityUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.my-availability', ['termId' => (int) $term->id]);
+
+        if ($availabilityUrl !== null) {
             $notification->actions([
                 Action::make('viewMyAvailability')
                     ->label('View my availability')
-                    ->url(route('filament.admin.pages.my-availability', ['termId' => (int) $term->id])),
+                    ->url($availabilityUrl),
             ]);
         }
 
-        $notification->sendToDatabase($faculty);
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleFaculty)
+            ->sendToDatabase($faculty);
     }
 }

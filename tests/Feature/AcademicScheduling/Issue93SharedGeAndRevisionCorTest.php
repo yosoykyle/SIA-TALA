@@ -12,7 +12,6 @@ use App\Actions\Finance\PublishFeePlan;
 use App\Actions\Scheduling\BuildOfficialScheduleOutput;
 use App\Actions\Scheduling\PublishedScheduleRevisionService;
 use App\Actions\Scheduling\RevisePublishedTimetable;
-use App\Mail\ScheduleRevisionMail;
 use App\Models\CorVersion;
 use App\Models\Course;
 use App\Models\CourseComponent;
@@ -380,7 +379,7 @@ final class Issue93SharedGeAndRevisionCorTest extends TestCase
         $subjectAAfterRoom = collect($corOutputAfterRoom['subjects'])->firstWhere('subject_code', $fixture['courseA']->code);
         $this->assertSame($fixture['replacementRoom']->name, $subjectAAfterRoom['room']);
 
-        // Queued ScheduleRevisionMail operational event carries the bumped cor_version_id and cor_url.
+        // In-app schedule revision operational event carries the bumped cor_version_id and cor_url.
         $emailEvent = OperationalEvent::query()
             ->where('user_id', $fixture['student']->id)
             ->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)
@@ -388,7 +387,9 @@ final class Issue93SharedGeAndRevisionCorTest extends TestCase
             ->firstOrFail();
         $this->assertSame($corV2->id, data_get($emailEvent->payload, 'affected_enrollments.0.cor_version_id'));
         $this->assertNotNull(data_get($emailEvent->payload, 'affected_enrollments.0.cor_url'));
-        Mail::assertQueued(ScheduleRevisionMail::class);
+        $this->assertSame(OperationalEvent::ChannelInApp, $emailEvent->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $emailEvent->status);
+        Mail::assertNothingQueued();
 
         // 2) Non-conflicting time revision (Tue 09:00-12:00, while Section B is Mon 13:00-16:00) also succeeds without deadlock and bumps COR to v3.
         $currentMeetingA = SectionMeeting::query()->findOrFail($roomEvents->sole()->section_meeting_id);

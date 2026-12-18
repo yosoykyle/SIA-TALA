@@ -11,11 +11,11 @@ use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermTeachingGridRow;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 
 final class RecordFacultyAvailabilityDeclaration
@@ -695,9 +695,7 @@ final class RecordFacultyAvailabilityDeclaration
         $termLabel = trim((string) $term->label) !== '' ? (string) $term->label : 'this term';
         $meetingPhrase = $conflictCount === 1 ? '1 official meeting' : "{$conflictCount} official meetings";
         $verb = $conflictCount === 1 ? 'conflicts' : 'conflict';
-        $timetableUrl = Route::has('filament.admin.term-planning.pages.timetable')
-            ? route('filament.admin.term-planning.pages.timetable', ['termId' => (int) $term->id])
-            : null;
+        $timetableUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.term-planning.pages.timetable', ['termId' => (int) $term->id]);
 
         $notification = Notification::make()
             ->title("{$faculty->name} changed availability after publication")
@@ -712,7 +710,8 @@ final class RecordFacultyAvailabilityDeclaration
             ]);
         }
 
-        $notification->sendToDatabase($registrars);
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar)
+            ->sendToDatabase($registrars);
     }
 
     /**
@@ -804,9 +803,7 @@ final class RecordFacultyAvailabilityDeclaration
             ? "{$actor->name} expanded your availability{$slotText} (v{$record->version}) to fit a scheduled class.{$reasonSuffix}"
             : "{$actor->name} recorded availability v{$record->version} ({$record->modeLabel()}) for {$termLabel}.{$reasonSuffix}";
 
-        $availabilityUrl = Route::has('filament.admin.pages.my-availability')
-            ? route('filament.admin.pages.my-availability', ['termId' => (int) $term->id])
-            : null;
+        $availabilityUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.my-availability', ['termId' => (int) $term->id]);
 
         $notification = Notification::make()
             ->title($title)
@@ -821,6 +818,10 @@ final class RecordFacultyAvailabilityDeclaration
             ]);
         }
 
-        $notification->sendToDatabase($faculty);
+        WorkspaceNotificationMeta::tag(
+            $notification,
+            User::StaffRoleFaculty,
+            WorkspaceNotificationMeta::CategoryFacultySchedule,
+        )->sendToDatabase($faculty);
     }
 }

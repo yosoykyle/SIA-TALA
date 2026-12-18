@@ -6,6 +6,7 @@ use App\Actions\Integrations\SchedulingSolver\SchedulingSolverTransportException
 use App\Models\OperationalEvent;
 use App\Models\ScheduleGenerationRun;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Filament\Actions\Action;
@@ -381,7 +382,8 @@ final class ScheduleSolverDispatchLifecycleService
             ]);
         }
 
-        $notification->sendToDatabase($requester);
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar)
+            ->sendToDatabase($requester);
     }
 
     /** @return array<string, mixed> */

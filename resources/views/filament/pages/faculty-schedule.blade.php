@@ -14,6 +14,8 @@
                 :scope-meta="$scopeMeta"
             />
 
+            @include('filament.pages.partials.faculty-schedule-alerts')
+
             @if (($activeSubstitutions ?? []) !== [])
                 <x-tala-access-alert variant="warning" title="Temporary substitute coverage">
                     <p class="text-sm">

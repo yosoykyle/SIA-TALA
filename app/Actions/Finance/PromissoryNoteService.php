@@ -12,6 +12,7 @@ use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
 use App\Support\SeparationOfDuties;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action as NotificationAction;
 use Filament\Notifications\Notification;
@@ -345,9 +346,11 @@ class PromissoryNoteService
             return;
         }
 
-        $url = $priorAccount->enrollment_id !== null
-            ? EnrollmentResource::getUrl('view', ['record' => $priorAccount->enrollment_id], panel: 'admin')
-            : EnrollmentResource::getUrl('index', panel: 'admin');
+        $url = WorkspaceNotificationMeta::normalizeRelativePath(
+            $priorAccount->enrollment_id !== null
+                ? EnrollmentResource::getUrl('view', ['record' => $priorAccount->enrollment_id], panel: 'admin')
+                : EnrollmentResource::getUrl('index', panel: 'admin'),
+        ) ?? '/admin/enrollments';
 
         $notification = Notification::make()
             ->title('Promissory note request submitted')
@@ -363,6 +366,8 @@ class PromissoryNoteService
                     ->label('Review account')
                     ->url($url),
             ]);
+
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleAccounting);
 
         foreach ($accountingUsers as $staff) {
             $notification->sendToDatabase($staff);
@@ -382,13 +387,15 @@ class PromissoryNoteService
             return;
         }
 
+        $relativeUrl = WorkspaceNotificationMeta::normalizeRelativePath($url) ?? $url;
+
         $notification = Notification::make()
             ->title($title)
             ->body($body)
             ->actions([
                 NotificationAction::make('open')
                     ->label($actionLabel)
-                    ->url($url),
+                    ->url($relativeUrl),
             ]);
 
         if ($status === 'success') {
@@ -397,6 +404,7 @@ class PromissoryNoteService
             $notification->warning();
         }
 
+        WorkspaceNotificationMeta::tag($notification, 'student');
         $notification->sendToDatabase($studentUser);
     }
 }

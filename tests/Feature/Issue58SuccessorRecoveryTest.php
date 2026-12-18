@@ -10,7 +10,6 @@ use App\Actions\Scheduling\RecordFacultyAvailabilityDeadline;
 use App\Filament\Pages\MyAvailability;
 use App\Filament\Pages\TermCalendar;
 use App\Filament\Pages\TermResources;
-use App\Mail\FacultyAvailabilityRequestedMail;
 use App\Models\AcademicYear;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
@@ -166,7 +165,8 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         $this->assertSame([$event->id], $retained->modelKeys());
         $this->assertSame(1, OperationalEvent::query()->where('user_id', $faculty->id)->where('event_type', OperationalEvent::TypeFacultyAvailabilityRequestedEmail)->count());
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 1);
+        Mail::assertNothingQueued();
+        $this->assertSame(1, $faculty->notifications()->count());
         Livewire::actingAs($faculty)->test(MyAvailability::class, ['termId' => $package->term_id])->assertSee('Send to Registrar');
     }
 
@@ -209,7 +209,10 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         $event = app(FacultyAvailabilityRequestService::class)->request($package->fresh(), [$faculty->id], $registrar)->sole();
 
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, fn (FacultyAvailabilityRequestedMail $mail): bool => $mail->operationalEventId === $event->id && $mail->dueAt === 'Aug 15, 2026 5:00 PM');
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::ChannelInApp, $event->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $event->status);
+        $this->assertStringContainsString('Aug 15, 2026 5:00 PM', (string) data_get($faculty->notifications()->latest('created_at')->first()?->data, 'body'));
         $this->assertSame('2026-08-15T09:00:00+00:00', $event->payload['due_at']);
         app(RecordFacultyAvailabilityDeadline::class)->execute($package->term, $registrar, '2026-08-20 09:00:00', 'Corrected memo', 'Approved extension', $deadline->id);
         $event->update(['status' => OperationalEvent::StatusFailed]);
@@ -217,7 +220,9 @@ class Issue58SuccessorRecoveryTest extends TestCase
 
         app(FacultyAvailabilityRequestService::class)->resend($event->fresh(), $registrar);
 
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, fn (FacultyAvailabilityRequestedMail $mail): bool => $mail->operationalEventId === $event->id && $mail->dueAt === 'Aug 15, 2026 5:00 PM');
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::StatusProcessed, $event->fresh()->status);
+        $this->assertStringContainsString('Aug 15, 2026 5:00 PM', (string) data_get($faculty->notifications()->latest('created_at')->first()?->data, 'body'));
         $this->assertSame('2026-08-15T09:00:00+00:00', $event->fresh()->payload['due_at']);
     }
 

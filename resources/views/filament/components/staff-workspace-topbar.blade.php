@@ -6,7 +6,9 @@
     'studentNumber' => null,
     'roleLabel' => null,
     'studentTopbarUtilities' => false,
+    'showTopbarNotifications' => false,
     'unreadNotificationsCount' => 0,
+    'workspaceUnreadCounts' => [],
     'studentProfileUrl' => null,
     'accountProfileUrl' => null,
     'availableContexts' => [],
@@ -30,6 +32,7 @@
         'roleLabel' => $roleLabel,
         'availableContexts' => $availableContexts,
         'currentContext' => $resolvedCurrentContext,
+        'workspaceUnreadCounts' => $workspaceUnreadCounts,
     ])
 
     @if ($workspace === 'student' && $studentTopbarUtilities)
@@ -42,6 +45,11 @@
     @endif
 
     <div class="tala-staff-topbar__end">
+        @if ($showTopbarNotifications)
+            @include('filament.components.topbar-notifications-bell', [
+                'unreadNotificationsCount' => $unreadNotificationsCount,
+            ])
+        @endif
         @include('filament.components.applicant-clock')
     </div>
 </header>

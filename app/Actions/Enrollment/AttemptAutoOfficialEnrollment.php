@@ -7,10 +7,10 @@ use App\Models\Enrollment;
 use App\Models\RegistrationCaseEvent;
 use App\Models\RegistrationProposalVersion;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -260,9 +260,10 @@ class AttemptAutoOfficialEnrollment
         $termLabel = $enrollment->term?->label ?? 'current term';
         $summary = implode(', ', $blockers);
 
-        $enrollmentUrl = Route::has('filament.admin.resources.enrollments.view')
-            ? route('filament.admin.resources.enrollments.view', ['record' => $enrollment->id])
-            : null;
+        $enrollmentUrl = WorkspaceNotificationMeta::relativeUrl(
+            'filament.admin.resources.enrollments.view',
+            ['record' => $enrollment->id],
+        );
 
         $notification = Notification::make()
             ->title('Payment cleared — enrollment issues require resolution')
@@ -277,6 +278,7 @@ class AttemptAutoOfficialEnrollment
             ]);
         }
 
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar);
         $notification->sendToDatabase($registrars);
 
         return true;

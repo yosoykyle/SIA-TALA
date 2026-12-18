@@ -4,6 +4,9 @@
     'roleLabel' => 'Registrar',
     'availableContexts' => [],
     'currentContext' => \App\Models\User::StaffRoleRegistrar,
+    'showTopbarNotifications' => false,
+    'unreadNotificationsCount' => 0,
+    'workspaceUnreadCounts' => [],
 ])
 
 <header class="tala-registrar-topbar">
@@ -16,9 +19,15 @@
         'roleLabel' => $roleLabel,
         'availableContexts' => $availableContexts,
         'currentContext' => $currentContext,
+        'workspaceUnreadCounts' => $workspaceUnreadCounts,
     ])
 
     <div class="tala-registrar-topbar__end">
+        @if ($showTopbarNotifications)
+            @include('filament.components.topbar-notifications-bell', [
+                'unreadNotificationsCount' => $unreadNotificationsCount,
+            ])
+        @endif
         @include('filament.components.applicant-clock')
     </div>
 </header>

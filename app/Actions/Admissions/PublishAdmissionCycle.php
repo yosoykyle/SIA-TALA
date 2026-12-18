@@ -6,11 +6,11 @@ use App\Models\AdmissionCycle;
 use App\Models\AdmissionCycleEvent;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -97,9 +97,10 @@ class PublishAdmissionCycle
             ? collect([$term->academicYear?->label, $term->label])->filter()->implode(' · ')
             : 'the target term';
         $cycleLabel = trim((string) $published->label) !== '' ? (string) $published->label : (string) $published->code;
-        $feePlansUrl = Route::has('filament.admin.resources.fee-plans.index')
-            ? route('filament.admin.resources.fee-plans.index', array_filter(['term' => $published->term_id]))
-            : null;
+        $feePlansUrl = WorkspaceNotificationMeta::relativeUrl(
+            'filament.admin.resources.fee-plans.index',
+            array_filter(['term' => $published->term_id]),
+        );
 
         $notification = Notification::make()
             ->title("Admission cycle published: {$cycleLabel}")
@@ -114,6 +115,7 @@ class PublishAdmissionCycle
             ]);
         }
 
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleAccounting);
         $notification->sendToDatabase($accountingUsers);
     }
 

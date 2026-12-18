@@ -6,6 +6,7 @@ use App\Models\CandidateScheduleRow;
 use App\Models\ScheduleGenerationRun;
 use App\Models\Term;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
@@ -233,6 +234,7 @@ final class ScheduleCloudResultIngestor
                 ]);
             }
 
+            WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar);
             $notification->sendToDatabase($requester);
 
             return;
@@ -253,6 +255,7 @@ final class ScheduleCloudResultIngestor
             ]);
         }
 
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar);
         $notification->sendToDatabase($requester);
     }
 

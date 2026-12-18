@@ -6,11 +6,20 @@
     'roleLabel' => null,
     'availableContexts' => [],
     'currentContext' => null,
+    'workspaceUnreadCounts' => [],
 ])
 
 @php
     $contexts = is_array($availableContexts) ? $availableContexts : [];
     $canSwitch = count($contexts) >= 2;
+    $unreadByWorkspace = is_array($workspaceUnreadCounts) ? $workspaceUnreadCounts : [];
+    $otherWorkspaceUnreadTotal = 0;
+
+    foreach ($contexts as $ctxKey => $ctxMeta) {
+        if ($ctxKey !== $currentContext) {
+            $otherWorkspaceUnreadTotal += (int) ($unreadByWorkspace[$ctxKey] ?? 0);
+        }
+    }
 
     $roleIcons = [
         \App\Models\User::StaffRoleSystemSuperAdmin => 'heroicon-o-shield-check',
@@ -34,6 +43,7 @@
     $triggerAriaLabel = trim(implode(' — ', array_filter([
         filled($person) ? 'Signed in as '.$person : null,
         filled($studentNumber) ? 'Student number '.$studentNumber : (filled($activeContextLabel) ? 'Role '.$activeContextLabel : null),
+        $otherWorkspaceUnreadTotal > 0 ? $otherWorkspaceUnreadTotal.' unread in other workspaces' : null,
         'Switch workspace',
     ], filled(...))));
 @endphp
@@ -80,6 +90,14 @@
                         <span class="tala-topbar-role-badge" data-tala-topbar-role>
                             <span class="fi-sr-only">Role </span>{{ $roleLabel }}
                         </span>
+                    @endif
+                    @if ($otherWorkspaceUnreadTotal > 0)
+                        <span
+                            class="tala-topbar-switcher__other-dot"
+                            data-tala-other-workspace-unread="{{ $otherWorkspaceUnreadTotal }}"
+                            title="{{ $otherWorkspaceUnreadTotal }} unread in other workspaces"
+                            aria-hidden="true"
+                        ></span>
                     @endif
                     <x-filament::icon
                         icon="heroicon-m-chevron-down"
@@ -155,6 +173,15 @@
                                     <span class="fi-dropdown-list-item-label tala-topbar-switcher__item-label">
                                         {{ $context['label'] }}
                                     </span>
+                                    @php($ctxUnread = (int) ($unreadByWorkspace[$contextKey] ?? 0))
+                                    @if ($ctxUnread > 0)
+                                        <span
+                                            class="tala-topbar-switcher__unread-badge tabular-nums"
+                                            data-tala-workspace-unread-badge="{{ $contextKey }}"
+                                        >
+                                            {{ $ctxUnread > 99 ? '99+' : $ctxUnread }}
+                                        </span>
+                                    @endif
                                 </button>
                             </form>
                         @endif

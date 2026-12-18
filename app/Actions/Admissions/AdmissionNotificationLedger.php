@@ -6,6 +6,9 @@ use App\Mail\AdmissionsTransactionalMail;
 use App\Models\AdmissionApplication;
 use App\Models\OperationalEvent;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
+use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -314,6 +317,8 @@ class AdmissionNotificationLedger
             }
 
             DB::afterCommit(function () use ($locked, $email): void {
+                $this->deliverDatabaseNotification($locked);
+
                 try {
                     Mail::to($email)->queue($this->mailFor($locked));
                     $fresh = $locked->fresh();
@@ -327,6 +332,48 @@ class AdmissionNotificationLedger
 
             return $locked->refresh();
         }, attempts: 3);
+    }
+
+    private function deliverDatabaseNotification(OperationalEvent $event): void
+    {
+        if (in_array($event->event_type, [
+            OperationalEvent::TypeAdmissionApplicationSubmitted,
+            OperationalEvent::TypeAdmissionApplicationResubmitted,
+        ], true)) {
+            return;
+        }
+
+        $recipient = $event->user_id !== null ? User::query()->find($event->user_id) : null;
+        if (! $recipient instanceof User) {
+            return;
+        }
+
+        $mail = $this->mailFor($event);
+        $url = WorkspaceNotificationMeta::relativeUrl(
+            'filament.applicant.pages.dashboard',
+            ['application' => $event->related_record_id],
+        ) ?? '/applicant';
+
+        $notification = Notification::make()
+            ->title($mail->heading)
+            ->body(implode(' ', array_slice($mail->safeLines, 0, 2)))
+            ->actions([
+                Action::make('openApplication')
+                    ->label($mail->actionLabel)
+                    ->url($url),
+            ]);
+
+        match ($event->event_type) {
+            OperationalEvent::TypeAdmissionApplicationAdmitted,
+            OperationalEvent::TypeAdmissionReadyForEnrollment => $notification->success(),
+            OperationalEvent::TypeAdmissionCorrectionRequested,
+            OperationalEvent::TypeAdmissionDocumentNeedsAction,
+            OperationalEvent::TypeAdmissionProcessRemarkSent => $notification->warning(),
+            default => $notification->info(),
+        };
+
+        WorkspaceNotificationMeta::tag($notification, 'applicant')
+            ->sendToDatabase($recipient);
     }
 
     private function authorizeActor(OperationalEvent $event, User $actor): void

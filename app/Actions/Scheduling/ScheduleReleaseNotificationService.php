@@ -2,19 +2,22 @@
 
 namespace App\Actions\Scheduling;
 
-use App\Mail\ScheduleReleasedMail;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\OperationalEvent;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleGenerationRun;
+use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
+use App\Models\TermOffering;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use Throwable;
 
 final class ScheduleReleaseNotificationService
 {
@@ -24,12 +27,25 @@ final class ScheduleReleaseNotificationService
             return;
         }
 
-        $facultyIds = SectionMeeting::query()
+        $meetings = SectionMeeting::query()
             ->where('schedule_run_id', $run->id)
             ->where('state', SectionMeeting::StateActive)
             ->whereNotNull('faculty_user_id')
-            ->distinct()
-            ->pluck('faculty_user_id');
+            ->with('schedulingDemand.sectionDeliveryGroup:id,section_id')
+            ->get(['id', 'faculty_user_id', 'scheduling_demand_id']);
+
+        $meetingStatsByFaculty = [];
+        foreach ($meetings as $meeting) {
+            $facultyId = (int) $meeting->faculty_user_id;
+            $meetingStatsByFaculty[$facultyId] ??= ['meetings' => 0, 'sections' => []];
+            $meetingStatsByFaculty[$facultyId]['meetings']++;
+            $sectionId = (int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
+            if ($sectionId > 0) {
+                $meetingStatsByFaculty[$facultyId]['sections'][$sectionId] = true;
+            }
+        }
+
+        $facultyIds = array_keys($meetingStatsByFaculty);
 
         $recipients = User::query()
             ->whereKey($facultyIds)
@@ -58,8 +74,18 @@ final class ScheduleReleaseNotificationService
         $sourceKey = $publishedVersion instanceof PublishedTimetableVersion
             ? "timetable-version:{$publishedVersion->id}"
             : "published-run:{$run->id}";
+        $versionNumber = $publishedVersion instanceof PublishedTimetableVersion
+            ? (int) $publishedVersion->version
+            : ((int) ($run->publication_version ?? 1) ?: 1);
+
+        $emailScheduleUrl = route('filament.admin.pages.faculty-schedule', ['termId' => (int) $run->term_id]);
+        $inAppScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => (int) $run->term_id]);
 
         foreach ($recipients as $recipient) {
+            $stats = $meetingStatsByFaculty[(int) $recipient->id] ?? ['meetings' => 0, 'sections' => []];
+            $meetingCount = (int) $stats['meetings'];
+            $classCount = count($stats['sections']);
+
             $this->recordRecipient(
                 recipient: $recipient,
                 externalId: "schedule-release:{$sourceKey}:user:{$recipient->id}",
@@ -68,8 +94,88 @@ final class ScheduleReleaseNotificationService
                 trigger: 'published_run',
                 termId: (int) $run->term_id,
                 termLabel: (string) $term->label,
-                scheduleUrl: route('filament.admin.pages.faculty-schedule', ['termId' => (int) $run->term_id]),
+                emailScheduleUrl: $emailScheduleUrl,
+                inAppScheduleUrl: $inAppScheduleUrl,
+                versionNumber: $versionNumber,
+                classCount: $classCount,
+                meetingCount: $meetingCount,
             );
+        }
+
+        // Also send in-app alerts to Faculty who only have externally arranged (OJT/practicum) classes in this term.
+        $this->notifyExternallyArrangedOnlyFaculty($term, $facultyIds, $sourceKey);
+    }
+
+    /**
+     * Notify designated / co-faculty teachers in-app when externally arranged (OJT/practicum) classes
+     * are opened for student enrollment without a weekly classroom timetable.
+     *
+     * @param  Collection<int, Section>  $externalSections
+     */
+    public function recordExternallyArrangedOpened(Term $term, Collection $externalSections): void
+    {
+        if ($externalSections->isEmpty()) {
+            return;
+        }
+
+        $sectionIds = $externalSections->pluck('id')->map(static fn (mixed $id): int => (int) $id)->filter()->unique()->values()->all();
+        if ($sectionIds === []) {
+            return;
+        }
+
+        $assignments = ClassOfferingTeachingAssignment::query()
+            ->whereIn('section_id', $sectionIds)
+            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+            ->with('faculty.roles')
+            ->get();
+
+        $countsByFaculty = [];
+        $facultyById = [];
+        foreach ($assignments as $assignment) {
+            $faculty = $assignment->faculty;
+            if (! $faculty instanceof User || $faculty->status !== User::StatusActive || ! $faculty->hasRole(User::StaffRoleFaculty)) {
+                continue;
+            }
+            $facultyId = (int) $faculty->id;
+            $facultyById[$facultyId] = $faculty;
+            $countsByFaculty[$facultyId][(int) $assignment->section_id] = true;
+        }
+
+        if ($facultyById === []) {
+            return;
+        }
+
+        $termLabel = trim((string) $term->label) !== '' ? (string) $term->label : 'the current term';
+        $inAppScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => (int) $term->id]);
+
+        foreach ($facultyById as $facultyId => $faculty) {
+            $classCount = count($countsByFaculty[$facultyId] ?? []);
+            $classWord = Str::plural('class', $classCount);
+            $key = "external-classes-open:term:{$term->id}:user:{$facultyId}";
+
+            if ($faculty->notifications()->where('data->viewData->tala_key', $key)->exists()) {
+                continue;
+            }
+
+            $notification = Notification::make()
+                ->title('Externally arranged classes open')
+                ->body("{$classCount} externally arranged {$classWord} for {$termLabel} are now open for enrollment under your teaching load.")
+                ->success()
+                ->viewData(['tala_key' => $key]);
+
+            if ($inAppScheduleUrl !== null) {
+                $notification->actions([
+                    Action::make('openFacultySchedule')
+                        ->label('Open My Schedule')
+                        ->url($inAppScheduleUrl),
+                ]);
+            }
+
+            WorkspaceNotificationMeta::tag(
+                $notification,
+                User::StaffRoleFaculty,
+                WorkspaceNotificationMeta::CategoryFacultySchedule,
+            )->sendToDatabase($faculty);
         }
     }
 
@@ -91,9 +197,13 @@ final class ScheduleReleaseNotificationService
             }
 
             $recipient = User::query()->whereKey($locked->user_id)->firstOrFail();
+            $timestamp = now();
             $locked->forceFill([
-                'status' => OperationalEvent::StatusPending,
-                'processed_at' => null,
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
+                'status' => OperationalEvent::StatusProcessed,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
                 'failed_at' => null,
                 'diagnostics' => null,
             ])->save();
@@ -101,7 +211,7 @@ final class ScheduleReleaseNotificationService
             return ['event' => $locked->fresh(), 'recipient' => $recipient];
         }, 3);
 
-        $this->queue($outcome['event'], $outcome['recipient']);
+        $this->deliverInAppFromEvent($outcome['event'], $outcome['recipient']);
 
         return $outcome['event']->fresh();
     }
@@ -117,16 +227,21 @@ final class ScheduleReleaseNotificationService
         string $trigger,
         int $termId,
         string $termLabel,
-        string $scheduleUrl,
+        string $emailScheduleUrl,
+        ?string $inAppScheduleUrl,
+        int $versionNumber,
+        int $classCount,
+        int $meetingCount,
     ): void {
+        $timestamp = now();
         $deliveryEvent = OperationalEvent::query()->firstOrCreate(
             [
                 'event_domain' => OperationalEvent::DomainNotifications,
                 'external_id' => $externalId,
             ],
             [
-                'integration' => OperationalEvent::IntegrationMail,
-                'channel' => OperationalEvent::ChannelEmail,
+                'integration' => OperationalEvent::IntegrationInApp,
+                'channel' => OperationalEvent::ChannelInApp,
                 'direction' => OperationalEvent::DirectionOutbound,
                 'event_type' => OperationalEvent::TypeScheduleReleasedEmail,
                 'event_version' => '1',
@@ -135,10 +250,10 @@ final class ScheduleReleaseNotificationService
                     'user_id' => (int) $recipient->id,
                     'email' => (string) $recipient->email,
                 ],
-                'status' => OperationalEvent::StatusPending,
-                'occurred_at' => now(),
-                'processed_at' => null,
-                'sent_at' => null,
+                'status' => OperationalEvent::StatusProcessed,
+                'occurred_at' => $timestamp,
+                'processed_at' => $timestamp,
+                'sent_at' => $timestamp,
                 'failed_at' => null,
                 'related_record_type' => $relatedRecordType,
                 'related_record_id' => $relatedRecordId,
@@ -147,7 +262,7 @@ final class ScheduleReleaseNotificationService
                     'trigger' => $trigger,
                     'term_id' => $termId,
                     'term_label' => $termLabel,
-                    'schedule_url' => $scheduleUrl,
+                    'schedule_url' => $inAppScheduleUrl ?? $emailScheduleUrl,
                 ],
             ],
         );
@@ -156,66 +271,133 @@ final class ScheduleReleaseNotificationService
             return;
         }
 
-        $this->queue($deliveryEvent, $recipient);
+        $loadSummary = '';
+        if ($classCount > 0 && $meetingCount > 0) {
+            $classWord = Str::plural('class', $classCount);
+            $meetingWord = Str::plural('meeting', $meetingCount);
+            $loadSummary = " — {$classCount} {$classWord} ({$meetingCount} weekly {$meetingWord}) assigned to you";
+        } elseif ($meetingCount > 0) {
+            $meetingWord = Str::plural('meeting', $meetingCount);
+            $loadSummary = " — {$meetingCount} weekly {$meetingWord} assigned to you";
+        }
 
-        Notification::make()
-            ->title('Official timetable published')
-            ->body("Your official teaching schedule for {$termLabel} is now live.")
-            ->success()
-            ->actions([
+        $notification = Notification::make()
+            ->title("Official timetable v{$versionNumber} published")
+            ->body("Your official teaching schedule for {$termLabel} is now live{$loadSummary}.")
+            ->success();
+
+        if ($inAppScheduleUrl !== null) {
+            $notification->actions([
                 Action::make('openFacultySchedule')
                     ->label('Open My Schedule')
-                    ->url($scheduleUrl),
-            ])
-            ->sendToDatabase($recipient);
+                    ->url($inAppScheduleUrl),
+            ]);
+        }
+
+        WorkspaceNotificationMeta::tag(
+            $notification,
+            User::StaffRoleFaculty,
+            WorkspaceNotificationMeta::CategoryFacultySchedule,
+        )->sendToDatabase($recipient);
     }
 
-    private function queue(OperationalEvent $deliveryEvent, User $recipient): void
+    /**
+     * @param  list<int>  $alreadyNotifiedFacultyIds
+     */
+    private function notifyExternallyArrangedOnlyFaculty(Term $term, array $alreadyNotifiedFacultyIds, string $sourceKey): void
     {
-        $email = trim((string) $recipient->email);
+        $externalSections = Section::query()
+            ->whereHas('termOffering', fn ($query) => $query
+                ->where('term_id', $term->id)
+                ->where('state', '!=', TermOffering::StateCancelled))
+            ->whereNotNull('confirmed_at')
+            ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
+            ->externallyArranged()
+            ->get(['id']);
 
-        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            $this->markFailed($deliveryEvent, 'Recipient email is missing or invalid.');
-
+        if ($externalSections->isEmpty()) {
             return;
         }
 
-        try {
-            $payload = is_array($deliveryEvent->payload) ? $deliveryEvent->payload : [];
-            $termId = is_numeric($payload['term_id'] ?? null) ? (int) $payload['term_id'] : null;
-            $fallbackUrl = $termId !== null
-                ? route('filament.admin.pages.faculty-schedule', ['termId' => $termId])
-                : route('filament.admin.pages.faculty-schedule');
+        $assignments = ClassOfferingTeachingAssignment::query()
+            ->whereIn('section_id', $externalSections->pluck('id'))
+            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+            ->when($alreadyNotifiedFacultyIds !== [], fn ($query) => $query->whereNotIn('faculty_user_id', $alreadyNotifiedFacultyIds))
+            ->with('faculty.roles')
+            ->get();
 
-            Mail::to($recipient)->queue(new ScheduleReleasedMail(
-                operationalEventId: (int) $deliveryEvent->id,
-                recipientName: (string) $recipient->name,
-                termLabel: (string) ($payload['term_label'] ?? ''),
-                scheduleUrl: (string) ($payload['schedule_url'] ?? $fallbackUrl),
-            ));
-        } catch (Throwable $exception) {
-            $this->markFailed($deliveryEvent, 'Mail could not be queued.', $exception);
+        if ($assignments->isEmpty()) {
+            return;
+        }
+
+        $termLabel = trim((string) $term->label) !== '' ? (string) $term->label : 'the current term';
+        $inAppScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => (int) $term->id]);
+
+        foreach ($assignments->groupBy('faculty_user_id') as $facultyId => $rows) {
+            $faculty = $rows->first()?->faculty;
+            if (! $faculty instanceof User || $faculty->status !== User::StatusActive || ! $faculty->hasRole(User::StaffRoleFaculty)) {
+                continue;
+            }
+
+            $key = "schedule-release-external:{$sourceKey}:user:{$facultyId}";
+            if ($faculty->notifications()->where('data->viewData->tala_key', $key)->exists()) {
+                continue;
+            }
+
+            $classCount = $rows->pluck('section_id')->unique()->count();
+            $classWord = Str::plural('class', $classCount);
+
+            $notification = Notification::make()
+                ->title('Official timetable published')
+                ->body("Your {$classCount} externally arranged {$classWord} for {$termLabel} are now live on your schedule.")
+                ->success()
+                ->viewData(['tala_key' => $key]);
+
+            if ($inAppScheduleUrl !== null) {
+                $notification->actions([
+                    Action::make('openFacultySchedule')
+                        ->label('Open My Schedule')
+                        ->url($inAppScheduleUrl),
+                ]);
+            }
+
+            WorkspaceNotificationMeta::tag(
+                $notification,
+                User::StaffRoleFaculty,
+                WorkspaceNotificationMeta::CategoryFacultySchedule,
+            )->sendToDatabase($faculty);
         }
     }
 
-    private function markFailed(
-        OperationalEvent $deliveryEvent,
-        string $reason,
-        ?Throwable $exception = null,
-    ): void {
-        $timestamp = now();
-        $diagnostics = ['reason' => $reason];
+    private function deliverInAppFromEvent(OperationalEvent $deliveryEvent, User $recipient): void
+    {
+        $payload = is_array($deliveryEvent->payload) ? $deliveryEvent->payload : [];
+        $termId = is_numeric($payload['term_id'] ?? null) ? (int) $payload['term_id'] : null;
+        $termLabel = trim((string) ($payload['term_label'] ?? '')) !== ''
+            ? (string) $payload['term_label']
+            : 'the current term';
+        $inAppScheduleUrl = WorkspaceNotificationMeta::relativeUrl(
+            'filament.admin.pages.faculty-schedule',
+            $termId !== null ? ['termId' => $termId] : [],
+        );
 
-        if ($exception instanceof Throwable) {
-            $diagnostics['exception_type'] = class_basename($exception);
+        $notification = Notification::make()
+            ->title('Official timetable published')
+            ->body("Your official teaching schedule for {$termLabel} is now live.")
+            ->success();
+
+        if ($inAppScheduleUrl !== null) {
+            $notification->actions([
+                Action::make('openFacultySchedule')
+                    ->label('Open My Schedule')
+                    ->url($inAppScheduleUrl),
+            ]);
         }
 
-        $deliveryEvent->forceFill([
-            'status' => OperationalEvent::StatusFailed,
-            'processed_at' => $timestamp,
-            'sent_at' => null,
-            'failed_at' => $timestamp,
-            'diagnostics' => $diagnostics,
-        ])->save();
+        WorkspaceNotificationMeta::tag(
+            $notification,
+            User::StaffRoleFaculty,
+            WorkspaceNotificationMeta::CategoryFacultySchedule,
+        )->sendToDatabase($recipient);
     }
 }

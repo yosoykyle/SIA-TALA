@@ -343,7 +343,7 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
             'connection' => 'database',
             'queue' => 'mail',
             'payload' => json_encode([
-                'displayName' => 'App\\Mail\\ScheduleReleasedMail',
+                'displayName' => 'App\\Mail\\OfficialEnrollmentMail',
                 'data' => ['command' => serialize((object) ['secret' => 'secret-serialized-payload-must-not-render'])],
             ], JSON_THROW_ON_ERROR),
             'exception' => "Symfony\\Component\\Mailer\\Exception\\TransportException: Connection refused for user@example.test in /var/www/app/Mail/Test.php:42\n#0 stack trace",
@@ -365,7 +365,7 @@ final class SystemHealthAndGovernanceJourneyTest extends TestCase
             ->assertActionMounted('inspectFailedJobs');
 
         $modalHtml = $component->instance()->getMountedAction()->getModalContent()->render();
-        $this->assertStringContainsString('ScheduleReleasedMail', $modalHtml);
+        $this->assertStringContainsString('OfficialEnrollmentMail', $modalHtml);
         $this->assertStringContainsString('TransportException: Connection refused', $modalHtml);
         $this->assertStringNotContainsString('secret-serialized-payload-must-not-render', $modalHtml);
         $this->assertStringNotContainsString('user@example.test', $modalHtml);

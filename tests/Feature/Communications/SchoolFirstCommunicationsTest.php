@@ -3,14 +3,10 @@
 namespace Tests\Feature\Communications;
 
 use App\Actions\Enrollment\RegistrationNotificationLedger;
-use App\Mail\AcademicRecordChangedMail;
 use App\Mail\AdmissionsTransactionalMail;
 use App\Mail\ApplicantStatusChangedMail;
-use App\Mail\FacultyAvailabilityRequestedMail;
 use App\Mail\OfficialEnrollmentMail;
 use App\Mail\PaymentPostedMail;
-use App\Mail\ScheduleReleasedMail;
-use App\Mail\ScheduleRevisionMail;
 use App\Mail\TestConnectionMail;
 use App\Models\ApplicantIntake;
 use App\Models\OperationalEvent;
@@ -58,44 +54,6 @@ class SchoolFirstCommunicationsTest extends TestCase
                 putenv($processValue === false ? $key : "{$key}={$processValue}");
             }
         }
-    }
-
-    public function test_academic_record_changed_mail_subjects_lead_with_institution_name(): void
-    {
-        $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
-
-        $conferralMail = new AcademicRecordChangedMail(
-            operationalEventId: 1,
-            operationalEventType: OperationalEvent::TypeConferralRecordedEmail,
-            deliveryAttemptId: 'attempt-1',
-            recipientName: 'Student Juan',
-            changeLabel: 'Conferral Recorded',
-            actionUrl: 'https://example.com/student/academics',
-        );
-
-        $this->assertSame("{$institution} — Conferral recorded", $conferralMail->envelope()->subject);
-
-        $actionMail = new AcademicRecordChangedMail(
-            operationalEventId: 2,
-            operationalEventType: OperationalEvent::TypeCompletionRequiresActionEmail,
-            deliveryAttemptId: 'attempt-2',
-            recipientName: 'Student Juan',
-            changeLabel: 'Action Required',
-            actionUrl: 'https://example.com/student/academics',
-        );
-
-        $this->assertSame("{$institution} — Completion requires action", $actionMail->envelope()->subject);
-
-        $defaultMail = new AcademicRecordChangedMail(
-            operationalEventId: 3,
-            operationalEventType: 'grade_released_email',
-            deliveryAttemptId: 'attempt-3',
-            recipientName: 'Student Juan',
-            changeLabel: 'Grade Released',
-            actionUrl: 'https://example.com/student/academics',
-        );
-
-        $this->assertSame("{$institution} — Academic record updated", $defaultMail->envelope()->subject);
     }
 
     public function test_applicant_status_changed_mail_subjects_lead_with_institution_name(): void
@@ -222,19 +180,7 @@ class SchoolFirstCommunicationsTest extends TestCase
         $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
         $app = (string) config('app.name', 'TALA');
 
-        // 1. Academic Mail
-        $academicMail = new AcademicRecordChangedMail(
-            operationalEventId: 1,
-            operationalEventType: OperationalEvent::TypeConferralRecordedEmail,
-            deliveryAttemptId: 'attempt-1',
-            recipientName: 'Student Juan',
-            changeLabel: 'Conferral Recorded',
-            actionUrl: 'https://example.com/student/academics',
-        );
-        $renderedAcademic = $academicMail->render();
-        $this->assertStringContainsString("{$institution} via {$app}", $renderedAcademic);
-
-        // 2. Admissions Transactional Mail
+        // 1. Admissions Transactional Mail
         $admissionsMail = new AdmissionsTransactionalMail(
             operationalEventId: 2,
             operationalEventType: OperationalEvent::TypeAdmissionApplicationSubmitted,
@@ -317,23 +263,6 @@ class SchoolFirstCommunicationsTest extends TestCase
     {
         $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
 
-        $facultyMail = new FacultyAvailabilityRequestedMail(
-            operationalEventId: 1,
-            recipientName: 'Prof. Juan',
-            termLabel: 'First Semester',
-            dueAt: '2026-10-01',
-            availabilityUrl: 'https://example.com/availability',
-        );
-        $this->assertSame("{$institution} — Action required: submit your teaching availability", $facultyMail->envelope()->subject);
-        $renderedFacultyMail = $facultyMail->render();
-        $this->assertStringContainsString('Only on certain days', $renderedFacultyMail);
-        $this->assertStringContainsString('Any time during school hours', $renderedFacultyMail);
-        $this->assertStringContainsString('Not teaching this term', $renderedFacultyMail);
-        $this->assertStringContainsString('Send to Registrar', $renderedFacultyMail);
-        $this->assertStringContainsString('Open My Availability', $renderedFacultyMail);
-        $this->assertStringNotContainsString('times you cannot teach', $renderedFacultyMail);
-        $this->assertStringNotContainsString('Submit my availability', $renderedFacultyMail);
-
         $officialEnrollmentMail = new OfficialEnrollmentMail(
             operationalEventId: 2,
             recipientName: 'Student Maria',
@@ -350,26 +279,6 @@ class SchoolFirstCommunicationsTest extends TestCase
             financeUrl: 'https://example.com/finance',
         );
         $this->assertSame("{$institution} — Payment posted to your student ledger", $paymentPostedMail->envelope()->subject);
-
-        $scheduleReleasedMail = new ScheduleReleasedMail(
-            operationalEventId: 4,
-            recipientName: 'Prof. Juan',
-            termLabel: 'First Semester',
-            scheduleUrl: 'https://example.com/admin/faculty-schedule?termId=1',
-        );
-        $this->assertSame("{$institution} — Your teaching schedule for First Semester is ready", $scheduleReleasedMail->envelope()->subject);
-        $renderedScheduleReleased = $scheduleReleasedMail->render();
-        $this->assertStringContainsString('Open My Schedule', $renderedScheduleReleased);
-        $this->assertStringContainsString('Staff Workspace', $renderedScheduleReleased);
-        $this->assertStringNotContainsString('Student Hub', $renderedScheduleReleased);
-        $this->assertStringNotContainsString('faculty before attending', $renderedScheduleReleased);
-
-        $scheduleRevisionMail = new ScheduleRevisionMail(
-            operationalEventId: 5,
-            recipientName: 'Student Maria',
-            revisionPayload: ['changes' => [], 'affected_enrollments' => []],
-        );
-        $this->assertSame("{$institution} — Your published class schedule was updated", $scheduleRevisionMail->envelope()->subject);
     }
 
     public function test_registration_notification_ledger_subjects_lead_with_institution_name(): void
@@ -377,7 +286,7 @@ class SchoolFirstCommunicationsTest extends TestCase
         $institution = (string) config('institution.name', 'Servitech Institute Asia Inc.');
 
         $ref = new \ReflectionClass(RegistrationNotificationLedger::class);
-        $method = $ref->getMethod('mailContent');
+        $method = $ref->getMethod('notificationContent');
         $method->setAccessible(true);
         $ledger = app(RegistrationNotificationLedger::class);
 

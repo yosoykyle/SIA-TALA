@@ -6,7 +6,6 @@ use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Filament\Student\Pages\Academics;
 use App\Filament\Student\Pages\Enrollment;
 use App\Filament\Student\Pages\Profile;
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\OperationalEvent;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
@@ -144,9 +143,10 @@ final class StudentAppliedLifecycleHistoryTest extends TestCase
             Mail::assertNothingQueued();
         });
 
-        Mail::assertQueued(AcademicRecordChangedMail::class, 2);
-        Mail::assertQueued(AcademicRecordChangedMail::class, fn (AcademicRecordChangedMail $mail): bool => $mail->hasTo($user->email)
-            && $mail->actionUrl === Profile::getUrl(['change' => $change->id], panel: 'student').'#school-record-changes');
+        Mail::assertNothingQueued();
+        $notifications = $user->notifications()->orderBy('created_at')->get();
+        $this->assertCount(2, $notifications);
+        $this->assertTrue($notifications->contains(fn ($n): bool => data_get($n->data, 'actions.0.url') === Profile::getUrl(['change' => $change->id], isAbsolute: false, panel: 'student').'#school-record-changes'));
     }
 
     /** @return array{User, StudentProfile} */

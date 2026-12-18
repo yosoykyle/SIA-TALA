@@ -20,6 +20,7 @@ use App\Models\User;
 use App\Support\FacultyActiveTermResolver;
 use App\Support\FacultyScheduleFilters;
 use App\Support\TimetablePresentation;
+use App\Support\WorkspaceNotificationMeta;
 use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
@@ -95,6 +96,30 @@ class FacultySchedule extends Page implements HasTable
 
         $user = auth()->user();
         $this->termId = app(FacultyActiveTermResolver::class)->resolveId($user instanceof User ? $user : null);
+    }
+
+    public function acknowledgeScheduleAlert(string $notificationId): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        WorkspaceNotificationMeta::acknowledgeFacultyScheduleAlert($user, $notificationId);
+        $this->dispatch('databaseNotificationsSent');
+    }
+
+    public function acknowledgeAllScheduleAlerts(): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        WorkspaceNotificationMeta::acknowledgeAllFacultyScheduleAlerts($user);
+        $this->dispatch('databaseNotificationsSent');
     }
 
     public static function canAccess(): bool
@@ -411,6 +436,7 @@ class FacultySchedule extends Page implements HasTable
             'term' => $term,
             'scopeTitle' => $term instanceof Term ? $termResolver->scopeTitle($term) : null,
             'scopeMeta' => $term instanceof Term ? $termResolver->scopeMeta($term, $package instanceof TermCalendarPackage) : null,
+            'scheduleAlerts' => $faculty instanceof User ? WorkspaceNotificationMeta::unreadFacultyScheduleAlerts($faculty) : [],
             'academicCalendarUrl' => FacultyAcademicCalendar::getUrl(),
             'version' => $version,
             'presentation' => $version ? TimetablePresentation::forPublished($version, $meetings) : null,

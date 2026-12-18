@@ -37,7 +37,6 @@ use App\Actions\Grades\SubmitIncCompletion;
 use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Actions\StudentLifecycle\StudentLifecycleService;
 use App\Filament\Student\Pages\CorView;
-use App\Mail\RegistrationJourneyMail;
 use App\Models\AcademicDecision;
 use App\Models\Assessment;
 use App\Models\CalendarEvent;
@@ -650,13 +649,14 @@ final class WaveB3RegistrationGradesTorFixesTest extends TestCase
             ->get();
         $this->assertCount(1, $events);
         $this->assertSame(3, (int) data_get($events->first()->payload, 'reservation_count'));
-        Mail::assertQueued(RegistrationJourneyMail::class, 1);
+        $this->assertSame(OperationalEvent::ChannelInApp, $events->first()->channel);
+        Mail::assertNothingQueued();
 
         // Calling ledger directly with the exact same group remains idempotent.
         app(RegistrationNotificationLedger::class)
             ->recordConsolidatedReservationRelease($enrollment, $proposal->id, $reservations->map->fresh());
         $this->assertSame(1, OperationalEvent::query()->where('event_type', OperationalEvent::TypeRegistrationCaseExpiryEmail)->count());
-        Mail::assertQueued(RegistrationJourneyMail::class, 1);
+        Mail::assertNothingQueued();
     }
 
     #[Test]

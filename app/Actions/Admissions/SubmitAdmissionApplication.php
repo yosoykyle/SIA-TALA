@@ -15,13 +15,13 @@ use App\Models\PreliminaryEvidenceReview;
 use App\Models\User;
 use App\Queries\Admissions\AdmissionDeadlineStatus;
 use App\Support\AdmissionApplicationReference;
+use App\Support\WorkspaceNotificationMeta;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -219,9 +219,10 @@ class SubmitAdmissionApplication
                         return;
                     }
 
-                    $url = Route::has('filament.admin.resources.admission-applications.view')
-                        ? route('filament.admin.resources.admission-applications.view', ['record' => $applicationId])
-                        : null;
+                    $url = WorkspaceNotificationMeta::relativeUrl(
+                        'filament.admin.resources.admission-applications.view',
+                        ['record' => $applicationId],
+                    );
 
                     $notification = Notification::make()
                         ->title('Applicant resubmitted corrections')
@@ -236,6 +237,7 @@ class SubmitAdmissionApplication
                         ]);
                     }
 
+                    WorkspaceNotificationMeta::tag($notification, User::StaffRoleRegistrar);
                     $notification->sendToDatabase($registrars);
                 });
             }

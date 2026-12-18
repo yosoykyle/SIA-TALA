@@ -27,6 +27,8 @@
                 :scope-meta="$scopeMeta"
             />
 
+            @include('filament.pages.partials.faculty-schedule-alerts')
+
             @if ($actionItems !== [])
                 <section class="tala-task-surface overflow-hidden" aria-labelledby="faculty-needs-action-heading">
                     <header class="px-4 py-3 border-b border-[var(--tala-edge)] flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

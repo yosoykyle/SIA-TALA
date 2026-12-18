@@ -14,6 +14,7 @@ use App\Http\Controllers\FinanceExportDownloadController;
 use App\Http\Controllers\FinanceStatementController;
 use App\Http\Controllers\GradeRosterOutputController;
 use App\Http\Controllers\LegacyAccountSecurityRedirectController;
+use App\Http\Controllers\NotificationActionController;
 use App\Http\Controllers\PaymentAcknowledgementController;
 use App\Http\Controllers\PaymentEvidenceDownloadController;
 use App\Http\Controllers\PublicGatewayController;
@@ -88,6 +89,9 @@ Route::middleware($protectedRouteMiddleware)->group(function () use ($signInPane
         ->name('workspace-chooser');
     Route::post('/workspace-chooser', [WorkspaceContextController::class, 'store'])
         ->name('workspace-chooser.select');
+    Route::get('/notifications/{notification}/open', NotificationActionController::class)
+        ->whereUuid('notification')
+        ->name('notifications.open');
 });
 
 foreach (['admin', 'student', 'applicant'] as $panelId) {
@@ -152,4 +156,8 @@ Route::middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 
         ->name('transcripts.preview');
     Route::get('/outputs/academics/transcript-snapshots/{snapshot}', TranscriptSnapshotController::class)
         ->name('transcript-snapshots.show');
+});
+
+Route::fallback(static function (): never {
+    abort(404);
 });

@@ -17,7 +17,6 @@ use App\Actions\Grades\ManageTeachingAssignment;
 use App\Actions\Grades\PostAndReleaseGradeRoster;
 use App\Actions\Grades\SubmitGradeRoster;
 use App\Actions\Grades\SynchronizeOfficialGradeRoster;
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\CurriculumEntry;
@@ -141,15 +140,15 @@ class CompletionToStandardTorJourneyTest extends TestCase
         $this->assertSame(0, OperationalEvent::query()
             ->where('related_record_type', GraduationApplication::class)
             ->count());
-        $this->assertSame(1, OperationalEvent::query()
+        $conferralEvent = OperationalEvent::query()
             ->where('related_record_type', DegreeConferral::class)
-            ->count());
-        Mail::assertQueued(AcademicRecordChangedMail::class, function (AcademicRecordChangedMail $mail): bool {
-            return $mail->operationalEventType === OperationalEvent::TypeConferralRecordedEmail
-                && $mail->attachments() === []
-                && ! str_contains($mail->changeLabel, 'Bachelor')
-                && ! str_contains($mail->changeLabel, '2.00');
-        });
+            ->sole();
+        $this->assertSame(OperationalEvent::TypeConferralRecordedEmail, $conferralEvent->event_type);
+        $this->assertSame(OperationalEvent::ChannelInApp, $conferralEvent->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $conferralEvent->status);
+        $this->assertFalse(str_contains((string) data_get($conferralEvent->payload, 'change_label'), 'Bachelor'));
+        $this->assertFalse(str_contains((string) data_get($conferralEvent->payload, 'change_label'), '2.00'));
+        Mail::assertNothingQueued();
     }
 
     #[Test]

@@ -277,6 +277,14 @@ class TalaPanelTheme
             ->renderHook(PanelsRenderHook::BODY_END, fn (): View => view('filament.components.validation-summary'))
             ->renderHook(PanelsRenderHook::CONTENT_BEFORE, function () use ($panel): HtmlString {
                 $contexts = self::availableContexts($panel);
+                $workspaceUnreadCounts = self::unreadCountsByWorkspace($panel);
+                $unreadCount = self::unreadNotificationsCount($panel);
+                $showStaffTopbarBell = ! self::isMandatoryMfaSetupRoute()
+                    && $panel->hasDatabaseNotifications()
+                    && ! in_array(self::selectedStaffContext($panel), [
+                        User::StaffRoleSystemSuperAdmin,
+                        User::StaffRoleAcademicHead,
+                    ], true);
 
                 return new HtmlString(match (true) {
                     self::isApplicantPanel($panel) => view('filament.components.applicant-topbar', [
@@ -285,7 +293,9 @@ class TalaPanelTheme
                         'roleLabel' => 'Applicant',
                         'user' => $panel->auth()->user(),
                         'topbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
-                        'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                        'showTopbarNotifications' => ! self::isMandatoryMfaSetupRoute() && $panel->hasDatabaseNotifications(),
+                        'unreadNotificationsCount' => $unreadCount,
+                        'workspaceUnreadCounts' => $workspaceUnreadCounts,
                         'profileUrl' => AccountSecurity::getUrl(panel: 'applicant'),
                         'historyUrl' => ApplicantApplicationHistory::getUrl(panel: 'applicant'),
                         'availableContexts' => $contexts,
@@ -295,6 +305,9 @@ class TalaPanelTheme
                         'brand' => new HtmlString(self::brand($panel)->render()),
                         'person' => self::staffName($panel),
                         'roleLabel' => 'Registrar',
+                        'showTopbarNotifications' => $showStaffTopbarBell,
+                        'unreadNotificationsCount' => $unreadCount,
+                        'workspaceUnreadCounts' => $workspaceUnreadCounts,
                         'availableContexts' => $contexts,
                         'currentContext' => User::StaffRoleRegistrar,
                     ])->render(),
@@ -303,6 +316,9 @@ class TalaPanelTheme
                         'brand' => new HtmlString(self::brand($panel)->render()),
                         'person' => self::staffName($panel),
                         'roleLabel' => self::otherStaffRoleLabel($panel),
+                        'showTopbarNotifications' => $showStaffTopbarBell,
+                        'unreadNotificationsCount' => $unreadCount,
+                        'workspaceUnreadCounts' => $workspaceUnreadCounts,
                         'availableContexts' => $contexts,
                         'currentContext' => self::selectedStaffContext($panel),
                     ])->render(),
@@ -314,7 +330,9 @@ class TalaPanelTheme
                         'studentNumber' => self::studentNumber($panel),
                         'roleLabel' => self::studentNumber($panel) === null ? 'Student' : null,
                         'studentTopbarUtilities' => ! self::isMandatoryMfaSetupRoute(),
-                        'unreadNotificationsCount' => self::unreadNotificationsCount($panel),
+                        'showTopbarNotifications' => ! self::isMandatoryMfaSetupRoute() && $panel->hasDatabaseNotifications(),
+                        'unreadNotificationsCount' => $unreadCount,
+                        'workspaceUnreadCounts' => $workspaceUnreadCounts,
                         'studentProfileUrl' => StudentProfilePage::getUrl(panel: 'student'),
                         'accountProfileUrl' => AccountSecurity::getUrl(panel: 'student'),
                         'availableContexts' => $contexts,
@@ -483,9 +501,36 @@ class TalaPanelTheme
             return 0;
         }
 
-        return (int) $user->unreadNotifications()
-            ->where('data->format', 'filament')
-            ->count();
+        $query = $user->unreadNotifications()
+            ->where('data->format', 'filament');
+
+        $activeContext = match ($panel->getId()) {
+            'student' => 'student',
+            'applicant' => 'applicant',
+            default => self::selectedStaffContext($panel),
+        };
+
+        if ($activeContext !== null) {
+            WorkspaceNotificationMeta::applyWorkspaceScope($query, $activeContext);
+        }
+
+        return (int) $query->count();
+    }
+
+    /** @return array<string, int> */
+    private static function unreadCountsByWorkspace(Panel $panel): array
+    {
+        if (self::isMandatoryMfaSetupRoute()) {
+            return [];
+        }
+
+        $user = $panel->auth()->user();
+
+        if (! $user instanceof User) {
+            return [];
+        }
+
+        return WorkspaceNotificationMeta::unreadCountsByWorkspace($user);
     }
 
     private static function applicantName(Panel $panel): ?string

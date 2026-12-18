@@ -19,7 +19,6 @@ use App\Filament\Resources\AdmissionCycles\Pages\ViewAdmissionCycle;
 use App\Filament\Resources\Programs\Pages\ViewProgram;
 use App\Filament\Student\Pages\Dashboard as StudentDashboard;
 use App\Filament\Student\Pages\ScheduleView;
-use App\Mail\FacultyAvailabilityRequestedMail;
 use App\Models\AdmissionCycle;
 use App\Models\CalendarEvent;
 use App\Models\CorVersion;
@@ -103,7 +102,10 @@ final class Issue93Wave1NotificationsAndProjectionsTest extends TestCase
 
         $service = app(FacultyAvailabilityRequestService::class);
         $initial = $service->request($package->fresh(), [$faculty->id], $registrar)->sole();
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 1);
+        Mail::assertNothingQueued();
+        $this->assertSame(OperationalEvent::ChannelInApp, $initial->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $initial->status);
+        $this->assertSame(1, $faculty->notifications()->count());
 
         // Simulate failed delivery and corrected faculty email; re-running request() must retry, not skip.
         $initial->forceFill([
@@ -116,10 +118,11 @@ final class Issue93Wave1NotificationsAndProjectionsTest extends TestCase
 
         $retried = $service->request($package->fresh(), [$faculty->id], $registrar)->sole()->fresh();
         $this->assertSame($initial->id, $retried->id);
-        $this->assertSame(OperationalEvent::StatusPending, $retried->status);
+        $this->assertSame(OperationalEvent::StatusProcessed, $retried->status);
         $this->assertNull($retried->failed_at);
         $this->assertSame('updated.faculty@example.test', data_get($retried->recipient_snapshot, 'email'));
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 2);
+        Mail::assertNothingQueued();
+        $this->assertSame(2, $faculty->notifications()->count());
 
         // Explicit resend() also refreshes recipient email snapshot when a delivery fails again.
         $retried->forceFill([
@@ -130,9 +133,10 @@ final class Issue93Wave1NotificationsAndProjectionsTest extends TestCase
         $faculty->forceFill(['email' => 'final.faculty@example.test'])->save();
 
         $resent = $service->resend($retried->fresh(), $registrar);
-        $this->assertSame(OperationalEvent::StatusPending, $resent->status);
+        $this->assertSame(OperationalEvent::StatusProcessed, $resent->status);
         $this->assertSame('final.faculty@example.test', data_get($resent->recipient_snapshot, 'email'));
-        Mail::assertQueued(FacultyAvailabilityRequestedMail::class, 3);
+        Mail::assertNothingQueued();
+        $this->assertSame(3, $faculty->notifications()->count());
     }
 
     #[Test]

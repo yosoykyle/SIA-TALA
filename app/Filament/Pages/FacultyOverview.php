@@ -24,6 +24,7 @@ use App\Models\User;
 use App\Support\FacultyActiveTermResolver;
 use App\Support\FacultyGradeWork;
 use App\Support\TimetablePresentation;
+use App\Support\WorkspaceNotificationMeta;
 use BackedEnum;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
@@ -89,6 +90,30 @@ class FacultyOverview extends Page
         $this->termId = app(FacultyActiveTermResolver::class)->resolveId($user instanceof User ? $user : null);
     }
 
+    public function acknowledgeScheduleAlert(string $notificationId): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        WorkspaceNotificationMeta::acknowledgeFacultyScheduleAlert($user, $notificationId);
+        $this->dispatch('databaseNotificationsSent');
+    }
+
+    public function acknowledgeAllScheduleAlerts(): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        WorkspaceNotificationMeta::acknowledgeAllFacultyScheduleAlerts($user);
+        $this->dispatch('databaseNotificationsSent');
+    }
+
     /** @return array<string, mixed> */
     protected function getViewData(): array
     {
@@ -124,12 +149,14 @@ class FacultyOverview extends Page
         $tz = (string) config('app.display_timezone', 'Asia/Manila');
 
         $openIncClasses = $this->openIncClasses($releasedRosters, $user, $incDeadlines);
+        $scheduleAlerts = WorkspaceNotificationMeta::unreadFacultyScheduleAlerts($user);
 
         if (! $term instanceof Term) {
             return [
                 'term' => null,
                 'scopeTitle' => null,
                 'scopeMeta' => null,
+                'scheduleAlerts' => $scheduleAlerts,
                 'noTermAttention' => $this->noTermAttentionItems($allRosters, $openIncClasses, $gradeWindow),
                 'actionItems' => [],
                 'schedulePresentation' => null,
@@ -303,6 +330,7 @@ class FacultyOverview extends Page
             'term' => $term,
             'scopeTitle' => $termResolver->scopeTitle($term),
             'scopeMeta' => $termResolver->scopeMeta($term, $hasActiveCoreCalendar),
+            'scheduleAlerts' => $scheduleAlerts,
             'noTermAttention' => [],
             'actionItems' => $actionItems,
             'isGradingPhase' => $isGradingPhase,

@@ -13,6 +13,7 @@ use App\Models\Section;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\User;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
@@ -262,9 +263,10 @@ final class ActivateTermCalendarPackage
             ? "The academic calendar for {$termLabel} is now active. Review enrollment dates and Fee Plans for offered programs."
             : "The academic calendar for {$termLabel} is now active. Review enrollment dates.";
 
-        $feePlansUrl = Route::has('filament.admin.resources.fee-plans.index')
-            ? route('filament.admin.resources.fee-plans.index', array_filter(['term' => $activated->term_id]))
-            : null;
+        $feePlansUrl = WorkspaceNotificationMeta::relativeUrl(
+            'filament.admin.resources.fee-plans.index',
+            array_filter(['term' => $activated->term_id]),
+        );
 
         $notification = Notification::make()
             ->title("Term calendar activated for {$termLabel}")
@@ -279,6 +281,7 @@ final class ActivateTermCalendarPackage
             ]);
         }
 
+        WorkspaceNotificationMeta::tag($notification, User::StaffRoleAccounting);
         $notification->sendToDatabase($accountingUsers);
     }
 
@@ -300,10 +303,8 @@ final class ActivateTermCalendarPackage
             : 'this term';
         $availabilityRouteName = MyAvailability::getRouteName();
         $availabilityUrl = is_string($availabilityRouteName) && Route::has($availabilityRouteName)
-            ? MyAvailability::getUrl(['termId' => (int) $activated->term_id])
-            : (Route::has('filament.admin.pages.my-availability')
-                ? route('filament.admin.pages.my-availability', ['termId' => (int) $activated->term_id])
-                : null);
+            ? WorkspaceNotificationMeta::relativeUrl($availabilityRouteName, ['termId' => (int) $activated->term_id])
+            : WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.my-availability', ['termId' => (int) $activated->term_id]);
 
         foreach ($declarations as $declaration) {
             if (! $declaration->faculty instanceof User || $declaration->faculty->status !== User::StatusActive) {
@@ -334,6 +335,11 @@ final class ActivateTermCalendarPackage
                 ]);
             }
 
+            WorkspaceNotificationMeta::tag(
+                $notification,
+                User::StaffRoleFaculty,
+                WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
             $notification->sendToDatabase($declaration->faculty);
         }
     }

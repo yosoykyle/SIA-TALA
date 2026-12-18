@@ -15,9 +15,6 @@ class RecordOperationalMailSent
         if (! is_numeric($operationalEventId)
             || ! is_string($operationalEventType)
             || ! in_array($operationalEventType, [
-                OperationalEvent::TypeScheduleRevisionEmail,
-                OperationalEvent::TypeScheduleReleasedEmail,
-                OperationalEvent::TypeFacultyAvailabilityRequestedEmail,
                 OperationalEvent::TypePaymentPostedEmail,
                 OperationalEvent::TypeApplicantActionRequiredEmail,
                 OperationalEvent::TypeApplicantApprovedEmail,
@@ -30,8 +27,7 @@ class RecordOperationalMailSent
                 OperationalEvent::TypeAdmissionApplicationWithdrawn,
                 OperationalEvent::TypeAdmissionProcessRemarkSent,
                 OperationalEvent::TypeAdmissionDocumentNeedsAction,
-                ...OperationalEvent::registrationNotificationTypes(),
-                ...OperationalEvent::academicNotificationTypes(),
+                OperationalEvent::TypeOfficialEnrollmentEmail,
             ], true)) {
             return;
         }

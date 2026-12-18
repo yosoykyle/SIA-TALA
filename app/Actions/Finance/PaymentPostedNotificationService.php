@@ -10,6 +10,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\User;
 use App\Support\DecimalMoney;
+use App\Support\WorkspaceNotificationMeta;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Mail;
@@ -83,7 +84,7 @@ class PaymentPostedNotificationService
                 recipientName: (string) $recipient->name,
                 amount: 'PHP '.number_format((float) $this->money->normalize((string) $payment->amount), 2),
                 termLabel: $payment->term instanceof Term ? (string) $payment->term->label : 'your current term',
-                financeUrl: $this->learnerFinanceUrl($payment, $recipient)
+                financeUrl: $this->learnerFinanceUrl($payment, $recipient, absolute: true)
                     ?? route($recipient->hasRole('student') ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard'),
             ));
         } catch (Throwable $exception) {
@@ -133,6 +134,7 @@ class PaymentPostedNotificationService
                 ]);
             }
 
+            WorkspaceNotificationMeta::tag($learnerNotification, $isStudent ? 'student' : 'applicant');
             $learnerNotification->sendToDatabase($recipient);
         }
 
@@ -151,9 +153,10 @@ class PaymentPostedNotificationService
                 return;
             }
 
-            $enrollmentUrl = Route::has('filament.admin.resources.enrollments.view')
-                ? route('filament.admin.resources.enrollments.view', ['record' => $enrollment->id])
-                : null;
+            $enrollmentUrl = WorkspaceNotificationMeta::relativeUrl(
+                'filament.admin.resources.enrollments.view',
+                ['record' => $enrollment->id],
+            );
 
             $registrarNotification = Notification::make()
                 ->title('Payment verified for pending enrollment')
@@ -168,11 +171,12 @@ class PaymentPostedNotificationService
                 ]);
             }
 
+            WorkspaceNotificationMeta::tag($registrarNotification, User::StaffRoleRegistrar);
             $registrarNotification->sendToDatabase($registrars);
         }
     }
 
-    private function learnerFinanceUrl(Payment $payment, User $recipient): ?string
+    private function learnerFinanceUrl(Payment $payment, User $recipient, bool $absolute = false): ?string
     {
         $isStudent = $recipient->hasRole('student');
         $routeName = $isStudent ? 'filament.student.pages.finance' : 'filament.applicant.pages.dashboard';
@@ -183,10 +187,10 @@ class PaymentPostedNotificationService
         if ($isStudent && $payment->term_account_id !== null) {
             $primaryAccountId = app(StudentTermAccountPresenter::class)->forUser($recipient)['account']?->id;
             if ($primaryAccountId !== null && (int) $primaryAccountId !== (int) $payment->term_account_id) {
-                return route($routeName, ['view' => 'history', 'account' => $payment->term_account_id]);
+                return route($routeName, ['view' => 'history', 'account' => $payment->term_account_id], absolute: $absolute);
             }
         }
 
-        return route($routeName);
+        return route($routeName, [], absolute: $absolute);
     }
 }

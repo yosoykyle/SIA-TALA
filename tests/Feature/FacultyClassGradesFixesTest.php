@@ -10,7 +10,6 @@ use App\Actions\Grades\SynchronizeOfficialGradeRoster;
 use App\Actions\StudentLifecycle\StudentLifecycleService;
 use App\Filament\Pages\FacultyGradeRoster;
 use App\Filament\Resources\GradeRosters\Pages\ViewGradeRoster;
-use App\Mail\AcademicRecordChangedMail;
 use App\Models\CalendarEvent;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
@@ -165,25 +164,21 @@ class FacultyClassGradesFixesTest extends TestCase
     }
 
     #[Test]
-    public function faculty_emails_use_class_list_wording_and_buttons(): void
+    public function faculty_notifications_use_class_list_wording_and_buttons(): void
     {
         Mail::fake();
         $class = $this->gradedClass(students: 1);
 
         app(ReturnGradeRoster::class)->execute($class['submitted'], $class['registrar'], 'Recheck the final exam result.', [$class['roster']->rows()->value('id')]);
 
-        Mail::assertQueued(AcademicRecordChangedMail::class, function (AcademicRecordChangedMail $mail) use ($class): bool {
-            if ($mail->operationalEventType !== OperationalEvent::TypeGradeRosterReturnedEmail) {
-                return false;
-            }
+        Mail::assertNothingQueued();
 
-            $this->assertSame(AcademicRecordChangedMail::AudienceFaculty, $mail->audience);
-            $this->assertStringEndsWith('— Class returned for changes', $mail->envelope()->subject);
-            $mail->assertSeeInHtml('Open Class list & grades');
-            $mail->assertDontSeeInHtml('Student Academics');
-
-            return $mail->hasTo($class['faculty']->email);
-        });
+        $notification = $class['faculty']->notifications()->latest('created_at')->first();
+        $this->assertNotNull($notification);
+        $this->assertSame('Class returned for changes', data_get($notification->data, 'title'));
+        $this->assertSame('Open Class list & grades', data_get($notification->data, 'actions.0.label'));
+        $this->assertStringContainsString('/admin/faculty-grade-roster', (string) data_get($notification->data, 'actions.0.url'));
+        $this->assertStringNotContainsString('Student Academics', (string) data_get($notification->data, 'body'));
     }
 
     #[Test]
