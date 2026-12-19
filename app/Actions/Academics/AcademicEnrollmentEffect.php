@@ -3,6 +3,7 @@
 namespace App\Actions\Academics;
 
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\Grades\GradeWindowService;
 use App\Actions\Grades\IncDeadlineService;
 use App\Models\AcademicDecision;
 use App\Models\CurriculumEntry;
@@ -17,7 +18,15 @@ class AcademicEnrollmentEffect
 {
     public const SourceReleasedRecords = 'Current released academic and lifecycle records';
 
-    public function __construct(private readonly OfficialCourseResultProjection $results) {}
+    public function __construct(
+        private readonly OfficialCourseResultProjection $results,
+        private readonly ?GradeWindowService $gradeWindows = null,
+    ) {}
+
+    private function gradeWindows(): GradeWindowService
+    {
+        return $this->gradeWindows ?? app(GradeWindowService::class);
+    }
 
     /**
      * `student_reason` is the plain-language Student Hub wording, present when it differs from the staff-facing reason.
@@ -77,11 +86,17 @@ class AcademicEnrollmentEffect
                 return false;
             }
 
-            return $attempts->contains(fn (array $result): bool => (! $result['outcome_complete']
-                    && $result['term']?->ends_on !== null && $result['term']->ends_on->isPast())
-                || GradeOutcomePresenter::isDroppedOrWithdrawnCode($result['result'])
-                || ($result['result'] === 'INC' && ($result['inc_state'] ?? null) !== IncDeadlineService::StateCompletionOpen)
-                || GradeOutcomePresenter::isFailingNumericResult($result['result']));
+            return $attempts->contains(function (array $result): bool {
+                $pendingOverdue = ! $result['outcome_complete']
+                    && $result['term'] instanceof Term
+                    && $this->gradeWindows()->hasGradeEntryClosedForTerm($result['term'])
+                    && ! $this->gradeWindows()->hasActiveLateAuthorizationForCourseEnrollment($result['course_enrollment'] ?? null);
+
+                return $pendingOverdue
+                    || GradeOutcomePresenter::isDroppedOrWithdrawnCode($result['result'])
+                    || ($result['result'] === 'INC' && ($result['inc_state'] ?? null) !== IncDeadlineService::StateCompletionOpen)
+                    || GradeOutcomePresenter::isFailingNumericResult($result['result']);
+            });
         });
 
         if ($requiresAdvising) {

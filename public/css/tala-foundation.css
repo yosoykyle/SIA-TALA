@@ -588,18 +588,23 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
     border-radius: var(--tala-card-radius, 0.75rem);
     background: var(--tala-surface);
     color: var(--tala-text);
-    padding: 0.875rem 1rem;
+    padding: 0.875rem 1.25rem;
     font-size: 0.875rem;
     line-height: 1.5;
     box-shadow: var(--tala-material-raised);
+}
+.tala-access-alert--with-actions {
+    flex-wrap: wrap;
+    align-items: center;
 }
 .tala-access-alert__icon-wrap {
     display: grid;
     place-items: center;
     flex: none;
-    inline-size: 2rem;
-    block-size: 2rem;
-    border-radius: 0.5rem;
+    inline-size: 2.125rem;
+    block-size: 2.125rem;
+    border-radius: 0.5625rem;
+    border: 1px solid var(--tala-edge);
     background: var(--tala-surface-sunken);
     color: var(--tala-muted);
 }
@@ -613,6 +618,16 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 .tala-access-alert__content {
     display: grid;
     gap: 0.1875rem;
+    flex: 1 1 16rem;
+    min-inline-size: 0;
+}
+.tala-access-alert__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    flex: 0 1 auto;
     min-inline-size: 0;
 }
 .tala-access-alert__title {
@@ -633,6 +648,7 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-access-alert--warning .tala-access-alert__icon-wrap {
     background: var(--tala-status-warning-bg);
+    border-color: var(--tala-status-warning-border);
     color: var(--tala-status-warning-icon);
 }
 .tala-access-alert--warning .tala-access-alert__title {
@@ -644,6 +660,7 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-access-alert--danger .tala-access-alert__icon-wrap {
     background: color-mix(in srgb, var(--tala-status-danger-fg) 14%, transparent);
+    border-color: var(--tala-status-danger-border);
     color: var(--tala-status-danger-fg);
 }
 .tala-access-alert--danger .tala-access-alert__title {
@@ -656,6 +673,7 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-access-alert--info .tala-access-alert__icon-wrap {
     background: var(--tala-brand-tint);
+    border-color: var(--tala-selected-edge);
     color: var(--tala-brand-foreground, #1f5f2c);
 }
 .tala-access-alert--neutral {
@@ -665,6 +683,7 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-access-alert--neutral .tala-access-alert__icon-wrap {
     background: var(--tala-surface-sunken);
+    border-color: var(--tala-edge);
     color: var(--tala-muted);
 }
 :is(.tala-auth-main, .tala-access-page) .tala-access-alert--warning {
@@ -687,10 +706,15 @@ html:not(.dark) :is(.tala-access-card h1, .tala-auth-main .fi-simple-header-head
 }
 .tala-access-alert--success .tala-access-alert__icon-wrap {
     background: var(--tala-brand-tint);
+    border-color: var(--tala-selected-edge);
     color: var(--tala-status-success-fg);
 }
 .tala-access-alert--success .tala-access-alert__title {
     color: var(--tala-text);
+}
+@media (max-width: 40rem) {
+    .tala-access-alert { padding: 0.875rem 1rem; }
+    .tala-access-alert__actions { inline-size: 100%; justify-content: flex-start; }
 }
 .tala-access-primary { display: inline-flex; align-items: center; justify-content: center; inline-size: 100%; min-block-size: 2.75rem; background: var(--tala-brand); color: var(--tala-on-brand); border: 1px solid transparent; padding: 0.625rem 1rem; border-radius: 0.5rem; font-weight: 600; font-size: 0.9375rem; cursor: pointer; }
 @media (prefers-reduced-motion: no-preference) {

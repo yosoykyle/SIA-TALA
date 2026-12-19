@@ -3229,18 +3229,6 @@ parameters:
 			path: app/Actions/StudentHub/StudentDashboardService.php
 
 		-
-			message: '#^Offset ''blocking_message'' on \*NEVER\* on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Actions/StudentHub/StudentHubPriorityResolver.php
-
-		-
-			message: '#^Offset ''is_blocked'' on array\{has_unpaid_balance\: bool, total_unpaid\: string, accounts\: list\<array\{account\: App\\Models\\TermAccount, term_id\: int, term_label\: string, academic_year_label\: string\|null, remaining_balance\: string, current_due\: string, position\: array\<string, mixed\>, promissory_note\: App\\Models\\FinancialAccommodation\|null\}\>, active_promissory_note\: App\\Models\\FinancialAccommodation\|null, pending_promissory_note\: App\\Models\\FinancialAccommodation\|null, blocks_enrollment\: bool\} on left side of \?\? does not exist\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Actions/StudentHub/StudentHubPriorityResolver.php
-
-		-
 			message: '#^Offset ''student_reason'' on array\{effect\: string, source\: string, reason\: string, student_reason\: string, label\: string, scope_label\: string, context_state\: string, context_reason\: string\|null, \.\.\.\} on left side of \?\? always exists and is not nullable\.$#'
 			identifier: nullCoalesce.offset
 			count: 2
@@ -3248,12 +3236,6 @@ parameters:
 
 		-
 			message: '#^Strict comparison using \=\=\= between Illuminate\\Support\\Carbon and null will always evaluate to false\.$#'
-			identifier: identical.alwaysFalse
-			count: 1
-			path: app/Actions/StudentHub/StudentHubPriorityResolver.php
-
-		-
-			message: '#^Strict comparison using \=\=\= between false and true will always evaluate to false\.$#'
 			identifier: identical.alwaysFalse
 			count: 1
 			path: app/Actions/StudentHub/StudentHubPriorityResolver.php
@@ -8375,24 +8357,6 @@ parameters:
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Filament/Student/Pages/Enrollment.php
-
-		-
-			message: '#^Access to an undefined property App\\Models\\StudentProfile\:\:\$lifecycle_state\.$#'
-			identifier: property.notFound
-			count: 1
-			path: app/Filament/Student/Pages/Finance.php
-
-		-
-			message: '#^Access to undefined constant App\\Models\\StudentProfile\:\:LifecycleGraduated\.$#'
-			identifier: classConstant.notFound
-			count: 1
-			path: app/Filament/Student/Pages/Finance.php
-
-		-
-			message: '#^Offset ''has_unpaid_balance'' on array\{has_unpaid_balance\: bool, total_unpaid\: string, accounts\: list\<array\{account\: App\\Models\\TermAccount, term_id\: int, term_label\: string, academic_year_label\: string\|null, remaining_balance\: string, current_due\: string, position\: array\<string, mixed\>, promissory_note\: App\\Models\\FinancialAccommodation\|null\}\>, active_promissory_note\: App\\Models\\FinancialAccommodation\|null, pending_promissory_note\: App\\Models\\FinancialAccommodation\|null, blocks_enrollment\: bool\} on left side of \?\? always exists and is not nullable\.$#'
-			identifier: nullCoalesce.offset
-			count: 1
-			path: app/Filament/Student/Pages/Finance.php
 
 		-
 			message: '#^Using nullsafe property access "\?\-\>label" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'

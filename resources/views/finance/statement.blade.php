@@ -13,14 +13,60 @@
     @if ($statement['is_historical'])
         <p class="finance-source">Opened from an earlier assessment. This statement shows the account position as of generation.</p>
     @endif
+    @php
+        $priorSummary = $statement['prior_balance_summary'] ?? null;
+        $hasPriorBalance = is_array($priorSummary) && ($priorSummary['has_unpaid_balance'] ?? false) === true;
+        $combinedRemaining = $statement['combined_remaining_balance'] ?? null;
+    @endphp
     @if ($available)
         <dl class="finance-position">
             <div><dt>Amount due now</dt><dd>{{ $money($statement['position']['current_due']) }}</dd></div>
             <div><dt>Later fees remaining</dt><dd>{{ $money(collect($statement['position']['obligations'])->where('is_due', false)->sum('balance')) }}</dd></div>
-            <div><dt>Remaining term balance</dt><dd>{{ $money($statement['position']['remaining_balance']) }}</dd></div>
+            <div><dt>{{ $hasPriorBalance ? 'Remaining current-term balance' : 'Remaining term balance' }}</dt><dd>{{ $money($statement['position']['remaining_balance']) }}</dd></div>
+            @if ($hasPriorBalance)
+                <div><dt>Balance forwarded from previous term(s)</dt><dd>{{ $money($priorSummary['total_unpaid']) }}</dd></div>
+                @if ($combinedRemaining !== null)
+                    <div><dt>Combined total balance</dt><dd>{{ $money($combinedRemaining) }}</dd></div>
+                @endif
+            @endif
         </dl>
     @else
         <section class="official-output-notice finance-unavailable" role="status"><h2>Balance unavailable</h2><p>{{ $statement['position']['reason'] ?? 'Accounting must review the assessment source before a balance can be shown.' }}</p><p>Contact Accounting, then refresh your account.</p><p class="finance-source">This is not a zero or cleared balance. The records below remain on file.</p></section>
+    @endif
+    @if ($hasPriorBalance)
+        <section>
+            <h2>Balance forwarded from previous term(s)</h2>
+            <p class="finance-source">Prior-term balances remain on their own term ledger so receipts and payment allocations stay accurate.</p>
+            <div class="official-output-table finance-responsive-table">
+                <table>
+                    <thead><tr><th scope="col">Prior term</th><th scope="col">Status</th><th scope="col">Remaining balance</th></tr></thead>
+                    <tbody>
+                        @foreach (($priorSummary['accounts'] ?? []) as $priorRow)
+                            @php
+                                $priorTermText = collect([$priorRow['term_label'] ?? null, $priorRow['academic_year_label'] ?? null])->filter()->implode(' · ');
+                                $priorRowPn = $priorRow['promissory_note'] ?? null;
+                                $priorStatusText = match ($priorRowPn?->status) {
+                                    \App\Models\FinancialAccommodation::StatusActive => 'Promissory note active (due '.($priorRowPn->expires_on?->format('M j, Y') ?? 'as agreed').')',
+                                    \App\Models\FinancialAccommodation::StatusPending => 'Promissory note pending review',
+                                    default => 'Unpaid prior balance',
+                                };
+                            @endphp
+                            <tr>
+                                <td data-label="Prior term">{{ $priorTermText !== '' ? $priorTermText : 'Prior Term' }}</td>
+                                <td data-label="Status">{{ $priorStatusText }}</td>
+                                <td data-label="Remaining balance">{{ $money($priorRow['remaining_balance']) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot>
+                        <tr class="accounting-fee-plan-table-total finance-table-total">
+                            <th scope="row" colspan="2">Total balance forwarded</th>
+                            <td data-label="Total balance forwarded">{{ $money($priorSummary['total_unpaid']) }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        </section>
     @endif
     <section>
         <h2>{{ ! $statement['has_current_assessment'] ? 'Retained historical charges' : ($available ? 'Charges' : 'Recorded charges') }}</h2>

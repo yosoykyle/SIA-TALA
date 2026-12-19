@@ -5,13 +5,19 @@ namespace Tests\Feature\Academics;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Actions\Enrollment\RegistrationSelectionBasisResolver;
 use App\Models\AcademicDecision;
+use App\Models\CourseEnrollment;
 use App\Models\CourseRequirement;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\GradeRosterRow;
 use App\Models\Program;
+use App\Models\Section;
 use App\Models\Term;
+use App\Models\TermCalendarPackage;
+use App\Models\TermCalendarWindow;
+use App\Models\TermOffering;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Spatie\Permission\Models\Role;
 use Tests\BuildsIrregularStudents;
@@ -128,5 +134,66 @@ class IrregularStudentReasonsTest extends TestCase
         $this->assertFalse($reasons['is_irregular']);
         $this->assertSame('Regular', $reasons['status_label']);
         $this->assertSame(Enrollment::SelectionStandardCurriculum, app(RegistrationSelectionBasisResolver::class)->forContinuingStudent($student));
+    }
+
+    public function test_unrecorded_grade_is_not_flagged_irregular_while_grade_entry_window_is_still_open(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-19 16:00:00', 'Asia/Manila'));
+
+        $student = $this->student();
+        $term = $this->term(
+            CarbonImmutable::parse('2026-08-01', 'Asia/Manila'),
+            CarbonImmutable::parse('2026-12-18', 'Asia/Manila'),
+            Term::TypeFirstSemester,
+            Term::StateActive,
+        );
+        $entry = $this->entry('BMX-2101', 'Managerial Accounting');
+        $offering = TermOffering::factory()->create([
+            'term_id' => $term->id,
+            'curriculum_entry_id' => $entry->id,
+            'state' => TermOffering::StateScheduled,
+        ]);
+        $section = Section::factory()->create(['term_offering_id' => $offering->id]);
+        $enrollment = Enrollment::factory()->create([
+            'credential_user_id' => $student->user_id,
+            'student_profile_id' => $student->id,
+            'term_id' => $term->id,
+            'canonical_outcome' => Enrollment::OutcomeOfficiallyEnrolled,
+            'officially_enrolled_at' => now()->subMonths(3),
+        ]);
+        CourseEnrollment::query()->create([
+            'enrollment_id' => $enrollment->id,
+            'term_offering_id' => $offering->id,
+            'section_id' => $section->id,
+            'status' => CourseEnrollment::StatusActive,
+            'is_current' => true,
+            'units_snapshot' => 3.00,
+            'added_at' => now()->subMonths(3),
+        ]);
+
+        $package = TermCalendarPackage::factory()->create([
+            'term_id' => $term->id,
+            'version' => 1,
+            'state' => TermCalendarPackage::StateActive,
+            'authority_reference' => 'CAL-QA6-OPEN',
+            'recorded_by' => $this->registrar->id,
+            'activated_at' => now()->subDays(10),
+        ]);
+        TermCalendarWindow::query()->create([
+            'term_calendar_package_id' => $package->id,
+            'window_type' => TermCalendarWindow::TypeGradeEntry,
+            'opens_on' => '2026-12-10',
+            'closes_on' => '2026-12-19',
+            'cutoff_at' => '18:00:00',
+        ]);
+
+        $duringWindow = app(IrregularStudentReasons::class)->forStudent($student, $term);
+        $this->assertFalse($duringWindow['is_irregular']);
+        $this->assertSame('Regular', $duringWindow['status_label']);
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-19 18:05:00', 'Asia/Manila'));
+        $afterWindow = app(IrregularStudentReasons::class)->forStudent($student, $term);
+        $this->assertTrue($afterWindow['is_irregular']);
+        $this->assertSame(IrregularStudentReasons::ReasonPendingResult, $afterWindow['primary']['code']);
     }
 }

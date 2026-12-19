@@ -3,6 +3,7 @@
 namespace App\Actions\Academics;
 
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\Grades\GradeWindowService;
 use App\Actions\Grades\IncDeadlineService;
 use App\Models\AcademicDecision;
 use App\Models\AcademicYear;
@@ -64,7 +65,13 @@ class IrregularStudentReasons
     public function __construct(
         private readonly AcademicEnrollmentEffect $effects,
         private readonly OfficialCourseResultProjection $results,
+        private readonly ?GradeWindowService $gradeWindows = null,
     ) {}
+
+    private function gradeWindows(): GradeWindowService
+    {
+        return $this->gradeWindows ?? app(GradeWindowService::class);
+    }
 
     /**
      * @return array{
@@ -524,7 +531,9 @@ class IrregularStudentReasons
             'withdrawn' => $open->filter(fn (array $result): bool => $result['result'] === 'W'),
             'pending' => $open->filter(fn (array $result): bool => ! $result['outcome_complete']
                 && $result['result'] !== 'INC'
-                && $result['term']?->ends_on !== null && $result['term']->ends_on->isPast()),
+                && $result['term'] instanceof Term
+                && $this->gradeWindows()->hasGradeEntryClosedForTerm($result['term'])
+                && ! $this->gradeWindows()->hasActiveLateAuthorizationForCourseEnrollment($result['course_enrollment'] ?? null)),
         ];
     }
 

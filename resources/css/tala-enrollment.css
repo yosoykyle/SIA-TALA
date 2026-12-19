@@ -286,7 +286,7 @@
 .accounting-readiness__icon>.fi-icon{inline-size:1.25rem;block-size:1.25rem;}
 .accounting-readiness__copy{display:grid;gap:0.1875rem;min-inline-size:0;}
 .accounting-readiness__title{margin:0;font-family:var(--tala-font-heading);font-size:0.9375rem;font-weight:var(--tala-weight-emphasis);line-height:1.35;color:var(--tala-text);overflow-wrap:anywhere;}
-.accounting-readiness__desc{margin:0;font-size:0.8125rem;line-height:1.45;color:var(--tala-muted);max-inline-size:68ch;overflow-wrap:anywhere;}
+.accounting-readiness__desc{margin:0;font-size:0.8125rem;line-height:1.45;color:var(--tala-muted);max-inline-size:none;overflow-wrap:anywhere;}
 .accounting-readiness__list{list-style:none;margin:0;padding:0;display:grid;}
 .accounting-readiness__row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.5rem 1rem;padding-block:0.625rem;padding-inline-start:3rem;border-block-start:1px solid var(--tala-edge);min-inline-size:0;}
 .accounting-readiness__row-info{display:grid;gap:0.1875rem;flex:1 1 18rem;min-inline-size:0;}

@@ -180,137 +180,123 @@
                 };
 
                 $noticeIcon = $noticeBadgeColor === 'danger' ? 'heroicon-o-exclamation-circle' : 'heroicon-o-exclamation-triangle';
+                $noticeSubtitle = ($irregular || $tier === 'Academic Guidance') && filled($notice['scope_label'] ?? null)
+                    ? $notice['scope_label']
+                    : null;
             @endphp
-            <section @class([
-                'student-overview-card',
-                'student-overview-card--full',
-                'tala-task-surface',
-                'student-card--two-tone',
-                'student-overview-alert',
-                'student-overview-alert--danger' => $noticeBadgeColor === 'danger',
-            ]) aria-label="Needs your attention">
-                <div class="student-card__body">
-                    <div class="student-overview-card__head">
-                        <div class="student-overview-card__title-group">
-                            <span @class([
-                                'student-overview-card__icon',
-                                'student-overview-card__icon--danger' => $noticeBadgeColor === 'danger',
-                                'student-overview-card__icon--warning' => $noticeBadgeColor !== 'danger',
-                            ]) aria-hidden="true">
-                                <x-filament::icon :icon="$noticeIcon" />
-                            </span>
-                            <div class="student-overview-alert__heading-stack">
-                                <h2>{{ $noticeHeading }}</h2>
-                                @if (($irregular || $tier === 'Academic Guidance') && filled($notice['scope_label'] ?? null))
-                                    <p class="student-overview-alert__subtitle">{{ $notice['scope_label'] }}</p>
-                                @endif
-                            </div>
-                        </div>
-                        <x-filament::badge :color="$noticeBadgeColor" size="sm">{{ $noticeBadgeLabel }}</x-filament::badge>
-                    </div>
+            <x-servitech-task-state
+                class="student-overview-card student-overview-card--full"
+                :heading="$noticeHeading"
+                :subtitle="$noticeSubtitle"
+                :icon="$noticeIcon"
+                :attention="$noticeBadgeColor !== 'danger'"
+                :blocked="$noticeBadgeColor === 'danger'"
+                :badge="$noticeBadgeLabel"
+                :badge-color="$noticeBadgeColor"
+                :description="$irregular ? null : ($notice['student_reason'] ?? null)"
+                :note="$isRejectedPaymentNotice && filled($latestEvidence?->review_note) ? $latestEvidence->review_note : null"
+                note-label="Reviewer note"
+                role="status"
+                aria-label="Needs your attention"
+            >
+                @if ($irregular || (! $irregular && $notice['required_action']) || (! $noticeHasActions && ! $isRejectedPaymentNotice && $notice['office_to_contact']))
+                    <x-slot:details>
+                        @if ($irregular)
+                            @if ($irregularReasons !== [])
+                                <ol class="student-overview-alert__reasons">
+                                    @foreach ($irregularReasons as $index => $reason)
+                                        @php
+                                            $isPrimary = $index === 0;
+                                            $code = $reason['code'] ?? 'other';
+                                            $tierBadgeColor = $isPrimary
+                                                ? ($code === 'failed' ? 'danger' : 'warning')
+                                                : 'gray';
+                                            $rawDetails = trim((string) ($reason['details'] ?? ''));
+                                            $subjectCount = is_array($reason['subjects'] ?? null) ? count($reason['subjects']) : 0;
+                                            $leadCopy = null;
+                                            $parsedItems = [];
+                                            $tailCopy = null;
 
-                    @if ($irregular)
-                        @if ($irregularReasons !== [])
-                            <ol class="student-overview-alert__reasons">
-                                @foreach ($irregularReasons as $index => $reason)
-                                    @php
-                                        $isPrimary = $index === 0;
-                                        $code = $reason['code'] ?? 'other';
-                                        $tierBadgeColor = $isPrimary
-                                            ? ($code === 'failed' ? 'danger' : 'warning')
-                                            : 'gray';
-                                        $rawDetails = trim((string) ($reason['details'] ?? ''));
-                                        $subjectCount = is_array($reason['subjects'] ?? null) ? count($reason['subjects']) : 0;
-                                        $leadCopy = null;
-                                        $parsedItems = [];
-                                        $tailCopy = null;
-
-                                        if (preg_match('/^(No final result is recorded yet for|You did not pass|Approved drop:)\s+(.+?)\.?$/u', $rawDetails, $detailMatch) === 1) {
-                                            $leadCopy = match ($detailMatch[1]) {
-                                                'No final result is recorded yet for' => 'Final grades are still pending for the following '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
-                                                'You did not pass' => 'Did not pass the following '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
-                                                'Approved drop:' => 'Approved dropped '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
-                                                default => $detailMatch[1],
-                                            };
-                                            $bodyText = $detailMatch[2];
-                                            if (str_contains($bodyText, '. You need to take it again')) {
-                                                [$bodyText, $tailCopy] = explode('. You need to take it again', $bodyText, 2);
-                                                $tailCopy = 'You need to take it again'.rtrim($tailCopy, '.').'.';
+                                            if (preg_match('/^(No final result is recorded yet for|You did not pass|Approved drop:)\s+(.+?)\.?$/u', $rawDetails, $detailMatch) === 1) {
+                                                $leadCopy = match ($detailMatch[1]) {
+                                                    'No final result is recorded yet for' => 'Final grades are still pending for the following '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
+                                                    'You did not pass' => 'Did not pass the following '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
+                                                    'Approved drop:' => 'Approved dropped '.\Illuminate\Support\Str::plural('subject', max(1, $subjectCount)).':',
+                                                    default => $detailMatch[1],
+                                                };
+                                                $bodyText = $detailMatch[2];
+                                                if (str_contains($bodyText, '. You need to take it again')) {
+                                                    [$bodyText, $tailCopy] = explode('. You need to take it again', $bodyText, 2);
+                                                    $tailCopy = 'You need to take it again'.rtrim($tailCopy, '.').'.';
+                                                }
+                                                $parsedItems = array_values(array_filter(array_map('trim', explode(';', rtrim($bodyText, '.')))));
+                                            } elseif (str_contains($rawDetails, '; ')) {
+                                                $parsedItems = array_values(array_filter(array_map('trim', explode(';', rtrim($rawDetails, '.')))));
                                             }
-                                            $parsedItems = array_values(array_filter(array_map('trim', explode(';', rtrim($bodyText, '.')))));
-                                        } elseif (str_contains($rawDetails, '; ')) {
-                                            $parsedItems = array_values(array_filter(array_map('trim', explode(';', rtrim($rawDetails, '.')))));
-                                        }
 
-                                        $visibleItems = array_slice($parsedItems, 0, 4);
-                                        $hiddenItems = array_slice($parsedItems, 4);
-                                    @endphp
-                                    <li class="student-overview-alert__reason-item">
-                                        <div class="student-overview-alert__reason-head">
-                                            <x-filament::badge :color="$tierBadgeColor" size="sm">
-                                                {{ $isPrimary ? 'Primary reason' : 'Secondary reason' }}
-                                            </x-filament::badge>
-                                            <strong class="text-sm font-semibold">{{ $reason['label'] }}</strong>
-                                            @if ($subjectCount > 0)
-                                                <span class="student-overview-alert__count tala-tabular-nums">
-                                                    {{ $subjectCount }} {{ \Illuminate\Support\Str::plural('subject', $subjectCount) }}
-                                                </span>
-                                            @endif
-                                        </div>
-                                        @if ($parsedItems !== [])
-                                            @if ($leadCopy !== null)
-                                                <p class="student-overview-alert__lead">{{ $leadCopy }}</p>
-                                            @endif
-                                            <div x-data="{ expanded: false }">
-                                                <ul class="student-overview-alert__chips">
-                                                    @foreach ($visibleItems as $itemText)
-                                                        <li class="student-overview-alert__chip">{{ $itemText }}</li>
-                                                    @endforeach
-                                                    @foreach ($hiddenItems as $itemText)
-                                                        <li class="student-overview-alert__chip" x-show="expanded" x-cloak>{{ $itemText }}</li>
-                                                    @endforeach
-                                                </ul>
-                                                @if ($hiddenItems !== [])
-                                                    <button
-                                                        type="button"
-                                                        class="student-overview-alert__toggle"
-                                                        x-on:click="expanded = ! expanded"
-                                                        x-bind:aria-expanded="expanded.toString()"
-                                                        x-text="expanded ? 'Show fewer subjects' : '+{{ count($hiddenItems) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenItems)) }}'"
-                                                    >+{{ count($hiddenItems) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenItems)) }}</button>
+                                            $visibleItems = array_slice($parsedItems, 0, 4);
+                                            $hiddenItems = array_slice($parsedItems, 4);
+                                        @endphp
+                                        <li class="student-overview-alert__reason-item">
+                                            <div class="student-overview-alert__reason-head">
+                                                <x-filament::badge :color="$tierBadgeColor" size="sm">
+                                                    {{ $isPrimary ? 'Primary reason' : 'Secondary reason' }}
+                                                </x-filament::badge>
+                                                <strong class="text-sm font-semibold">{{ $reason['label'] }}</strong>
+                                                @if ($subjectCount > 0)
+                                                    <span class="student-overview-alert__count tala-tabular-nums">
+                                                        {{ $subjectCount }} {{ \Illuminate\Support\Str::plural('subject', $subjectCount) }}
+                                                    </span>
                                                 @endif
                                             </div>
-                                            @if ($tailCopy !== null)
-                                                <p class="student-overview-alert__lead">{{ $tailCopy }}</p>
+                                            @if ($parsedItems !== [])
+                                                @if ($leadCopy !== null)
+                                                    <p class="student-overview-alert__lead">{{ $leadCopy }}</p>
+                                                @endif
+                                                <div x-data="{ expanded: false }">
+                                                    <ul class="student-overview-alert__chips">
+                                                        @foreach ($visibleItems as $itemText)
+                                                            <li class="student-overview-alert__chip">{{ $itemText }}</li>
+                                                        @endforeach
+                                                        @foreach ($hiddenItems as $itemText)
+                                                            <li class="student-overview-alert__chip" x-show="expanded" x-cloak>{{ $itemText }}</li>
+                                                        @endforeach
+                                                    </ul>
+                                                    @if ($hiddenItems !== [])
+                                                        <button
+                                                            type="button"
+                                                            class="student-overview-alert__toggle"
+                                                            x-on:click="expanded = ! expanded"
+                                                            x-bind:aria-expanded="expanded.toString()"
+                                                            x-text="expanded ? 'Show fewer subjects' : '+{{ count($hiddenItems) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenItems)) }}'"
+                                                        >+{{ count($hiddenItems) }} more {{ \Illuminate\Support\Str::plural('subject', count($hiddenItems)) }}</button>
+                                                    @endif
+                                                </div>
+                                                @if ($tailCopy !== null)
+                                                    <p class="student-overview-alert__lead">{{ $tailCopy }}</p>
+                                                @endif
+                                            @else
+                                                <p class="student-tile-meta">{{ $rawDetails }}</p>
                                             @endif
-                                        @else
-                                            <p class="student-tile-meta">{{ $rawDetails }}</p>
-                                        @endif
-                                    </li>
-                                @endforeach
-                            </ol>
-                        @endif
-                        @if ($notice['required_action'])
-                            <p class="student-overview-alert__guidance">{{ $notice['required_action'] }}</p>
-                        @endif
-                    @else
-                        <p>{{ $notice['student_reason'] }}</p>
-                        @if ($isRejectedPaymentNotice && filled($latestEvidence?->review_note))
-                            <p class="student-overview-alert__note"><strong>Reviewer note:</strong> {{ $latestEvidence->review_note }}</p>
-                        @endif
-                        @if ($notice['required_action'])
+                                        </li>
+                                    @endforeach
+                                </ol>
+                            @endif
+                            @if ($notice['required_action'])
+                                <p class="student-overview-alert__guidance">{{ $notice['required_action'] }}</p>
+                            @endif
+                        @elseif ($notice['required_action'])
                             <p class="student-tile-meta">{{ $notice['required_action'] }}</p>
                         @endif
-                    @endif
+                        @if (! $noticeHasActions && ! $isRejectedPaymentNotice && $notice['office_to_contact'])
+                            <p class="student-tile-meta">Contact {{ $notice['office_to_contact'] }}.</p>
+                        @endif
+                    </x-slot:details>
+                @endif
 
-                    @if (! $noticeHasActions && ! $isRejectedPaymentNotice && $notice['office_to_contact'])
-                        <p class="student-tile-meta border-t border-[var(--tala-edge)] pt-2.5">Contact {{ $notice['office_to_contact'] }}.</p>
-                    @endif
-                </div>
-
-                @if ($noticeHasActions)
-                    <div class="student-card__footer tala-card__footer">
-                        <div class="flex flex-wrap items-center gap-2">
+                @if ($noticeHasActions || $isRejectedPaymentNotice || in_array($tier, ['Enrollment Blocked', 'COR Blocked'], true) || $tier === 'INC Grace Warning')
+                    <x-slot:footer>
+                        @if ($noticeHasActions)
                             <x-filament::button
                                 tag="a"
                                 :color="$primaryCtaTarget === 'notice' ? 'primary' : 'gray'"
@@ -320,11 +306,7 @@
                                 icon-position="after"
                             >Review enrollment</x-filament::button>
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades</x-filament::button>
-                        </div>
-                    </div>
-                @elseif ($isRejectedPaymentNotice)
-                    <div class="student-card__footer tala-card__footer">
-                        <div class="flex flex-wrap items-center gap-2">
+                        @elseif ($isRejectedPaymentNotice)
                             <x-filament::button
                                 tag="a"
                                 color="primary"
@@ -332,25 +314,21 @@
                                 icon="heroicon-o-arrow-up-tray"
                             >Upload corrected receipt</x-filament::button>
                             <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
-                        </div>
-                    </div>
-                @elseif (in_array($tier, ['Enrollment Blocked', 'COR Blocked'], true))
-                    <div class="student-card__footer tala-card__footer">
-                        <x-filament::button
-                            tag="a"
-                            color="gray"
-                            outlined
-                            :href="($notice['office_to_contact'] ?? null) === 'Accounting Office'
-                                ? \App\Filament\Student\Pages\Finance::getUrl(panel: 'student')
-                                : \App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')"
-                        >{{ ($notice['office_to_contact'] ?? null) === 'Accounting Office' ? 'View fees and payments' : 'View enrollment' }}</x-filament::button>
-                    </div>
-                @elseif ($tier === 'INC Grace Warning')
-                    <div class="student-card__footer tala-card__footer">
-                        <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades &amp; INC details</x-filament::button>
-                    </div>
+                        @elseif (in_array($tier, ['Enrollment Blocked', 'COR Blocked'], true))
+                            <x-filament::button
+                                tag="a"
+                                color="gray"
+                                outlined
+                                :href="($notice['office_to_contact'] ?? null) === 'Accounting Office'
+                                    ? \App\Filament\Student\Pages\Finance::getUrl(panel: 'student')
+                                    : \App\Filament\Student\Pages\Enrollment::getUrl(panel: 'student')"
+                            >{{ ($notice['office_to_contact'] ?? null) === 'Accounting Office' ? 'View fees and payments' : 'View enrollment' }}</x-filament::button>
+                        @elseif ($tier === 'INC Grace Warning')
+                            <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(panel: 'student')">View grades &amp; INC details</x-filament::button>
+                        @endif
+                    </x-slot:footer>
                 @endif
-            </section>
+            </x-servitech-task-state>
         @endif
 
         @if ($isAwaitingEnrollment && $hasFinancialHolds)
@@ -362,52 +340,49 @@
                     ->unique()
                     ->values();
             @endphp
-            <section class="student-overview-card student-overview-card--full tala-task-surface student-card--two-tone student-overview-alert student-overview-alert--danger" role="status" aria-labelledby="overview-financial-hold-heading">
-                <div class="student-card__body">
-                    <div class="student-overview-card__head">
-                        <div class="student-overview-card__title-group">
-                            <span class="student-overview-card__icon student-overview-card__icon--danger" aria-hidden="true">
-                                <x-filament::icon icon="heroicon-o-exclamation-circle" />
-                            </span>
-                            <h2 id="overview-financial-hold-heading">Financial hold on your account</h2>
-                        </div>
-                        <x-filament::badge color="danger" size="sm">Prior-balance hold</x-filament::badge>
-                    </div>
-                    @foreach ($holdMessages as $msg)
-                        <p>{{ $msg }}</p>
-                    @endforeach
-                    @foreach ($holdNotes as $note)
-                        <p class="student-tile-meta"><strong>Hold note:</strong> {{ $note }}</p>
-                    @endforeach
+            <x-servitech-task-state
+                class="student-overview-card student-overview-card--full"
+                heading="Financial hold on your account"
+                heading-id="overview-financial-hold-heading"
+                role="status"
+                icon="heroicon-o-exclamation-circle"
+                :blocked="true"
+                badge="Prior-balance hold"
+                badge-color="danger"
+                :description="$holdMessages->implode(' ')"
+                :note="$holdNotes->isNotEmpty() ? $holdNotes->implode(' · ') : null"
+                note-label="Hold note"
+                office="Accounting Office"
+            >
+                <x-slot:details>
                     <p class="student-tile-meta">Once settled, the Accounting Office or Registrar will lift this hold so you can enroll and request official records.</p>
-                </div>
-                <div class="student-card__footer tala-card__footer">
+                </x-slot:details>
+                <x-slot:footer>
                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
-                </div>
-            </section>
+                </x-slot:footer>
+            </x-servitech-task-state>
         @endif
 
         @if ($hasTorHolds)
-            <section class="student-overview-card student-overview-card--full tala-task-surface student-card--two-tone student-overview-alert student-overview-alert--danger" role="status" aria-labelledby="overview-tor-hold-heading">
-                <div class="student-card__body">
-                    <div class="student-overview-card__head">
-                        <div class="student-overview-card__title-group">
-                            <span class="student-overview-card__icon student-overview-card__icon--danger" aria-hidden="true">
-                                <x-filament::icon icon="heroicon-o-document-text" />
-                            </span>
-                            <h2 id="overview-tor-hold-heading">Transcript (TOR) payment hold</h2>
-                        </div>
-                        <x-filament::badge color="danger" size="sm">Active TOR hold</x-filament::badge>
-                    </div>
-                    @foreach ($activeTorHolds as $restriction)
-                        <p>{{ $restriction->reason }}</p>
-                    @endforeach
+            <x-servitech-task-state
+                class="student-overview-card student-overview-card--full"
+                heading="Transcript (TOR) payment hold"
+                heading-id="overview-tor-hold-heading"
+                role="status"
+                icon="heroicon-o-document-text"
+                :blocked="true"
+                badge="Active TOR hold"
+                badge-color="danger"
+                :description="$activeTorHolds->pluck('reason')->filter()->implode(' ')"
+                office="Accounting Office"
+            >
+                <x-slot:details>
                     <p class="student-tile-meta">Settle this balance with the Accounting Office so your Transcript of Records can be released.</p>
-                </div>
-                <div class="student-card__footer tala-card__footer">
+                </x-slot:details>
+                <x-slot:footer>
                     <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')">View fees and payments</x-filament::button>
-                </div>
-            </section>
+                </x-slot:footer>
+            </x-servitech-task-state>
         @endif
 
         @if ($completed)

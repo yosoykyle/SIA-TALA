@@ -251,6 +251,19 @@
                 @if ($this->getAction('approvePromissoryNote', isMounting: false)?->isVisible()){{ $this->getAction('approvePromissoryNote', isMounting: false) }}@endif
                 @if ($this->getAction('declinePromissoryNote', isMounting: false)?->isVisible()){{ $this->getAction('declinePromissoryNote', isMounting: false) }}@endif
                 @if ($this->getAction('markPromissoryNoteDefaulted', isMounting: false)?->isVisible()){{ $this->getAction('markPromissoryNoteDefaulted', isMounting: false) }}@endif
+                @if (filled($activeOrPendingPn->private_evidence_reference) && str_starts_with((string) $activeOrPendingPn->private_evidence_reference, 'promissory-note-evidence/'))
+                    <x-filament::button
+                        tag="a"
+                        color="gray"
+                        outlined
+                        icon="heroicon-o-paper-clip"
+                        :href="route('finance.promissory-note-evidence.view', $activeOrPendingPn)"
+                        target="_blank"
+                        rel="noopener"
+                    >
+                        View supporting document
+                    </x-filament::button>
+                @endif
             </x-slot:footer>
         </x-servitech-task-state>
     @endif

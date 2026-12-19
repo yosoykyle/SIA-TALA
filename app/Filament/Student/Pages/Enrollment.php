@@ -14,6 +14,7 @@ use App\Actions\Enrollment\RegistrationReadinessQuery;
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
 use App\Actions\Enrollment\StartRegistrationCase;
 use App\Actions\Finance\EnrollmentPaymentRequirementProjection;
+use App\Actions\Finance\PriorTermBalanceService;
 use App\Actions\Finance\SchoolPaymentChannels;
 use App\Actions\Finance\SubmitPaymentEvidence;
 use App\Actions\Finance\TermAccountProjection;
@@ -32,6 +33,7 @@ use App\Models\User;
 use App\Support\RegistrationSchedulePresentation;
 use App\Support\SafeUserNotification;
 use App\Support\StudentPaymentActions;
+use App\Support\StudentPromissoryNoteAction;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
@@ -150,6 +152,15 @@ class Enrollment extends Page
     {
         return IrregularEnrollmentRequestAction::make(fn (): ?EnrollmentRecord => $this->currentEnrollment())
             ->after(fn () => $this->resetEnrollmentCache());
+    }
+
+    public function requestPromissoryNoteAction(): Action
+    {
+        return StudentPromissoryNoteAction::make(
+            defaultAccountIdResolver: fn (): ?int => null,
+            onSubmitted: fn () => $this->resetEnrollmentCache(),
+            label: 'Apply for promissory note',
+        );
     }
 
     private function canStartRegistrationSelfService(): bool
@@ -441,6 +452,9 @@ class Enrollment extends Page
             'irregularRequest' => $irregularRequest,
             'irregularReview' => $irregularReview,
             'submittedIrregularSections' => $submittedIrregularSections,
+            'unpaidPriorSummary' => $context['student_profile'] instanceof StudentProfile
+                ? app(PriorTermBalanceService::class)->forStudent($context['student_profile'], $context['term'] ?? null)
+                : null,
         ];
     }
 

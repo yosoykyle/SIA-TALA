@@ -17,7 +17,9 @@ use Carbon\CarbonImmutable;
 use Filament\Actions\Action as NotificationAction;
 use Filament\Notifications\Notification;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -41,6 +43,7 @@ class PromissoryNoteService
         string $promissoryMaker,
         string $reason,
         User $actor,
+        ?string $privateEvidenceReference = null,
     ): FinancialAccommodation {
         if (! $actor->canAuthenticate()
             || (int) $student->user_id !== (int) $actor->id
@@ -68,7 +71,12 @@ class PromissoryNoteService
             throw ValidationException::withMessages(['account_id' => 'This term account has no unpaid remaining balance requiring a Promissory Note.']);
         }
 
-        $pn = DB::transaction(function () use ($student, $priorAccount, $promisedDueDate, $maker, $normalizedReason, $actor, $today, $remaining): FinancialAccommodation {
+        $evidenceRef = filled($privateEvidenceReference) ? trim((string) $privateEvidenceReference) : null;
+        if ($evidenceRef !== null && (! str_starts_with($evidenceRef, 'promissory-note-evidence/') || str_contains($evidenceRef, '../'))) {
+            throw ValidationException::withMessages(['supporting_document' => 'The supporting document path is invalid.']);
+        }
+
+        $pn = DB::transaction(function () use ($student, $priorAccount, $promisedDueDate, $maker, $normalizedReason, $actor, $today, $remaining, $evidenceRef): FinancialAccommodation {
             $existing = FinancialAccommodation::query()
                 ->where('student_profile_id', $student->id)
                 ->where('term_id', $priorAccount->term_id)
@@ -86,6 +94,7 @@ class PromissoryNoteService
                 'balance_snapshot' => $remaining,
                 'covered_amount' => $remaining,
                 'basis' => FinancialAccommodation::BasisInstitutionalAccommodation,
+                'private_evidence_reference' => $evidenceRef,
                 'promissory_required' => true,
                 'promissory_maker' => $maker,
                 'allows_finance_gate' => false,
@@ -109,6 +118,7 @@ class PromissoryNoteService
                     'term_id' => $priorAccount->term_id,
                     'remaining_balance' => $remaining,
                     'promised_due_date' => $promisedDueDate->toDateString(),
+                    'has_supporting_document' => $evidenceRef !== null,
                 ])
                 ->log('Student requested a Promissory Note');
 
@@ -118,6 +128,21 @@ class PromissoryNoteService
         $this->notifyAccountingOfRequest($pn, $priorAccount, $actor);
 
         return $pn;
+    }
+
+    /**
+     * Store an optional supporting document (Valid ID, parent authorization letter, or DSWD/LGU certification)
+     * on the private `local` disk and return its relative path.
+     */
+    public function storeSupportingDocument(UploadedFile $file, StudentProfile $student, TermAccount $priorAccount): string
+    {
+        $directory = 'promissory-note-evidence/'.(int) $student->id.'/'.(int) $priorAccount->term_id;
+        $storedPath = Storage::disk('local')->putFile($directory, $file);
+        if (! is_string($storedPath) || $storedPath === '') {
+            throw ValidationException::withMessages(['supporting_document' => 'The supporting document could not be stored. Please try again.']);
+        }
+
+        return str_replace('\\', '/', $storedPath);
     }
 
     public function approveByAccounting(

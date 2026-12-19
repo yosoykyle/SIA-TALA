@@ -3,18 +3,102 @@
 namespace App\Actions\Grades;
 
 use App\Actions\Calendar\CalendarPhaseGateService;
+use App\Models\CourseEnrollment;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\Term;
 use App\Models\TermCalendarWindow;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 class GradeWindowService
 {
+    /** @var array<string, bool> */
+    private array $termClosedMemo = [];
+
     public function __construct(private readonly CalendarPhaseGateService $calendar) {}
+
+    public function clearCache(): void
+    {
+        $this->termClosedMemo = [];
+    }
+
+    /**
+     * Determines whether grade entry has finished for a Term (request-memoized when $at is null).
+     *
+     * Respects an active `GradeEntry` calendar window (including exact cutoff time); when no
+     * window is configured, falls back to the end of `ends_on` in the school display timezone
+     * so students are never flagged prematurely during the final day or active encoding period.
+     */
+    public function hasGradeEntryClosedForTerm(Term $term, ?Carbon $at = null): bool
+    {
+        if ($term->state === Term::StateClosed) {
+            return true;
+        }
+
+        $timezone = (string) config('app.display_timezone', 'Asia/Manila');
+        $evaluatedAt = ($at ?? now())->copy()->utc();
+        $cacheKey = null;
+
+        if ($at === null) {
+            $cacheKey = $term->id.'|'.$evaluatedAt->format('Y-m-d H:i');
+            if (array_key_exists($cacheKey, $this->termClosedMemo)) {
+                return $this->termClosedMemo[$cacheKey];
+            }
+        }
+
+        $window = $this->calendar->configuredWindow((int) $term->id, TermCalendarWindow::TypeGradeEntry);
+        $closed = $window !== null
+            ? $evaluatedAt->gt($this->calendar->windowBounds($window)['closes_at']->utc())
+            : $evaluatedAt->gt(CarbonImmutable::parse($term->ends_on->toDateString(), $timezone)->endOfDay()->utc());
+
+        if ($cacheKey !== null) {
+            $this->termClosedMemo[$cacheKey] = $closed;
+        }
+
+        return $closed;
+    }
+
+    /**
+     * True when a Registrar-approved late grade encoding authorization is currently open
+     * for the given course enrollment's offering/roster.
+     */
+    public function hasActiveLateAuthorizationForCourseEnrollment(?CourseEnrollment $courseEnrollment, ?Carbon $at = null): bool
+    {
+        if (! $courseEnrollment instanceof CourseEnrollment) {
+            return false;
+        }
+
+        $evaluatedAt = ($at ?? now())->copy()->utc();
+        $offeringId = $courseEnrollment->term_offering_id;
+        $rosterId = $courseEnrollment->relationLoaded('gradeRosterRow')
+            ? $courseEnrollment->gradeRosterRow?->grade_roster_id
+            : $courseEnrollment->gradeRosterRow()->value('grade_roster_id');
+
+        if ($offeringId <= 0 && $rosterId === null) {
+            return false;
+        }
+
+        return LateGradeAuthorization::query()
+            ->where('grading_period', LateGradeAuthorization::PeriodFinal)
+            ->where('state', LateGradeAuthorization::StateActive)
+            ->whereHas('approver.roles', fn (Builder $query): Builder => $query
+                ->where('name', User::StaffRoleRegistrar)
+                ->where('guard_name', 'web'))
+            ->where('opens_at', '<=', $evaluatedAt)
+            ->where('closes_at', '>=', $evaluatedAt)
+            ->where(function (Builder $scope) use ($offeringId, $rosterId): void {
+                if ($rosterId !== null) {
+                    $scope->where('grade_roster_id', (int) $rosterId);
+                } else {
+                    $scope->where('term_offering_id', $offeringId);
+                }
+            })
+            ->exists();
+    }
 
     public function isOpen(GradeRoster $roster, string $period, ?Carbon $at = null): bool
     {

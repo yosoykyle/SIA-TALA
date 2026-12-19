@@ -79,18 +79,26 @@
             @php
                 $pastPnActive = $pastPn?->status === \App\Models\FinancialAccommodation::StatusActive;
                 $pastPnPending = $pastPn?->status === \App\Models\FinancialAccommodation::StatusPending;
+                $pastPriorRow = collect($unpaidPriorSummary['accounts'] ?? [])
+                    ->first(fn (array $row): bool => (int) ($row['account']->id ?? 0) === (int) $pastAccount->id);
+                $pastDeclinedPn = (! $pastPnActive && ! $pastPnPending) ? ($pastPriorRow['declined_promissory_note'] ?? null) : null;
+                $pastDeclinedReason = (! $pastPnActive && ! $pastPnPending) ? ($pastPriorRow['declined_reason'] ?? null) : null;
             @endphp
             <x-servitech-task-state
-                :attention="$pastPnActive"
-                :blocked="! $pastPnActive"
+                :attention="$pastPnActive || $pastPnPending"
+                :blocked="! $pastPnActive && ! $pastPnPending"
                 :heading="'Remaining balance: '.$money($pastPosition['remaining_balance'])"
-                :badge="$pastPnActive ? 'Promissory note active' : ($pastPnPending ? 'Promissory note pending review' : 'Balance due')"
-                :badge-color="$pastPnActive ? 'warning' : 'danger'"
+                :badge="$pastPnActive ? 'Promissory note active' : ($pastPnPending ? 'Promissory note pending review' : ($pastDeclinedPn ? 'Promissory note declined' : 'Balance due'))"
+                :badge-color="$pastPnActive || $pastPnPending ? 'warning' : 'danger'"
                 :description="$pastPnActive
                     ? 'Promissory note approved through '.($pastPn->expires_on?->format('M j, Y') ?? 'the agreed date').'. You may submit an online receipt or pay at the Campus Cashier.'
                     : ($pastPnPending
                         ? 'Your promissory note request is awaiting Accounting review. You may also pay this balance online or at the Campus Cashier.'
-                        : 'You can settle this past-term balance online via approved digital channels or at the Campus Cashier, or request a promissory note for Accounting review.')"
+                        : ($pastDeclinedPn
+                            ? 'Your previous promissory note request was declined. Review Accounting’s remarks below, then settle your balance or submit a revised application.'
+                            : 'You can settle this past-term balance online via approved digital channels or at the Campus Cashier, or apply for a promissory note for Accounting review.'))"
+                :note="$pastDeclinedPn && filled($pastDeclinedReason) ? $pastDeclinedReason : null"
+                note-label="Accounting remarks"
                 office="Accounting Office"
             >
                 <x-slot:footer>
@@ -110,7 +118,7 @@
                             icon="heroicon-o-document-text"
                             wire:click="mountAction('requestPromissoryNote', { account_id: {{ (int) $pastAccount->id }} })"
                         >
-                            Request promissory note
+                            Apply for promissory note
                         </x-filament::button>
                     @endif
                 </x-slot:footer>

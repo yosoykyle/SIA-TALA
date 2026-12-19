@@ -17,6 +17,7 @@ use App\Http\Controllers\LegacyAccountSecurityRedirectController;
 use App\Http\Controllers\NotificationActionController;
 use App\Http\Controllers\PaymentAcknowledgementController;
 use App\Http\Controllers\PaymentEvidenceDownloadController;
+use App\Http\Controllers\PromissoryNoteEvidenceController;
 use App\Http\Controllers\PublicGatewayController;
 use App\Http\Controllers\SessionActivityController;
 use App\Http\Controllers\StaffEmailChangeController;
@@ -135,6 +136,10 @@ Route::middleware([...$protectedRouteMiddleware, NoStoreSensitiveOutput::class, 
         ->name('finance.payment-evidence.download');
     Route::get('/finance/payment-evidence/{evidence}/view', PaymentEvidenceDownloadController::class)
         ->name('finance.payment-evidence.view');
+    Route::get('/finance/promissory-notes/{financialAccommodation}/evidence', PromissoryNoteEvidenceController::class)
+        ->name('finance.promissory-note-evidence.download');
+    Route::get('/finance/promissory-notes/{financialAccommodation}/evidence/view', PromissoryNoteEvidenceController::class)
+        ->name('finance.promissory-note-evidence.view');
     Route::get('/finance/exports/{export}', FinanceExportDownloadController::class)
         ->name('finance.exports.download');
     Route::get('/outputs/schedules/faculty', FacultySchedulePrintController::class)

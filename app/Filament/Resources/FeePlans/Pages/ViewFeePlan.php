@@ -249,8 +249,8 @@ class ViewFeePlan extends ViewRecord
                 ->label('Publish plan')->icon(Heroicon::Check)
                 ->visible(fn (): bool => $this->getRecord()->state === FeePlan::StateDraft || collect($this->mountedActions ?? [])->contains('name', 'publish'))
                 ->disabled(fn (): bool => ! collect($this->mountedActions ?? [])->contains('name', 'publish') && $this->draftReadiness() !== null)
-                ->modalHeading('Publish current draft')->modalDescription(null)->modalIcon(null)
-                ->modalWidth(Width::FourExtraLarge)->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)->modalSubmitActionLabel('Publish plan')
+                ->modalHeading('Publish fee plan')->modalDescription(null)->modalIcon(null)
+                ->modalWidth(Width::ExtraLarge)->extraModalWindowAttributes(['autofocus' => true, 'tabindex' => '-1'])->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)->modalSubmitActionLabel('Publish plan')
                 ->fillForm(fn (): array => $this->reviewedPlanData())
                 ->schema([
                     Hidden::make('reviewed_content_fingerprint')->required(),
@@ -295,7 +295,7 @@ class ViewFeePlan extends ViewRecord
                 ->label(fn (): string => $this->getRecord()->isChargeEditingLocked() ? 'Adjust payment dates' : 'Edit plan')->icon(Heroicon::PencilSquare)
                 ->visible(fn (): bool => $this->getRecord()->state === FeePlan::StatePublished || collect($this->mountedActions ?? [])->contains('name', 'createSuccessor'))
                 ->modalHeading(fn (): string => $this->getRecord()->isChargeEditingLocked() ? 'Adjust payment dates for ongoing term' : 'Prepare an updated plan')->modalDescription(null)->modalIcon(null)
-                ->modalWidth(Width::FourExtraLarge)->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)
+                ->modalWidth(Width::ExtraLarge)->stickyModalHeader()->stickyModalFooter()->modalFooterActionsAlignment(Alignment::End)
                 ->modalSubmitActionLabel(fn (): string => $this->getRecord()->isChargeEditingLocked() ? 'Prepare date adjustment draft' : 'Create draft')
                 ->fillForm(fn (): array => $this->reviewedPlanData())
                 ->schema([

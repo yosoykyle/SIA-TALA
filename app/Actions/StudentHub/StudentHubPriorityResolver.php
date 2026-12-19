@@ -79,11 +79,16 @@ class StudentHubPriorityResolver
             return $this->holdTier('Enrollment Blocked', $enrollmentBlockingHold);
         }
 
-        $priorBalanceSummary = $this->priorTermBalances->forStudent($studentProfile, $currentEnrollment?->term_id);
-        if (($priorBalanceSummary['is_blocked'] ?? false) === true) {
+        $priorExcludeTermId = $currentEnrollment instanceof Enrollment
+            && $currentEnrollment->canonical_outcome === Enrollment::OutcomeInProgress
+            ? $currentEnrollment->term_id
+            : null;
+        $priorBalanceSummary = $this->priorTermBalances->forStudent($studentProfile, $priorExcludeTermId);
+        if ($priorBalanceSummary['blocks_enrollment'] === true) {
             return [
                 'tier' => 'Enrollment Blocked',
-                'student_reason' => (string) ($priorBalanceSummary['blocking_message'] ?? 'You have an unpaid prior-term balance. Settle it or request a promissory note to unlock next-term enrollment.'),
+                'student_reason' => $this->priorTermBalances->blockingMessage($studentProfile, $priorExcludeTermId)
+                    ?? 'You have an unpaid prior-term balance. Settle it or request a promissory note to unlock next-term enrollment.',
                 'required_action' => 'Open Fees and payments to pay online or request a promissory note.',
                 'office_to_contact' => 'Accounting Office',
             ];
@@ -218,6 +223,16 @@ class StudentHubPriorityResolver
             PaymentEvidenceVersion::StateSubmitted,
             PaymentEvidenceVersion::StateRejected,
         ], true)) {
+            return null;
+        }
+
+        $enrollmentOutcome = data_get($finance, 'account.enrollment.canonical_outcome');
+        if (is_string($enrollmentOutcome) && in_array($enrollmentOutcome, Enrollment::cancelledOutcomes(), true)) {
+            return null;
+        }
+
+        if ($paymentStatus === PaymentEvidenceVersion::StateRejected
+            && (float) ($finance['position']['current_due'] ?? 0) <= 0) {
             return null;
         }
 

@@ -34,20 +34,26 @@
             $priorAccountsToSettle = $unpaidPriorSummary['accounts'] ?? [];
             $activePriorPn = $unpaidPriorSummary['active_promissory_note'] ?? null;
             $pendingPriorPn = $unpaidPriorSummary['pending_promissory_note'] ?? null;
+            $declinedPriorPn = $unpaidPriorSummary['latest_declined_promissory_note'] ?? null;
+            $declinedPriorReason = $unpaidPriorSummary['latest_declined_reason'] ?? null;
             $firstPriorRow = $priorAccountsToSettle[0] ?? null;
             $hasMultiplePriorAccounts = count($priorAccountsToSettle) > 1;
         @endphp
         <x-servitech-task-state
-            :attention="(bool) $activePriorPn"
-            :blocked="! $activePriorPn"
+            :attention="(bool) $activePriorPn || (bool) $pendingPriorPn"
+            :blocked="! $activePriorPn && ! $pendingPriorPn"
             :heading="'Unpaid prior-term balance ('.$money($unpaidPriorSummary['total_unpaid']).')'"
-            :badge="$activePriorPn ? 'Promissory note active' : ($pendingPriorPn ? 'Promissory note pending review' : 'Enrollment hold')"
-            :badge-color="$activePriorPn ? 'warning' : 'danger'"
+            :badge="$activePriorPn ? 'Promissory note active' : ($pendingPriorPn ? 'Promissory note pending review' : ($declinedPriorPn ? 'Promissory note declined' : 'Enrollment hold'))"
+            :badge-color="$activePriorPn || $pendingPriorPn ? 'warning' : 'danger'"
             :description="$activePriorPn
                 ? 'Your promissory note is approved through '.($activePriorPn->expires_on?->format('M j, Y') ?? 'the agreed date').'. You may enroll in the next term while settling your prior-term balance.'
                 : ($pendingPriorPn
                     ? 'Your promissory note request is awaiting Accounting review. You may also settle the unpaid balance directly below.'
-                    : 'Settle your unpaid prior-term balance online or at the Campus Cashier, or request a promissory note for Accounting approval to unlock next-term enrollment.')"
+                    : ($declinedPriorPn
+                        ? 'Your previous promissory note request was declined. Review Accounting’s remarks below, then settle your balance or submit a revised application.'
+                        : 'Settle your unpaid prior-term balance online or at the Campus Cashier, or apply for a promissory note for Accounting approval to unlock next-term enrollment.'))"
+            :note="$declinedPriorPn && filled($declinedPriorReason) ? $declinedPriorReason : null"
+            note-label="Accounting remarks"
             office="Accounting Office"
         >
             <x-slot:details>
@@ -80,7 +86,7 @@
                                         icon="heroicon-o-document-text"
                                         wire:click="mountAction('requestPromissoryNote', { account_id: {{ (int) $priorRow['account']->id }} })"
                                     >
-                                        Request promissory note
+                                        Apply for promissory note
                                     </x-filament::button>
                                 @endif
                                 <x-filament::button
@@ -334,10 +340,21 @@
                                 <p class="student-finance-secondary">{{ $money($settled) }} settled of {{ $money($assessedTotal) }}</p>
                             </div>
                         @endif
+                        @php
+                            $heroPriorUnpaid = ($unpaidPriorSummary['has_unpaid_balance'] ?? false) === true
+                                ? (float) ($unpaidPriorSummary['total_unpaid'] ?? 0)
+                                : 0.0;
+                            $heroCombined = (float) ($position['remaining_balance'] ?? 0) + $heroPriorUnpaid;
+                        @endphp
                         <dl class="student-finance-hero__facts">
                             <div><dt>Amount due now</dt><dd class="student-finance-number">{{ $money($position['current_due']) }}</dd></div>
                             <div><dt>Later fees</dt><dd class="student-finance-number">{{ $money($later) }}</dd></div>
-                            <div class="student-finance-hero__facts-total"><dt>Remaining term balance</dt><dd class="student-finance-number">{{ $money($position['remaining_balance']) }}</dd></div>
+                            @if ($heroPriorUnpaid > 0)
+                                <div><dt>Balance forwarded from previous term(s)</dt><dd class="student-finance-number">{{ $money($heroPriorUnpaid) }}</dd></div>
+                                <div class="student-finance-hero__facts-total"><dt>Combined total balance</dt><dd class="student-finance-number">{{ $money($heroCombined) }}</dd></div>
+                            @else
+                                <div class="student-finance-hero__facts-total"><dt>Remaining term balance</dt><dd class="student-finance-number">{{ $money($position['remaining_balance']) }}</dd></div>
+                            @endif
                         </dl>
                     </div>
                 </div>

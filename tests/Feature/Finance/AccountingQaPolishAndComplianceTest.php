@@ -480,4 +480,43 @@ final class AccountingQaPolishAndComplianceTest extends TestCase
 
         return $enrollment;
     }
+
+    public function test_fee_plan_publish_and_successor_modals_render_concise_confirmation_without_duplicate_tables(): void
+    {
+        $reviewed = [
+            'program' => 'Diploma in Information Technology',
+            'term' => 'Second Semester · AY 2026-2027',
+            'published_at' => '2026-12-19 02:37:00',
+            'predecessor_version' => null,
+            'retained_accounts' => 0,
+            'has_per_unit' => true,
+            'fixed_total_cents' => 0,
+            'per_unit_rate_cents' => 80000,
+            'total' => '0.00',
+            'enrollment_payment' => '2000.00',
+            'payment_count' => 3,
+            'charges_locked' => false,
+            'charge_lock_notice' => null,
+            'authority_reference' => 'MEMO-2026-014',
+            'payments' => [
+                ['label' => 'Enrollment payment', 'allocation_mode' => FeePlanObligation::AllocationFixed, 'amount' => '2000.00', 'required_for_enrollment' => true],
+                ['label' => 'Midterm', 'allocation_mode' => FeePlanObligation::AllocationPercentage, 'percentage' => 50, 'required_for_enrollment' => false],
+                ['label' => 'Finals', 'allocation_mode' => FeePlanObligation::AllocationBalance, 'required_for_enrollment' => false],
+            ],
+            'charges' => [],
+            'year_level_breakdowns' => [
+                ['year_label' => 'First Year', 'total_cents' => 1840000],
+            ],
+        ];
+
+        $publishHtml = view('filament.admin.fee-plans.publish-confirmation', ['reviewed' => $reviewed])->render();
+        $this->assertStringContainsString('Plan summary', $publishHtml);
+        $this->assertStringContainsString('PHP 800.00 / unit', $publishHtml);
+        $this->assertStringNotContainsString('Estimated assessment by year level', $publishHtml);
+
+        $successorHtml = view('filament.admin.fee-plans.successor-confirmation', ['reviewed' => $reviewed])->render();
+        $this->assertStringContainsString('Copied plan summary', $successorHtml);
+        $this->assertStringContainsString('The new draft copies these charges and payment dates.', $successorHtml);
+        $this->assertStringNotContainsString('Estimated assessment by year level', $successorHtml);
+    }
 }

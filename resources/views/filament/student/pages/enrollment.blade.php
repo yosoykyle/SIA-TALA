@@ -416,21 +416,39 @@
                     $preStartAttention = ! $isFinancialBlocked && ($isMissingPriorHistoryBlocked
                         || $isReadinessBlocked
                         || in_array($entryContext['context_state'], ['academic_restriction', 'ambiguous'], true));
+                    $priorPendingPn = $isFinancialBlocked ? ($unpaidPriorSummary['pending_promissory_note'] ?? null) : null;
+                    $priorDeclinedPn = $isFinancialBlocked ? ($unpaidPriorSummary['latest_declined_promissory_note'] ?? null) : null;
+                    $priorDeclinedReason = $isFinancialBlocked ? ($unpaidPriorSummary['latest_declined_reason'] ?? null) : null;
                     $preStartBadge = match (true) {
+                        $isFinancialBlocked && $priorPendingPn !== null => 'Promissory note pending review',
                         $isFinancialBlocked => 'On hold',
                         $isMissingPriorHistoryBlocked || $isReadinessBlocked => 'Awaiting setup',
                         default => null,
                     };
-                    $preStartBadgeColor = $isFinancialBlocked ? 'danger' : 'warning';
+                    $preStartBadgeColor = match (true) {
+                        $isFinancialBlocked && $priorPendingPn !== null => 'warning',
+                        $isFinancialBlocked => 'danger',
+                        default => 'warning',
+                    };
+                    $preStartNote = match (true) {
+                        $isFinancialBlocked && $priorDeclinedPn !== null && filled($priorDeclinedReason) => $priorDeclinedReason,
+                        $isFinancialBlocked && $priorPendingPn !== null => 'Requested due date: '.($priorPendingPn->expires_on?->format('M j, Y') ?? 'Not set').'. You may also settle your prior balance directly.',
+                        default => null,
+                    };
+                    $preStartNoteLabel = $priorDeclinedPn !== null ? 'Previous request declined' : ($priorPendingPn !== null ? 'Promissory note status' : null);
+                    $canApplyPromissoryNote = $isFinancialBlocked && $isStudent && $this->requestPromissoryNoteAction->isVisible();
                 @endphp
-                <x-servitech-task-state :heading="$preStartHeading" :description="$preStartDescription" :scope="$academicGuidance['scope_label'] ?? null" :office="$preStartOffice" :blocked="$isFinancialBlocked" :attention="$preStartAttention" :badge="$preStartBadge" :badge-color="$preStartBadgeColor">
+                <x-servitech-task-state :heading="$preStartHeading" :description="$preStartDescription" :scope="$academicGuidance['scope_label'] ?? null" :office="$preStartOffice" :blocked="$isFinancialBlocked && $priorPendingPn === null" :attention="$preStartAttention || ($isFinancialBlocked && $priorPendingPn !== null)" :badge="$preStartBadge" :badge-color="$preStartBadgeColor" :note="$preStartNote" :note-label="$preStartNoteLabel">
                     @if ($canStartAction || $isStudent || $isFinancialBlocked)
                         <x-slot:footer>
                             @if ($isFinancialBlocked)
                                 <x-filament::button tag="a" color="primary" :href="\App\Filament\Student\Pages\Finance::getUrl(panel: 'student')" icon="heroicon-o-credit-card">View fees and payments</x-filament::button>
                             @endif
+                            @if ($canApplyPromissoryNote)
+                                {{ $this->requestPromissoryNoteAction }}
+                            @endif
                             @if ($canStartAction){{ $this->startRegistrationAction }}@endif
-                            @if ($isStudent)
+                            @if ($isStudent && ! $isFinancialBlocked)
                                 <x-filament::button tag="a" color="gray" outlined :href="\App\Filament\Student\Pages\Academics::getUrl(array_filter(['view' => 'plan', 'enrollmentTerm' => $entryContext['term']?->id]), panel: 'student')" icon="heroicon-o-map">View study plan</x-filament::button>
                             @endif
                         </x-slot:footer>

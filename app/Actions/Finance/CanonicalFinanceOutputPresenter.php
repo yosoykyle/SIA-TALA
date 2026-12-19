@@ -6,6 +6,7 @@ use App\Models\ApprovedCoverage;
 use App\Models\Assessment;
 use App\Models\Payment;
 use App\Models\PaymentAllocation;
+use App\Models\StudentProfile;
 use App\Models\User;
 use App\Support\DecimalMoney;
 use Carbon\CarbonImmutable;
@@ -15,6 +16,7 @@ class CanonicalFinanceOutputPresenter
     public function __construct(
         private readonly TermAccountProjection $projection,
         private readonly DecimalMoney $money,
+        private readonly ?PriorTermBalanceService $priorTermBalances = null,
     ) {}
 
     /** @return array<string, mixed> */
@@ -61,6 +63,20 @@ class CanonicalFinanceOutputPresenter
             'external_reference' => null,
         ]))->sortBy(fn (array $event): int => $event['date']?->getTimestamp() ?? PHP_INT_MAX)->values();
 
+        $studentProfile = $enrollment?->studentProfile;
+        $priorBalanceSummary = $studentProfile instanceof StudentProfile
+            ? ($this->priorTermBalances ?? app(PriorTermBalanceService::class))->forStudent($studentProfile, $account->term_id)
+            : null;
+        $priorUnpaidCents = ($priorBalanceSummary['has_unpaid_balance'] ?? false) === true
+            ? $this->money->toCents($priorBalanceSummary['total_unpaid'])
+            : 0;
+        $currentRemainingCents = $position['state'] !== 'Unavailable'
+            ? $this->money->toCents($position['remaining_balance'])
+            : 0;
+        $combinedRemaining = $position['state'] !== 'Unavailable' && $priorUnpaidCents > 0
+            ? $this->money->fromCents($currentRemainingCents + $priorUnpaidCents)
+            : null;
+
         return [
             'assessment' => $assessment,
             'account' => $account,
@@ -75,6 +91,8 @@ class CanonicalFinanceOutputPresenter
                 ?? 'Not assigned',
             'term' => $assessment->termAccount->term->label,
             'position' => $position,
+            'prior_balance_summary' => $priorBalanceSummary,
+            'combined_remaining_balance' => $combinedRemaining,
             'authority_reference' => $assessment->authority_reference,
             'authority_date' => $assessment->authority_date?->toDateString(),
             'is_historical' => $requestedAssessment->state !== Assessment::StateActive,

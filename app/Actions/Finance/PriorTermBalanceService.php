@@ -11,6 +11,7 @@ use App\Models\TermAccount;
 use App\Models\User;
 use App\Support\DecimalMoney;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Evaluates unpaid prior-term TermAccount balances and active/pending Promissory Notes (#94).
@@ -37,10 +38,14 @@ class PriorTermBalanceService
      *         remaining_balance: string,
      *         current_due: string,
      *         position: array<string, mixed>,
-     *         promissory_note: ?FinancialAccommodation
+     *         promissory_note: ?FinancialAccommodation,
+     *         declined_promissory_note: ?FinancialAccommodation,
+     *         declined_reason: ?string
      *     }>,
      *     active_promissory_note: ?FinancialAccommodation,
      *     pending_promissory_note: ?FinancialAccommodation,
+     *     latest_declined_promissory_note: ?FinancialAccommodation,
+     *     latest_declined_reason: ?string,
      *     blocks_enrollment: bool
      * }
      */
@@ -89,6 +94,36 @@ class PriorTermBalanceService
             ->latest('id')
             ->get();
 
+        $declinedPns = FinancialAccommodation::query()
+            ->where('student_profile_id', $student->id)
+            ->where('promissory_required', true)
+            ->where('status', FinancialAccommodation::StatusCancelled)
+            ->latest('id')
+            ->get();
+
+        $declinedReasonsById = [];
+        if ($declinedPns->isNotEmpty()) {
+            $logs = DB::table('activity_log')
+                ->where('subject_type', FinancialAccommodation::class)
+                ->whereIn('subject_id', $declinedPns->pluck('id')->all())
+                ->where('event', 'financial_accommodation_transitioned')
+                ->orderByDesc('id')
+                ->get(['subject_id', 'properties']);
+
+            foreach ($logs as $log) {
+                $subjectId = (int) $log->subject_id;
+                if (array_key_exists($subjectId, $declinedReasonsById)) {
+                    continue;
+                }
+                $props = is_string($log->properties) ? json_decode($log->properties, true) : (array) $log->properties;
+                if (is_array($props)
+                    && ($props['status_after'] ?? null) === FinancialAccommodation::StatusCancelled
+                    && filled($props['reason'] ?? null)) {
+                    $declinedReasonsById[$subjectId] = trim((string) $props['reason']);
+                }
+            }
+        }
+
         $todayString = today(config('app.display_timezone', 'Asia/Manila'))->toDateString();
         $unpaidRows = [];
         $totalUnpaidCents = 0;
@@ -123,6 +158,11 @@ class PriorTermBalanceService
                 return $item->status === FinancialAccommodation::StatusPending;
             });
 
+            $declinedPn = $termPn instanceof FinancialAccommodation
+                ? null
+                : $declinedPns->first(fn (FinancialAccommodation $item): bool => (int) $item->term_id === (int) $account->term_id
+                    && array_key_exists((int) $item->id, $declinedReasonsById));
+
             $unpaidRows[] = [
                 'account' => $account,
                 'term_id' => (int) $account->term_id,
@@ -132,6 +172,10 @@ class PriorTermBalanceService
                 'current_due' => (string) ($position['current_due'] ?? $remaining),
                 'position' => $position,
                 'promissory_note' => $termPn,
+                'declined_promissory_note' => $declinedPn,
+                'declined_reason' => $declinedPn instanceof FinancialAccommodation
+                    ? ($declinedReasonsById[(int) $declinedPn->id] ?? null)
+                    : null,
             ];
         }
 
@@ -147,12 +191,21 @@ class PriorTermBalanceService
         $pendingPn = $accommodations->first(fn (FinancialAccommodation $item): bool => $item->status === FinancialAccommodation::StatusPending
             && $item->allows_next_term_enrollment);
 
+        $latestDeclinedPn = (! $activePn instanceof FinancialAccommodation && ! $pendingPn instanceof FinancialAccommodation)
+            ? collect($unpaidRows)->pluck('declined_promissory_note')->filter()->first()
+            : null;
+        $latestDeclinedReason = $latestDeclinedPn instanceof FinancialAccommodation
+            ? ($declinedReasonsById[(int) $latestDeclinedPn->id] ?? null)
+            : null;
+
         return [
             'has_unpaid_balance' => true,
             'total_unpaid' => $this->money->fromCents($totalUnpaidCents),
             'accounts' => $unpaidRows,
             'active_promissory_note' => $activePn,
             'pending_promissory_note' => $pendingPn,
+            'latest_declined_promissory_note' => $latestDeclinedPn,
+            'latest_declined_reason' => $latestDeclinedReason,
             'blocks_enrollment' => ! ($activePn instanceof FinancialAccommodation),
         ];
     }
@@ -173,7 +226,11 @@ class PriorTermBalanceService
             return "Enrollment is on hold due to an unpaid prior-term balance of {$formatted} ({$termLabels}). Your Promissory Note request is pending Accounting review, or you may settle the balance online or at the Campus Cashier.";
         }
 
-        return "Enrollment is on hold due to an unpaid prior-term balance of {$formatted} ({$termLabels}). Settle the balance on Fees and payments or request an approved Promissory Note from Accounting.";
+        if ($summary['latest_declined_promissory_note'] instanceof FinancialAccommodation) {
+            return "Enrollment is on hold due to an unpaid prior-term balance of {$formatted} ({$termLabels}). Your previous Promissory Note request was declined by Accounting. You may settle the balance or submit a revised Promissory Note application.";
+        }
+
+        return "Enrollment is on hold due to an unpaid prior-term balance of {$formatted} ({$termLabels}). Settle the balance on Fees and payments or apply for a Promissory Note for Accounting approval.";
     }
 
     /**
@@ -183,6 +240,8 @@ class PriorTermBalanceService
      *     accounts: list<array<string, mixed>>,
      *     active_promissory_note: ?FinancialAccommodation,
      *     pending_promissory_note: ?FinancialAccommodation,
+     *     latest_declined_promissory_note: ?FinancialAccommodation,
+     *     latest_declined_reason: ?string,
      *     blocks_enrollment: bool
      * }
      */
@@ -194,6 +253,8 @@ class PriorTermBalanceService
             'accounts' => [],
             'active_promissory_note' => null,
             'pending_promissory_note' => null,
+            'latest_declined_promissory_note' => null,
+            'latest_declined_reason' => null,
             'blocks_enrollment' => false,
         ];
     }
