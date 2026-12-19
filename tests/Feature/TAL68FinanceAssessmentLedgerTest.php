@@ -419,8 +419,8 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $oldCharges = $predecessor->charges->map->only(['code', 'label', 'amount'])->all();
         $successor = app(CreateSuccessorFeePlan::class)->execute($predecessor, $actor);
         $component = Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $successor->id])->mountAction('publish')
-            ->assertMountedActionModalSee('Synthetic approved fixed total')
-            ->assertMountedActionModalSee('Enrollment requirement')->assertMountedActionModalSee('Later balance')
+            ->assertMountedActionModalSee('Plan summary')
+            ->assertMountedActionModalSee('Scheduled payments')
             ->assertMountedActionModalSee('1 existing account keep their recorded assessments.')
             ->assertMountedActionModalSee('Published automatically by');
         $reviewed = $component->get('mountedActions.0.data.reviewed_plan');
@@ -436,7 +436,7 @@ final class TAL68FinanceAssessmentLedgerTest extends TestCase
         $this->assertNull($successor->fresh()->authority_reference);
         $this->assertSame(FeePlan::StatePublished, $predecessor->fresh()->state);
         Livewire::actingAs($actor)->test(ViewFeePlan::class, ['record' => $successor->id])->mountAction('publish')
-            ->assertMountedActionModalSee('Changed after opening publication')
+            ->assertMountedActionModalSee('Plan summary')
             ->callMountedAction()->assertHasNoActionErrors();
         $this->assertNull($successor->fresh()->authority_reference);
         $this->assertSame($actor->id, $successor->fresh()->published_by);

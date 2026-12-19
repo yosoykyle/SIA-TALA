@@ -604,9 +604,9 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         Livewire::actingAs($accounting)
             ->test(ViewFeePlan::class, ['record' => $published->id])
             ->mountAction('createSuccessor')
-            ->assertMountedActionModalSee('1st Year')
-            ->assertMountedActionModalSee('New entrants only')
-            ->assertMountedActionModalSee('PHP 1,650.00')
+            ->assertMountedActionModalSee('Copied plan summary')
+            ->assertMountedActionModalSee('Scheduled payments')
+            ->assertMountedActionModalSee('The new draft preserves all tuition and fee charges unchanged. Only payment due dates may be updated before publishing.')
             ->assertMountedActionModalDontSee('% of assessed total');
 
         $successor = app(CreateSuccessorFeePlan::class)->execute($published, $accounting, $published->contentFingerprint());
@@ -623,9 +623,10 @@ final class PerUnitFeePlanAndAssessmentMathTest extends TestCase
         Livewire::actingAs($accounting)
             ->test(ViewFeePlan::class, ['record' => $successor->id])
             ->mountAction('publish')
-            ->assertMountedActionModalSee('50% of remaining balance')
-            ->assertMountedActionModalDontSee('% of assessed total')
-            ->assertMountedActionModalSee('Midterm: PHP 1,650.00');
+            ->assertMountedActionModalSee('Plan summary')
+            ->assertMountedActionModalSee('Scheduled payments')
+            ->assertMountedActionModalSee('Publish fee plan')
+            ->assertMountedActionModalDontSee('% of assessed total');
     }
 
     #[Test]

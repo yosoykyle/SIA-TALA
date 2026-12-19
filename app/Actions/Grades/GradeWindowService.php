@@ -50,10 +50,15 @@ class GradeWindowService
             }
         }
 
+        $termEndOfDay = CarbonImmutable::parse($term->ends_on->toDateString(), $timezone)->endOfDay()->utc();
         $window = $this->calendar->configuredWindow((int) $term->id, TermCalendarWindow::TypeGradeEntry);
-        $closed = $window !== null
-            ? $evaluatedAt->gt($this->calendar->windowBounds($window)['closes_at']->utc())
-            : $evaluatedAt->gt(CarbonImmutable::parse($term->ends_on->toDateString(), $timezone)->endOfDay()->utc());
+        if ($window !== null) {
+            $windowClosesAt = $this->calendar->windowBounds($window)['closes_at']->utc();
+            $effectiveCutoff = $windowClosesAt->greaterThan($termEndOfDay) ? $windowClosesAt : $termEndOfDay;
+        } else {
+            $effectiveCutoff = $termEndOfDay;
+        }
+        $closed = $evaluatedAt->gt($effectiveCutoff);
 
         if ($cacheKey !== null) {
             $this->termClosedMemo[$cacheKey] = $closed;

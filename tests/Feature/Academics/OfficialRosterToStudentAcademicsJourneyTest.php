@@ -921,6 +921,13 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-10-26 12:00:00', 'Asia/Manila'));
         $fixture = $this->fixture(termEndsOn: '2026-05-31');
+        TermCalendarWindow::query()
+            ->where('window_type', TermCalendarWindow::TypeGradeEntry)
+            ->whereHas('package', fn ($query) => $query->where('term_id', $fixture['term']->id))
+            ->update([
+                'opens_on' => '2026-05-25',
+                'closes_on' => '2026-06-05',
+            ]);
         $effect = app(AcademicEnrollmentEffect::class);
         $enrollment = $fixture['course_enrollment']->enrollment;
         $before = $enrollment->only(['canonical_outcome', 'status', 'current_proposal_version_id', 'current_cor_version_id']);

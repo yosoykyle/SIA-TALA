@@ -450,7 +450,6 @@ class NavigationBadgeCounts
         }
 
         $projection = app(TermAccountProjection::class);
-        $money = app(DecimalMoney::class);
         $count = 0;
 
         foreach ($accounts as $account) {
@@ -466,8 +465,8 @@ class NavigationBadgeCounts
                 continue;
             }
 
-            if ($position['state'] !== 'Unavailable'
-                && $money->greaterThanZero((string) $position['current_due'])
+            if ($account->state !== TermAccount::StateCleared
+                && $position['state'] !== 'Cleared'
                 && $account->latestPaymentEvidenceVersion?->state === PaymentEvidenceVersion::StateRejected) {
                 $count++;
             }
