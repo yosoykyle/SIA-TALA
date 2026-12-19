@@ -189,8 +189,8 @@ final class Issue93FacultyAvailabilityAndTimetableExpansionTest extends TestCase
         [$term, $package, $program, $activeCurriculum] = $this->activeTermContext([1, 3], 'DIT93');
         $faculty = $this->makeFaculty('Paolo', 'Dizon');
 
-        $oldYear = AcademicYear::factory()->create(['label' => '2025-2026', 'starts_on' => '2025-08-01', 'ends_on' => '2026-05-31']);
-        $newYear = AcademicYear::factory()->create(['label' => '2026-2027', 'starts_on' => '2026-08-01', 'ends_on' => '2027-05-31']);
+        $oldYear = AcademicYear::query()->firstOrCreate(['label' => '2025-2026'], ['starts_on' => '2025-08-01', 'ends_on' => '2026-05-31', 'state' => AcademicYear::StateDraft]);
+        $newYear = AcademicYear::query()->firstOrCreate(['label' => '2026-2027'], ['starts_on' => '2026-08-01', 'ends_on' => '2027-05-31', 'state' => AcademicYear::StateDraft]);
 
         $retiredCurriculum = CurriculumVersion::factory()->for($program)->create([
             'name' => 'DIT93 Legacy Curriculum',

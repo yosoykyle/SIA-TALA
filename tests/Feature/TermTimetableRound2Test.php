@@ -237,8 +237,8 @@ final class TermTimetableRound2Test extends TestCase
 
         $html = $page->html();
 
-        // Stabilized wrapper wire:key preserves active filter state across edits while meeting IDs remain keyed per row.
-        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft\"", $html);
+        // Stabilized wrapper wire:key preserves active filter state across edits while re-keying read-only vs editable mode.
+        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft-editable\"", $html);
         $this->assertStringContainsString("wire:key=\"week-meeting-{$firstEdit2Row->id}\"", $html);
         $this->assertStringContainsString("wire:key=\"list-meeting-{$firstEdit2Row->id}\"", $html);
 
@@ -263,7 +263,7 @@ final class TermTimetableRound2Test extends TestCase
         $this->assertNotSame($edit2->id, $undoneRunId);
         $firstUndoneRow = CandidateScheduleRow::query()->where('schedule_run_id', $undoneRunId)->orderBy('id')->firstOrFail();
         $undoneHtml = $page->html();
-        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft\"", $undoneHtml);
+        $this->assertStringContainsString("wire:key=\"guide-week-{$term->id}-draft-editable\"", $undoneHtml);
         $this->assertStringContainsString("wire:key=\"week-meeting-{$firstUndoneRow->id}\"", $undoneHtml);
         $page->assertSee("Current draft · Attempt #{$undoneRunId} (1 edit)");
 
