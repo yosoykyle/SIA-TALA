@@ -659,6 +659,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $this->resetTableSearch();
         $this->resetTable();
         $this->serverFilterSyncVersion++;
+        $this->resetPlanningRuntimeCaches();
         $this->dispatch('close-modal', id: 'timetable-review-details');
     }
 
@@ -765,7 +766,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
     /** @return array<string, mixed> */
     private function timetableSourceData(): array
     {
-        $term = Term::query()->with('academicYear')->find($this->termId);
+        $term = $this->termId !== null ? $this->selectedTerm() : null;
 
         if (! $term) {
             return [...parent::getViewData(), 'showOfficial' => true];
@@ -1137,10 +1138,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             }
         }
 
-        $term = $data['term'] ?? null;
         $availabilityProjection = $term instanceof Term
             ? app(FacultyAvailabilityStatusProjection::class)->forTerm($term, includeOfficialAssignments: $official)
             : null;
+        /** @var TermCalendarPackage|null $preloadedActivePackage */
+        $preloadedActivePackage = $availabilityProjection['active_calendar_package'] ?? null;
+        if ($preloadedActivePackage instanceof TermCalendarPackage) {
+            $preloadedActivePackage->loadMissing(['teachingGridRows', 'datedExceptions']);
+        }
         $lateImpactMeetingIdLookup = $official && is_array($availabilityProjection)
             ? collect($availabilityProjection['unresolved_late_impacts'] ?? [])
                 ->flatMap(fn (array $impact): array => $impact['affected_meeting_ids'] ?? [])
@@ -1234,11 +1239,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $yearsByKey[$bucketKey] ??= $yearStr;
         }
 
+        $termCohorts = collect();
+        $offeringYearLabels = collect();
         if ($term instanceof Term) {
-            $termCohortYearLevels = TermCohort::query()
+            $termCohorts = TermCohort::query()
                 ->where('term_id', $term->id)
                 ->with('classOfferings.termOffering.curriculumEntry')
-                ->get()
+                ->get();
+            $termCohortYearLevels = $termCohorts
                 ->map(fn (TermCohort $cohort): ?int => $cohort->year_level ?? $cohort->resolvedYearLevel())
                 ->filter(fn (?int $level): bool => $level !== null && $level > 0);
 
@@ -1329,17 +1337,14 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $allSectionGroups,
             $programs,
             $years,
+            $preloadedActivePackage,
         );
 
-        $readiness = $this->generationReadiness();
+        $readiness = $this->generationReadiness($official ? null : $availabilityProjection);
         $stepperData = [];
 
         if ($term instanceof Term) {
-            $activePackage = TermCalendarPackage::query()
-                ->where('term_id', $term->id)
-                ->where('state', TermCalendarPackage::StateActive)
-                ->with(['teachingGridRows', 'datedExceptions'])
-                ->first();
+            $activePackage = $preloadedActivePackage;
             $draftPackages = TermCalendarPackage::query()
                 ->where('term_id', $term->id)
                 ->where('state', TermCalendarPackage::StateDraft)
@@ -1366,11 +1371,11 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     && $section->calendarPackage->isActivatedCoreSource()
                     && $section->calendarPackage->coreSignature() === $activePackage->coreSignature(),
             );
-            $cohorts = TermCohort::query()->where('term_id', $term->id)->get(['id']);
+            $cohorts = $termCohorts;
             $demands = SchedulingDemand::query()
                 ->whereHas('termOffering', fn ($query) => $query->where('term_id', $term->id))
                 ->get(['id']);
-            $activeRooms = Room::query()->where('is_active', true)->get(['id']);
+            $activeRooms = collect($interactiveContext['rooms'] ?? [])->map(fn (array $r): object => (object) ['id' => $r['id']]);
             $offerings = TermOffering::query()
                 ->where('term_id', $term->id)
                 ->where('state', '!=', TermOffering::StateCancelled)
@@ -1734,6 +1739,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     $this->programFilter = null;
                     $this->yearFilter = null;
                     $this->meetingDetailsViewData = [];
+                    $this->resetPlanningRuntimeCaches();
                     $this->resetTable();
 
                     if (! in_array($newRun->status, [
@@ -1902,6 +1908,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $this->selectedRunId = $reverted->id;
             $this->timetableState = 'draft';
             $this->meetingDetailsViewData = [];
+            $this->resetPlanningRuntimeCaches();
             $this->resetTable();
 
             Notification::make()
@@ -2253,6 +2260,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             $this->selectedRunId = $successor->id;
             $this->timetableState = 'draft';
             $this->meetingDetailsViewData = [];
+            $this->resetPlanningRuntimeCaches();
 
             Notification::make()
                 ->title($successTitle)
@@ -2296,6 +2304,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         array $allSectionGroups,
         array $programs,
         array $years,
+        ?TermCalendarPackage $preloadedActivePackage = null,
     ): array {
         $official = (bool) ($data['showOfficial'] ?? false);
         $readOnly = (bool) ($data['readOnly'] ?? false);
@@ -2336,7 +2345,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         $gridRows = is_array($termSnapshot['teaching_grid_rows'] ?? null) ? $termSnapshot['teaching_grid_rows'] : [];
 
         if ($gridRows === [] && $term instanceof Term) {
-            $activePackage = TermCalendarPackage::query()
+            $activePackage = $preloadedActivePackage ?? TermCalendarPackage::query()
                 ->where('term_id', $term->id)
                 ->where('state', TermCalendarPackage::StateActive)
                 ->with('teachingGridRows')
@@ -2529,7 +2538,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 ->map(fn (array $teachers): array => collect($teachers)->sortBy('name')->values()->all())
                 ->all();
 
-            $activePackageForAvailability = TermCalendarPackage::query()
+            $activePackageForAvailability = $preloadedActivePackage ?? TermCalendarPackage::query()
                 ->where('term_id', $term->id)
                 ->where('state', TermCalendarPackage::StateActive)
                 ->with('teachingGridRows')

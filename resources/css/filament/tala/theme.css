@@ -4149,6 +4149,77 @@ html:not(.dark) .fi-breadcrumbs-item-separator { color: var(--gray-600); }
     margin-block-end: 1rem;
 }
 
+.tala-auth-status-banner {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.625rem 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--tala-edge-strong);
+    background: var(--tala-surface-sunken);
+    color: var(--tala-text);
+    font-size: 0.8125rem;
+    line-height: 1.35;
+}
+.tala-auth-status-banner--success {
+    border-color: var(--tala-selected-edge);
+    background: var(--tala-brand-tint);
+    color: var(--tala-on-brand-tint);
+}
+.tala-auth-status-banner--warning {
+    border-color: var(--tala-status-warning-border);
+    background: var(--tala-status-warning-bg);
+    color: var(--tala-status-warning-fg);
+}
+.tala-auth-status-banner--danger {
+    border-color: var(--tala-status-danger-border, color-mix(in srgb, var(--tala-status-danger-fg) 35%, transparent));
+    background: var(--tala-status-danger-bg);
+    color: var(--tala-status-danger-fg);
+}
+.tala-auth-status-banner__icon {
+    flex: none;
+    inline-size: 1rem;
+    block-size: 1rem;
+}
+.tala-auth-status-banner--success .tala-auth-status-banner__icon {
+    color: var(--tala-brand-foreground);
+}
+.tala-auth-status-banner__text {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    margin: 0;
+    font-weight: 500;
+}
+.tala-auth-status-banner__close {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    padding: 0;
+    border: 0;
+    border-radius: 0.375rem;
+    background: transparent;
+    color: currentColor;
+    opacity: 0.7;
+    cursor: pointer;
+    transition: opacity 120ms ease, background-color 120ms ease;
+}
+.tala-auth-status-banner__close:hover {
+    opacity: 1;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.tala-auth-status-banner__close:focus-visible {
+    outline: 2px solid var(--tala-focus);
+    outline-offset: 1px;
+    opacity: 1;
+}
+.tala-auth-status-banner__close-icon {
+    inline-size: 0.9375rem;
+    block-size: 0.9375rem;
+}
+
 /* Shared content layout inside Filament modals & landing modals (Contact School Support & RA 10173 Data Privacy Notice). */
 .tala-privacy-notice-content,
 .tala-support-channels {

@@ -33,6 +33,7 @@ final class ReadyTermPlanningProjection
     /**
      * Evaluate whether a term satisfies all calendar, class, teacher, and room prerequisites for scheduling.
      *
+     * @param  array<string, mixed>|null  $availabilityStatus
      * @return array{
      *     ready: bool,
      *     term_id: int,
@@ -40,12 +41,14 @@ final class ReadyTermPlanningProjection
      *     advisories: list<array{code: string, source: string, owner: string, reason: string, next_action: string, recovery: string}>
      * }
      */
-    public function forTerm(Term $term): array
+    public function forTerm(Term $term, ?array $availabilityStatus = null): array
     {
         $blockers = [];
         $advisories = [];
 
-        $availabilityStatus = ($this->availabilityProjection ?? app(FacultyAvailabilityStatusProjection::class))->forTerm($term, includeOfficialAssignments: false);
+        if (! is_array($availabilityStatus) || (int) ($availabilityStatus['term_id'] ?? 0) !== (int) $term->id) {
+            $availabilityStatus = ($this->availabilityProjection ?? app(FacultyAvailabilityStatusProjection::class))->forTerm($term, includeOfficialAssignments: false);
+        }
         /** @var TermCalendarPackage|null $activePackage */
         $activePackage = $availabilityStatus['active_calendar_package'];
 

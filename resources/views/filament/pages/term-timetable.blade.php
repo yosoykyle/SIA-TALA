@@ -655,7 +655,7 @@
                     @if ($showGridLayer)
                         <div
                             @class(['tala-studio-stage__layer', 'is-grid', 'tala-studio-canvas', 'is-week' => $timetableFormat === 'week', 'has-draft-dock' => $hasDraftDock])
-                            wire:key="timetable-board-grid-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft' }}"
+                            wire:key="timetable-board-grid-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.($selectedVersion?->id ?? '0') : 'draft-'.($isEditableDraft ? 'editable' : 'ro') }}"
                         >
                             <x-tala-timetable
                                 :presentation="$timetablePresentation"
@@ -675,7 +675,7 @@
                                 controlled
                                 embedded
                                 :show-window="false"
-                                wire:key="guide-week-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft' }}"
+                                wire:key="guide-week-{{ $term?->id ?? '0' }}-{{ $showOfficial ? 'official-'.$selectedVersion?->id : 'draft-'.($isEditableDraft ? 'editable' : 'ro') }}"
                             >
                                 @if ($showDraftDockActions)
                                     <x-slot name="draftDock">

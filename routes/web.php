@@ -44,10 +44,13 @@ Route::get('/sign-in', $signInPanel->getLoginRouteAction())
     ->middleware($signInPanel->getMiddleware())
     ->name('public.sign-in');
 Route::get('/apply', [PublicGatewayController::class, 'apply'])->name('public.apply');
-$applicantPanel = Filament::getPanel('applicant');
-Route::get('/applicant/email-verification/verify/{id}/{hash}', ApplicantEmailVerificationController::class)
-    ->middleware([...$applicantPanel->getMiddleware(), 'signed', 'throttle:6,1'])
-    ->name('filament.applicant.auth.email-verification.verify');
+foreach (['applicant', 'student', 'admin'] as $verifyPanelId) {
+    $verifyPanel = Filament::getPanel($verifyPanelId);
+    Route::get("/{$verifyPanelId}/email-verification/verify/{id}/{hash}", ApplicantEmailVerificationController::class)
+        ->defaults('panelId', $verifyPanelId)
+        ->middleware([...$verifyPanel->getMiddleware(), 'signed', 'throttle:6,1'])
+        ->name("filament.{$verifyPanelId}.auth.email-verification.verify");
+}
 Route::get('/application-status/{token?}', [PublicGatewayController::class, 'applicationStatus'])
     ->middleware('throttle:30,1')
     ->name('applications.status.show');

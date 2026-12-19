@@ -210,6 +210,13 @@ class ContextualLogin extends Login
         }
 
         parent::mount();
+
+        $verifiedEmail = session()->pull('tala.verified_email');
+        if (is_string($verifiedEmail) && trim($verifiedEmail) !== '') {
+            $this->form->fill([
+                'email' => Str::lower(trim($verifiedEmail)),
+            ]);
+        }
     }
 
     public function authenticate(): ?LoginResponse

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Auth;
 
+use App\Filament\Pages\Auth\EmailVerificationPrompt;
 use App\Filament\Pages\RegistrarOverview;
 use App\Http\Responses\ApplicantRegistrationResponse;
 use App\Http\Responses\RoleAwareLoginResponse;
@@ -11,6 +12,7 @@ use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -141,6 +143,25 @@ class EmailVerificationBoundaryTest extends TestCase
                 ? RegistrarOverview::getUrl(panel: 'admin')
                 : "/{$panel}")
             ->assertOk();
+    }
+
+    public function test_verified_staff_without_mfa_is_still_sent_to_mfa_setup_after_email_verification_poll(): void
+    {
+        $staff = $this->userWithRole(User::StaffRoleRegistrar, User::StatusActive, verified: false);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        $component = Livewire::actingAs($staff)
+            ->test(EmailVerificationPrompt::class)
+            ->call('checkVerificationStatus')
+            ->assertNoRedirect();
+
+        $staff->markEmailAsVerified();
+
+        $component->call('checkVerificationStatus')->assertRedirect();
+
+        $this->actingAs($staff->fresh())
+            ->get(RegistrarOverview::getUrl(panel: 'admin'))
+            ->assertRedirect();
     }
 
     private function userWithRole(string $role, string $status, bool $verified): User

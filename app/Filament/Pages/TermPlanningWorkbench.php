@@ -111,6 +111,34 @@ class TermPlanningWorkbench extends Page
     /** @var array<string, string> */
     protected array $extraBodyAttributes = ['class' => 'tala-term-planning-page'];
 
+    /** @var array{key: string, run: ScheduleGenerationRun|null}|null */
+    private ?array $activeRunCache = null;
+
+    /** @var array{id: int, term: Term}|null */
+    private ?array $selectedTermCache = null;
+
+    /** @var array<int, array{ready: bool, reason: ?string, tab?: string, blockers?: list<array{code: string, reason: string, label: string, url: string}>}> */
+    private array $generationReadinessCache = [];
+
+    /** @var array<int, bool> */
+    private array $publishedTimetableCache = [];
+
+    /** @var array<int, bool> */
+    private array $officialEnrollmentsCache = [];
+
+    /** @var array<int, TermCalendarPackage|null> */
+    private array $activeCalendarPackageCache = [];
+
+    protected function resetPlanningRuntimeCaches(): void
+    {
+        $this->activeRunCache = null;
+        $this->selectedTermCache = null;
+        $this->generationReadinessCache = [];
+        $this->publishedTimetableCache = [];
+        $this->officialEnrollmentsCache = [];
+        $this->activeCalendarPackageCache = [];
+    }
+
     #[Url]
     #[Locked]
     public ?int $termId = null;
@@ -525,16 +553,16 @@ class TermPlanningWorkbench extends Page
 
     public function hasPublishedTimetable(?Term $term = null): bool
     {
-        $resolved = $term ?? ($this->termId !== null ? Term::query()->find($this->termId) : null);
+        $resolved = $term ?? ($this->termId !== null ? $this->selectedTerm() : null);
         if (! $resolved instanceof Term) {
             return false;
         }
 
         if ($resolved->relationLoaded('timetableVersions')) {
-            return $resolved->timetableVersions->contains('state', PublishedTimetableVersion::StatePublished);
+            return $this->publishedTimetableCache[(int) $resolved->id] = $resolved->timetableVersions->contains('state', PublishedTimetableVersion::StatePublished);
         }
 
-        return PublishedTimetableVersion::query()
+        return $this->publishedTimetableCache[(int) $resolved->id] ??= PublishedTimetableVersion::query()
             ->where('term_id', $resolved->id)
             ->where('state', PublishedTimetableVersion::StatePublished)
             ->exists();
@@ -645,20 +673,22 @@ class TermPlanningWorkbench extends Page
 
     public function hasOfficialStudentEnrollments(?Term $term = null): bool
     {
-        $resolved = $term ?? ($this->termId !== null ? Term::query()->find($this->termId) : null);
+        $resolved = $term ?? ($this->termId !== null ? $this->selectedTerm() : null);
         if (! $resolved instanceof Term) {
             return false;
         }
 
-        return CourseEnrollment::query()
-            ->where('status', CourseEnrollment::StatusActive)
-            ->where('is_current', true)
-            ->whereHas('enrollment', fn ($query) => $query->where('term_id', $resolved->id))
-            ->exists()
+        return $this->officialEnrollmentsCache[(int) $resolved->id] ??= (
+            CourseEnrollment::query()
+                ->where('status', CourseEnrollment::StatusActive)
+                ->where('is_current', true)
+                ->whereHas('enrollment', fn ($query) => $query->where('term_id', $resolved->id))
+                ->exists()
             || Enrollment::query()
                 ->where('term_id', $resolved->id)
                 ->where('canonical_outcome', Enrollment::OutcomeOfficiallyEnrolled)
-                ->exists();
+                ->exists()
+        );
     }
 
     public function officialStudentEnrollmentCount(?Term $term = null): int
@@ -2434,8 +2464,11 @@ class TermPlanningWorkbench extends Page
             });
     }
 
-    /** @return array{ready: bool, reason: ?string, tab?: string, blockers?: list<array{code: string, reason: string, label: string, url: string}>} */
-    public function generationReadiness(): array
+    /**
+     * @param  array<string, mixed>|null  $availabilityProjection
+     * @return array{ready: bool, reason: ?string, tab?: string, blockers?: list<array{code: string, reason: string, label: string, url: string}>}
+     */
+    public function generationReadiness(?array $availabilityProjection = null): array
     {
         $term = $this->selectedTerm();
 
@@ -2447,7 +2480,11 @@ class TermPlanningWorkbench extends Page
             ];
         }
 
-        $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term);
+        if ($availabilityProjection === null && isset($this->generationReadinessCache[(int) $term->id])) {
+            return $this->generationReadinessCache[(int) $term->id];
+        }
+
+        $readiness = app(ReadyTermPlanningProjection::class)->forTerm($term, $availabilityProjection);
         $user = auth()->user();
         $isAcademicHead = app(WorkspaceContextResolver::class)->isAcademicHeadWorkspace($user instanceof User ? $user : null);
         $blockers = [];
@@ -2515,12 +2552,17 @@ class TermPlanningWorkbench extends Page
                 && $activeClasses->every(fn (Section $section): bool => $section->isExternallyArranged());
 
             if ($allClassesExternallyArranged && ! $hasClassesNotConfirmed) {
-                return [
+                $result = [
                     'ready' => false,
                     'externally_arranged_only' => true,
                     'reason' => 'All confirmed classes in this term are externally arranged (OJT / practicum) and do not require a weekly classroom timetable.',
                     'blockers' => [],
                 ];
+                if ($availabilityProjection === null) {
+                    $this->generationReadinessCache[(int) $term->id] = $result;
+                }
+
+                return $result;
             }
 
             if (! $hasClassesNotConfirmed) {
@@ -2578,14 +2620,14 @@ class TermPlanningWorkbench extends Page
         }
 
         if ($blockers === []) {
-            return [
+            return $this->generationReadinessCache[(int) $term->id] = [
                 'ready' => true,
                 'reason' => null,
                 'blockers' => [],
             ];
         }
 
-        return [
+        return $this->generationReadinessCache[(int) $term->id] = [
             'ready' => false,
             'reason' => $blockers[0]['reason'],
             'tab' => $blockers[0]['_tab'],
@@ -3212,43 +3254,39 @@ class TermPlanningWorkbench extends Page
 
     public function activeScheduleRun(): ?ScheduleGenerationRun
     {
-
         if ($this->termId === null) {
-
             return null;
+        }
 
+        $cacheKey = $this->termId.':'.($this->selectedRunId ?? 'latest');
+        if ($this->activeRunCache !== null && $this->activeRunCache['key'] === $cacheKey) {
+            return $this->activeRunCache['run'];
         }
 
         if ($this->selectedRunId !== null) {
-
             $run = ScheduleGenerationRun::query()
-
                 ->where('term_id', $this->termId)
-
                 ->whereKey($this->selectedRunId)
-
                 ->first();
 
             if ($run instanceof ScheduleGenerationRun) {
+                $this->activeRunCache = ['key' => $cacheKey, 'run' => $run];
 
                 return $run;
-
             }
-
         }
 
         $latestId = ScheduleGenerationRun::query()
-
             ->where('term_id', $this->termId)
-
             ->max('id');
 
-        return $latestId !== null
-
+        $resolved = $latestId !== null
             ? ScheduleGenerationRun::query()->find($latestId)
-
             : null;
 
+        $this->activeRunCache = ['key' => $cacheKey, 'run' => $resolved];
+
+        return $resolved;
     }
 
     public function canReviewActiveRun(): bool
@@ -3850,29 +3888,31 @@ class TermPlanningWorkbench extends Page
 
     protected function selectedTerm(): Term
     {
-
         abort_if($this->termId === null, 404);
 
-        return Term::query()->findOrFail($this->termId);
+        if ($this->selectedTermCache !== null && $this->selectedTermCache['id'] === $this->termId) {
+            return $this->selectedTermCache['term'];
+        }
 
+        $term = Term::query()->with('academicYear')->findOrFail($this->termId);
+        $this->selectedTermCache = ['id' => $this->termId, 'term' => $term];
+
+        return $term;
     }
 
     protected function activeCalendarPackage(): ?TermCalendarPackage
     {
-
         if ($this->termId === null) {
-
             return null;
-
         }
 
-        return TermCalendarPackage::query()
+        if (array_key_exists($this->termId, $this->activeCalendarPackageCache)) {
+            return $this->activeCalendarPackageCache[$this->termId];
+        }
 
+        return $this->activeCalendarPackageCache[$this->termId] = TermCalendarPackage::query()
             ->where('term_id', $this->termId)
-
             ->where('state', TermCalendarPackage::StateActive)
-
             ->first();
-
     }
 }

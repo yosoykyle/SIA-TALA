@@ -142,6 +142,16 @@
         isKeyboardMoveMode: false,
         hoverSlotKey: null,
         slotEvaluations: {},
+        pendingDrag: null,
+        dragGhost: null,
+        dragPreview: null,
+        optimisticMove: null,
+        suppressNextClick: false,
+        _suppressClickTimer: null,
+        _onPointerMoveBound: null,
+        _onPointerUpBound: null,
+        _onPointerCancelBound: null,
+        _onDragKeyDownBound: null,
         liveAnnouncement: '',
         expandAvailabilityReason: '',
         editForm: {
@@ -181,6 +191,14 @@
             }
         },
         openInspector(meetingId, event = null) {
+            if (this.suppressNextClick) {
+                this.suppressNextClick = false;
+                if (this._suppressClickTimer) {
+                    window.clearTimeout(this._suppressClickTimer);
+                    this._suppressClickTimer = null;
+                }
+                return;
+            }
             this.selected = meetingId;
             const m = this.meetings.find(item => item.id === meetingId);
             if (m) {
@@ -370,9 +388,50 @@
             if (!m) return 'LEC';
             return m.componentBadge || (m.component === 'Laboratory' ? 'LAB' : 'LEC');
         },
+        syncServerContext(nextContext) {
+            if (!nextContext || typeof nextContext !== 'object') return;
+            const prevEditable = this.editable;
+            if (Object.prototype.hasOwnProperty.call(nextContext, 'editable')) {
+                this.editable = Boolean(nextContext.editable);
+            }
+            if (Object.prototype.hasOwnProperty.call(nextContext, 'isOfficial')) {
+                this.isOfficial = Boolean(nextContext.isOfficial);
+            }
+            const mapKeys = [
+                'teachingGrid',
+                'blockedPeriods',
+                'teacherAvailability',
+                'calendarEventBlocks',
+                'teacherLoadLimits',
+                'defaultMaxUnits',
+                'rooms',
+                'qualifiedTeachersByCourse',
+                'dayOptions',
+                'timeSlotOptions',
+                'sectionOptions',
+                'facultyOptions',
+                'roomOptions',
+                'programOptions',
+                'yearOptions',
+                'gridDays',
+                'gridSlots',
+                'reviseOfficialUrl',
+            ];
+            for (const key of mapKeys) {
+                if (Object.prototype.hasOwnProperty.call(nextContext, key) && nextContext[key] !== undefined) {
+                    this[key] = nextContext[key];
+                }
+            }
+            if (prevEditable && !this.editable) {
+                this.cancelMoveMode(false);
+            } else if (this.activeMoveMeeting) {
+                this.computeSlotEvaluations(this.activeMoveMeeting);
+            }
+        },
         syncServerMeetings(nextMeetings) {
             const prevSelected = this.selectedMeeting;
             this.meetings = Array.isArray(nextMeetings) ? nextMeetings : [];
+            this.optimisticMove = null;
             if (this.selected !== null) {
                 const direct = this.meetings.find(item => String(item.id) === String(this.selected));
                 if (direct) {
@@ -849,10 +908,309 @@
             const state = this.slotEvaluation(dayNumber, startsAt);
             return Boolean(state && state.valid && !state.isCurrent);
         },
+        destroy() {
+            this.teardownDragListeners();
+            if (typeof document !== 'undefined' && document.body) {
+                document.body.classList.remove('tala-timetable-dragging');
+            }
+            if (this._suppressClickTimer) {
+                window.clearTimeout(this._suppressClickTimer);
+                this._suppressClickTimer = null;
+            }
+            if (this.moveFeedbackTimer) {
+                window.clearTimeout(this.moveFeedbackTimer);
+                this.moveFeedbackTimer = null;
+            }
+        },
+        hasExceededDragThreshold(startX, startY, currentX, currentY, threshold = 6) {
+            const dx = Number(currentX) - Number(startX);
+            const dy = Number(currentY) - Number(startY);
+            return Math.hypot(dx, dy) >= Number(threshold);
+        },
+        snapTopOffsetToSlot(cardTopPx, bodyTopPx, bodyHeightPx, gridSlots, durationMinutes) {
+            if (!Array.isArray(gridSlots) || gridSlots.length === 0 || !(Number(bodyHeightPx) > 0)) {
+                return null;
+            }
+            const slotsCount = gridSlots.length;
+            const slotsSpanned = Math.max(1, (Number(durationMinutes) || 60) / 30);
+            const maxStartIndex = Math.max(0, Math.floor(slotsCount - slotsSpanned));
+            const ratio = (Number(cardTopPx) - Number(bodyTopPx)) / Number(bodyHeightPx);
+            const rawIndex = Math.round(ratio * slotsCount);
+            const index = Math.min(maxStartIndex, Math.max(0, rawIndex));
+            const slot = gridSlots[index];
+            return slot ? { index, slot, slotsSpanned, slotsCount } : null;
+        },
+        computeFootprintStyle(slotTopPct, slotsSpanned, slotsCount) {
+            const top = Math.max(0, Math.min(100, Number(slotTopPct) || 0));
+            const count = Math.max(1, Number(slotsCount) || 1);
+            const spanned = Math.max(1, Number(slotsSpanned) || 1);
+            const height = Math.max(0, Math.min(100 - top, (spanned / count) * 100));
+            return { top, height };
+        },
+        formatDragBlockedMessage(courseCode, dayLabel, timeRange, reason) {
+            const name = String(courseCode || 'class').trim();
+            const when = [dayLabel, timeRange].filter(Boolean).join(' ').trim();
+            const why = String(reason || 'Slot unavailable').trim().replace(/\.+$/, '');
+            return 'Cannot move ' + name + (when ? ' to ' + when : '') + ': ' + why + '.';
+        },
+        teardownDragListeners() {
+            if (typeof window === 'undefined') return;
+            if (this._onPointerMoveBound) {
+                window.removeEventListener('pointermove', this._onPointerMoveBound);
+                this._onPointerMoveBound = null;
+            }
+            if (this._onPointerUpBound) {
+                window.removeEventListener('pointerup', this._onPointerUpBound);
+                this._onPointerUpBound = null;
+            }
+            if (this._onPointerCancelBound) {
+                window.removeEventListener('pointercancel', this._onPointerCancelBound);
+                this._onPointerCancelBound = null;
+            }
+            if (this._onDragKeyDownBound) {
+                window.removeEventListener('keydown', this._onDragKeyDownBound);
+                this._onDragKeyDownBound = null;
+            }
+        },
+        markSuppressNextClick() {
+            this.suppressNextClick = true;
+            if (this._suppressClickTimer) {
+                window.clearTimeout(this._suppressClickTimer);
+            }
+            this._suppressClickTimer = window.setTimeout(() => {
+                this.suppressNextClick = false;
+                this._suppressClickTimer = null;
+            }, 120);
+        },
+        resolveDayLabel(dayNumber) {
+            const match = (this.gridDays || []).find(d => Number(d.number) === Number(dayNumber));
+            return match ? String(match.label || '') : '';
+        },
+        formatCompactMinutesRange(startMin, endMin) {
+            const s = Number(startMin || 0);
+            const e = Number(endMin || 0);
+            const sHour24 = Math.floor(s / 60);
+            const eHour24 = Math.floor(e / 60);
+            const sMin = String(s % 60).padStart(2, '0');
+            const eMin = String(e % 60).padStart(2, '0');
+            const sMer = sHour24 < 12 ? 'AM' : 'PM';
+            const eMer = eHour24 < 12 ? 'AM' : 'PM';
+            const sHour12 = (sHour24 % 12) || 12;
+            const eHour12 = (eHour24 % 12) || 12;
+            if (sMer === eMer) {
+                return sHour12 + ':' + sMin + '–' + eHour12 + ':' + eMin + ' ' + eMer;
+            }
+            return sHour12 + ':' + sMin + ' ' + sMer + '–' + eHour12 + ':' + eMin + ' ' + eMer;
+        },
+        buildDragPreviewForSlot(meeting, dayNumber, slot) {
+            if (!meeting || !slot) return null;
+            const duration = Number(meeting.durationMinutes || ((meeting.end || 0) - (meeting.start || 0)) || 60);
+            const slotsCount = Math.max(1, (this.gridSlots || []).length);
+            const slotsSpanned = Math.max(1, duration / 30);
+            const geom = this.computeFootprintStyle(slot.top, slotsSpanned, slotsCount);
+            const check = this.slotEvaluation(dayNumber, slot.startsAt) || this.evaluateSlotForMeeting(meeting, Number(dayNumber), Number(slot.start));
+            const isCurrent = Boolean(check.isCurrent || (Number(meeting.day) === Number(dayNumber) && String(meeting.startsAt) === String(slot.startsAt)));
+            const dayLabel = this.resolveDayLabel(dayNumber);
+            const timeRange = this.formatMinutesRange(Number(slot.start), Number(slot.start) + duration);
+            const compactTimeRange = this.formatCompactMinutesRange(Number(slot.start), Number(slot.start) + duration);
+            return {
+                day: Number(dayNumber),
+                dayLabel,
+                startsAt: String(slot.startsAt),
+                slotLabel: String(slot.label || ''),
+                timeRange,
+                compactTimeRange,
+                top: geom.top,
+                height: geom.height,
+                valid: Boolean(check.valid),
+                isCurrent,
+                reason: String(check.reason || ''),
+                pillText: isCurrent
+                    ? ('Current · ' + compactTimeRange)
+                    : (check.valid ? compactTimeRange : (check.reason || 'Unavailable')),
+            };
+        },
+        updatePointerDropTarget(clientX, clientY) {
+            if (!this.dragGhost || !this.activeMoveMeeting) return;
+            this.dragGhost.x = clientX - this.dragGhost.grabOffsetX;
+            this.dragGhost.y = clientY - this.dragGhost.grabOffsetY;
+
+            const cardTopPx = this.dragGhost.y;
+            const rootEl = (this.pendingDrag && this.pendingDrag.rootEl) || this.$root || this.$el;
+            const daySections = rootEl && typeof rootEl.querySelectorAll === 'function'
+                ? Array.from(rootEl.querySelectorAll('.tala-timetable-day[data-day-number]'))
+                : [];
+            let matchedSection = null;
+            for (const sec of daySections) {
+                const body = sec.querySelector('.tala-timetable-day-body');
+                if (!body) continue;
+                const rect = body.getBoundingClientRect();
+                if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top - 64 && clientY <= rect.bottom + 64) {
+                    matchedSection = { sec, body, rect };
+                    break;
+                }
+            }
+
+            if (!matchedSection) {
+                this.dragPreview = null;
+                this.hoverSlotKey = null;
+                return;
+            }
+
+            const dayNumber = Number(matchedSection.sec.getAttribute('data-day-number') || 0);
+            const meeting = this.activeMoveMeeting;
+            const duration = Number(meeting.durationMinutes || ((meeting.end || 0) - (meeting.start || 0)) || 60);
+            const snapped = this.snapTopOffsetToSlot(
+                cardTopPx,
+                matchedSection.rect.top,
+                matchedSection.rect.height,
+                this.gridSlots,
+                duration
+            );
+
+            if (!snapped) {
+                this.dragPreview = null;
+                this.hoverSlotKey = null;
+                return;
+            }
+
+            const preview = this.buildDragPreviewForSlot(meeting, dayNumber, snapped.slot);
+            this.dragPreview = preview;
+            this.hoverSlotKey = dayNumber + ':' + snapped.slot.startsAt;
+        },
+        onMeetingPointerDown(id, event) {
+            if (!this.editable || this.isMovingSlot || !event) return;
+            if (event.pointerType === 'mouse' && event.button !== 0) return;
+            if (this.isKeyboardMoveMode) return;
+            const target = this.meetings.find(item => item.id === id) ?? null;
+            if (!target) return;
+            const el = event.currentTarget;
+            if (!el || typeof el.getBoundingClientRect !== 'function') return;
+            const rect = el.getBoundingClientRect();
+            const rootEl = (typeof el.closest === 'function' ? el.closest('.tala-timetable') : null) || this.$root || null;
+            const pending = {
+                id,
+                pointerId: event.pointerId,
+                startX: event.clientX,
+                startY: event.clientY,
+                grabOffsetX: Math.max(0, Math.min(rect.width, event.clientX - rect.left)),
+                grabOffsetY: Math.max(0, Math.min(rect.height, event.clientY - rect.top)),
+                width: Math.max(120, rect.width),
+                height: Math.max(40, rect.height),
+                target,
+                rootEl,
+            };
+            this.pendingDrag = pending;
+
+            this.teardownDragListeners();
+            this._onPointerMoveBound = (moveEvent) => this.handlePointerMove(moveEvent);
+            this._onPointerUpBound = (upEvent) => this.handlePointerUp(upEvent);
+            this._onPointerCancelBound = () => this.cancelMoveMode(false);
+            this._onDragKeyDownBound = (keyEvent) => {
+                if (keyEvent.key === 'Escape') {
+                    keyEvent.preventDefault();
+                    this.cancelMoveMode(true);
+                }
+            };
+            window.addEventListener('pointermove', this._onPointerMoveBound, { passive: false });
+            window.addEventListener('pointerup', this._onPointerUpBound);
+            window.addEventListener('pointercancel', this._onPointerCancelBound);
+            window.addEventListener('keydown', this._onDragKeyDownBound);
+        },
+        handlePointerMove(event) {
+            const pending = this.pendingDrag;
+            if (!pending) return;
+            if (event.pointerId !== undefined && pending.pointerId !== undefined && event.pointerId !== pending.pointerId) {
+                return;
+            }
+            if (!this.draggingId) {
+                if (!this.hasExceededDragThreshold(pending.startX, pending.startY, event.clientX, event.clientY, 6)) {
+                    return;
+                }
+                if (this.inspectorOpen) {
+                    this.inspectorOpen = false;
+                }
+                this.isKeyboardMoveMode = false;
+                this.draggingId = pending.id;
+                this.activeMoveId = pending.id;
+                this.computeSlotEvaluations(pending.target);
+                const rawRoom = String(pending.target.room || '').trim();
+                const roomPrimary = rawRoom.includes(' · ') ? rawRoom.split(' · ')[0].trim() : rawRoom;
+                const cleanRoom = ['', 'Room unassigned', 'Room unavailable'].includes(rawRoom) ? '' : roomPrimary;
+                const rawFaculty = String(pending.target.faculty || '').trim();
+                const cleanFaculty = ['', 'Faculty unassigned', 'Faculty unavailable'].includes(rawFaculty) ? '' : rawFaculty;
+                const isLab = this.meetingBadge(pending.target) === 'LAB' || String(pending.target.component || '') === 'Laboratory';
+                this.dragGhost = {
+                    courseCode: String(pending.target.courseCode || ''),
+                    courseTitle: String(pending.target.courseTitle || pending.target.courseCode || ''),
+                    componentBadge: this.meetingBadge(pending.target),
+                    isLab,
+                    room: cleanRoom,
+                    faculty: cleanFaculty,
+                    sectionDisplay: String(pending.target.sectionDisplay || ''),
+                    time: this.formatCompactMinutesRange(pending.target.start, pending.target.end) || String(pending.target.time || ''),
+                    grabOffsetX: pending.grabOffsetX,
+                    grabOffsetY: pending.grabOffsetY,
+                    width: pending.width,
+                    height: pending.height,
+                    x: event.clientX - pending.grabOffsetX,
+                    y: event.clientY - pending.grabOffsetY,
+                };
+                if (typeof document !== 'undefined' && document.body) {
+                    document.body.classList.add('tala-timetable-dragging');
+                }
+                this.liveAnnouncement = 'Move mode started for ' + (pending.target.courseCode || 'meeting') + (pending.target.class ? ' ' + pending.target.class : '') + '. Drop on a highlighted available slot or press Escape to cancel.';
+            }
+            if (event.cancelable) {
+                event.preventDefault();
+            }
+            this.updatePointerDropTarget(event.clientX, event.clientY);
+        },
+        async handlePointerUp(event) {
+            const pending = this.pendingDrag;
+            const wasDragging = Boolean(this.draggingId);
+            const preview = this.dragPreview;
+            const meeting = this.activeMoveMeeting;
+            if (event && event.pointerId !== undefined && pending && pending.pointerId !== undefined && event.pointerId !== pending.pointerId) {
+                return;
+            }
+            this.teardownDragListeners();
+            this.pendingDrag = null;
+            if (!wasDragging) {
+                return;
+            }
+            this.markSuppressNextClick();
+            if (typeof document !== 'undefined' && document.body) {
+                document.body.classList.remove('tala-timetable-dragging');
+            }
+            if (!preview || !meeting) {
+                this.cancelMoveMode(false);
+                return;
+            }
+            if (preview.isCurrent) {
+                this.liveAnnouncement = 'Meeting is already scheduled in this slot.';
+                this.cancelMoveMode(false);
+                return;
+            }
+            if (!preview.valid) {
+                const msg = this.formatDragBlockedMessage(
+                    meeting.courseCode || 'class',
+                    preview.dayLabel,
+                    preview.timeRange,
+                    preview.reason
+                );
+                this.liveAnnouncement = msg;
+                this.showMoveFeedback(msg);
+                this.cancelMoveMode(false);
+                return;
+            }
+            await this.moveToSlot(preview.day, preview.startsAt, preview.dayLabel, preview.slotLabel);
+        },
         startDragging(id, event) {
             if (!this.editable || this.isMovingSlot) return;
             this.isKeyboardMoveMode = false;
             this.draggingId = id;
+            this.activeMoveId = id;
             const target = this.meetings.find(item => item.id === id) ?? null;
             this.computeSlotEvaluations(target);
             if (target) {
@@ -862,15 +1220,17 @@
                 event.dataTransfer.effectAllowed = 'move';
                 event.dataTransfer.setData('text/plain', String(id));
             }
-            window.requestAnimationFrame(() => {
-                if (this.draggingId === id) {
-                    this.activeMoveId = id;
-                }
-            });
         },
         stopDragging() {
+            this.teardownDragListeners();
+            this.pendingDrag = null;
             this.draggingId = null;
+            this.dragGhost = null;
+            this.dragPreview = null;
             this.hoverSlotKey = null;
+            if (typeof document !== 'undefined' && document.body) {
+                document.body.classList.remove('tala-timetable-dragging');
+            }
             if (!this.isKeyboardMoveMode) {
                 this.cancelMoveMode(false);
             }
@@ -906,12 +1266,19 @@
             });
         },
         cancelMoveMode(announce = true) {
-            const wasActive = this.activeMoveId !== null;
+            const wasActive = this.activeMoveId !== null || this.draggingId !== null;
+            this.teardownDragListeners();
+            this.pendingDrag = null;
             this.activeMoveId = null;
             this.draggingId = null;
+            this.dragGhost = null;
+            this.dragPreview = null;
             this.isKeyboardMoveMode = false;
             this.hoverSlotKey = null;
             this.slotEvaluations = {};
+            if (typeof document !== 'undefined' && document.body) {
+                document.body.classList.remove('tala-timetable-dragging');
+            }
             if (announce && wasActive) {
                 this.liveAnnouncement = 'Move cancelled.';
             }
@@ -1260,20 +1627,29 @@
             }
             return dayLabel + ', ' + label + ': Unavailable (' + check.reason + ').';
         },
-        onDragOverSlot(dayNumber, startsAt, event = null) {
+        onHoverMoveSlot(dayNumber, startsAt) {
             if (!this.editable || !this.activeMoveMeeting) return;
-            if (event && event.dataTransfer) {
-                event.dataTransfer.dropEffect = this.isSlotAvailable(dayNumber, startsAt) ? 'move' : 'none';
+            const slot = (this.gridSlots || []).find(s => String(s.startsAt) === String(startsAt));
+            if (slot) {
+                this.dragPreview = this.buildDragPreviewForSlot(this.activeMoveMeeting, Number(dayNumber), slot);
             }
             const key = dayNumber + ':' + startsAt;
             if (this.hoverSlotKey !== key) {
                 this.hoverSlotKey = key;
             }
         },
+        onDragOverSlot(dayNumber, startsAt, event = null) {
+            if (!this.editable || !this.activeMoveMeeting) return;
+            if (event && event.dataTransfer) {
+                event.dataTransfer.dropEffect = 'move';
+            }
+            this.onHoverMoveSlot(dayNumber, startsAt);
+        },
         onDragLeaveSlot(dayNumber, startsAt) {
             const key = dayNumber + ':' + startsAt;
             if (this.hoverSlotKey === key) {
                 this.hoverSlotKey = null;
+                this.dragPreview = null;
             }
         },
         async moveToSlot(dayNumber, startsAt, dayLabel = '', timeLabel = '') {
@@ -1287,7 +1663,16 @@
                 return;
             }
             if (check && !check.valid) {
-                const msg = 'Cannot move here: ' + check.reason + '.';
+                const meeting = this.activeMoveMeeting;
+                const slot = (this.gridSlots || []).find(s => String(s.startsAt) === String(startsAt));
+                const duration = meeting ? Number(meeting.durationMinutes || ((meeting.end || 0) - (meeting.start || 0)) || 60) : 60;
+                const timeRange = slot ? this.formatMinutesRange(Number(slot.start), Number(slot.start) + duration) : timeLabel;
+                const msg = this.formatDragBlockedMessage(
+                    meeting?.courseCode || 'class',
+                    dayLabel || this.resolveDayLabel(dayNumber),
+                    timeRange,
+                    check.reason
+                );
                 this.liveAnnouncement = msg;
                 this.showMoveFeedback(msg);
                 if (!this.isKeyboardMoveMode) {
@@ -1298,6 +1683,31 @@
             const meeting = this.activeMoveMeeting;
             const rowId = Number(meeting.rowId || meeting.id);
             const targetName = (meeting.courseCode || 'Meeting') + (meeting.class ? ' ' + meeting.class : '');
+            const targetSlot = (this.gridSlots || []).find(s => String(s.startsAt) === String(startsAt));
+            let nextOptimistic = null;
+            if (targetSlot) {
+                const duration = Number(meeting.durationMinutes || ((meeting.end || 0) - (meeting.start || 0)) || 60);
+                const slotsCount = Math.max(1, (this.gridSlots || []).length);
+                const slotsSpanned = Math.max(1, duration / 30);
+                const geom = this.computeFootprintStyle(targetSlot.top, slotsSpanned, slotsCount);
+                const rawRoom = String(meeting.room || '').trim();
+                const roomPrimary = rawRoom.includes(' · ') ? rawRoom.split(' · ')[0].trim() : rawRoom;
+                const cleanRoom = ['', 'Room unassigned', 'Room unavailable'].includes(rawRoom) ? '' : roomPrimary;
+                const rawFaculty = String(meeting.faculty || '').trim();
+                const cleanFaculty = ['', 'Faculty unassigned', 'Faculty unavailable'].includes(rawFaculty) ? '' : rawFaculty;
+                nextOptimistic = {
+                    id: meeting.id,
+                    day: Number(dayNumber),
+                    top: geom.top,
+                    height: geom.height,
+                    courseCode: String(meeting.courseCode || ''),
+                    courseTitle: String(meeting.courseTitle || meeting.courseCode || ''),
+                    compactTimeRange: this.formatCompactMinutesRange(Number(targetSlot.start), Number(targetSlot.start) + duration),
+                    room: cleanRoom,
+                    faculty: cleanFaculty,
+                    isLab: this.meetingBadge(meeting) === 'LAB' || String(meeting.component || '') === 'Laboratory',
+                };
+            }
             this.selected = meeting.id;
             this.liveAnnouncement = 'Moving ' + targetName + (dayLabel && timeLabel ? (' to ' + dayLabel + ' at ' + timeLabel) : '') + '.';
             this.cancelMoveMode(false);
@@ -1305,12 +1715,15 @@
                 this.syncFiltersToWire();
                 this.isMovingSlot = true;
                 this.movingMeetingId = meeting.id;
+                this.optimisticMove = nextOptimistic;
                 try {
                     await this.$wire.moveCandidateMeeting(rowId, Number(dayNumber), String(startsAt));
                     this.moveFeedbackMessage = '';
                 } catch (e) {
+                    this.optimisticMove = null;
                     this.showMoveFeedback('Could not move meeting to that slot.');
                 } finally {
+                    this.optimisticMove = null;
                     this.isMovingSlot = false;
                     this.movingMeetingId = null;
                 }
@@ -1522,7 +1935,32 @@
     x-on:keydown.escape.window="if (activeMoveId !== null) { cancelMoveMode() }"
 >
     @if ($interactive)
+        @php
+            $reactiveContextPayload = [
+                'editable' => (bool) $editable,
+                'isOfficial' => (bool) $isOfficial,
+                'teachingGrid' => $scheduleContext['teachingGrid'] ?? [],
+                'blockedPeriods' => $presentation['blockedPeriods'] ?? [],
+                'teacherAvailability' => $scheduleContext['teacherAvailability'] ?? [],
+                'calendarEventBlocks' => $scheduleContext['calendarEventBlocks'] ?? [],
+                'teacherLoadLimits' => $scheduleContext['teacherLoadLimits'] ?? [],
+                'defaultMaxUnits' => $scheduleContext['defaultMaxUnits'] ?? null,
+                'rooms' => $scheduleContext['rooms'] ?? [],
+                'qualifiedTeachersByCourse' => $scheduleContext['qualifiedTeachersByCourse'] ?? [],
+                'dayOptions' => $scheduleContext['dayOptions'] ?? [],
+                'timeSlotOptions' => $scheduleContext['timeSlotOptions'] ?? [],
+                'sectionOptions' => $scheduleContext['sectionOptions'] ?? [],
+                'facultyOptions' => $scheduleContext['facultyOptions'] ?? [],
+                'roomOptions' => $scheduleContext['roomOptions'] ?? [],
+                'programOptions' => $scheduleContext['programOptions'] ?? [],
+                'yearOptions' => $scheduleContext['yearOptions'] ?? [],
+                'gridDays' => $presentation['days'] ?? [],
+                'gridSlots' => $gridSlots,
+                'reviseOfficialUrl' => $scheduleContext['reviseOfficialUrl'] ?? '',
+            ];
+        @endphp
         <div wire:key="meetings-payload-{{ md5(json_encode($renderMeetings)) }}" x-init="syncServerMeetings({{ \Illuminate\Support\Js::from($renderMeetings) }})" hidden aria-hidden="true"></div>
+        <div wire:key="context-payload-{{ md5(json_encode($reactiveContextPayload)) }}" x-init="syncServerContext({{ \Illuminate\Support\Js::from($reactiveContextPayload) }})" hidden aria-hidden="true"></div>
         @if ((int) $serverFilterSyncVersion > 0)
             <div
                 wire:key="filters-payload-v{{ (int) $serverFilterSyncVersion }}"
@@ -1565,7 +2003,6 @@
                 <div class="tala-timetable-filterbar" role="region" aria-label="Timetable filters and layout controls">
                     <div class="tala-filterbar-primary">
                         <div class="tala-filterbar-pivot-group">
-                            <span class="tala-filterbar-label">View by</span>
                             <x-tala-navigation compact label="View by" class="tala-interactive-view-tabs">
                                 <x-filament::tabs.item
                                     alpine-active="viewMode === 'section'"
@@ -1920,7 +2357,7 @@
                     </div>
                 </div>
                 @foreach ($presentation['days'] as $day)
-                    <section @class(['tala-timetable-day', 'is-last-day' => $loop->last]) style="grid-column: {{ $loop->iteration + 1 }};" aria-label="{{ $day['label'] }} meetings">
+                    <section @class(['tala-timetable-day', 'is-last-day' => $loop->last]) data-day-number="{{ $day['number'] }}" style="grid-column: {{ $loop->iteration + 1 }};" aria-label="{{ $day['label'] }} meetings">
                         <h2 class="tala-timetable-day-heading">{{ $day['label'] }}</h2>
                         <div class="tala-timetable-day-body">
                             @foreach ($presentation['ticks'] as $tick)
@@ -1939,7 +2376,7 @@
                             @endforeach
 
                             @if ($editable && $gridSlots !== [])
-                                <div class="tala-timetable-slot-layer" :class="{ 'is-active': activeMoveId !== null }" :aria-hidden="activeMoveId === null ? 'true' : 'false'">
+                                <div class="tala-timetable-slot-layer" :class="{ 'is-active': activeMoveId !== null, 'is-pointer-dragging': draggingId !== null }" :aria-hidden="activeMoveId === null ? 'true' : 'false'">
                                     @foreach ($gridSlots as $slot)
                                         <button
                                             type="button"
@@ -1951,15 +2388,62 @@
                                             :aria-disabled="activeMoveId === null || !isSlotAvailable({{ $day['number'] }}, '{{ $slot['startsAt'] }}') ? 'true' : null"
                                             :aria-label="slotAriaLabel({{ $day['number'] }}, {{ \Illuminate\Support\Js::from($day['label']) }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($slot['label']) }})"
                                             :class="slotClasses({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
+                                            x-on:dragenter.prevent="onDragOverSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', $event)"
                                             x-on:dragover.prevent="onDragOverSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', $event)"
                                             x-on:dragleave="onDragLeaveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
+                                            x-on:mouseenter="if (isKeyboardMoveMode) onHoverMoveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
+                                            x-on:focus="if (isKeyboardMoveMode) onHoverMoveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}')"
                                             x-on:drop.prevent="onDropSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($day['label']) }}, {{ \Illuminate\Support\Js::from($slot['label']) }})"
                                             x-on:click="onClickMoveSlot({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($day['label']) }}, {{ \Illuminate\Support\Js::from($slot['label']) }})"
                                         >
-                                            <span class="tala-timetable-slot-cue" aria-hidden="true" x-show="activeMoveId !== null" x-text="slotCueText({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($slot['label']) }})"></span>
+                                            <span class="tala-timetable-slot-cue" aria-hidden="true" x-show="activeMoveId !== null && dragPreview === null" x-text="slotCueText({{ $day['number'] }}, '{{ $slot['startsAt'] }}', {{ \Illuminate\Support\Js::from($slot['label']) }})"></span>
                                         </button>
                                     @endforeach
+                                    <template x-if="activeMoveId !== null && dragPreview !== null && Number(dragPreview.day) === {{ (int) $day['number'] }}">
+                                        <div
+                                            class="tala-timetable-drop-footprint"
+                                            :class="{
+                                                'is-valid': dragPreview && dragPreview.valid && !dragPreview.isCurrent,
+                                                'is-blocked': dragPreview && !dragPreview.valid,
+                                                'is-current': dragPreview && dragPreview.isCurrent,
+                                            }"
+                                            :style="{ top: dragPreview.top + '%', height: dragPreview.height + '%' }"
+                                            aria-hidden="true"
+                                        >
+                                            <span class="tala-timetable-drop-footprint__pill" x-show="isKeyboardMoveMode" x-text="dragPreview ? dragPreview.pillText : ''"></span>
+                                        </div>
+                                    </template>
                                 </div>
+                            @endif
+
+                            @if ($editable)
+                                <template x-if="optimisticMove !== null && Number(optimisticMove.day) === {{ (int) $day['number'] }}">
+                                    <div
+                                        class="tala-timetable-optimistic-tile"
+                                        :class="{ 'is-lab': optimisticMove.isLab, 'is-lec': !optimisticMove.isLab }"
+                                        :style="{ top: optimisticMove.top + '%', height: optimisticMove.height + '%' }"
+                                        aria-hidden="true"
+                                    >
+                                        <span class="tala-timetable-tile-header">
+                                            <span class="tala-timetable-tile-identity">
+                                                <span class="tala-timetable-tile-code" x-text="optimisticMove.courseCode"></span>
+                                            </span>
+                                            <span class="tala-timetable-optimistic-pill">Saving…</span>
+                                        </span>
+                                        <span class="tala-timetable-tile-body">
+                                            <strong class="tala-timetable-course-title" x-text="optimisticMove.courseTitle"></strong>
+                                            <span class="tala-timetable-tile-subline">
+                                                <span class="tala-timetable-tile-time" x-text="optimisticMove.compactTimeRange"></span>
+                                                <template x-if="optimisticMove.room">
+                                                    <span x-text="' · ' + optimisticMove.room"></span>
+                                                </template>
+                                                <template x-if="optimisticMove.faculty">
+                                                    <span x-text="' · ' + optimisticMove.faculty"></span>
+                                                </template>
+                                            </span>
+                                        </span>
+                                    </div>
+                                </template>
                             @endif
 
                             @foreach ($renderMeetings as $meeting)
@@ -2009,10 +2493,11 @@
                                         :style="meetingStyle({{ \Illuminate\Support\Js::from($meeting['id']) }}, {{ $meeting['top'] }}, {{ $meeting['height'] }}, {{ $meeting['lane'] }}, {{ $meeting['lanes'] }})"
                                         x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))"
                                         @if ($editable)
-                                            draggable="true"
-                                            x-on:dragstart="startDragging({{ \Illuminate\Support\Js::from($meeting['id']) }}, $event)"
-                                            x-on:dragend="stopDragging()"
-                                            :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-dragging': draggingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-moving': movingMeetingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-pinned': isMeetingPinned({{ \Illuminate\Support\Js::from($meeting['id']) }}) }"
+                                            draggable="false"
+                                            data-tala-draggable="true"
+                                            x-on:dragstart.prevent
+                                            x-on:pointerdown="onMeetingPointerDown({{ \Illuminate\Support\Js::from($meeting['id']) }}, $event)"
+                                            :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-dragging': draggingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-moving': movingMeetingId === {{ \Illuminate\Support\Js::from($meeting['id']) }}, 'is-optimistic-source': optimisticMove !== null && String(optimisticMove.id) === String({{ \Illuminate\Support\Js::from($meeting['id']) }}), 'is-pinned': isMeetingPinned({{ \Illuminate\Support\Js::from($meeting['id']) }}) }"
                                         @elseif ($interactive)
                                             :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} }"
                                         @endif
@@ -2044,6 +2529,15 @@
                                         @endphp
                                         <span class="tala-timetable-tile-header">
                                             <span class="tala-timetable-tile-identity">
+                                                @if ($editable)
+                                                    <span class="tala-timetable-drag-grip" aria-hidden="true">
+                                                        <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" focusable="false">
+                                                            <circle cx="3.5" cy="2.5" r="1.1"/><circle cx="8.5" cy="2.5" r="1.1"/>
+                                                            <circle cx="3.5" cy="6" r="1.1"/><circle cx="8.5" cy="6" r="1.1"/>
+                                                            <circle cx="3.5" cy="9.5" r="1.1"/><circle cx="8.5" cy="9.5" r="1.1"/>
+                                                        </svg>
+                                                    </span>
+                                                @endif
                                                 <span class="tala-timetable-tile-code">{{ $meeting['courseCode'] }}</span>
                                             </span>
                                             <span class="tala-timetable-tile-badges">
@@ -2338,19 +2832,49 @@
                     class="tala-studio-draft-dock"
                     role="toolbar"
                     aria-label="Draft timetable actions"
-                    :class="{ 'is-move-mode': activeMoveMeeting !== null || isMovingSlot || moveFeedbackMessage !== '' }"
+                    :class="{
+                        'is-move-mode': activeMoveMeeting !== null || isMovingSlot || moveFeedbackMessage !== '',
+                        'is-blocked-hover': activeMoveMeeting !== null && dragPreview !== null && !dragPreview.valid,
+                    }"
                     @if (! $hasDockSlot)
                         x-cloak
                         x-show="activeMoveMeeting !== null || isMovingSlot || moveFeedbackMessage !== ''"
                     @endif
                 >
                     @if ($editable)
-                        <div class="tala-studio-draft-dock__move" x-cloak x-show="activeMoveMeeting !== null">
-                            <span class="tala-move-slot-banner__pulse" aria-hidden="true"></span>
+                        <div
+                            class="tala-studio-draft-dock__move"
+                            :class="{ 'is-feedback': dragPreview !== null && !dragPreview.valid }"
+                            x-cloak
+                            x-show="activeMoveMeeting !== null"
+                        >
+                            <template x-if="dragPreview !== null && !dragPreview.valid">
+                                <x-filament::icon icon="heroicon-m-exclamation-triangle" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                            </template>
+                            <template x-if="dragPreview === null || dragPreview.valid">
+                                <span class="tala-move-slot-banner__pulse" aria-hidden="true"></span>
+                            </template>
                             <span class="tala-studio-draft-dock__move-text">
-                                Moving <strong x-text="(activeMoveMeeting?.courseCode || '') + (activeMoveMeeting?.class ? ' · ' + activeMoveMeeting.class : '')"></strong>
-                                <span class="tala-move-slot-banner__meta">(<span x-text="activeMoveMeeting?.duration"></span> · <span x-text="activeMoveMeeting?.faculty"></span> · <span x-text="activeMoveMeeting?.room"></span>)</span>
-                                · Click or drop on a green slot
+                                <template x-if="dragPreview !== null && !dragPreview.valid">
+                                    <span>
+                                        <strong x-text="(dragPreview.dayLabel ? dragPreview.dayLabel.slice(0, 3) + ' ' : '') + dragPreview.compactTimeRange + ' blocked'"></strong>
+                                        <span x-text="' · ' + dragPreview.reason"></span>
+                                    </span>
+                                </template>
+                                <template x-if="dragPreview !== null && dragPreview.valid && !dragPreview.isCurrent">
+                                    <span>
+                                        Drop <strong x-text="activeMoveMeeting?.courseCode || 'class'"></strong>
+                                        on <strong x-text="(dragPreview.dayLabel ? dragPreview.dayLabel.slice(0, 3) + ' · ' : '') + dragPreview.compactTimeRange"></strong>
+                                        <span class="tala-move-slot-banner__meta" x-text="(activeMoveMeeting?.faculty ? ' · ' + activeMoveMeeting.faculty : '') + (activeMoveMeeting?.room ? ' · ' + activeMoveMeeting.room : '')"></span>
+                                    </span>
+                                </template>
+                                <template x-if="dragPreview === null || dragPreview.isCurrent">
+                                    <span>
+                                        Moving <strong x-text="(activeMoveMeeting?.courseCode || '') + (activeMoveMeeting?.class ? ' · ' + activeMoveMeeting.class : '')"></strong>
+                                        <span class="tala-move-slot-banner__meta">(<span x-text="activeMoveMeeting?.duration"></span> · <span x-text="activeMoveMeeting?.faculty"></span> · <span x-text="activeMoveMeeting?.room"></span>)</span>
+                                        · Drop on a green slot
+                                    </span>
+                                </template>
                             </span>
                             <button type="button" class="tala-move-slot-banner__cancel" x-on:click="cancelMoveMode()">
                                 Cancel (Esc)
@@ -2386,6 +2910,59 @@
                 :has-availability-data="! empty($scheduleContext['teacherAvailability'])"
                 :schedule-context="$scheduleContext"
             />
+        @endif
+        @if ($editable)
+            <template x-teleport="body">
+                <div
+                    class="tala-timetable-drag-ghost"
+                    x-cloak
+                    x-show="dragGhost !== null"
+                    :class="{
+                        'is-lec': dragGhost && !dragGhost.isLab,
+                        'is-lab': dragGhost && dragGhost.isLab,
+                        'is-valid': dragPreview && dragPreview.valid && !dragPreview.isCurrent,
+                        'is-blocked': dragPreview && !dragPreview.valid,
+                        'is-current': dragPreview && dragPreview.isCurrent,
+                    }"
+                    :style="dragGhost ? { left: dragGhost.x + 'px', top: dragGhost.y + 'px', width: dragGhost.width + 'px', minHeight: dragGhost.height + 'px' } : {}"
+                    aria-hidden="true"
+                >
+                    <span class="tala-timetable-drag-ghost__header">
+                        <span class="tala-timetable-drag-ghost__identity">
+                            <span class="tala-timetable-drag-grip is-active" aria-hidden="true">
+                                <svg viewBox="0 0 12 12" width="12" height="12" fill="currentColor" focusable="false">
+                                    <circle cx="3.5" cy="2.5" r="1.1"/><circle cx="8.5" cy="2.5" r="1.1"/>
+                                    <circle cx="3.5" cy="6" r="1.1"/><circle cx="8.5" cy="6" r="1.1"/>
+                                    <circle cx="3.5" cy="9.5" r="1.1"/><circle cx="8.5" cy="9.5" r="1.1"/>
+                                </svg>
+                            </span>
+                            <strong class="tala-timetable-drag-ghost__code" x-text="dragGhost ? dragGhost.courseCode : ''"></strong>
+                        </span>
+                        <span
+                            class="tala-timetable-drag-ghost__status"
+                            x-show="dragPreview !== null"
+                            x-text="dragPreview ? (dragPreview.isCurrent ? 'Current' : (dragPreview.valid ? (dragPreview.dayLabel ? dragPreview.dayLabel.slice(0, 3) : 'Open') : 'Blocked')) : ''"
+                        ></span>
+                    </span>
+                    <span class="tala-timetable-drag-ghost__body">
+                        <span class="tala-timetable-drag-ghost__title" x-text="dragGhost ? dragGhost.courseTitle : ''"></span>
+                        <span class="tala-timetable-drag-ghost__subline">
+                            <span class="tala-timetable-drag-ghost__time" x-text="dragPreview ? dragPreview.compactTimeRange : (dragGhost ? dragGhost.time : '')"></span>
+                            <template x-if="dragGhost && dragGhost.room">
+                                <span x-text="' · ' + dragGhost.room"></span>
+                            </template>
+                            <template x-if="dragGhost && dragGhost.faculty">
+                                <span x-text="' · ' + dragGhost.faculty"></span>
+                            </template>
+                        </span>
+                        <span
+                            class="tala-timetable-drag-ghost__reason"
+                            x-show="dragPreview !== null && !dragPreview.valid && dragPreview.reason"
+                            x-text="dragPreview && !dragPreview.valid ? dragPreview.reason : ''"
+                        ></span>
+                    </span>
+                </div>
+            </template>
         @endif
     @endif
 </section>

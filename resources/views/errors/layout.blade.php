@@ -76,13 +76,20 @@
         $canReturnToWorkspace = $authenticatedUser !== null && $workspacePath !== null && $workspaceName !== null;
         $canSwitchAccount = $statusCode === 403 && $canReturnToWorkspace;
         $isVerificationRoute = $statusCode === 403
-            && request()->routeIs('filament.applicant.auth.email-verification.verify');
-        $isApplicantVerificationFailure = $isVerificationRoute
-            && $authenticatedUser?->hasRole('applicant')
+            && request()->routeIs('filament.*.auth.email-verification.verify');
+        $verificationPanelId = match (true) {
+            request()->routeIs('filament.student.auth.email-verification.verify') => 'student',
+            request()->routeIs('filament.admin.auth.email-verification.verify') => 'admin',
+            default => 'applicant',
+        };
+        $verificationPromptRoute = "filament.{$verificationPanelId}.auth.email-verification.prompt";
+        $verificationLoginRoute = "filament.{$verificationPanelId}.auth.login";
+        $isSignedInVerificationFailure = $isVerificationRoute
+            && $authenticatedUser !== null
             && ! $authenticatedUser->hasVerifiedEmail();
         $isGuestVerificationFailure = $isVerificationRoute && $authenticatedUser === null;
         $guidance = match (true) {
-            $isApplicantVerificationFailure => 'This verification link is expired, malformed, or no longer the newest link. Request a new link from the verification page.',
+            $isSignedInVerificationFailure => 'This verification link is expired, malformed, or no longer the newest link. Request a new link from the verification page.',
             $isGuestVerificationFailure => 'This verification link is expired, malformed, or no longer the newest link. Sign in to request a new verification link.',
             $statusCode === 404 && $canReturnToWorkspace => 'Check the address, then return to '.$workspaceName.' and open the page from your navigation.',
             default => $guidance,
@@ -137,11 +144,11 @@
             </section>
 
             <div class="error-actions">
-                @if ($isApplicantVerificationFailure)
-                    <a class="primary-action" href="{{ route('filament.applicant.auth.email-verification.prompt') }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17v11h-17zM4 7l8 6.5L20 7" /></svg>Request a new verification link</a>
+                @if ($isSignedInVerificationFailure)
+                    <a class="primary-action" href="{{ route($verificationPromptRoute) }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3.5 6.5h17v11h-17zM4 7l8 6.5L20 7" /></svg>Request a new verification link</a>
                     <button class="secondary-action" type="button" data-open-account-switch><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 4 3 8l4 4M3 8h13a4 4 0 0 1 4 4M17 20l4-4-4-4M21 16H8a4 4 0 0 1-4-4" /></svg>Use another account</button>
                 @elseif ($isGuestVerificationFailure)
-                    <a class="primary-action" href="{{ route('filament.applicant.auth.login') }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" /></svg>Sign in to request a new link</a>
+                    <a class="primary-action" href="{{ route($verificationLoginRoute) }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3" /></svg>Sign in to request a new link</a>
                     <a class="secondary-action" href="{{ url('/') }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11.5 12 4l9 7.5M5.5 10v9.5h13V10M10 19.5v-5h4v5" /></svg>Back to home</a>
                 @elseif ($canSwitchAccount)
                     <a class="primary-action" href="{{ url($workspacePath) }}"><svg class="action-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 6 4 12l6 6M4 12h16" /></svg>Return to {{ $workspaceName }}</a>

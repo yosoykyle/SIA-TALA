@@ -3,10 +3,12 @@
 namespace App\Filament\Applicant\Pages\Auth;
 
 use App\Actions\Applicants\DispatchApplicantEmailVerification;
+use App\Filament\Applicant\Pages\Application;
 use App\Filament\Pages\Auth\Concerns\HasAuthRateLimitCountdown;
 use App\Models\User;
 use Caresome\FilamentAuthDesigner\Pages\Auth\EmailVerification;
 use Filament\Actions\Action;
+use Filament\Facades\Filament;
 use Filament\Forms\Components\Placeholder;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\View as SchemaView;
@@ -24,6 +26,34 @@ use Illuminate\Support\HtmlString;
 class ApplicantEmailVerification extends EmailVerification
 {
     use HasAuthRateLimitCountdown;
+
+    public function checkVerificationStatus(): void
+    {
+        if (! Filament::auth()->check()) {
+            return;
+        }
+
+        $applicant = $this->applicant()->fresh();
+
+        if (! $applicant instanceof User || ! $applicant->hasVerifiedEmail()) {
+            return;
+        }
+
+        session()->forget(DispatchApplicantEmailVerification::SentAtSessionKey);
+        DispatchApplicantEmailVerification::forgetFor($applicant);
+
+        Notification::make()
+            ->title('Email verified')
+            ->body('Your email address has been verified.')
+            ->success()
+            ->send();
+
+        $destination = session()->has('public_entry.program_id')
+            ? Application::getUrl(['program' => session('public_entry.program_id')], panel: 'applicant')
+            : (string) Filament::getPanel('applicant')->getUrl();
+
+        $this->redirect($destination, navigate: false);
+    }
 
     public function resendNotificationAction(): Action
     {
@@ -120,14 +150,15 @@ class ApplicantEmailVerification extends EmailVerification
                 ->hiddenLabel()
                 ->visible(fn (): bool => ! $this->isAuthRateLimited())
                 ->content(function (): View {
-                    $expiresAt = DispatchApplicantEmailVerification::expiresAt();
+                    $applicant = $this->applicant();
+                    $expiresAt = DispatchApplicantEmailVerification::expiresAt($applicant);
                     $remainingSeconds = $expiresAt === null
                         ? null
                         : max(0, $expiresAt->getTimestamp() - now()->getTimestamp());
 
                     return view('filament.applicant.components.verification-countdown', [
                         'remainingSeconds' => $remainingSeconds,
-                        'sentAtKey' => session(DispatchApplicantEmailVerification::SentAtSessionKey),
+                        'sentAtKey' => session(DispatchApplicantEmailVerification::SentAtSessionKey) ?? $expiresAt?->getTimestamp(),
                         'initialClock' => $remainingSeconds === null
                             ? null
                             : sprintf('%02d:%02d', intdiv($remainingSeconds, 60), $remainingSeconds % 60),

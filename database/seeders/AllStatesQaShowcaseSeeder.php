@@ -447,21 +447,25 @@ class AllStatesQaShowcaseSeeder extends Seeder
                 $courseCode = (string) $offering->curriculumEntry->courseSpecification->course->code;
                 $sectionCode = "QA-{$programCode}-1A-{$courseCode}";
 
-                $section = Section::query()->firstOrCreate(
-                    ['term_offering_id' => $offering->id, 'code' => $sectionCode],
-                    [
-                        'term_calendar_package_id' => $packageId,
-                        'course_specification_id' => $offering->curriculumEntry->course_specification_id,
-                        'class_reference' => $sectionCode,
-                        'source' => 'qa_showcase',
-                        'delivery_mode' => $offering->modality ?? TermOffering::ModalityFaceToFace,
-                        'authority_reference' => 'QA-SEC-2026',
-                        'capacity' => 60,
-                        'state' => Section::StateOpen,
-                        'confirmed_by' => $this->registrar->id,
-                        'confirmed_at' => now(),
-                    ],
-                );
+                $section = Section::query()
+                    ->where('term_offering_id', $offering->id)
+                    ->orderBy('id')
+                    ->first()
+                    ?? Section::query()->firstOrCreate(
+                        ['term_offering_id' => $offering->id, 'code' => $sectionCode],
+                        [
+                            'term_calendar_package_id' => $packageId,
+                            'course_specification_id' => $offering->curriculumEntry->course_specification_id,
+                            'class_reference' => $sectionCode,
+                            'source' => 'qa_showcase',
+                            'delivery_mode' => $offering->modality ?? TermOffering::ModalityFaceToFace,
+                            'authority_reference' => 'QA-SEC-2026',
+                            'capacity' => 60,
+                            'state' => Section::StateOpen,
+                            'confirmed_by' => $this->registrar->id,
+                            'confirmed_at' => now(),
+                        ],
+                    );
 
                 if ($section->state !== Section::StateOpen || $section->capacity < 60) {
                     $section->update(['state' => Section::StateOpen, 'capacity' => 60]);
@@ -534,29 +538,41 @@ class AllStatesQaShowcaseSeeder extends Seeder
                     continue;
                 }
 
-                $deliveryGroup = SectionDeliveryGroup::query()->firstOrCreate(
-                    ['section_id' => $section->id, 'name' => 'Default'],
-                    [
-                        'expected_count' => max(1, (int) $section->capacity),
-                        'modality' => $meeting->modality,
-                        'state' => SectionDeliveryGroup::StateReady,
-                    ],
-                );
+                $deliveryGroup = SectionDeliveryGroup::query()
+                    ->where('section_id', $section->id)
+                    ->orderBy('id')
+                    ->first()
+                    ?? SectionDeliveryGroup::query()->firstOrCreate(
+                        ['section_id' => $section->id, 'name' => 'Default'],
+                        [
+                            'expected_count' => max(1, (int) $section->capacity),
+                            'modality' => $meeting->modality,
+                            'state' => SectionDeliveryGroup::StateReady,
+                        ],
+                    );
 
-                $demand = SchedulingDemand::query()->firstOrCreate(
-                    ['demand_key' => "qa-showcase-v{$timetable->id}-s{$section->id}-c{$component->id}"],
-                    [
-                        'term_offering_id' => $section->term_offering_id,
-                        'course_component_id' => $component->id,
-                        'section_delivery_group_id' => $deliveryGroup->id,
-                        'required_duration_minutes' => 90,
-                        'meeting_count' => 1,
-                        'modality' => $meeting->modality,
-                        'validation_state' => SchedulingDemand::ValidationReadyForReview,
-                        'generated_by' => $this->registrar->id,
-                        'readiness_checked_at' => now(),
-                    ],
-                );
+                $demand = SchedulingDemand::query()
+                    ->where('term_offering_id', $section->term_offering_id)
+                    ->where('course_component_id', $component->id)
+                    ->orderBy('id')
+                    ->first();
+
+                if (! $demand instanceof SchedulingDemand) {
+                    $demand = SchedulingDemand::query()->firstOrCreate(
+                        ['demand_key' => "qa-showcase-v{$timetable->id}-s{$section->id}-c{$component->id}"],
+                        [
+                            'term_offering_id' => $section->term_offering_id,
+                            'course_component_id' => $component->id,
+                            'section_delivery_group_id' => $deliveryGroup->id,
+                            'required_duration_minutes' => 90,
+                            'meeting_count' => 1,
+                            'modality' => $meeting->modality,
+                            'validation_state' => SchedulingDemand::ValidationReadyForReview,
+                            'generated_by' => $this->registrar->id,
+                            'readiness_checked_at' => now(),
+                        ],
+                    );
+                }
 
                 if ($meeting->scheduling_demand_id !== $demand->id) {
                     $meeting->forceFill(['scheduling_demand_id' => $demand->id])->save();

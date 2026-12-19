@@ -1,4 +1,4 @@
-<div class="tala-auth-verify-card">
+<div class="tala-auth-verify-card" wire:poll.4s.visible="checkVerificationStatus">
     <div class="tala-auth-verify-card__body">
         <p class="tala-auth-verify-card__lead">
             @if (filled($email ?? null))
@@ -8,7 +8,7 @@
             @endif
         </p>
         <p class="tala-auth-verify-card__note">
-            Check your spam or junk folder if you do not see it within a few minutes.
+            Check your spam or junk folder if you do not see it within a few minutes. This page will continue automatically once you verify.
         </p>
     </div>
     <div class="tala-auth-verify-card__actions tala-workspace-feature__action">

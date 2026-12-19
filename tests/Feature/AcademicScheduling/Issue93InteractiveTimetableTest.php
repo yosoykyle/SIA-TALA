@@ -74,7 +74,10 @@ class Issue93InteractiveTimetableTest extends TestCase
             ->assertSee('LAB-301')
             ->assertSee($fixture['facultyOne']->name)
             ->assertSee($fixture['facultyTwo']->name)
-            ->assertSee('draggable="true"', false)
+            ->assertSee('data-tala-draggable="true"', false)
+            ->assertSee('draggable="false"', false)
+            ->assertDontSee(' draggable="true"', false)
+            ->assertSee('context-payload-', false)
             ->assertSee('tala-navigation-compact', false)
             ->assertSee('tala-interactive-view-tabs', false)
             ->assertSee('tala-interactive-format-tabs', false)
@@ -295,6 +298,7 @@ class Issue93InteractiveTimetableTest extends TestCase
             ->assertSee('Official Rev 1 · Active')
             ->assertSee('Revise schedule')
             ->assertDontSee('Draft · Editable')
+            ->assertDontSee('data-tala-draggable="true"', false)
             ->assertDontSee('draggable="true"', false);
 
         $officialComponent
@@ -329,6 +333,7 @@ class Issue93InteractiveTimetableTest extends TestCase
 
         Livewire::actingAs($academicHead)
             ->test(TermTimetable::class, ['termId' => $fixture['term']->id])
+            ->assertDontSee('data-tala-draggable="true"', false)
             ->assertDontSee('draggable="true"', false)
             ->assertDontSee('Publish official timetable')
             ->call('moveCandidateMeeting', $fixture['lectureRow']->id, 1, '10:00')
@@ -792,6 +797,51 @@ class Issue93InteractiveTimetableTest extends TestCase
             'lectureRow' => $lectureRow,
             'labRow' => $labRow,
         ];
+    }
+
+    #[Test]
+    public function switching_between_past_attempt_and_editable_draft_rekeys_and_syncs_drag_context(): void
+    {
+        $fixture = $this->createDraftTimetableFixture();
+
+        $pastRun = ScheduleGenerationRun::factory()->create([
+            'term_id' => $fixture['term']->id,
+            'status' => ScheduleGenerationRun::StatusSuperseded,
+            'candidate_state' => 'UnderReview',
+            'requested_by' => $fixture['registrar']->id,
+            'created_at' => now()->subHour(),
+            'updated_at' => now()->subHour(),
+        ]);
+
+        CandidateScheduleRow::query()->create([
+            'schedule_run_id' => $pastRun->id,
+            'scheduling_demand_id' => $fixture['lectureDemand']->id,
+            'meeting_sequence' => 1,
+            'faculty_user_id' => $fixture['facultyOne']->id,
+            'room_id' => $fixture['roomLectureOne']->id,
+            'day_of_week' => 3,
+            'starts_at' => '09:00:00',
+            'ends_at' => '10:00:00',
+            'status' => CandidateScheduleRow::StatusOk,
+            'scores' => ['total' => 90],
+            'change_type' => 'Generated',
+        ]);
+
+        $component = Livewire::actingAs($fixture['registrar'])
+            ->test(TermTimetable::class, ['termId' => $fixture['term']->id])
+            ->call('chooseTimetable', 'draft:'.$fixture['run']->id)
+            ->assertSee('data-tala-draggable="true"', false)
+            ->assertSee('draft-editable', false);
+
+        $component->call('chooseTimetable', 'draft:'.$pastRun->id)
+            ->assertDontSee('data-tala-draggable="true"', false)
+            ->assertSee('draft-ro', false)
+            ->assertSee('context-payload-', false);
+
+        $component->call('chooseTimetable', 'draft:'.$fixture['run']->id)
+            ->assertSee('data-tala-draggable="true"', false)
+            ->assertSee('draft-editable', false)
+            ->assertSee('context-payload-', false);
     }
 
     private function staff(string $role, ?string $name = null): User

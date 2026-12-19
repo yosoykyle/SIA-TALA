@@ -25,10 +25,8 @@
         @endif
         <x-tala-ambient-backdrop variant="auth" />
         <x-tala-context-entry-notice />
-        @if (filled($statusNotice = session('status')))
-            <x-tala-access-alert variant="info" class="mb-4" role="status">
-                <p>{{ $statusNotice }}</p>
-            </x-tala-access-alert>
+        @if (! request()->routeIs('filament.*.auth.login', 'public.sign-in'))
+            @include('filament.components.auth-status-alert')
         @endif
 @else
     @if ($isMandatoryMfaSetup ?? false)

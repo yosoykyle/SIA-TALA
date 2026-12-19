@@ -350,6 +350,7 @@ class TalaPanelTheme
                 'usesAuthDesigner' => self::usesAuthDesigner($scopes),
                 'isMandatoryMfaSetup' => self::isMandatoryMfaSetup($scopes),
             ]))
+            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_BEFORE, fn (): View => view('filament.components.auth-status-alert'))
             ->renderHook(PanelsRenderHook::SIDEBAR_NAV_START, fn (): HtmlString => new HtmlString(
                 self::isApplicantPanel($panel) ? '' : '<p class="tala-workspace-context">'.e(self::workspaceContext($panel)).'</p>',
             ))

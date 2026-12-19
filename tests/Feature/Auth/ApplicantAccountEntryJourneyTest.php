@@ -529,7 +529,7 @@ class ApplicantAccountEntryJourneyTest extends TestCase
         $this->assertNull($applicant->fresh()->email_verification_nonce);
     }
 
-    public function test_reused_verification_link_gives_an_already_verified_applicant_a_safe_workspace_action(): void
+    public function test_reused_verification_link_gives_an_already_verified_applicant_a_safe_workspace_redirect(): void
     {
         $applicant = User::factory()->unverified()->create([
             'name' => null,
@@ -551,8 +551,7 @@ class ApplicantAccountEntryJourneyTest extends TestCase
 
         $this->actingAs($applicant->fresh())
             ->get($verificationUrl)
-            ->assertForbidden()
-            ->assertSee('Return to your application');
+            ->assertRedirect('/applicant');
 
         $this->assertNotNull($applicant->fresh()->email_verified_at);
         $this->assertNull($applicant->fresh()->email_verification_nonce);

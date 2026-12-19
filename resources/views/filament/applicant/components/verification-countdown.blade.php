@@ -15,7 +15,7 @@
 @endphp
 
 <link rel="stylesheet" href="{{ asset('css/tala-auth-countdown.css').'?v='.$cssVersion }}">
-<div class="tala-auth-verify-card tala-verification-card tala-auth-countdown">
+<div class="tala-auth-verify-card tala-verification-card tala-auth-countdown" wire:poll.4s.visible="checkVerificationStatus">
     <div class="tala-auth-countdown__body">
         <p class="tala-idle-summary">A verification link was sent to your email address.</p>
         @if ($resolvedRemainingSeconds === null)
@@ -76,7 +76,7 @@
         @endif
 
         <p class="tala-idle-summary">
-            Only the most recent verification link can be used.
+            Only the most recent verification link can be used. This page will continue automatically once you verify.
         </p>
     </div>
 

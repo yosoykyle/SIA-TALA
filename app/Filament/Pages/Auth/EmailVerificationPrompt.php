@@ -2,7 +2,10 @@
 
 namespace App\Filament\Pages\Auth;
 
+use App\Actions\Applicants\DispatchApplicantEmailVerification;
+use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Pages\Auth\Concerns\HasAuthRateLimitCountdown;
+use App\Models\User;
 use Caresome\FilamentAuthDesigner\Pages\Auth\EmailVerification as BaseEmailVerification;
 use DanHarrin\LivewireRateLimiting\Exceptions\TooManyRequestsException;
 use Filament\Actions\Action;
@@ -48,6 +51,61 @@ class EmailVerificationPrompt extends BaseEmailVerification
             context: 'email_verification',
             totalSeconds: 60,
         );
+    }
+
+    public function checkVerificationStatus(): void
+    {
+        if (! Filament::auth()->check()) {
+            return;
+        }
+
+        $user = Filament::auth()->user();
+
+        if (! $user instanceof User) {
+            return;
+        }
+
+        $freshUser = $user->fresh();
+
+        if (! $freshUser instanceof User || ! $freshUser->hasVerifiedEmail()) {
+            return;
+        }
+
+        session()->forget(DispatchApplicantEmailVerification::SentAtSessionKey);
+
+        Notification::make()
+            ->title('Email verified')
+            ->body('Your email address has been verified.')
+            ->success()
+            ->send();
+
+        /** @var WorkspaceContextResolver $resolver */
+        $resolver = app(WorkspaceContextResolver::class);
+        $available = $resolver->availableContexts($freshUser);
+        $selected = $resolver->selected($freshUser);
+
+        if ($selected !== null && array_key_exists($selected, $available)) {
+            $destination = $resolver->destinationFor($freshUser, $selected);
+            if (is_string($destination) && $destination !== '') {
+                $this->redirect($destination, navigate: false);
+
+                return;
+            }
+        }
+
+        if (count($available) === 1) {
+            $this->redirect($resolver->select($freshUser, (string) array_key_first($available)), navigate: false);
+
+            return;
+        }
+
+        if (count($available) > 1) {
+            $this->redirect(route('workspace-chooser'), navigate: false);
+
+            return;
+        }
+
+        $this->redirect((string) Filament::getCurrentOrDefaultPanel()->getUrl(), navigate: false);
     }
 
     public function getTitle(): string|Htmlable
@@ -131,7 +189,7 @@ class EmailVerificationPrompt extends BaseEmailVerification
             View::make('filament.components.email-verification-card')
                 ->key('email-verification-card')
                 ->viewData(fn (): array => [
-                    'email' => trim((string) (Filament::auth()->user()?->getEmailForVerification() ?? '')),
+                    'email' => ($user = Filament::auth()->user()) instanceof User ? trim((string) $user->email) : '',
                     'resendActionHtml' => new HtmlString($this->resendNotificationAction->toHtml()),
                     'logoutActionHtml' => new HtmlString($this->logoutAction->toHtml()),
                 ])

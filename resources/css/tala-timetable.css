@@ -159,15 +159,44 @@
     --meeting-accent: var(--tala-meeting-accent-conflict);
     border-color: color-mix(in srgb, var(--tala-status-danger-fg) 42%, var(--tala-edge));
 }
+.tala-timetable-meeting[data-tala-draggable="true"],
 .tala-timetable-meeting[draggable="true"] {
     cursor:grab;
 }
+.tala-timetable-meeting[data-tala-draggable="true"]:active,
 .tala-timetable-meeting[draggable="true"]:active {
     cursor:grabbing;
 }
 .tala-timetable-meeting.is-dragging {
-    opacity:.45;
+    opacity:.35;
     transform:scale(.98);
+    border-style:dashed;
+}
+body.tala-timetable-dragging,
+body.tala-timetable-dragging * {
+    user-select:none !important;
+    -webkit-user-select:none !important;
+    cursor:grabbing !important;
+}
+.tala-timetable-drag-grip {
+    flex:none;
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    inline-size:.75rem;
+    block-size:.75rem;
+    margin-inline-start:-.1rem;
+    color:var(--tala-muted);
+    opacity:.5;
+    touch-action:none;
+    transition:opacity 120ms ease, color 120ms ease;
+}
+@media (hover: hover) {
+    .tala-timetable-meeting[data-tala-draggable="true"]:hover .tala-timetable-drag-grip,
+    .tala-timetable-meeting[data-tala-draggable="true"]:focus-visible .tala-timetable-drag-grip {
+        opacity:1;
+        color:var(--tala-text);
+    }
 }
 .tala-timetable-meeting.is-pinned {
     box-shadow:0 0 0 1px color-mix(in srgb, var(--tala-status-warning-border) 80%, transparent), var(--tala-material-detail);
@@ -182,10 +211,51 @@
 }
 .tala-timetable-meeting:active { box-shadow:var(--tala-control-pressed); }
 .tala-timetable-meeting:focus-visible { outline:2px solid var(--tala-focus); outline-offset:2px; z-index:4; }
+.tala-timetable-editable .tala-timetable-meeting[data-tala-draggable="true"],
 .tala-timetable-editable .tala-timetable-meeting[draggable="true"] { cursor:grab; }
+.tala-timetable-editable .tala-timetable-meeting[data-tala-draggable="true"]:active,
 .tala-timetable-editable .tala-timetable-meeting[draggable="true"]:active,
-.tala-timetable-meeting.is-dragging { cursor:grabbing; opacity:.55; }
+.tala-timetable-meeting.is-dragging { cursor:grabbing; opacity:.35; }
 .tala-timetable-meeting.is-moving { opacity:.6; pointer-events:none; }
+.tala-timetable-meeting.is-optimistic-source { opacity:0 !important; pointer-events:none; }
+.tala-timetable-optimistic-tile {
+    --meeting-accent: var(--tala-meeting-accent-neutral);
+    position:absolute;
+    inset-inline:2px;
+    z-index:5;
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr);
+    align-content:start;
+    gap:.2rem;
+    padding:.375rem .5rem;
+    overflow:hidden;
+    border:1.5px solid var(--tala-brand);
+    border-radius:.45rem;
+    background:color-mix(in srgb, var(--tala-brand) 10%, var(--tala-surface));
+    color:var(--tala-text);
+    box-shadow:var(--tala-material-raised);
+    pointer-events:none;
+    box-sizing:border-box;
+    animation:tala-optimistic-pulse 1.2s ease-in-out infinite;
+}
+.tala-timetable-optimistic-tile.is-lec { --meeting-accent: var(--tala-meeting-accent-lec); }
+.tala-timetable-optimistic-tile.is-lab { --meeting-accent: var(--tala-meeting-accent-lab); }
+.tala-timetable-optimistic-pill {
+    flex:none;
+    padding:.08rem .375rem;
+    border-radius:999px;
+    font-size:.64rem;
+    font-weight:700;
+    line-height:1.25;
+    background:var(--tala-brand-tint);
+    color:var(--tala-on-brand-tint);
+    border:1px solid var(--tala-selected-edge);
+    white-space:nowrap;
+}
+@keyframes tala-optimistic-pulse {
+    0%, 100% { border-color:var(--tala-brand); }
+    50% { border-color:color-mix(in srgb, var(--tala-brand) 45%, var(--tala-edge)); }
+}
 
 .tala-timetable-tile-header {
     display:flex;
@@ -350,6 +420,9 @@
     opacity:1;
     z-index:5;
 }
+.tala-timetable-slot-layer.is-pointer-dragging {
+    pointer-events:none;
+}
 .tala-timetable-drop-slot {
     appearance:none;
     position:absolute;
@@ -374,9 +447,206 @@
 }
 .tala-timetable-drop-slot.is-slot-available.is-slot-hover,
 .tala-timetable-drop-slot.is-slot-available:focus-visible {
-    background:color-mix(in srgb, var(--tala-brand) 16%, transparent);
-    border:1.5px solid var(--tala-brand);
+    background:color-mix(in srgb, var(--tala-brand) 10%, transparent);
+    border-color:transparent;
     z-index:2;
+}
+.tala-timetable-drop-footprint {
+    position:absolute;
+    inset-inline:2px;
+    z-index:6;
+    display:flex;
+    align-items:flex-start;
+    justify-content:center;
+    padding:.3rem .375rem;
+    border-radius:.45rem;
+    pointer-events:none;
+    box-sizing:border-box;
+    transition:top 60ms linear, height 60ms linear, background-color 90ms ease, border-color 90ms ease;
+}
+.tala-timetable-drop-footprint.is-valid {
+    background:color-mix(in srgb, var(--tala-brand) 18%, transparent);
+    border:2px solid var(--tala-brand);
+}
+.tala-timetable-drop-footprint.is-blocked {
+    background:color-mix(in srgb, var(--tala-status-danger-bg) 72%, transparent);
+    border:2px dashed var(--tala-status-danger-fg);
+}
+.tala-timetable-drop-footprint.is-current {
+    background:color-mix(in srgb, var(--tala-status-warning-bg) 70%, transparent);
+    border:2px dashed var(--tala-status-warning-border);
+}
+.tala-timetable-drop-footprint__pill {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    max-inline-size:100%;
+    overflow:hidden;
+    text-align:center;
+    padding:.15rem .45rem;
+    border-radius:.45rem;
+    font-size:.68rem;
+    font-weight:700;
+    line-height:1.25;
+    box-shadow:var(--tala-material-detail);
+}
+.tala-timetable-drop-footprint.is-valid .tala-timetable-drop-footprint__pill {
+    background:var(--tala-brand-tint);
+    color:var(--tala-on-brand-tint);
+    border:1px solid var(--tala-selected-edge);
+}
+.tala-timetable-drop-footprint.is-blocked .tala-timetable-drop-footprint__pill {
+    background:var(--tala-status-danger-bg);
+    color:var(--tala-status-danger-fg);
+    border:1px solid var(--tala-status-danger-border, color-mix(in srgb, var(--tala-status-danger-fg) 35%, transparent));
+}
+.dark .tala-timetable-drop-footprint.is-blocked .tala-timetable-drop-footprint__pill {
+    color:var(--danger-200, #ffc0cc);
+}
+.tala-timetable-drop-footprint.is-current .tala-timetable-drop-footprint__pill {
+    background:var(--tala-status-warning-bg);
+    color:var(--tala-status-warning-fg);
+    border:1px solid var(--tala-status-warning-border);
+}
+.tala-timetable-drag-ghost {
+    --meeting-accent: var(--tala-meeting-accent-neutral);
+    position:fixed;
+    z-index:9999;
+    pointer-events:none;
+    display:grid;
+    grid-template-rows:auto minmax(0,1fr);
+    align-content:start;
+    gap:.22rem;
+    min-inline-size:9.5rem;
+    padding:.4rem .525rem;
+    border-radius:.45rem;
+    border:1.5px solid color-mix(in srgb, var(--meeting-accent) 48%, var(--tala-edge-strong));
+    background:color-mix(in srgb, var(--meeting-accent) 10%, var(--tala-surface));
+    color:var(--tala-text);
+    box-shadow:0 16px 34px -10px color-mix(in srgb, #000 32%, transparent), 0 4px 10px -2px color-mix(in srgb, #000 12%, transparent);
+    opacity:.98;
+    overflow:hidden;
+    box-sizing:border-box;
+    transform:scale(1.02) rotate(-.5deg);
+    will-change:left, top;
+}
+.tala-timetable-drag-ghost.is-lec {
+    --meeting-accent: var(--tala-meeting-accent-lec);
+}
+.tala-timetable-drag-ghost.is-lab {
+    --meeting-accent: var(--tala-meeting-accent-lab);
+}
+.tala-timetable-drag-ghost.is-valid {
+    border-color:var(--tala-brand);
+    background:color-mix(in srgb, var(--tala-brand) 10%, var(--tala-surface));
+}
+.tala-timetable-drag-ghost.is-blocked {
+    border-color:var(--tala-status-danger-fg);
+    background:color-mix(in srgb, var(--tala-status-danger-bg) 72%, var(--tala-surface));
+}
+.tala-timetable-drag-ghost.is-current {
+    border-color:var(--tala-status-warning-border);
+    background:color-mix(in srgb, var(--tala-status-warning-bg) 65%, var(--tala-surface));
+}
+.tala-timetable-drag-ghost__header {
+    display:flex;
+    align-items:center;
+    justify-content:space-between;
+    gap:.3rem;
+    min-inline-size:0;
+}
+.tala-timetable-drag-ghost__identity {
+    display:flex;
+    align-items:center;
+    gap:.25rem;
+    min-inline-size:0;
+    overflow:hidden;
+}
+.tala-timetable-drag-grip.is-active {
+    opacity:.95;
+    color:var(--tala-text);
+}
+.tala-timetable-drag-ghost__code {
+    font-size:.75rem;
+    font-weight:700;
+    color:var(--tala-text);
+    white-space:nowrap;
+    font-variant-numeric:tabular-nums;
+}
+.tala-timetable-drag-ghost__status {
+    flex:none;
+    padding:.08rem .375rem;
+    border-radius:999px;
+    font-size:.64rem;
+    font-weight:700;
+    line-height:1.25;
+    background:var(--tala-surface-sunken);
+    color:var(--tala-muted);
+    white-space:nowrap;
+    letter-spacing:.01em;
+}
+.tala-timetable-drag-ghost.is-valid .tala-timetable-drag-ghost__status {
+    background:var(--tala-brand-tint);
+    color:var(--tala-on-brand-tint);
+    border:1px solid var(--tala-selected-edge);
+}
+.tala-timetable-drag-ghost.is-blocked .tala-timetable-drag-ghost__status {
+    background:var(--tala-status-danger-bg);
+    color:var(--tala-status-danger-fg);
+    border:1px solid var(--tala-status-danger-border, color-mix(in srgb, var(--tala-status-danger-fg) 35%, transparent));
+}
+.dark .tala-timetable-drag-ghost.is-blocked .tala-timetable-drag-ghost__status {
+    color:var(--danger-200, #ffc0cc);
+}
+.tala-timetable-drag-ghost.is-current .tala-timetable-drag-ghost__status {
+    background:var(--tala-status-warning-bg);
+    color:var(--tala-status-warning-fg);
+    border:1px solid var(--tala-status-warning-border);
+}
+.tala-timetable-drag-ghost__body {
+    display:grid;
+    gap:.15rem;
+    min-inline-size:0;
+}
+.tala-timetable-drag-ghost__title {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+    font-size:.78rem;
+    font-weight:600;
+    line-height:1.24;
+    color:var(--tala-text);
+}
+.tala-timetable-drag-ghost__subline {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+    font-size:.7rem;
+    line-height:1.28;
+    color:var(--tala-muted);
+    font-variant-numeric:tabular-nums;
+}
+.tala-timetable-drag-ghost__time {
+    font-weight:600;
+    color:var(--tala-text);
+}
+.tala-timetable-drag-ghost__reason {
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+    margin-block-start:.15rem;
+    padding-block-start:.2rem;
+    border-block-start:1px dashed color-mix(in srgb, var(--tala-status-danger-fg) 32%, transparent);
+    font-size:.66rem;
+    font-weight:600;
+    line-height:1.25;
+    color:var(--tala-status-danger-fg);
+}
+.dark .tala-timetable-drag-ghost__reason {
+    color:var(--danger-200, #ffc0cc);
 }
 .tala-timetable-drop-slot:focus-visible {
     outline:2px solid var(--tala-focus);
@@ -3609,8 +3879,15 @@
     padding-block: 0.75rem 0.25rem;
     border-block-start: 1px solid var(--tala-edge);
 }
+.tala-studio-draft-dock.is-blocked-hover {
+    border-color: color-mix(in srgb, var(--tala-status-danger-fg) 42%, var(--tala-edge-strong));
+    background: color-mix(in srgb, var(--tala-status-danger-bg) 82%, var(--tala-surface));
+}
 .tala-studio-draft-dock__move.is-feedback {
     color: var(--tala-status-danger-fg);
+}
+.dark .tala-studio-draft-dock__move.is-feedback {
+    color: var(--danger-200, #ffc0cc);
 }
 .tala-studio-draft-dock__move.is-saving {
     color: var(--tala-text);
