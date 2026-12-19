@@ -3,6 +3,7 @@
 namespace App\Filament\Pages;
 
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
+use App\Actions\Scheduling\ManageFacultySubstitution;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\Course;
 use App\Models\CourseComponent;
@@ -10,6 +11,7 @@ use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\FacultySubstitution;
 use App\Models\PublishedTimetableVersion;
+use App\Models\SchedulingDemand;
 use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
@@ -25,7 +27,13 @@ use BackedEnum;
 use Carbon\CarbonImmutable;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Filament\Schemas\Components\Grid;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Support\Enums\Width;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -131,6 +139,7 @@ class FacultySchedule extends Page implements HasTable
     protected function getHeaderActions(): array
     {
         return [
+            $this->reportUnavailableAction(),
             ActionGroup::make([
                 $this->printFilteredScheduleAction(),
                 $this->printAllScheduleAction(),
@@ -142,6 +151,169 @@ class FacultySchedule extends Page implements HasTable
                 ->visible(fn (): bool => $this->hasFilteredPrint()),
             $this->printScheduleAction(),
         ];
+    }
+
+    public function reportUnavailableAction(): Action
+    {
+        return Action::make('reportUnavailable')
+            ->label('Report unable to teach')
+            ->icon(Heroicon::OutlinedExclamationTriangle)
+            ->color('gray')
+            ->modalHeading('Report inability to teach')
+            ->modalDescription('Send an in-app notice to the Registrar with your unavailable date(s) and reason. Your official schedule remains unchanged until the Registrar records a substitute.')
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel('Send notice to Registrar')
+            ->modalCancelActionLabel('Cancel')
+            ->visible(fn (): bool => $this->canReportUnavailable())
+            ->fillForm(function (): array {
+                $term = $this->resolvedScheduleTerm();
+                $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+                $start = $term instanceof Term && $today->lt($term->starts_on)
+                    ? $term->starts_on
+                    : $today;
+                if ($term instanceof Term && $start->gt($term->ends_on)) {
+                    $start = $term->ends_on;
+                }
+
+                return [
+                    'starts_on' => $start->toDateString(),
+                    'ends_on' => $start->toDateString(),
+                    'section_ids' => array_keys($this->ownPublishedSectionOptions()),
+                    'reason' => '',
+                ];
+            })
+            ->schema(function (): array {
+                $term = $this->resolvedScheduleTerm();
+                $minDate = $term instanceof Term ? $term->starts_on->toDateString() : null;
+                $maxDate = $term instanceof Term ? $term->ends_on->toDateString() : null;
+
+                return [
+                    Grid::make(['default' => 1, 'sm' => 2])->schema([
+                        DatePicker::make('starts_on')
+                            ->label('Start date')
+                            ->native(true)
+                            ->minDate($minDate)
+                            ->maxDate($maxDate)
+                            ->required()
+                            ->live(),
+                        DatePicker::make('ends_on')
+                            ->label('End date')
+                            ->native(true)
+                            ->minDate(fn (Get $get): ?string => filled($get('starts_on')) ? (string) $get('starts_on') : $minDate)
+                            ->maxDate($maxDate)
+                            ->required(),
+                    ]),
+                    CheckboxList::make('section_ids')
+                        ->label('Affected classes')
+                        ->helperText('Select the classes you are unable to teach during these dates.')
+                        ->options(fn (): array => $this->ownPublishedSectionOptions())
+                        ->required(),
+                    Textarea::make('reason')
+                        ->label('Reason')
+                        ->placeholder('e.g., Medical leave, official seminar, emergency absence')
+                        ->rows(3)
+                        ->maxLength(500)
+                        ->required(),
+                ];
+            })
+            ->action(function (array $data): void {
+                $faculty = auth()->user();
+                $term = $this->resolvedScheduleTerm();
+                $version = $this->currentVersion();
+
+                abort_unless(
+                    $faculty instanceof User
+                    && $term instanceof Term
+                    && $version instanceof PublishedTimetableVersion
+                    && $this->canReportUnavailable(),
+                    403,
+                );
+
+                $sectionIds = array_values(array_filter(array_map('intval', is_array($data['section_ids'] ?? null) ? $data['section_ids'] : [])));
+
+                app(ManageFacultySubstitution::class)->notifyUnavailabilityNotice(
+                    term: $term,
+                    version: $version,
+                    faculty: $faculty,
+                    startsOn: CarbonImmutable::parse((string) ($data['starts_on'] ?? now()->toDateString())),
+                    endsOn: CarbonImmutable::parse((string) ($data['ends_on'] ?? now()->toDateString())),
+                    reason: (string) ($data['reason'] ?? ''),
+                    sectionIds: $sectionIds,
+                );
+
+                Notification::make()
+                    ->title('Unavailability notice sent')
+                    ->body('The Registrar has been notified. Your official schedule remains unchanged until a substitute is assigned.')
+                    ->success()
+                    ->send();
+            });
+    }
+
+    private function canReportUnavailable(): bool
+    {
+        $term = $this->resolvedScheduleTerm();
+        $version = $this->currentVersion();
+
+        return $term instanceof Term
+            && $term->state !== Term::StateClosed
+            && $version instanceof PublishedTimetableVersion
+            && $version->state === PublishedTimetableVersion::StatePublished
+            && $this->ownPublishedSectionOptions() !== [];
+    }
+
+    private function resolvedScheduleTerm(): ?Term
+    {
+        $version = $this->currentVersion();
+        if ($version instanceof PublishedTimetableVersion && $version->term instanceof Term) {
+            return $version->term;
+        }
+
+        return $this->termId !== null ? Term::query()->find($this->termId) : null;
+    }
+
+    /** @return array<int, string> */
+    private function ownPublishedSectionOptions(): array
+    {
+        $version = $this->currentVersion();
+        $facultyId = auth()->id();
+
+        if (! $version instanceof PublishedTimetableVersion || ! is_numeric($facultyId)) {
+            return [];
+        }
+
+        $options = [];
+        $meetings = $version->meetings()
+            ->where('faculty_user_id', (int) $facultyId)
+            ->with([
+                'classOffering.courseRevision.course',
+                'schedulingDemand.courseComponent.courseSpecification.course',
+                'schedulingDemand.termOffering.curriculumEntry.courseSpecification.course',
+            ])
+            ->get();
+
+        foreach ($meetings as $meeting) {
+            $section = $meeting->classOffering;
+            if (! $section instanceof Section || isset($options[(int) $section->id])) {
+                continue;
+            }
+
+            $spec = $section->courseRevision;
+            if (! $spec instanceof CourseSpecification) {
+                $demand = $meeting->schedulingDemand;
+                if ($demand instanceof SchedulingDemand) {
+                    $spec = $demand->courseComponent->courseSpecification
+                        ?? $demand->termOffering->courseSpecification();
+                }
+            }
+            $code = $spec instanceof CourseSpecification && $spec->course instanceof Course
+                ? (string) $spec->course->code
+                : 'Subject';
+            $options[(int) $section->id] = "{$code} ({$section->code})";
+        }
+
+        asort($options);
+
+        return $options;
     }
 
     public function printScheduleAction(): Action

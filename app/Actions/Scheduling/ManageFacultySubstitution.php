@@ -3,6 +3,7 @@
 namespace App\Actions\Scheduling;
 
 use App\Actions\Grades\ManageTeachingAssignment;
+use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
@@ -13,6 +14,7 @@ use App\Models\FacultySubstitution;
 use App\Models\FacultyTermLoadOverride;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
+use App\Models\ScheduleRevisionEvent;
 use App\Models\Section;
 use App\Models\SectionMeeting;
 use App\Models\Term;
@@ -369,6 +371,528 @@ final class ManageFacultySubstitution
     }
 
     /**
+     * Replace the assigned substitute on an active or upcoming substitution while preserving append-only history.
+     */
+    public function replace(
+        FacultySubstitution $substitution,
+        PublishedTimetableVersion $version,
+        User $actor,
+        int $newSubstituteFacultyId,
+        string $reason,
+        bool $confirmOverload = false,
+        bool $addCoFaculty = false,
+    ): FacultySubstitution {
+        Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
+
+        $term = Term::query()->findOrFail($substitution->term_id);
+        if ($term->state === Term::StateClosed) {
+            throw ValidationException::withMessages([
+                'term_id' => 'This term is closed and substitutions can no longer be changed.',
+            ]);
+        }
+
+        if ($version->state !== PublishedTimetableVersion::StatePublished || (int) $version->term_id !== (int) $term->id) {
+            throw ValidationException::withMessages([
+                'published_timetable_version_id' => 'Substitutions can only be replaced on the current published timetable.',
+            ]);
+        }
+
+        if ($substitution->status !== FacultySubstitution::StatusActive) {
+            throw ValidationException::withMessages([
+                'status' => 'Only active or upcoming substitutions can be replaced.',
+            ]);
+        }
+
+        $trimmedReason = trim($reason);
+        if ($trimmedReason === '') {
+            throw ValidationException::withMessages([
+                'reason' => 'Enter the operational reason for replacing this substitute.',
+            ]);
+        }
+
+        $originalFacultyId = (int) $substitution->original_faculty_user_id;
+        $previousSubstituteId = (int) $substitution->substitute_faculty_user_id;
+        $sectionId = (int) $substitution->section_id;
+
+        if ($newSubstituteFacultyId <= 0 || $newSubstituteFacultyId === $originalFacultyId) {
+            throw ValidationException::withMessages([
+                'substitute_faculty_user_id' => 'Select a replacement teacher other than the original professor.',
+            ]);
+        }
+
+        if ($newSubstituteFacultyId === $previousSubstituteId) {
+            throw ValidationException::withMessages([
+                'substitute_faculty_user_id' => 'Select a different substitute teacher than the one currently assigned.',
+            ]);
+        }
+
+        $newSubstitute = User::query()
+            ->whereKey($newSubstituteFacultyId)
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+            ->first();
+
+        if (! $newSubstitute instanceof User) {
+            throw ValidationException::withMessages([
+                'substitute_faculty_user_id' => 'The selected replacement substitute must be an active faculty member.',
+            ]);
+        }
+
+        $versionMeetings = $this->versionMeetings($version);
+        $meetingsBySection = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->section_id);
+        $meetingsByFaculty = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->faculty_user_id);
+
+        /** @var Collection<int, PublishedTimetableMeeting> $sectionMeetings */
+        $sectionMeetings = $meetingsBySection->get($sectionId, collect())
+            ->filter(fn (PublishedTimetableMeeting $meeting): bool => (int) $meeting->faculty_user_id === $originalFacultyId)
+            ->values();
+
+        if ($sectionMeetings->isEmpty()) {
+            throw ValidationException::withMessages([
+                'section_id' => 'This class is no longer assigned to the original professor on the current published timetable.',
+            ]);
+        }
+
+        $firstMeeting = $sectionMeetings->first();
+        $sectionLabel = $this->meetingClassLabel($firstMeeting);
+        $courseId = $this->meetingCourseId($firstMeeting);
+
+        $isQualified = $courseId !== null && FacultyQualification::query()
+            ->active()
+            ->where('faculty_user_id', $newSubstituteFacultyId)
+            ->where('course_id', $courseId)
+            ->exists();
+
+        if (! $isQualified) {
+            throw ValidationException::withMessages([
+                'substitute_faculty_user_id' => "{$newSubstitute->name} is not qualified to teach {$sectionLabel}.",
+            ]);
+        }
+
+        $overlappingSubstitutions = FacultySubstitution::query()
+            ->where('term_id', $term->id)
+            ->whereKeyNot($substitution->id)
+            ->overlappingRange($substitution->starts_on, $substitution->ends_on)
+            ->with(['section', 'substituteFaculty', 'originalFaculty'])
+            ->get();
+
+        $substituteBaseMeetings = $meetingsByFaculty->get($newSubstituteFacultyId, collect());
+        foreach ($sectionMeetings as $targetMeeting) {
+            $baseConflict = $this->firstOverlappingMeeting($targetMeeting, $substituteBaseMeetings);
+            if ($baseConflict instanceof PublishedTimetableMeeting) {
+                throw ValidationException::withMessages([
+                    'substitute_faculty_user_id' => "{$newSubstitute->name} has a timetable conflict on ".$this->meetingSlotLabel($targetMeeting)." with {$this->meetingClassLabel($baseConflict)}.",
+                ]);
+            }
+
+            $otherSubSectionIds = $overlappingSubstitutions
+                ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $newSubstituteFacultyId)
+                ->pluck('section_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values();
+
+            foreach ($otherSubSectionIds as $otherSectionId) {
+                $otherSubMeetings = $meetingsBySection->get($otherSectionId, collect());
+                $subConflict = $this->firstOverlappingMeeting($targetMeeting, $otherSubMeetings);
+                if ($subConflict instanceof PublishedTimetableMeeting) {
+                    throw ValidationException::withMessages([
+                        'substitute_faculty_user_id' => "{$newSubstitute->name} is already substituting for {$this->meetingClassLabel($subConflict)} at ".$this->meetingSlotLabel($targetMeeting).' during these dates.',
+                    ]);
+                }
+            }
+        }
+
+        $overloadWarnings = $this->projectedOverloadWarnings(
+            version: $version,
+            term: $term,
+            batchSectionsBySubstitute: [$newSubstituteFacultyId => [$sectionId]],
+            overlappingSubstitutions: $overlappingSubstitutions,
+            versionMeetings: $versionMeetings,
+        );
+
+        if ($overloadWarnings !== [] && ! $confirmOverload) {
+            throw ValidationException::withMessages([
+                'confirm_overload' => implode(' ', $overloadWarnings).' Tick "Confirm temporary overload" to proceed with short-term coverage, or choose another teacher.',
+            ]);
+        }
+
+        [$previousRecord, $successor] = DB::transaction(function () use (
+            $substitution,
+            $term,
+            $version,
+            $actor,
+            $originalFacultyId,
+            $newSubstituteFacultyId,
+            $sectionId,
+            $trimmedReason,
+            $confirmOverload,
+            $addCoFaculty,
+            $newSubstitute,
+        ): array {
+            $locked = FacultySubstitution::query()
+                ->whereKey($substitution->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($locked->status !== FacultySubstitution::StatusActive) {
+                throw ValidationException::withMessages([
+                    'status' => 'Only active or upcoming substitutions can be replaced.',
+                ]);
+            }
+
+            $now = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+            $locked->forceFill([
+                'status' => FacultySubstitution::StatusEnded,
+                'ended_early_at' => $now,
+                'ended_by' => $actor->id,
+            ])->save();
+
+            $created = FacultySubstitution::query()->create([
+                'term_id' => $term->id,
+                'published_timetable_version_id' => $version->id,
+                'section_id' => $sectionId,
+                'original_faculty_user_id' => $originalFacultyId,
+                'substitute_faculty_user_id' => $newSubstituteFacultyId,
+                'starts_on' => $locked->starts_on->toDateString(),
+                'ends_on' => $locked->ends_on->toDateString(),
+                'reason' => $trimmedReason,
+                'status' => FacultySubstitution::StatusActive,
+                'add_co_faculty' => $addCoFaculty,
+                'overload_confirmed' => $confirmOverload,
+                'created_by' => $actor->id,
+            ]);
+
+            if ($addCoFaculty) {
+                $section = Section::query()->find($sectionId);
+                if ($section instanceof Section) {
+                    $isAlreadyDesignated = ClassOfferingTeachingAssignment::query()
+                        ->where('section_id', $section->id)
+                        ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
+                        ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                        ->where('faculty_user_id', $newSubstitute->id)
+                        ->exists();
+
+                    if (! $isAlreadyDesignated) {
+                        $this->teachingAssignment->addCoFaculty(
+                            section: $section,
+                            faculty: $newSubstitute,
+                            actor: $actor,
+                            authorityReference: 'Temporary substitution replacement ('.$created->dateRangeLabel().'): '.$trimmedReason,
+                        );
+                    }
+                }
+            }
+
+            activity()
+                ->performedOn($locked)
+                ->causedBy($actor)
+                ->event('faculty_substitution_replaced')
+                ->withProperties([
+                    'term_id' => $term->id,
+                    'section_id' => $sectionId,
+                    'previous_substitute_faculty_user_id' => $locked->substitute_faculty_user_id,
+                    'successor_substitution_id' => $created->id,
+                    'new_substitute_faculty_user_id' => $newSubstituteFacultyId,
+                    'reason' => $trimmedReason,
+                ])
+                ->log('Replaced temporary faculty substitution');
+
+            activity()
+                ->performedOn($created)
+                ->causedBy($actor)
+                ->event('faculty_substitution_recorded')
+                ->withProperties([
+                    'term_id' => $term->id,
+                    'published_timetable_version_id' => $version->id,
+                    'section_id' => $sectionId,
+                    'original_faculty_user_id' => $originalFacultyId,
+                    'substitute_faculty_user_id' => $newSubstituteFacultyId,
+                    'replaced_substitution_id' => $locked->id,
+                    'starts_on' => $created->starts_on->toDateString(),
+                    'ends_on' => $created->ends_on->toDateString(),
+                    'overload_confirmed' => $confirmOverload,
+                    'add_co_faculty' => $addCoFaculty,
+                ])
+                ->log('Recorded replacement temporary faculty substitution');
+
+            return [
+                $locked->fresh(['term', 'section.courseRevision.course', 'section.termOffering.curriculumEntry.courseSpecification.course', 'originalFaculty', 'substituteFaculty']),
+                $created->fresh(['term', 'section.courseRevision.course', 'section.termOffering.curriculumEntry.courseSpecification.course', 'originalFaculty', 'substituteFaculty']),
+            ];
+        }, attempts: 3);
+
+        DB::afterCommit(function () use ($previousRecord, $successor, $term): void {
+            $this->notifySubstitutionReplaced($previousRecord, $successor, $term);
+        });
+
+        return $successor;
+    }
+
+    /**
+     * Reconcile active and upcoming temporary substitutions after a published timetable revision.
+     *
+     * @param  list<int>  $affectedSectionIds
+     */
+    public function reconcileAfterRevision(
+        PublishedTimetableVersion $successorVersion,
+        User $actor,
+        string $changeType,
+        array $affectedSectionIds,
+        string $reason,
+    ): int {
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $activeSubs = FacultySubstitution::query()
+            ->where('term_id', $successorVersion->term_id)
+            ->currentOrUpcoming($today)
+            ->with([
+                'term',
+                'section.courseRevision.course',
+                'section.termOffering.curriculumEntry.courseSpecification.course',
+                'originalFaculty',
+                'substituteFaculty',
+            ])
+            ->lockForUpdate()
+            ->get();
+
+        if ($activeSubs->isEmpty()) {
+            return 0;
+        }
+
+        $affectedLookup = array_fill_keys(
+            array_values(array_unique(array_filter(array_map('intval', $affectedSectionIds)))),
+            true,
+        );
+
+        $shouldEndAffected = in_array($changeType, [
+            ScheduleRevisionEvent::ChangeSectionCancellation,
+            ScheduleRevisionEvent::ChangeFacultyReassignment,
+        ], true);
+
+        if ($changeType === ScheduleRevisionEvent::ChangeTime && $affectedLookup !== []) {
+            $versionMeetings = $this->versionMeetings($successorVersion);
+            $meetingsBySection = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->section_id);
+            $meetingsByFaculty = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->faculty_user_id);
+
+            foreach ($activeSubs as $sub) {
+                $subSectionId = (int) $sub->section_id;
+                $substituteId = (int) $sub->substitute_faculty_user_id;
+                $subName = $sub->substituteFaculty instanceof User ? (string) $sub->substituteFaculty->name : 'Substitute teacher';
+                $targetMeetings = $meetingsBySection->get($subSectionId, collect());
+                $substituteBaseMeetings = $meetingsByFaculty->get($substituteId, collect());
+
+                foreach ($targetMeetings as $targetMeeting) {
+                    $baseConflict = $this->firstOverlappingMeeting($targetMeeting, $substituteBaseMeetings);
+                    if ($baseConflict instanceof PublishedTimetableMeeting) {
+                        throw ValidationException::withMessages([
+                            'time_change' => "This time change conflicts with active temporary substitute {$subName} ({$sub->dateRangeLabel()}), who teaches {$this->meetingClassLabel($baseConflict)} at ".$this->meetingSlotLabel($targetMeeting).'. End or replace the substitution first.',
+                        ]);
+                    }
+
+                    foreach ($activeSubs as $otherSub) {
+                        if ((int) $otherSub->id === (int) $sub->id
+                            || (int) $otherSub->substitute_faculty_user_id !== $substituteId
+                            || $otherSub->ends_on->lt($sub->starts_on)
+                            || $otherSub->starts_on->gt($sub->ends_on)) {
+                            continue;
+                        }
+
+                        $otherMeetings = $meetingsBySection->get((int) $otherSub->section_id, collect());
+                        $subConflict = $this->firstOverlappingMeeting($targetMeeting, $otherMeetings);
+                        if ($subConflict instanceof PublishedTimetableMeeting) {
+                            throw ValidationException::withMessages([
+                                'time_change' => "This time change double-books active temporary substitute {$subName} ({$sub->dateRangeLabel()}) with {$this->meetingClassLabel($subConflict)} at ".$this->meetingSlotLabel($targetMeeting).'. End or replace the substitution first.',
+                            ]);
+                        }
+                    }
+                }
+            }
+        }
+
+        $endedSubs = [];
+        $now = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+
+        foreach ($activeSubs as $sub) {
+            $isAffected = isset($affectedLookup[(int) $sub->section_id]);
+
+            if ($shouldEndAffected && $isAffected) {
+                $sub->forceFill([
+                    'status' => FacultySubstitution::StatusEnded,
+                    'ended_early_at' => $now,
+                    'ended_by' => $actor->id,
+                ])->save();
+
+                activity()
+                    ->performedOn($sub)
+                    ->causedBy($actor)
+                    ->event('faculty_substitution_ended_by_revision')
+                    ->withProperties([
+                        'term_id' => $sub->term_id,
+                        'section_id' => $sub->section_id,
+                        'successor_version_id' => $successorVersion->id,
+                        'change_type' => $changeType,
+                        'reason' => $reason,
+                    ])
+                    ->log('Ended temporary faculty substitution after published timetable revision');
+
+                $endedSubs[] = $sub;
+
+                continue;
+            }
+
+            if ((int) $sub->published_timetable_version_id !== (int) $successorVersion->id) {
+                $sub->forceFill([
+                    'published_timetable_version_id' => $successorVersion->id,
+                ])->save();
+            }
+        }
+
+        if ($endedSubs !== []) {
+            DB::afterCommit(function () use ($endedSubs, $changeType): void {
+                foreach ($endedSubs as $ended) {
+                    $this->notifySubstitutionEndedByRevision($ended, $changeType);
+                }
+            });
+        }
+
+        return count($endedSubs);
+    }
+
+    /**
+     * Allow an assigned faculty member to notify Registrars in-app that they are unable to teach specific dates.
+     * Preserves PRD 03's "Decision then record" boundary: never mutates the published timetable.
+     *
+     * @param  list<int>  $sectionIds
+     */
+    public function notifyUnavailabilityNotice(
+        Term $term,
+        PublishedTimetableVersion $version,
+        User $faculty,
+        CarbonImmutable $startsOn,
+        CarbonImmutable $endsOn,
+        string $reason,
+        array $sectionIds = [],
+    ): int {
+        if (! $faculty->hasRole(User::StaffRoleFaculty)) {
+            abort(403);
+        }
+
+        if ($term->state === Term::StateClosed) {
+            throw ValidationException::withMessages([
+                'term_id' => 'This term is closed and unavailability notices can no longer be submitted.',
+            ]);
+        }
+
+        if ($version->state !== PublishedTimetableVersion::StatePublished || (int) $version->term_id !== (int) $term->id) {
+            throw ValidationException::withMessages([
+                'published_timetable_version_id' => 'No active published timetable was found for this term.',
+            ]);
+        }
+
+        $trimmedReason = trim($reason);
+        if ($trimmedReason === '') {
+            throw ValidationException::withMessages([
+                'reason' => 'Enter a brief reason so the Registrar can arrange substitute coverage.',
+            ]);
+        }
+
+        if ($endsOn->lt($startsOn)) {
+            throw ValidationException::withMessages([
+                'ends_on' => 'End date must be on or after the start date.',
+            ]);
+        }
+
+        if ($startsOn->lt($term->starts_on)) {
+            throw ValidationException::withMessages([
+                'starts_on' => 'Start date cannot be earlier than the term start date ('.$term->starts_on->format('M j, Y').').',
+            ]);
+        }
+
+        if ($endsOn->gt($term->ends_on)) {
+            throw ValidationException::withMessages([
+                'ends_on' => 'End date cannot be later than the term end date ('.$term->ends_on->format('M j, Y').').',
+            ]);
+        }
+
+        $facultyMeetings = $this->versionMeetings($version)
+            ->filter(fn (PublishedTimetableMeeting $meeting): bool => (int) $meeting->faculty_user_id === (int) $faculty->id)
+            ->values();
+
+        if ($facultyMeetings->isEmpty()) {
+            throw ValidationException::withMessages([
+                'section_ids' => 'You have no scheduled classes on the current published timetable for this term.',
+            ]);
+        }
+
+        $ownedSectionIds = $facultyMeetings->pluck('section_id')->map(fn (mixed $id): int => (int) $id)->unique()->values()->all();
+        $selectedIds = array_values(array_unique(array_filter(array_map('intval', $sectionIds))));
+
+        if ($selectedIds !== []) {
+            $unauthorized = array_diff($selectedIds, $ownedSectionIds);
+            if ($unauthorized !== []) {
+                throw ValidationException::withMessages([
+                    'section_ids' => 'You can only report unavailability for your own published classes.',
+                ]);
+            }
+            $targetSectionIds = $selectedIds;
+        } else {
+            $targetSectionIds = $ownedSectionIds;
+        }
+
+        $classSummary = $facultyMeetings
+            ->whereIn('section_id', $targetSectionIds)
+            ->unique('section_id')
+            ->map(fn (PublishedTimetableMeeting $meeting): string => $this->meetingClassLabel($meeting))
+            ->implode(', ');
+
+        $dateLabel = $startsOn->isSameDay($endsOn)
+            ? $startsOn->format('M j, Y')
+            : ($startsOn->year === $endsOn->year && $startsOn->month === $endsOn->month
+                ? $startsOn->format('M j').'–'.$endsOn->format('j, Y')
+                : $startsOn->format('M j, Y').' – '.$endsOn->format('M j, Y'));
+
+        activity()
+            ->performedOn($version)
+            ->causedBy($faculty)
+            ->event('faculty_unavailability_reported')
+            ->withProperties([
+                'term_id' => $term->id,
+                'faculty_user_id' => $faculty->id,
+                'section_ids' => $targetSectionIds,
+                'starts_on' => $startsOn->toDateString(),
+                'ends_on' => $endsOn->toDateString(),
+                'reason' => $trimmedReason,
+            ])
+            ->log('Faculty reported inability to teach scheduled classes');
+
+        $registrars = User::query()
+            ->where('status', User::StatusActive)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleRegistrar))
+            ->get();
+
+        $timetableUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.term-planning.pages.timetable', [
+            'termId' => $term->id,
+            'timetableState' => 'official',
+            'subFacultyId' => $faculty->id,
+            'subStartsOn' => $startsOn->toDateString(),
+            'subEndsOn' => $endsOn->toDateString(),
+        ]);
+
+        foreach ($registrars as $registrar) {
+            $this->sendBellNotification(
+                recipient: $registrar,
+                title: 'Faculty unable to teach — substitute needed',
+                body: "{$faculty->name} reported unavailability ({$dateLabel}) for {$classSummary}. Reason: {$trimmedReason}",
+                url: $timetableUrl,
+                actionLabel: 'Assign substitute',
+                workspaceContext: User::StaffRoleRegistrar,
+            );
+        }
+
+        return $registrars->count();
+    }
+
+    /**
      * List qualified, conflict-free substitute options for a given section and date range.
      *
      * @return array<int, string>
@@ -379,6 +903,8 @@ final class ManageFacultySubstitution
         int $originalFacultyId,
         ?CarbonImmutable $startsOn = null,
         ?CarbonImmutable $endsOn = null,
+        ?int $excludeSubstitutionId = null,
+        ?int $excludeFacultyId = null,
     ): array {
         $versionMeetings = $this->versionMeetings($version);
         $meetingsBySection = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->section_id);
@@ -402,6 +928,10 @@ final class ManageFacultySubstitution
             ->active()
             ->where('course_id', $courseId)
             ->where('faculty_user_id', '!=', $originalFacultyId)
+            ->when(
+                $excludeFacultyId !== null && $excludeFacultyId > 0,
+                fn (Builder $query): Builder => $query->where('faculty_user_id', '!=', $excludeFacultyId),
+            )
             ->whereHas('faculty', fn (Builder $query): Builder => $query
                 ->where('status', User::StatusActive)
                 ->whereHas('roles', fn (Builder $roles): Builder => $roles->where('name', User::StaffRoleFaculty)))
@@ -432,6 +962,10 @@ final class ManageFacultySubstitution
         $overlappingSubs = ($startsOn !== null && $endsOn !== null)
             ? FacultySubstitution::query()
                 ->where('term_id', $version->term_id)
+                ->when(
+                    $excludeSubstitutionId !== null && $excludeSubstitutionId > 0,
+                    fn (Builder $query): Builder => $query->whereKeyNot($excludeSubstitutionId),
+                )
                 ->overlappingRange($startsOn, $endsOn)
                 ->get()
             : collect();
@@ -724,6 +1258,110 @@ final class ManageFacultySubstitution
                 url: $studentScheduleUrl,
                 actionLabel: 'Open Class Schedule',
                 workspaceContext: 'student',
+            );
+        }
+    }
+
+    private function notifySubstitutionReplaced(
+        FacultySubstitution $previous,
+        FacultySubstitution $successor,
+        Term $term,
+    ): void {
+        $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $term->id]);
+        $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
+        $classSummary = $this->substitutionClassSummary($successor);
+        $range = $successor->dateRangeLabel();
+        $origName = $successor->originalFaculty instanceof User ? (string) $successor->originalFaculty->name : 'assigned instructor';
+        $newSubName = $successor->substituteFaculty instanceof User ? (string) $successor->substituteFaculty->name : 'Substitute';
+
+        if ($previous->substituteFaculty instanceof User) {
+            $this->sendBellNotification(
+                recipient: $previous->substituteFaculty,
+                title: 'Substitute assignment ended',
+                body: "Your temporary substitute assignment for {$classSummary} ({$range}) has been reassigned to {$newSubName}.",
+                url: $facultyScheduleUrl,
+                actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+        }
+
+        if ($successor->substituteFaculty instanceof User) {
+            $this->sendBellNotification(
+                recipient: $successor->substituteFaculty,
+                title: 'Substitute teaching assignment',
+                body: "You are assigned to substitute for {$origName} ({$range}): {$classSummary}.",
+                url: $facultyScheduleUrl,
+                actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+        }
+
+        if ($successor->originalFaculty instanceof User) {
+            $this->sendBellNotification(
+                recipient: $successor->originalFaculty,
+                title: 'Temporary substitute updated',
+                body: "Substitute coverage for {$classSummary} ({$range}) was updated to {$newSubName}.",
+                url: $facultyScheduleUrl,
+                actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+        }
+
+        $studentUsers = CourseEnrollment::query()
+            ->with('enrollment.credentialUser')
+            ->where('section_id', $successor->section_id)
+            ->where('status', CourseEnrollment::StatusActive)
+            ->where('is_current', true)
+            ->get()
+            ->map(fn (CourseEnrollment $row): ?User => $row->enrollment?->credentialUser)
+            ->filter(fn (?User $user): bool => $user instanceof User)
+            ->unique('id');
+
+        foreach ($studentUsers as $studentUser) {
+            $this->sendBellNotification(
+                recipient: $studentUser,
+                title: 'Temporary substitute instructor notice',
+                body: "Updated substitute for {$classSummary} ({$range}): {$newSubName}.",
+                url: $studentScheduleUrl,
+                actionLabel: 'Open Class Schedule',
+                workspaceContext: 'student',
+            );
+        }
+    }
+
+    private function notifySubstitutionEndedByRevision(FacultySubstitution $substitution, string $changeType): void
+    {
+        $termId = (int) $substitution->term_id;
+        $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
+        $classSummary = $this->substitutionClassSummary($substitution);
+        $cause = $changeType === ScheduleRevisionEvent::ChangeSectionCancellation
+            ? 'the class was cancelled'
+            : 'the class was officially reassigned';
+
+        if ($substitution->substituteFaculty instanceof User) {
+            $this->sendBellNotification(
+                recipient: $substitution->substituteFaculty,
+                title: 'Substitute assignment ended',
+                body: "Your temporary substitute coverage for {$classSummary} ({$substitution->dateRangeLabel()}) has ended because {$cause}.",
+                url: $facultyScheduleUrl,
+                actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+        }
+
+        if ($substitution->originalFaculty instanceof User) {
+            $this->sendBellNotification(
+                recipient: $substitution->originalFaculty,
+                title: 'Temporary substitution ended',
+                body: "Temporary coverage for {$classSummary} ({$substitution->dateRangeLabel()}) has ended because {$cause}.",
+                url: $facultyScheduleUrl,
+                actionLabel: 'Open My Schedule',
+                workspaceContext: User::StaffRoleFaculty,
+                category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
         }
     }
