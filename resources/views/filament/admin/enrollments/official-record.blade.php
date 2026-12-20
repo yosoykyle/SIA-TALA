@@ -4,46 +4,62 @@
 @php
     $certificateAvailable = $case->currentCorVersion !== null;
     $isAutoFinalized = ($provenance['is_automatic'] ?? ($case->finalization_mode === \App\Models\Enrollment::FinalizationModeAutomatic));
-    $provenanceParts = $isAutoFinalized
-        ? array_filter([
-            filled($provenance['load_approved_by'] ?? null) ? 'Load approved by '.$provenance['load_approved_by'].' (Registrar)' : null,
-            filled($provenance['fee_cleared_by'] ?? null) ? 'Fee cleared by '.$provenance['fee_cleared_by'].' (Accounting)' : null,
-            filled($provenance['cor_reference'] ?? null) ? $provenance['cor_reference'] : null,
-        ])
-        : array_filter([
-            filled($provenance['finalized_by'] ?? null) ? 'Finalized by '.$provenance['finalized_by'].' (Registrar)' : null,
-            filled($provenance['cor_reference'] ?? null) ? $provenance['cor_reference'] : null,
-        ]);
+    $enrolledDateText = $case->officially_enrolled_at
+        ? ($isAutoFinalized ? 'Officially enrolled automatically on ' : 'Enrolled on ').$case->officially_enrolled_at->timezone(config('app.display_timezone'))->format('M j, Y').'.'
+        : 'Enrollment date not recorded.';
+    $corReference = filled($provenance['cor_reference'] ?? null) ? (string) $provenance['cor_reference'] : null;
+    $loadApprovedBy = $isAutoFinalized && filled($provenance['load_approved_by'] ?? null) ? (string) $provenance['load_approved_by'] : null;
+    $feeClearedBy = $isAutoFinalized && filled($provenance['fee_cleared_by'] ?? null) ? (string) $provenance['fee_cleared_by'] : null;
+    $finalizedBy = ! $isAutoFinalized && filled($provenance['finalized_by'] ?? null) ? (string) $provenance['finalized_by'] : null;
 @endphp
 <div class="registrar-case tala-enrollment-record">
     @include('filament.admin.enrollments.record-header')
     <section class="tala-enrollment-ledger tala-task-surface" aria-labelledby="subjects-heading">
-        <header class="tala-enrollment-ledger-heading">
-            <div>
-                <h2 id="subjects-heading">{{ $subjects->count() }} registered {{ \Illuminate\Support\Str::plural('subject', $subjects->count()) }} · {{ (float) $subjects->sum('units_snapshot') }} units</h2>
-                <div class="flex flex-wrap items-center gap-2">
-                    <x-filament::badge color="success" icon="heroicon-o-check-badge">Officially enrolled</x-filament::badge>
+        <header class="tala-enrollment-ledger-heading tala-enrollment-ledger-heading--official">
+            <div class="tala-enrollment-ledger-top">
+                <div class="tala-enrollment-ledger-title">
+                    <h2 id="subjects-heading">{{ $subjects->count() }} registered {{ \Illuminate\Support\Str::plural('subject', $subjects->count()) }} · {{ (float) $subjects->sum('units_snapshot') }} units</h2>
                     @if ($isAutoFinalized)
                         <x-filament::badge color="info" icon="heroicon-o-bolt">Auto-finalized</x-filament::badge>
                     @endif
                 </div>
-                <p class="registrar-case-meta">
-                    @if ($case->officially_enrolled_at)
-                        {{ $isAutoFinalized ? 'Officially enrolled automatically on ' : 'Enrolled on ' }}{{ $case->officially_enrolled_at->timezone(config('app.display_timezone'))->format('M j, Y') }}.
-                    @else
-                        Enrollment date not recorded.
-                    @endif
-                </p>
-                @if ($provenanceParts !== [])
-                    <p class="registrar-case-meta">{{ implode(' · ', $provenanceParts) }}</p>
+                @if ($certificateAvailable)
+                    <div class="tala-enrollment-ledger-actions">
+                        <x-filament::button icon="heroicon-o-document-text" tag="a" :href="route('cor.print', $case)" target="_blank" rel="noopener">View registration certificate</x-filament::button>
+                        {{ ($this->getAction('prepareAdjustmentProposal', isMounting: false)->label('Add a subject')->color('primary')->outlined())(['change_type' => 'Add']) }}
+                    </div>
                 @endif
             </div>
-            @if ($certificateAvailable)
-                <div class="tala-enrollment-ledger-actions">
-                    <x-filament::button icon="heroicon-o-document-text" tag="a" :href="route('cor.print', $case)" target="_blank" rel="noopener">View registration certificate</x-filament::button>
-                    {{ ($this->getAction('prepareAdjustmentProposal', isMounting: false)->label('Add a subject')->color('gray'))(['change_type' => 'Add']) }}
+            <dl class="tala-enrollment-ledger-meta" aria-label="Enrollment record details">
+                <div class="tala-enrollment-ledger-meta__item tala-enrollment-ledger-meta__item--primary">
+                    <dt>Enrolled</dt>
+                    <dd>{{ $enrolledDateText }}</dd>
                 </div>
-            @endif
+                @if ($corReference !== null)
+                    <div class="tala-enrollment-ledger-meta__item">
+                        <dt>Certificate</dt>
+                        <dd class="tabular-nums">{{ $corReference }}</dd>
+                    </div>
+                @endif
+                @if ($loadApprovedBy !== null)
+                    <div class="tala-enrollment-ledger-meta__item">
+                        <dt>Load approved</dt>
+                        <dd>{{ $loadApprovedBy }} <span>Registrar</span></dd>
+                    </div>
+                @endif
+                @if ($feeClearedBy !== null)
+                    <div class="tala-enrollment-ledger-meta__item">
+                        <dt>Fee cleared</dt>
+                        <dd>{{ $feeClearedBy }} <span>Accounting</span></dd>
+                    </div>
+                @endif
+                @if ($finalizedBy !== null)
+                    <div class="tala-enrollment-ledger-meta__item">
+                        <dt>Finalized by</dt>
+                        <dd>{{ $finalizedBy }} <span>Registrar</span></dd>
+                    </div>
+                @endif
+            </dl>
         </header>
         @if (! $certificateAvailable)
             <div class="tala-enrollment-source-notice" role="note">
@@ -66,8 +82,8 @@
                                 @if ($certificateAvailable)
                                     <td class="registrar-subject-actions" role="cell">
                                         <div class="tala-enrollment-row-actions">
-                                            {{ ($this->getAction('prepareAdjustmentProposal', isMounting: false)->label('Change class')->color('gray')->icon('heroicon-o-arrows-right-left')->size('sm'))(['change_type' => 'Replace', 'current_course_enrollment_id' => $subject->id]) }}
-                                            {{ ($this->getAction('dropCourse', isMounting: false)->label('Drop subject')->color('gray')->link()->size('sm'))(['course_enrollment_id' => $subject->id]) }}
+                                            {{ ($this->getAction('prepareAdjustmentProposal', isMounting: false)->label('Change class')->button()->outlined()->color('primary')->icon('heroicon-o-arrows-right-left')->size('sm'))(['change_type' => 'Replace', 'current_course_enrollment_id' => $subject->id]) }}
+                                            {{ ($this->getAction('dropCourse', isMounting: false)->label('Drop subject')->button()->outlined()->color('danger')->size('sm'))(['course_enrollment_id' => $subject->id]) }}
                                         </div>
                                     </td>
                                 @endif

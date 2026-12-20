@@ -8,5 +8,5 @@
         <div><dt>Delivery mode</dt><dd>{{ $context['course_delivery_mix'] }}</dd></div>
         @unless ($compact)<div><dt>Student section</dt><dd>{{ $context['student_section_label'] ?? 'Not assigned' }}</dd></div>@endunless
     </dl>
-    @if (! $compact && ! $context['student_section_id'])<p class="tala-profile-muted">A section groups students for the term. Their enrolled subjects determine the classes they attend.</p>@endif
+    @if (! $compact && ! $context['student_section_id'])<p class="tala-profile-muted">Assigned automatically for regular and single-section enrollments; Registrar can update for mixed-load irregular students.</p>@endif
 </div>

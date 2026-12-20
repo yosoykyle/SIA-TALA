@@ -63,7 +63,14 @@ class PrepareStandardRegistration
             $proposal = $enrollment->currentProposalVersion;
             if ($proposal === null) {
                 $this->assertPublishedFeePlanExists($enrollment);
-                $proposal = $this->prepare->execute($enrollment, $actor, $this->sectionIds($enrollment), $enrollment->lock_version);
+                $resolved = $this->resolveStandardBlock($enrollment);
+                $proposal = $this->prepare->execute(
+                    $enrollment,
+                    $actor,
+                    $resolved['section_ids'],
+                    $enrollment->lock_version,
+                    termCohortId: $resolved['term_cohort_id'],
+                );
             }
             if ($proposal->state === RegistrationProposalVersion::StateDraft) {
                 $this->assertPublishedFeePlanExists($enrollment);
@@ -214,6 +221,12 @@ class PrepareStandardRegistration
     /** @return list<int> */
     public function sectionIds(Enrollment $enrollment): array
     {
+        return $this->resolveStandardBlock($enrollment)['section_ids'];
+    }
+
+    /** @return array{section_ids: list<int>, term_cohort_id: ?int} */
+    public function resolveStandardBlock(Enrollment $enrollment): array
+    {
         $enrollment->loadMissing(['admissionApplication', 'studentProfile.entryTerm', 'term']);
         $profile = $enrollment->studentProfile;
         $programId = $profile?->program_id ?? $enrollment->admissionApplication?->program_id;
@@ -326,20 +339,24 @@ class PrepareStandardRegistration
             ->values();
         $expected = $entries->pluck('id')->sort()->values()->all();
         $exactBlocks = collect();
-        $fallbackBlocks = collect([$sections]);
+        $fallbackBlocks = collect();
         foreach ($sections->pluck('cohorts')->flatten()->unique('id') as $cohort) {
             if ($cohort instanceof TermCohort
                 && $cohort->state === 'Confirmed'
                 && $matchesCohortScope($cohort)) {
                 $cohortSections = $sections->filter(fn (Section $section): bool => $section->cohorts->contains('id', $cohort->id));
+                $entry = ['block' => $cohortSections, 'term_cohort_id' => (int) $cohort->id];
                 if ((int) $cohort->curriculum_version_id === (int) $curriculum->id) {
-                    $exactBlocks->push($cohortSections);
+                    $exactBlocks->push($entry);
                 } else {
-                    $fallbackBlocks->push($cohortSections);
+                    $fallbackBlocks->push($entry);
                 }
             }
         }
-        $blocks = $exactBlocks->concat($fallbackBlocks)->filter(function (Collection $block) use ($entries, $expected): bool {
+        $fallbackBlocks->push(['block' => $sections, 'term_cohort_id' => null]);
+        $blocks = $exactBlocks->concat($fallbackBlocks)->filter(function (array $entry) use ($entries, $expected): bool {
+            /** @var Collection<int, Section> $block */
+            $block = $entry['block'];
             if ($block->count() !== count($expected)) {
                 return false;
             }
@@ -354,8 +371,9 @@ class PrepareStandardRegistration
 
             return $matchedIds === $expected;
         })
-            ->unique(fn (Collection $block): string => $block->pluck('id')->sort()->implode(','))->values();
+            ->unique(fn (array $entry): string => $entry['block']->pluck('id')->sort()->implode(','))->values();
         $allSectionIds = $blocks
+            ->pluck('block')
             ->flatten(1)
             ->pluck('id')
             ->map(fn ($id): int => (int) $id)
@@ -395,7 +413,9 @@ class PrepareStandardRegistration
             0,
             (int) $section->capacity - ($reservedBySection[$section->id] ?? 0) - ($officialBySection[$section->id] ?? 0),
         );
-        $valid = $blocks->filter(function (Collection $block) use ($enrollment, $curriculum, $meetingsBySection, $remainingSeats): bool {
+        $valid = $blocks->filter(function (array $entry) use ($enrollment, $curriculum, $meetingsBySection, $remainingSeats): bool {
+            /** @var Collection<int, Section> $block */
+            $block = $entry['block'];
             if (! $this->eligibility->passes($enrollment, $curriculum, $block->pluck('termOffering')->values())) {
                 return false;
             }
@@ -410,10 +430,20 @@ class PrepareStandardRegistration
             return $block->every(fn (Section $section): bool => $remainingSeats($section) > 0);
         })->values();
         if ($valid->isNotEmpty()) {
-            return $this->roomiestBlock($valid, $remainingSeats)->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
+            $chosen = $this->roomiestBlock($valid, $remainingSeats);
+
+            return [
+                'section_ids' => $chosen['block']->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+                'term_cohort_id' => $chosen['term_cohort_id'],
+            ];
         }
         if ($valid->isEmpty() && $blocks->count() === 1) {
-            return $blocks->sole()->pluck('id')->map(fn ($id): int => (int) $id)->values()->all();
+            $only = $blocks->sole();
+
+            return [
+                'section_ids' => $only['block']->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
+                'term_cohort_id' => $only['term_cohort_id'],
+            ];
         }
         $this->unavailable('Registrar must choose a complete valid class block or advise the affected subjects; enrollment has not been confirmed.');
     }
@@ -422,29 +452,29 @@ class PrepareStandardRegistration
      * #103: when several complete blocks are valid, take the one whose fullest class has the most
      * open seats (then the most open seats overall, then the earliest class) instead of stopping.
      *
-     * @param  Collection<int, Collection<int, Section>>  $blocks
+     * @param  Collection<int, array{block: Collection<int, Section>, term_cohort_id: ?int}>  $blocks
      * @param  callable(Section): int  $remainingSeats
-     * @return Collection<int, Section>
+     * @return array{block: Collection<int, Section>, term_cohort_id: ?int}
      */
-    private function roomiestBlock(Collection $blocks, callable $remainingSeats): Collection
+    private function roomiestBlock(Collection $blocks, callable $remainingSeats): array
     {
         if ($blocks->count() === 1) {
             return $blocks->sole();
         }
 
         return $blocks
-            ->map(function (Collection $block) use ($remainingSeats): array {
-                $remaining = $block->map(fn (Section $section): int => $remainingSeats($section));
+            ->map(function (array $entry) use ($remainingSeats): array {
+                $remaining = $entry['block']->map(fn (Section $section): int => $remainingSeats($section));
 
                 return [
-                    'block' => $block,
+                    'entry' => $entry,
                     'fullest' => $remaining->min(),
                     'total' => $remaining->sum(),
-                    'first' => (int) $block->min('id'),
+                    'first' => (int) $entry['block']->min('id'),
                 ];
             })
             ->sort(fn (array $a, array $b): int => [$b['fullest'], $b['total'], $a['first']] <=> [$a['fullest'], $a['total'], $b['first']])
-            ->first()['block'];
+            ->first()['entry'];
     }
 
     private function isUncreditedContinuingCohort(StudentProfile $profile, Term $term): bool

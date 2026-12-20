@@ -2073,9 +2073,10 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     overflow: visible;
 }
 
-/* Keep tall modals reliably scrollable via .fi-modal-content (overflow-y: auto; overscroll-behavior: contain)
-   and give short single-field modals vertical clearance only while a Select or DateTimePicker panel is open. */
-.fi-body .fi-modal:not(.fi-modal-slide-over, .fi-width-screen) > .fi-modal-window-ctn > .fi-modal-window:not(.tala-mfa-modal):not(:has(.fi-sc-wizard)) > .fi-modal-content:has(.fi-select-input .fi-dropdown-panel:not([style*="display: none"]), .fi-fo-date-time-picker-panel:not([x-cloak]):not([style*="display: none"])) {
+/* Keep tall modals reliably scrollable via .fi-modal-content (overflow-y: auto; overscroll-behavior: contain).
+   Select dropdown panels use fixed positioning via TalaPanelTheme::configureActionModal() so they float above the modal
+   without expanding its height; keep vertical clearance only for DateTimePicker panels. */
+.fi-body .fi-modal:not(.fi-modal-slide-over, .fi-width-screen) > .fi-modal-window-ctn > .fi-modal-window:not(.tala-mfa-modal):not(:has(.fi-sc-wizard)) > .fi-modal-content:has(.fi-fo-date-time-picker-panel:not([x-cloak]):not([style*="display: none"])) {
     min-block-size: min(22rem, calc(100dvh - 10rem));
 }
 
@@ -2528,7 +2529,8 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     box-shadow: none !important;
 }
 
-.fi-body .fi-input-wrp:not(.fi-disabled):has(:is(input, select, textarea):focus-visible) {
+.fi-body .fi-input-wrp:not(.fi-disabled, .fi-invalid):has(:is(input, select, textarea):focus-visible) {
+    --tw-ring-color: var(--tala-edge-strong);
     outline: 2px solid var(--tala-focus);
     outline-offset: 2px;
 }
@@ -2778,23 +2780,23 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
 /* System-wide TALA accessible crimson danger buttons (solid and outlined, Light + Dark safe). */
 @media (forced-colors: none) {
     .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]) {
-        background-color: var(--danger-700, #b91c1c);
+        background-color: var(--danger-600, #b91c1c);
         background-image: none;
         color: #ffffff;
     }
 
     .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
-        background-color: var(--danger-800, #991b1b);
+        background-color: #991b1b;
         color: #ffffff;
     }
 
     .dark .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]) {
-        background-color: var(--danger-700, #b91c1c);
+        background-color: var(--danger-600, #b91c1c);
         color: #ffffff;
     }
 
     .dark .fi-body .fi-btn.fi-color-danger:not(.fi-outlined):not(label):not([aria-pressed]):hover:not(:disabled, .fi-disabled, [aria-disabled='true']) {
-        background-color: var(--danger-600, #dc2626);
+        background-color: #dc2626;
         color: #ffffff;
     }
 
@@ -2830,6 +2832,60 @@ table.tala-data-table--records { min-inline-size:0; table-layout:fixed; }
     .fi-body .fi-btn.fi-color-danger.fi-outlined:not(label):not([aria-pressed]) > .fi-icon {
         color: currentColor;
     }
+}
+
+/* Shared neutral hairline context card for modal subject actions (Change class / Drop subject). */
+.fi-body .tala-subject-focus-card {
+    display: grid;
+    gap: 0.25rem;
+    min-inline-size: 0;
+    padding: 0.875rem 1rem;
+    border: 1px solid var(--tala-edge);
+    border-radius: var(--tala-card-radius, 0.75rem);
+    background-color: var(--tala-surface-sunken);
+}
+
+.fi-body .tala-subject-focus-card__header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.fi-body .tala-subject-focus-card__eyebrow {
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--tala-muted);
+    line-height: 1.35;
+}
+
+.fi-body .tala-subject-focus-card__title {
+    margin: 0.125rem 0 0;
+    font-size: 1rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--tala-text);
+    overflow-wrap: anywhere;
+}
+
+.fi-body .tala-subject-focus-card__meta {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.4;
+    color: var(--tala-muted);
+    overflow-wrap: anywhere;
+}
+
+.fi-body .tala-subject-focus-card__note {
+    margin: 0.5rem 0 0;
+    padding-block-start: 0.625rem;
+    border-block-start: 1px solid var(--tala-edge);
+    font-size: 0.8125rem;
+    line-height: 1.45;
+    color: var(--tala-muted);
 }
 
 .fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window.tala-user-access-modal > .fi-modal-content {

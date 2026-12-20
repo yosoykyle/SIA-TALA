@@ -7633,12 +7633,6 @@ parameters:
 			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
 
 		-
-			message: '#^Cannot access property \$curriculum_version_id on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
-
-		-
 			message: '#^Cannot access property \$first_name on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
 			identifier: property.nonObject
 			count: 1
@@ -7658,12 +7652,6 @@ parameters:
 
 		-
 			message: '#^Cannot access property \$middle_name on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
-			identifier: property.nonObject
-			count: 1
-			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
-
-		-
-			message: '#^Cannot access property \$program_id on Illuminate\\Database\\Eloquent\\Model\|int\|string\.$#'
 			identifier: property.nonObject
 			count: 1
 			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
@@ -7795,12 +7783,6 @@ parameters:
 			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
 
 		-
-			message: '#^Using nullsafe property access "\?\-\>curriculum_version_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
-
-		-
 			message: '#^Using nullsafe property access "\?\-\>duration_years" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
@@ -7814,12 +7796,6 @@ parameters:
 
 		-
 			message: '#^Using nullsafe property access "\?\-\>id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
-			identifier: nullsafe.neverNull
-			count: 1
-			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php
-
-		-
-			message: '#^Using nullsafe property access "\?\-\>program_id" on left side of \?\? is unnecessary\. Use \-\> instead\.$#'
 			identifier: nullsafe.neverNull
 			count: 1
 			path: app/Filament/Resources/StudentProfiles/Pages/ViewStudentProfile.php

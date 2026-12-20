@@ -2198,10 +2198,18 @@ class AllStatesQaShowcaseSeeder extends Seeder
             ['course_specification_id' => $entry->course_specification_id, 'class_reference' => 'QA-DBM-T1-INC', 'capacity' => 40, 'state' => Section::StateOpen],
         );
 
+        $sectionCohort = TermCohort::query()
+            ->where('term_id', $term->id)
+            ->where('program_id', $profile->program_id)
+            ->where('state', 'Confirmed')
+            ->orderBy('reference')
+            ->first();
+
         $enrollment = Enrollment::query()->create([
             'student_profile_id' => $profile->id,
             'credential_user_id' => $profile->user_id,
             'term_id' => $term->id,
+            'student_section_id' => $sectionCohort?->id,
             'case_reference' => 'REG-QA-INC-2025',
             'status' => 'officially_enrolled',
             'student_type' => 'regular',
@@ -2266,10 +2274,18 @@ class AllStatesQaShowcaseSeeder extends Seeder
             ->first();
 
         if (! $enrollment instanceof Enrollment) {
+            $alumniCohort = TermCohort::query()
+                ->where('term_id', $term->id)
+                ->where('program_id', $profile->program_id)
+                ->where('state', 'Confirmed')
+                ->orderBy('reference')
+                ->first();
+
             $enrollment = Enrollment::query()->create([
                 'student_profile_id' => $profile->id,
                 'credential_user_id' => $profile->user_id,
                 'term_id' => $term->id,
+                'student_section_id' => $alumniCohort?->id,
                 'case_reference' => 'REG-QA-ALUMNI-2025',
                 'status' => 'officially_enrolled',
                 'student_type' => 'regular',

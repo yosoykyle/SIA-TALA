@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Enrollment;
 
+use App\Actions\Academics\CertificateOfGradesProjection;
 use App\Actions\Cor\BuildCorOutput;
 use App\Actions\Enrollment\AttemptAutoOfficialEnrollment;
 use App\Actions\Enrollment\AutoFinalizationResult;
@@ -52,6 +53,7 @@ use App\Models\StudentProfile;
 use App\Models\Term;
 use App\Models\TermCalendarPackage;
 use App\Models\TermCalendarWindow;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -63,6 +65,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
+use Spatie\Activitylog\Models\Activity;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -426,6 +429,66 @@ final class AutoOfficialEnrollmentTest extends TestCase
         $this->assertSame($registrar->id, $official->finalized_by);
         $this->assertSame($registrar->id, $official->currentCorVersion->issued_by);
         $this->assertSame(Enrollment::FinalizationModeManual, data_get($official->currentCorVersion->snapshot, 'finalization_mode'));
+    }
+
+    #[Test]
+    public function finalizing_official_enrollment_auto_assigns_student_section_logs_activity_and_populates_cor_and_cog(): void
+    {
+        $fixture = $this->confirmedPaidReadyFixture(amount: '2100.00');
+        $accounting = $fixture['accounting'];
+        $registrar = $fixture['registrar'];
+        $case = $fixture['case'];
+        $section = $fixture['section'];
+        $term = $fixture['term'];
+
+        $curriculum = $section->termOffering->curriculumEntry->curriculumVersion;
+        $cohort = TermCohort::factory()->create([
+            'term_id' => $term->id,
+            'program_id' => $curriculum->program_id,
+            'curriculum_version_id' => $curriculum->id,
+            'reference' => 'AUTO-SEC 1-1',
+            'state' => 'Confirmed',
+        ]);
+        $section->cohorts()->attach($cohort->id, ['expected_count' => 30]);
+
+        $this->assertNull($case->student_section_id);
+
+        // Defer auto-finalization briefly so this test exercises explicit FinalizeOfficialEnrollment::execute().
+        $reservation = $case->currentProposalVersion->items()->sole()->reservation;
+        $reservation->update(['deadline' => now()->subMinute()]);
+
+        app(PaymentConfirmationService::class)->confirmManualPayment(
+            enrollmentId: $case->id,
+            amount: '2100.00',
+            channel: 'cash',
+            paymentReference: 'CASH-SEC-9401',
+            actor: $accounting,
+            orNumber: 'OR-2026-9401',
+        );
+
+        $this->assertNull($case->fresh()->student_section_id);
+
+        $reservation->update(['deadline' => now()->addDay()]);
+        $official = app(FinalizeOfficialEnrollment::class)->execute($case->fresh(), $registrar);
+
+        $this->assertSame($cohort->id, $official->student_section_id);
+        $this->assertSame($cohort->id, data_get($official->currentCorVersion->snapshot, 'student_section_id'));
+        $this->assertSame($cohort->reference, data_get($official->currentCorVersion->snapshot, 'student_section_reference'));
+
+        $audit = Activity::query()
+            ->where('event', 'student_section_auto_assigned')
+            ->where('subject_id', $official->id)
+            ->sole();
+        $this->assertSame($registrar->id, $audit->causer_id);
+        $this->assertSame($cohort->id, $audit->properties['after']['id']);
+        $this->assertSame($cohort->reference, $audit->properties['after']['reference']);
+
+        $corOutput = app(BuildCorOutput::class)->forEnrollment($official->fresh(), $registrar);
+        $this->assertSame($cohort->reference, $corOutput['summary']['student_section']);
+        $this->assertSame($cohort->reference, $corOutput['state']['student_section']);
+
+        $cog = app(CertificateOfGradesProjection::class)->forStudentAndTerm($official->studentProfile, $term);
+        $this->assertSame($cohort->reference, $cog['section_label']);
     }
 
     #[Test]

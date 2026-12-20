@@ -2,12 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Cor\BuildCorOutput;
 use App\Actions\Enrollment\RecordStudentSection;
+use App\Actions\Enrollment\ResolveEnrollmentStudentSection;
 use App\Filament\Pages\GradesAndCompletion;
+use App\Filament\Resources\Enrollments\Pages\ViewEnrollment;
 use App\Filament\Resources\StudentProfiles\Pages\ViewStudentProfile;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use App\Models\AcademicDecision;
 use App\Models\Assessment;
+use App\Models\CorVersion;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\Enrollment;
@@ -16,7 +20,9 @@ use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
+use App\Models\RegistrationProposalItem;
 use App\Models\RegistrationProposalVersion;
+use App\Models\Section;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
 use App\Models\Term;
@@ -602,6 +608,127 @@ class StudentSectionMembershipTest extends TestCase
             'new_value' => $result, 'released_at' => now(), 'source_term_ends_on' => $enrollment->term->ends_on]);
 
         return $course;
+    }
+
+    public function test_resolve_enrollment_student_section_handles_snapshot_single_cohort_mixed_load_and_manual_override(): void
+    {
+        [$registrar, $enrollment, $cohortA] = $this->fixture();
+        $profile = $enrollment->studentProfile;
+        $cohortB = TermCohort::factory()->create([
+            'term_id' => $enrollment->term_id,
+            'program_id' => $profile->program_id,
+            'curriculum_version_id' => $profile->curriculum_version_id,
+            'reference' => 'DBM 1-2',
+            'state' => 'Confirmed',
+        ]);
+        $proposal = $enrollment->currentProposalVersion;
+        $resolver = app(ResolveEnrollmentStudentSection::class);
+
+        // 1. StandardCurriculum snapshot wins directly.
+        $snapshotProposal = RegistrationProposalVersion::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'curriculum_version_id' => $profile->curriculum_version_id,
+            'version' => 2,
+            'source_snapshot' => ['term_cohort_id' => $cohortA->id],
+        ]);
+        $this->assertSame($cohortA->id, $resolver->resolveForEnrollment($enrollment->fresh(), $snapshotProposal)?->id);
+
+        // 2. IndividuallyAdvised whose classes unambiguously map to a single confirmed cohort auto-resolves.
+        $enrollment->update(['selection_basis' => Enrollment::SelectionIndividuallyAdvised]);
+        $sectionA1 = Section::factory()->create();
+        $sectionA2 = Section::factory()->create();
+        $sectionA1->cohorts()->attach($cohortA->id, ['expected_count' => 30]);
+        $sectionA2->cohorts()->attach($cohortA->id, ['expected_count' => 30]);
+        RegistrationProposalItem::query()->create([
+            'registration_proposal_version_id' => $proposal->id,
+            'sequence' => 1,
+            'term_offering_id' => $sectionA1->term_offering_id,
+            'section_id' => $sectionA1->id,
+            'course_code_snapshot' => 'SUBJ-1',
+            'course_title_snapshot' => 'Subject 1',
+            'units_snapshot' => '3.00',
+            'meeting_snapshot' => [],
+        ]);
+        RegistrationProposalItem::query()->create([
+            'registration_proposal_version_id' => $proposal->id,
+            'sequence' => 2,
+            'term_offering_id' => $sectionA2->term_offering_id,
+            'section_id' => $sectionA2->id,
+            'course_code_snapshot' => 'SUBJ-2',
+            'course_title_snapshot' => 'Subject 2',
+            'units_snapshot' => '3.00',
+            'meeting_snapshot' => [],
+        ]);
+        $this->assertSame($cohortA->id, $resolver->resolveForEnrollment($enrollment->fresh(), $proposal->fresh())?->id);
+
+        // 3. Mixed-load classes spanning two cohorts stay unassigned (null).
+        $sectionB1 = Section::factory()->create();
+        $sectionB1->cohorts()->attach($cohortB->id, ['expected_count' => 30]);
+        RegistrationProposalItem::query()->create([
+            'registration_proposal_version_id' => $proposal->id,
+            'sequence' => 3,
+            'term_offering_id' => $sectionB1->term_offering_id,
+            'section_id' => $sectionB1->id,
+            'course_code_snapshot' => 'SUBJ-3',
+            'course_title_snapshot' => 'Subject 3',
+            'units_snapshot' => '3.00',
+            'meeting_snapshot' => [],
+        ]);
+        $this->assertNull($resolver->resolveForEnrollment($enrollment->fresh(), $proposal->fresh()));
+
+        // 4. Explicit manual Registrar assignment is never overwritten.
+        app(RecordStudentSection::class)->execute($enrollment->fresh(), $registrar, $cohortB->id, 0);
+        $this->assertSame($cohortB->id, $resolver->resolveForEnrollment($enrollment->fresh(), $proposal->fresh())?->id);
+    }
+
+    public function test_view_enrollment_displays_student_section_and_allows_registrar_assignment_and_cor_header_display(): void
+    {
+        [$registrar, $enrollment, $cohort] = $this->fixture();
+        $enrollment->update(['officially_enrolled_at' => now()]);
+        $cor = CorVersion::factory()->create([
+            'enrollment_id' => $enrollment->id,
+            'version' => 1,
+            'registration_proposal_version_id' => $enrollment->current_proposal_version_id,
+            'snapshot' => [
+                'case_reference' => $enrollment->case_reference,
+                'student_number' => $enrollment->studentProfile->student_number,
+                'student_name' => 'Ken Leones',
+                'program_code' => 'DBM',
+                'program_name' => 'Diploma in Business Management',
+                'curriculum_version_id' => $enrollment->studentProfile->curriculum_version_id,
+                'represented_curriculum_levels' => ['2nd Year'],
+                'term_label' => $enrollment->term->label,
+                'selection_basis' => Enrollment::SelectionIndividuallyAdvised,
+                'student_section_id' => $cohort->id,
+                'student_section_reference' => $cohort->reference,
+                'courses' => [],
+                'fees' => [],
+            ],
+        ]);
+        $enrollment->update(['current_cor_version_id' => $cor->id]);
+
+        $page = Livewire::actingAs($registrar)
+            ->test(ViewEnrollment::class, ['record' => $enrollment->id])
+            ->assertSee('Student section')
+            ->assertSee('Assign section')
+            ->callAction('recordStudentSection', [
+                'student_section_id' => $cohort->id,
+                'expected_lock_version' => 0,
+            ])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame($cohort->id, $enrollment->fresh()->student_section_id);
+        $page->assertSee($cohort->reference)
+            ->assertDontSee('Assign section')
+            ->assertDontSee('Change section')
+            ->assertActionHidden('recordStudentSection');
+        $this->assertSame(1, Activity::query()->where('event', 'student_section_changed')->where('subject_id', $enrollment->id)->count());
+
+        $corOutput = app(BuildCorOutput::class)->forEnrollment($enrollment->fresh(), $registrar, BuildCorOutput::CopyRegistrar);
+        $this->assertSame($cohort->reference, $corOutput['summary']['student_section']);
+        $this->assertSame($cohort->reference, $corOutput['state']['student_section']);
+        $html = view('cor.print', ['cor' => $corOutput])->render();
+        $this->assertStringContainsString('Sec. '.$cohort->reference, $html);
     }
 
     /** @return array{User, Enrollment, TermCohort} */

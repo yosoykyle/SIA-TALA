@@ -65,7 +65,8 @@
     box-shadow: none !important;
 }
 
-.fi-body .fi-input-wrp:not(.fi-disabled):has(:is(input, select, textarea):focus-visible) {
+.fi-body .fi-input-wrp:not(.fi-disabled, .fi-invalid):has(:is(input, select, textarea):focus-visible) {
+    --tw-ring-color: var(--tala-edge-strong);
     outline: 2px solid var(--tala-focus);
     outline-offset: 2px;
 }
@@ -2519,7 +2520,7 @@ dialog::backdrop,
 }
 
 .fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window:not(.tala-mfa-modal) :is(.fi-select-input .fi-dropdown-panel, .fi-fo-date-time-picker-panel) {
-    z-index: 30;
+    z-index: 60;
 }
 
 .fi-body .fi-modal > .fi-modal-window-ctn > .fi-modal-window:not(.tala-mfa-modal):not(.fi-modal-window-has-content) > .fi-modal-content {
