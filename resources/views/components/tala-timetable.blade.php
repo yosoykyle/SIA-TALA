@@ -965,6 +965,7 @@
             }
             if (this._onPointerCancelBound) {
                 window.removeEventListener('pointercancel', this._onPointerCancelBound);
+                window.removeEventListener('blur', this._onPointerCancelBound);
                 this._onPointerCancelBound = null;
             }
             if (this._onDragKeyDownBound) {
@@ -1115,6 +1116,7 @@
             window.addEventListener('pointermove', this._onPointerMoveBound, { passive: false });
             window.addEventListener('pointerup', this._onPointerUpBound);
             window.addEventListener('pointercancel', this._onPointerCancelBound);
+            window.addEventListener('blur', this._onPointerCancelBound);
             window.addEventListener('keydown', this._onDragKeyDownBound);
         },
         handlePointerMove(event) {

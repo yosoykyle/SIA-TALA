@@ -1617,7 +1617,27 @@
                                             <p class="text-xs text-zinc-500 dark:text-zinc-400">Reason: {{ $sub->reason }}</p>
                                         </div>
                                         @if ($canReviseOfficial)
-                                            <div class="shrink-0">
+                                            <div class="flex shrink-0 flex-wrap items-center gap-1.5">
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="gray"
+                                                    size="xs"
+                                                    icon="heroicon-o-arrows-right-left"
+                                                    x-on:click="$dispatch('close-modal', { id: 'timetable-substitutions' })"
+                                                    wire:click="mountAction('replaceFacultySubstitution', { substitutionId: {{ $sub->id }} })"
+                                                >
+                                                    Replace
+                                                </x-filament::button>
+                                                <x-filament::button
+                                                    type="button"
+                                                    color="primary"
+                                                    size="xs"
+                                                    icon="heroicon-o-arrow-right-circle"
+                                                    x-on:click="$dispatch('close-modal', { id: 'timetable-substitutions' })"
+                                                    wire:click="mountAction('convertSubstitutionToTakeover', { substitutionId: {{ $sub->id }} })"
+                                                >
+                                                    Make permanent
+                                                </x-filament::button>
                                                 <x-filament::button
                                                     type="button"
                                                     color="warning"

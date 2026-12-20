@@ -676,9 +676,14 @@ final class PublishedScheduleRevisionService
             $impact->changeType() === ScheduleRevisionEvent::ChangeFacultyReassignment,
         );
         $events = [];
+        $affectedSectionIds = [];
 
         foreach ($impact->meetingChanges() as $change) {
-            $oldMeeting = SectionMeeting::query()->findOrFail($change['section_meeting_id']);
+            $oldMeeting = SectionMeeting::query()->with('schedulingDemand.sectionDeliveryGroup')->findOrFail($change['section_meeting_id']);
+            $sectionId = $oldMeeting->schedulingDemand?->sectionDeliveryGroup?->section_id;
+            if (is_numeric($sectionId) && (int) $sectionId > 0) {
+                $affectedSectionIds[] = (int) $sectionId;
+            }
             $new = $change['new'];
             $meeting = $new['state'] === SectionMeeting::StateCancelled
                 ? $oldMeeting
@@ -703,6 +708,14 @@ final class PublishedScheduleRevisionService
             ])->save();
             $events[] = $event;
         }
+
+        app(ManageFacultySubstitution::class)->reconcileAfterRevision(
+            successorVersion: $successor,
+            actor: $actor,
+            changeType: $impact->changeType(),
+            affectedSectionIds: array_values(array_unique($affectedSectionIds)),
+            reason: $reason,
+        );
 
         return new EloquentCollection($events);
     }

@@ -62,6 +62,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Grid;
@@ -140,6 +141,15 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
 
     #[Url]
     public ?string $yearFilter = null;
+
+    #[Url]
+    public ?int $subFacultyId = null;
+
+    #[Url]
+    public ?string $subStartsOn = null;
+
+    #[Url]
+    public ?string $subEndsOn = null;
 
     #[Locked]
     public ?int $watchingPendingRunId = null;
@@ -1459,8 +1469,13 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             : null;
         if ($selectedOfficialVersion instanceof PublishedTimetableVersion) {
             $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+            $isCurrentPublishedVersion = $selectedOfficialVersion->state === PublishedTimetableVersion::StatePublished;
             $activeSubstitutions = FacultySubstitution::query()
-                ->where('published_timetable_version_id', $selectedOfficialVersion->id)
+                ->when(
+                    $isCurrentPublishedVersion,
+                    fn ($query) => $query->where('term_id', $selectedOfficialVersion->term_id),
+                    fn ($query) => $query->where('published_timetable_version_id', $selectedOfficialVersion->id),
+                )
                 ->currentOrUpcoming($today)
                 ->with([
                     'section.courseRevision.course',
@@ -3225,11 +3240,34 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->visible(fn (): bool => $this->canReviseOfficialSchedule() && $this->currentPublishedVersionForTerm() instanceof PublishedTimetableVersion)
             ->fillForm(function (): array {
                 $term = $this->selectedTerm();
+                $version = $this->currentPublishedVersionForTerm();
                 $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
                 $start = $today->lt($term->starts_on)
                     ? $term->starts_on
                     : $today;
                 $end = $start->addDays(2);
+
+                if (filled($this->subStartsOn)) {
+                    try {
+                        $parsedStart = CarbonImmutable::parse((string) $this->subStartsOn);
+                        if ($parsedStart->gte($term->starts_on) && $parsedStart->lte($term->ends_on)) {
+                            $start = $parsedStart;
+                            $end = $parsedStart;
+                        }
+                    } catch (Throwable) {
+                    }
+                }
+
+                if (filled($this->subEndsOn)) {
+                    try {
+                        $parsedEnd = CarbonImmutable::parse((string) $this->subEndsOn);
+                        if ($parsedEnd->gte($start) && $parsedEnd->lte($term->ends_on)) {
+                            $end = $parsedEnd;
+                        }
+                    } catch (Throwable) {
+                    }
+                }
+
                 if ($end->gt($term->ends_on)) {
                     $end = $term->ends_on;
                 }
@@ -3237,10 +3275,21 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     $end = $start;
                 }
 
+                $prefillFacultyId = null;
+                $prefillAssignments = [];
+                if ($version instanceof PublishedTimetableVersion
+                    && $this->subFacultyId !== null
+                    && $this->subFacultyId > 0
+                    && array_key_exists($this->subFacultyId, $this->publishedFacultyOptionsForVersion($version))) {
+                    $prefillFacultyId = $this->subFacultyId;
+                    $prefillAssignments = $this->publishedClassesForFacultyInVersion($version, $prefillFacultyId);
+                }
+
                 return [
+                    'original_faculty_user_id' => $prefillFacultyId,
                     'starts_on' => $start->toDateString(),
                     'ends_on' => $end->toDateString(),
-                    'assignments' => [],
+                    'assignments' => $prefillAssignments,
                     'confirm_overload' => false,
                     'add_co_faculty' => false,
                 ];
@@ -3457,6 +3506,271 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     ->success()
                     ->send();
             });
+    }
+
+    public function replaceFacultySubstitutionAction(): Action
+    {
+        return Action::make('replaceFacultySubstitution')
+            ->label('Replace')
+            ->icon(Heroicon::OutlinedArrowsRightLeft)
+            ->color('gray')
+            ->size('xs')
+            ->modalHeading('Replace temporary substitute')
+            ->modalDescription('Assign a different qualified, conflict-free substitute for the remaining coverage window. The previous substitution record is preserved in history.')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->modalSubmitActionLabel('Save replacement')
+            ->modalCancelActionLabel('Cancel')
+            ->visible(fn (): bool => $this->canReviseOfficialSchedule() && $this->currentPublishedVersionForTerm() instanceof PublishedTimetableVersion)
+            ->fillForm(fn (array $arguments): array => [
+                'substitution_id' => (int) ($arguments['substitutionId'] ?? 0),
+                'substitute_faculty_user_id' => null,
+                'reason' => '',
+                'confirm_overload' => false,
+                'add_co_faculty' => false,
+            ])
+            ->schema(function (array $arguments): array {
+                $version = $this->currentPublishedVersionForTerm();
+                $subId = (int) ($arguments['substitutionId'] ?? 0);
+                $sub = $subId > 0
+                    ? FacultySubstitution::query()->with(['section.courseRevision.course', 'originalFaculty:id,name', 'substituteFaculty:id,name'])->find($subId)
+                    : null;
+
+                return [
+                    Hidden::make('substitution_id'),
+                    Placeholder::make('current_substitution_summary')
+                        ->hiddenLabel()
+                        ->content(function () use ($sub): HtmlString {
+                            if (! $sub instanceof FacultySubstitution) {
+                                return new HtmlString('<p class="text-sm text-zinc-500">Selected substitution could not be loaded.</p>');
+                            }
+
+                            $origName = $sub->originalFaculty instanceof User ? (string) $sub->originalFaculty->name : 'Original professor';
+                            $currSubName = $sub->substituteFaculty instanceof User ? (string) $sub->substituteFaculty->name : 'Current substitute';
+                            $sectionCode = $sub->section instanceof Section ? (string) $sub->section->code : '#'.$sub->section_id;
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-white/5">'
+                                .'<p class="font-semibold text-zinc-950 dark:text-white">'.e($sectionCode).' · '.e($sub->dateRangeLabel()).'</p>'
+                                .'<p class="mt-0.5 text-zinc-600 dark:text-zinc-300">Original: <strong>'.e($origName).'</strong> · Current substitute: <strong>'.e($currSubName).'</strong></p>'
+                                .'</div>'
+                            );
+                        }),
+                    Select::make('substitute_faculty_user_id')
+                        ->label('New substitute teacher')
+                        ->placeholder('Select qualified substitute…')
+                        ->native(true)
+                        ->required()
+                        ->live()
+                        ->options(function () use ($version, $sub): array {
+                            if (! $version instanceof PublishedTimetableVersion || ! $sub instanceof FacultySubstitution) {
+                                return [];
+                            }
+
+                            return app(ManageFacultySubstitution::class)->availableSubstitutesForSection(
+                                version: $version,
+                                sectionId: (int) $sub->section_id,
+                                originalFacultyId: (int) $sub->original_faculty_user_id,
+                                startsOn: $sub->starts_on,
+                                endsOn: $sub->ends_on,
+                                excludeSubstitutionId: (int) $sub->id,
+                                excludeFacultyId: (int) $sub->substitute_faculty_user_id,
+                            );
+                        }),
+                    Placeholder::make('replace_overload_warning')
+                        ->hiddenLabel()
+                        ->visible(fn (Get $get): bool => $this->replaceSubstitutionOverloadWarnings($version, $sub, $get) !== [])
+                        ->content(function (Get $get) use ($version, $sub): HtmlString {
+                            $warnings = $this->replaceSubstitutionOverloadWarnings($version, $sub, $get);
+
+                            return new HtmlString(
+                                '<div class="tala-revision-status is-blocked" role="status">'
+                                .'<strong>Temporary teaching load warning (CHED 24-unit cap)</strong>'
+                                .'<span>'.e(implode(' ', $warnings)).'</span>'
+                                .'</div>'
+                            );
+                        }),
+                    Checkbox::make('confirm_overload')
+                        ->label('Confirm temporary overload for short-term relief coverage')
+                        ->visible(fn (Get $get): bool => $this->replaceSubstitutionOverloadWarnings($version, $sub, $get) !== [])
+                        ->default(false),
+                    TextInput::make('reason')
+                        ->label('Reason for replacement')
+                        ->placeholder('e.g., Previous substitute became unavailable')
+                        ->maxLength(500)
+                        ->required(),
+                    Checkbox::make('add_co_faculty')
+                        ->label('Also give new substitute read-only class list access (co-faculty)')
+                        ->helperText('Original professor remains the designated grading faculty.')
+                        ->default(false),
+                ];
+            })
+            ->action(function (array $data, array $arguments): void {
+                $actor = auth()->user();
+                abort_unless($actor instanceof User && $this->canReviseOfficialSchedule(), 403);
+                $version = $this->currentPublishedVersionForTerm();
+                if (! $version instanceof PublishedTimetableVersion) {
+                    throw ValidationException::withMessages(['version' => 'No active published timetable version found.']);
+                }
+
+                $subId = (int) ($data['substitution_id'] ?? $arguments['substitutionId'] ?? 0);
+                $substitution = FacultySubstitution::query()->findOrFail($subId);
+
+                app(ManageFacultySubstitution::class)->replace(
+                    substitution: $substitution,
+                    version: $version,
+                    actor: $actor,
+                    newSubstituteFacultyId: (int) ($data['substitute_faculty_user_id'] ?? 0),
+                    reason: (string) ($data['reason'] ?? ''),
+                    confirmOverload: (bool) ($data['confirm_overload'] ?? false),
+                    addCoFaculty: (bool) ($data['add_co_faculty'] ?? false),
+                );
+
+                Notification::make()
+                    ->title('Substitute replaced')
+                    ->body('Replacement substitute recorded. Affected teachers and enrolled students were notified.')
+                    ->success()
+                    ->send();
+            });
+    }
+
+    public function convertSubstitutionToTakeoverAction(): Action
+    {
+        return Action::make('convertSubstitutionToTakeover')
+            ->label('Make permanent')
+            ->icon(Heroicon::OutlinedArrowRightCircle)
+            ->color('primary')
+            ->size('xs')
+            ->modalHeading('Convert temporary substitution to permanent takeover')
+            ->modalDescription('Publishes an official timetable revision permanently reassigning this class to the current substitute, transferring designated grade-roster ownership, and closing the temporary substitution.')
+            ->modalWidth(Width::Large)
+            ->modalSubmitActionLabel('Convert to permanent takeover')
+            ->modalCancelActionLabel('Cancel')
+            ->visible(fn (): bool => $this->canReviseOfficialSchedule() && $this->currentPublishedVersionForTerm() instanceof PublishedTimetableVersion)
+            ->fillForm(fn (array $arguments): array => [
+                'substitution_id' => (int) ($arguments['substitutionId'] ?? 0),
+                'reason' => '',
+            ])
+            ->schema(function (array $arguments): array {
+                $subId = (int) ($arguments['substitutionId'] ?? 0);
+                $sub = $subId > 0
+                    ? FacultySubstitution::query()->with(['section', 'originalFaculty:id,name', 'substituteFaculty:id,name'])->find($subId)
+                    : null;
+
+                return [
+                    Hidden::make('substitution_id'),
+                    Placeholder::make('takeover_summary')
+                        ->hiddenLabel()
+                        ->content(function () use ($sub): HtmlString {
+                            if (! $sub instanceof FacultySubstitution) {
+                                return new HtmlString('<p class="text-sm text-zinc-500">Selected substitution could not be loaded.</p>');
+                            }
+
+                            $origName = $sub->originalFaculty instanceof User ? (string) $sub->originalFaculty->name : 'Original professor';
+                            $subName = $sub->substituteFaculty instanceof User ? (string) $sub->substituteFaculty->name : 'Substitute professor';
+                            $sectionCode = $sub->section instanceof Section ? (string) $sub->section->code : '#'.$sub->section_id;
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">'
+                                .'<p class="font-semibold">'.e($sectionCode).' · '.e($origName).' &rarr; '.e($subName).'</p>'
+                                .'<p class="mt-0.5">This creates a new immutable published timetable version and transfers designated grade-submission ownership to <strong>'.e($subName).'</strong>.</p>'
+                                .'</div>'
+                            );
+                        }),
+                    Textarea::make('reason')
+                        ->label('Approved operational reason')
+                        ->placeholder('e.g., Original professor on extended leave for remainder of term — approved by Academic Head')
+                        ->rows(3)
+                        ->maxLength(2000)
+                        ->required(),
+                ];
+            })
+            ->action(function (array $data, array $arguments): void {
+                $actor = auth()->user();
+                abort_unless($actor instanceof User && $this->canReviseOfficialSchedule(), 403);
+                $run = $this->officialPublishedRun();
+                if (! $run instanceof ScheduleGenerationRun) {
+                    throw ValidationException::withMessages(['run' => 'No active published schedule run was found for this term.']);
+                }
+
+                $subId = (int) ($data['substitution_id'] ?? $arguments['substitutionId'] ?? 0);
+                $substitution = FacultySubstitution::query()->findOrFail($subId);
+
+                if ($substitution->status !== FacultySubstitution::StatusActive) {
+                    throw ValidationException::withMessages(['status' => 'Only active or upcoming substitutions can be converted to permanent takeover.']);
+                }
+
+                $meetingIds = SectionMeeting::query()
+                    ->where('schedule_run_id', $run->id)
+                    ->where('state', SectionMeeting::StateActive)
+                    ->whereHas('schedulingDemand.sectionDeliveryGroup', fn ($query) => $query->where('section_id', $substitution->section_id))
+                    ->pluck('id')
+                    ->map(fn (mixed $id): int => (int) $id)
+                    ->values()
+                    ->all();
+
+                if ($meetingIds === []) {
+                    throw ValidationException::withMessages(['section_meetings' => 'No active published meetings were found for this class.']);
+                }
+
+                $changes = array_map(fn (int $meetingId): array => [
+                    'section_meeting_id' => $meetingId,
+                    'faculty_user_id' => (int) $substitution->substitute_faculty_user_id,
+                ], $meetingIds);
+
+                try {
+                    app(PublishedScheduleRevisionService::class)->revise(
+                        run: $run,
+                        actor: $actor,
+                        changeType: ScheduleRevisionEvent::ChangeFacultyReassignment,
+                        changes: $changes,
+                        reason: (string) ($data['reason'] ?? ''),
+                        reassignmentScope: PublishedScheduleRevisionForm::ScopePermanentTakeover,
+                    );
+                } catch (ValidationException $exception) {
+                    Notification::make()
+                        ->title('Permanent takeover blocked')
+                        ->body($this->revisionValidationMessage($exception))
+                        ->danger()
+                        ->persistent()
+                        ->send();
+
+                    throw $exception;
+                }
+
+                Notification::make()
+                    ->title('Converted to permanent takeover')
+                    ->body('Official timetable revised, grade-roster ownership transferred, and temporary substitution closed.')
+                    ->success()
+                    ->send();
+            });
+    }
+
+    /** @return list<string> */
+    private function replaceSubstitutionOverloadWarnings(?PublishedTimetableVersion $version, ?FacultySubstitution $sub, Get $get): array
+    {
+        if (! $version instanceof PublishedTimetableVersion || ! $sub instanceof FacultySubstitution) {
+            return [];
+        }
+
+        $newSubId = (int) ($get('substitute_faculty_user_id') ?? 0);
+        if ($newSubId <= 0) {
+            return [];
+        }
+
+        $term = $this->selectedTerm();
+
+        $overlapping = FacultySubstitution::query()
+            ->where('term_id', $term->id)
+            ->whereKeyNot($sub->id)
+            ->overlappingRange($sub->starts_on, $sub->ends_on)
+            ->get();
+
+        return app(ManageFacultySubstitution::class)->projectedOverloadWarnings(
+            version: $version,
+            term: $term,
+            batchSectionsBySubstitute: [$newSubId => [(int) $sub->section_id]],
+            overlappingSubstitutions: $overlapping,
+        );
     }
 
     private function currentPublishedVersionForTerm(): ?PublishedTimetableVersion
