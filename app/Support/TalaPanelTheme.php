@@ -92,7 +92,6 @@ class TalaPanelTheme
                 str_starts_with((string) $action->getName(), 'record') => Heroicon::Plus,
                 in_array($action->getName(), ['create', 'createAnother'], true) => Heroicon::Plus,
                 in_array($action->getName(), ['save', 'apply'], true) => Heroicon::Check,
-                $action->getName() === 'cancel' => Heroicon::XMark,
                 default => null,
             };
 
@@ -134,6 +133,11 @@ class TalaPanelTheme
             'x-effect' => <<<'JS'
                 if (typeof isOpen !== 'undefined' && isOpen) {
                     $nextTick(() => {
+                        const modalRoot = $el.closest('.fi-modal');
+                        if (modalRoot) {
+                            modalRoot.classList.remove('fi-absolute-positioning-context');
+                        }
+                        $el.classList.add('fi-fixed-positioning-context');
                         const dialog = $el.closest('[role=dialog]');
                         const heading = $el.querySelector('.fi-modal-heading');
                         const headingId = dialog?.getAttribute('aria-labelledby');

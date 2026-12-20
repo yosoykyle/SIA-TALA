@@ -22,7 +22,7 @@
             <aside class="tala-profile-ledger__context">
                 <div><span class="tala-profile-eyebrow">Term grouping</span><h3>Student section</h3></div>
                 <strong>{{ $enrollmentContext['student_section_label'] }}</strong>
-                <p class="tala-profile-muted">A section groups students for this term. Enrolled subjects determine the classes they attend.</p>
+                <p class="tala-profile-muted">Assigned automatically for regular and single-section enrollments; Registrar can update for mixed-load irregular students.</p>
                 @if ($this->recordStudentSectionAction->isVisible()){{ $this->recordStudentSectionAction->label($enrollmentContext['student_section_id'] ? 'Change section' : 'Assign section') }}@elseif (! $official)<p class="tala-profile-muted">Section assignment becomes available for an official enrollment.</p>@endif
             </aside>
         </div>

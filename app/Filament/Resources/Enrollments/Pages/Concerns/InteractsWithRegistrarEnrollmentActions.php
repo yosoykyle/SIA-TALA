@@ -12,9 +12,11 @@ use App\Actions\Enrollment\PlaceRegistrationProposal;
 use App\Actions\Enrollment\PrepareRegistrationProposal;
 use App\Actions\Enrollment\RecordGraduatingOverloadAuthority;
 use App\Actions\Enrollment\RecordRegistrationSourceImpactReview;
+use App\Actions\Enrollment\RecordStudentSection;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
 use App\Actions\Enrollment\RegistrationClassChoices;
 use App\Actions\Enrollment\RegistrationReadinessQuery;
+use App\Actions\Enrollment\ResolveEnrollmentStudentSection;
 use App\Actions\Enrollment\RetryStandardRegistrationPreparation;
 use App\Actions\Enrollment\ReturnIrregularEnrollmentRequest;
 use App\Actions\Enrollment\StudentUnitLoadService;
@@ -1051,6 +1053,50 @@ trait InteractsWithRegistrarEnrollmentActions
         }
 
         return hash('sha256', json_encode([$proposal->id, $proposal->content_hash, $proposal->state, app(StudentUnitLoadService::class)->currentProposalLoad($case, $proposal)], JSON_THROW_ON_ERROR));
+    }
+
+    public function recordStudentSectionAction(): Action
+    {
+        return Action::make('recordStudentSection')
+            ->label('Assign section')
+            ->icon('heroicon-o-user-group')
+            ->color('primary')
+            ->modalHeading('Record student section')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalDescription('Record the student’s group for one term. Their enrolled subjects, grades and timetable stay separate.')
+            ->modalSubmitActionLabel('Save section')
+            ->visible(fn (): bool => $this->actor()->hasRole(User::StaffRoleRegistrar)
+                && $this->getRecord()->canonical_outcome === Enrollment::OutcomeOfficiallyEnrolled
+                && $this->getRecord()->student_profile_id !== null
+                && $this->getRecord()->student_section_id === null)
+            ->authorize(fn (): bool => $this->actor()->hasRole(User::StaffRoleRegistrar)
+                && $this->getRecord()->canonical_outcome === Enrollment::OutcomeOfficiallyEnrolled
+                && $this->getRecord()->student_profile_id !== null)
+            ->fillForm(fn (): array => [
+                'student_section_id' => $this->getRecord()->student_section_id,
+                'expected_lock_version' => $this->getRecord()->lock_version,
+            ])
+            ->schema([
+                Select::make('student_section_id')
+                    ->label('Student section')
+                    ->placeholder('Not assigned')
+                    ->searchable()
+                    ->options(fn (): array => app(ResolveEnrollmentStudentSection::class)->eligibleSectionOptions($this->getRecord()))
+                    ->helperText('Regular and single-section enrollments are assigned automatically on official enrollment. Assign a homeroom section here for mixed-load irregular or unassigned records; later section transfers can be managed in Student profile.'),
+                Hidden::make('expected_lock_version'),
+            ])
+            ->action(function (array $data): void {
+                $updated = app(RecordStudentSection::class)->execute(
+                    $this->getRecord(),
+                    $this->actor(),
+                    filled($data['student_section_id'] ?? null) ? (int) $data['student_section_id'] : null,
+                    (int) ($data['expected_lock_version'] ?? -1),
+                );
+                $this->record = $updated->fresh(['studentSection', 'studentProfile', 'term.academicYear']);
+                Notification::make()->title('Student section saved')->success()->send();
+            });
     }
 
     private function proposalUnitLoadSummary(): string

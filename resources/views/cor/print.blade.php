@@ -46,7 +46,7 @@
             </dd>
         </div>
         <div><dt>Program</dt><dd>{{ $summary['program_name'] }}@if ($recorded($summary['program_code'])) <span class="cor-secondary">{{ $summary['program_code'] }}</span>@endif</dd></div>
-        <div><dt>Year level</dt><dd>{{ $summary['curriculum_levels'] }}</dd></div>
+        <div><dt>Year level</dt><dd>{{ $summary['curriculum_levels'] }}@if ($recorded($summary['student_section'] ?? null))<span class="cor-secondary">Sec. {{ $summary['student_section'] }}</span>@endif</dd></div>
         <div><dt>Term</dt><dd>{{ $summary['term'] }}</dd></div>
     </dl>
 

@@ -13,6 +13,7 @@ use App\Models\RegistrationIdentityConfirmationVersion;
 use App\Models\RegistrationProposalVersion;
 use App\Models\StudentProfile;
 use App\Models\TermAccount;
+use App\Models\TermCohort;
 use App\Models\TermOffering;
 use App\Models\User;
 use Carbon\CarbonImmutable;
@@ -33,7 +34,13 @@ class FinalizeOfficialEnrollment
         private readonly RegistrationNotificationLedger $notifications,
         private readonly SynchronizeOfficialGradeRoster $rosters,
         private readonly ConfirmRegistrationIdentity $identityConfirmations,
+        private readonly ?ResolveEnrollmentStudentSection $studentSections = null,
     ) {}
+
+    private function studentSections(): ResolveEnrollmentStudentSection
+    {
+        return $this->studentSections ?? app(ResolveEnrollmentStudentSection::class);
+    }
 
     public function execute(
         Enrollment $enrollment,
@@ -98,8 +105,8 @@ class FinalizeOfficialEnrollment
         ): Enrollment {
             $locked = Enrollment::query()
                 ->with([
-                    'credentialUser.roles', 'admissionApplication.program', 'studentProfile.program',
-                    'currentProposalVersion.items.reservation', 'currentProposalVersion.items.section', 'currentProposalVersion.timetableVersion',
+                    'credentialUser.roles', 'admissionApplication.program', 'studentProfile.program', 'studentSection',
+                    'currentProposalVersion.items.reservation', 'currentProposalVersion.items.section.cohorts', 'currentProposalVersion.timetableVersion',
                     'termAccount.assessments.obligations', 'term',
                 ])
                 ->whereKey($enrollment->id)
@@ -137,7 +144,7 @@ class FinalizeOfficialEnrollment
             }
 
             $proposal = RegistrationProposalVersion::query()
-                ->with(['items.reservation', 'items.section', 'confirmation', 'timetableVersion'])
+                ->with(['items.reservation', 'items.section.cohorts', 'confirmation', 'timetableVersion'])
                 ->whereKey($locked->current_proposal_version_id)
                 ->lockForUpdate()
                 ->first();
@@ -243,6 +250,11 @@ class FinalizeOfficialEnrollment
                 ? Enrollment::FinalizationModeAutomatic
                 : Enrollment::FinalizationModeManual;
 
+            $hadStudentSection = $locked->student_section_id !== null;
+            $resolvedStudentSection = $hadStudentSection
+                ? $locked->studentSection
+                : $this->studentSections()->resolveForEnrollment($locked, $proposal);
+
             $corSnapshot = [
                 'case_reference' => $locked->case_reference,
                 'student_number' => $studentProfile->student_number,
@@ -251,6 +263,8 @@ class FinalizeOfficialEnrollment
                 'program_code' => $studentProfile->program?->code,
                 'program_name' => $studentProfile->program?->name,
                 'curriculum_version_id' => $studentProfile->curriculum_version_id,
+                'student_section_id' => $resolvedStudentSection?->id,
+                'student_section_reference' => $resolvedStudentSection?->reference,
                 // #117: every curriculum year the subjects come from, so the COR can show the highest one.
                 'represented_curriculum_levels' => $this->representedCurriculumLevels($proposal),
                 'term_id' => $locked->term_id,
@@ -297,6 +311,7 @@ class FinalizeOfficialEnrollment
 
             $locked->update([
                 'student_profile_id' => $studentProfile->id,
+                'student_section_id' => $locked->student_section_id ?? $resolvedStudentSection?->id,
                 'canonical_outcome' => Enrollment::OutcomeOfficiallyEnrolled,
                 'status' => 'officially_enrolled',
                 'current_cor_version_id' => $cor->id,
@@ -310,10 +325,30 @@ class FinalizeOfficialEnrollment
                 'lock_version' => $locked->lock_version + 1,
             ]);
 
+            if (! $hadStudentSection && $resolvedStudentSection instanceof TermCohort) {
+                $activityLogger = activity()
+                    ->performedOn($locked)
+                    ->event('student_section_auto_assigned')
+                    ->withProperties([
+                        'term_id' => $locked->term_id,
+                        'selection_basis' => $locked->selection_basis,
+                        'after' => [
+                            'id' => $resolvedStudentSection->id,
+                            'reference' => $resolvedStudentSection->reference,
+                        ],
+                    ]);
+
+                if ($actor instanceof User) {
+                    $activityLogger->causedBy($actor);
+                }
+
+                $activityLogger->log('Student section automatically assigned on official enrollment');
+            }
+
             $this->rosters->forSections($proposal->items->pluck('section_id')->all(), $actor);
             $newlyFinalized = true;
 
-            return $locked->refresh()->load(['studentProfile.user', 'courseEnrollments.section', 'currentCorVersion']);
+            return $locked->refresh()->load(['studentProfile.user', 'studentSection', 'courseEnrollments.section', 'currentCorVersion']);
         }, attempts: 3);
 
         if ($newlyFinalized || ! $isAutomatic) {

@@ -44,6 +44,7 @@ class PrepareRegistrationProposal
         int $expectedLockVersion,
         string $purpose = RegistrationProposalVersion::PurposeInitial,
         ?string $curriculumPosition = null,
+        ?int $termCohortId = null,
     ): RegistrationProposalVersion {
         $derivedStandard = (int) $enrollment->credential_user_id === (int) $actor->id
             && $enrollment->selection_basis === Enrollment::SelectionStandardCurriculum
@@ -76,7 +77,7 @@ class PrepareRegistrationProposal
             throw ValidationException::withMessages(['purpose' => 'Select a supported Registration Proposal purpose.']);
         }
 
-        return DB::transaction(function () use ($enrollment, $actor, $sectionIds, $expectedLockVersion, $purpose, $curriculumPosition): RegistrationProposalVersion {
+        return DB::transaction(function () use ($enrollment, $actor, $sectionIds, $expectedLockVersion, $purpose, $curriculumPosition, $termCohortId): RegistrationProposalVersion {
             $locked = Enrollment::query()
                 ->with(['admissionApplication', 'studentProfile', 'term'])
                 ->whereKey($enrollment->id)
@@ -256,6 +257,7 @@ class PrepareRegistrationProposal
                 'published_timetable_version_id' => $timetable->id,
                 'sections' => $items,
                 'unit_load' => $unitLoad,
+                ...($termCohortId !== null ? ['term_cohort_id' => $termCohortId] : []),
                 ...($locked->admissionApplication?->application_path === AdmissionApplication::PathTransferee ? ['credit_evaluation_id' => RegistrationCreditEvaluation::latestCurrentFor($locked, $curriculum->id)?->id] : []),
             ];
             $previous = $locked->currentProposalVersion()->lockForUpdate()->first();

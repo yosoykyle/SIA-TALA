@@ -13,6 +13,7 @@ use App\Actions\Admissions\AdmissionPaperChecklist;
 use App\Actions\Enrollment\EnrollmentAcademicContextResolver;
 use App\Actions\Enrollment\RecordStudentSection;
 use App\Actions\Enrollment\RegistrationAcademicEligibilityQuery;
+use App\Actions\Enrollment\ResolveEnrollmentStudentSection;
 use App\Actions\StudentProfiles\CohortGradeMatrixService;
 use App\Actions\StudentProfiles\RecordPriorAcademicCredits;
 use App\Actions\StudentProfiles\RecordStudentProfileCorrection;
@@ -44,7 +45,6 @@ use App\Models\RegistrationCreditEvaluation;
 use App\Models\StudentLifecycleChange;
 use App\Models\StudentProfile;
 use App\Models\Term;
-use App\Models\TermCohort;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -2488,58 +2488,14 @@ class ViewStudentProfile extends ViewRecord
                     ->options(function (Get $get): array {
                         $enrollmentId = $this->viewTab === 'academic-progress'
                             ? $this->enrollmentProfile['selected']?->id : $get('enrollment_id');
-                        $enrollment = $this->record->enrollments()
-                            ->with([
-                                'currentProposalVersion.curriculumVersion',
-                                'currentProposalVersion.items.termOffering.curriculumEntry',
-                                'courseEnrollments.termOffering.curriculumEntry',
-                                'studentProfile',
-                            ])
-                            ->find($enrollmentId);
+                        $enrollment = $this->record->enrollments()->find($enrollmentId);
                         if (! $enrollment instanceof Enrollment) {
                             return [];
                         }
 
-                        $programId = $enrollment->currentProposalVersion?->curriculumVersion?->program_id
-                            ?? $this->record->program_id;
-                        $curriculumVersionId = $enrollment->currentProposalVersion?->curriculum_version_id
-                            ?? $this->record->curriculum_version_id;
-                        $yearLevels = $enrollment->courseEnrollments
-                            ->where('is_current', true)
-                            ->map(fn (CourseEnrollment $courseEnrollment): ?string => $courseEnrollment->termOffering?->curriculumEntry?->year_level !== null
-                                ? (string) $courseEnrollment->termOffering->curriculumEntry->year_level
-                                : null)
-                            ->filter()
-                            ->unique()
-                            ->values();
-                        if ($yearLevels->isEmpty() && $enrollment->currentProposalVersion !== null) {
-                            $yearLevels = $enrollment->currentProposalVersion->items
-                                ->map(fn ($item): ?string => $item->termOffering?->curriculumEntry?->year_level !== null
-                                    ? (string) $item->termOffering->curriculumEntry->year_level
-                                    : null)
-                                ->filter()
-                                ->unique()
-                                ->values();
-                        }
-                        $singleYearLevel = $yearLevels->count() === 1 && ctype_digit((string) $yearLevels->first())
-                            ? (int) $yearLevels->first()
-                            : null;
-
-                        return TermCohort::query()
-                            ->where('term_id', $enrollment->term_id)
-                            ->where('program_id', $programId)
-                            ->where('state', 'Confirmed')
-                            ->when($curriculumVersionId !== null, fn ($query) => $query->where(fn ($nested) => $nested
-                                ->where('curriculum_version_id', $curriculumVersionId)
-                                ->orWhereNull('curriculum_version_id')))
-                            ->when($singleYearLevel !== null && $singleYearLevel > 0, fn ($query) => $query->where(fn ($nested) => $nested
-                                ->where('year_level', $singleYearLevel)
-                                ->orWhereNull('year_level')))
-                            ->orderBy('reference')
-                            ->pluck('reference', 'id')
-                            ->all();
+                        return app(ResolveEnrollmentStudentSection::class)->eligibleSectionOptions($enrollment);
                     })
-                    ->helperText('Leave unassigned when no student section has been recorded. Class attendance does not determine this group.'),
+                    ->helperText('Regular and single-section enrollments are assigned automatically on official enrollment. Change or clear here for mixed-load irregular students or section transfers.'),
                 Hidden::make('expected_lock_version'),
             ])
             ->action(function (array $data): void {

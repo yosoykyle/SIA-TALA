@@ -1,4 +1,6 @@
 @php
+    $freshCase = isset($this) && method_exists($this, 'getRecord') ? $this->getRecord() : $case;
+    $case = $freshCase instanceof \App\Models\Enrollment ? $freshCase : $case;
     $student = $case->studentProfile;
     $studentName = $student
         ? collect([$student->first_name, $student->middle_name, $student->last_name])->filter()->implode(' ')
@@ -19,6 +21,12 @@
     $studentProfileUrl = $student && \App\Filament\Resources\StudentProfiles\StudentProfileResource::canView($student)
         ? \App\Filament\Resources\StudentProfiles\StudentProfileResource::getUrl('view', ['record' => $student])
         : null;
+    $showStudentSection = $case->canonical_outcome === \App\Models\Enrollment::OutcomeOfficiallyEnrolled || $case->student_section_id !== null;
+    $studentSectionLabel = $showStudentSection ? ($case->studentSection?->reference ?? 'Not assigned') : null;
+    $canAssignStudentSection = ! $readOnlyHead
+        && $case->student_section_id === null
+        && method_exists($this, 'recordStudentSectionAction')
+        && $this->recordStudentSectionAction->isVisible();
 @endphp
 <x-record-identity
     :name="$studentName"
@@ -45,6 +53,12 @@
                 <dt>Selection basis</dt>
                 <dd>{{ $selectionLabel }}</dd>
             </div>
+            @if ($showStudentSection)
+                <div>
+                    <dt>Student section</dt>
+                    <dd>{{ $studentSectionLabel }}</dd>
+                </div>
+            @endif
             @if ($readOnlyHead)
                 <div>
                     <dt>Curriculum</dt>
@@ -54,11 +68,16 @@
         </dl>
     </x-slot:aside>
 
-    @if ($studentProfileUrl && ! $readOnlyHead)
+    @if (($studentProfileUrl && ! $readOnlyHead) || $canAssignStudentSection)
         <x-slot:actions>
-            <x-filament::button tag="a" :href="$studentProfileUrl" size="sm" color="gray" outlined icon="heroicon-o-identification">
-                Student profile
-            </x-filament::button>
+            @if ($canAssignStudentSection)
+                {{ $this->recordStudentSectionAction->label('Assign section')->color('primary')->size('sm') }}
+            @endif
+            @if ($studentProfileUrl && ! $readOnlyHead)
+                <x-filament::button tag="a" :href="$studentProfileUrl" size="sm" color="gray" outlined icon="heroicon-o-identification">
+                    Student profile
+                </x-filament::button>
+            @endif
         </x-slot:actions>
     @endif
 </x-record-identity>

@@ -164,6 +164,7 @@ class BuildCorOutput
             'studentProfile.user',
             'studentProfile.program',
             'studentProfile.curriculumVersion',
+            'studentSection',
             'term',
             'holds',
         ]);
@@ -231,12 +232,14 @@ class BuildCorOutput
             ], true))
             ->values()
             ->all();
+        $studentSectionReference = $snapshot['student_section_reference'] ?? $enrollment->studentSection?->reference;
         $state = [
             'availability_status' => 'Available',
             'notice' => "This immutable COR version is labelled {$versionStatus} and is available for print or browser save-as-PDF.",
             'version_status' => $versionStatus,
             'student_number' => $snapshot['student_number'] ?? 'Not recorded',
             'student_name' => $snapshot['student_name'] ?? 'Not recorded',
+            'student_section' => $studentSectionReference,
             'program' => (string) ($snapshot['program_code'] ?? $snapshot['program_name'] ?? $snapshot['program_id'] ?? 'Not recorded'),
             'curriculum_level' => $curriculumLevels !== '' ? $curriculumLevels : 'Not recorded',
             'term' => $snapshot['term_label'] ?? 'Not recorded',
@@ -268,6 +271,7 @@ class BuildCorOutput
                 'document_status' => $versionStatus,
                 'student_number' => $snapshot['student_number'] ?? 'Not recorded',
                 'student_name' => $snapshot['student_name'] ?? 'Not recorded',
+                'student_section' => $studentSectionReference,
                 'program' => (string) ($snapshot['program_code'] ?? $snapshot['program_name'] ?? $snapshot['program_id'] ?? 'Not recorded'),
                 'program_name' => $snapshot['program_name'] ?? $snapshot['program_code'] ?? 'Not recorded',
                 'program_code' => $snapshot['program_code'] ?? 'Not recorded',

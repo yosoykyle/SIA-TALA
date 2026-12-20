@@ -123,7 +123,10 @@ class RecordCourseDrop
                 'recorded_at' => now(),
             ]);
 
+            $lockedEnrollment->loadMissing('studentSection');
             $snapshot = $currentCor->snapshot;
+            $snapshot['student_section_id'] = $lockedEnrollment->student_section_id;
+            $snapshot['student_section_reference'] = $lockedEnrollment->studentSection?->reference;
             $snapshot['courses'] = collect($snapshot['courses'] ?? [])->reject(fn (array $row): bool => (int) $row['course_enrollment_id'] === (int) $lockedCourse->id)->values()->all();
             $snapshot['change'] = ['type' => 'CourseDrop', 'record_id' => $record->id, 'finance_state' => 'AccountingReviewPending'];
             $snapshot['issued_by_user_id'] = $actor->id;

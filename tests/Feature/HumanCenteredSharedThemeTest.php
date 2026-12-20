@@ -91,11 +91,11 @@ class HumanCenteredSharedThemeTest extends TestCase
             [Action::make('recordAcademicDecision'), Heroicon::Plus],
             [Action::make('save'), Heroicon::Check],
             [Action::make('apply'), Heroicon::Check],
-            [Action::make('cancel'), Heroicon::XMark],
         ] as [$action, $icon]) {
             $this->assertSame($icon, $action->getIcon());
         }
 
+        $this->assertNull(Action::make('cancel')->getIcon());
         $this->assertSame(Heroicon::AcademicCap, CreateAction::make()->icon(Heroicon::AcademicCap)->getIcon());
         $this->assertNull(CreateAction::make()->icon(null)->getIcon());
     }

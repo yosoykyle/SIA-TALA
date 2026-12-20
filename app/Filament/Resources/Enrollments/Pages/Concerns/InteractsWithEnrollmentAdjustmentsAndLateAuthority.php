@@ -524,10 +524,22 @@ trait InteractsWithEnrollmentAdjustmentsAndLateAuthority
                 Hidden::make('reviewed_lock_version')->required(),
                 Hidden::make('reviewed_change_type')->required(),
                 Hidden::make('current_course_enrollment_id')->in(fn (): array => [null, ...array_keys($this->currentCourseOptions())]),
-                Text::make(fn (Get $get): string => $get('current_course_enrollment_id') === null
-                    ? 'Add one eligible subject to the current official registration.'
-                    : 'Current official subject: '.($this->currentCourseOptions()[(int) $get('current_course_enrollment_id')] ?? 'Subject unavailable'))
-                    ->visible(fn (Get $get): bool => $get('current_course_enrollment_id') !== null),
+                SchemaView::make('filament.admin.enrollments.subject-action-context')
+                    ->visible(fn (Get $get): bool => filled($get('current_course_enrollment_id')))
+                    ->viewData(function (Get $get): array {
+                        $courseId = filled($get('current_course_enrollment_id')) ? (int) $get('current_course_enrollment_id') : null;
+                        $fallback = $courseId !== null ? ($this->currentCourseOptions()[$courseId] ?? 'Subject unavailable') : 'Subject unavailable';
+
+                        return [
+                            'course' => $courseId !== null
+                                ? $this->getRecord()->courseEnrollments()->with(['proposalItem', 'section', 'termOffering.curriculumEntry.courseSpecification.course'])->find($courseId)
+                                : null,
+                            'eyebrow' => 'Current official subject',
+                            'tone' => 'primary',
+                            'srSummary' => 'Current official subject: '.$fallback,
+                            'fallbackTitle' => $fallback,
+                        ];
+                    }),
                 Text::make('No eligible additional classes are available for this registration. Review the current offerings.')
                     ->visible(fn (Get $get): bool => $get('current_course_enrollment_id') === null && $this->adjustmentSectionOptions('Add') === [] && $this->pendingAdjustment() === null),
                 Text::make('No eligible replacement classes are available for this subject. Review current offerings.')
@@ -634,8 +646,6 @@ trait InteractsWithEnrollmentAdjustmentsAndLateAuthority
                     Hidden::make('reviewed_cor_id')->required()->in(fn (): array => [$this->getRecord()->current_cor_version_id]),
                     Hidden::make('course_enrollment_id')->required()->in(fn (): array => array_keys($this->currentCourseOptions()))
                         ->visible(fn (): bool => $rowCourseId !== null),
-                    Text::make(fn (): string => 'Selected subject: '.($this->currentCourseOptions()[$rowCourseId] ?? 'Subject unavailable'))
-                        ->visible(fn (): bool => $rowCourseId !== null),
                     Select::make('course_enrollment_id')->label('Current official subject')->options(fn (): array => $this->currentCourseOptions())
                         ->live()->required()->in(fn (): array => array_keys($this->currentCourseOptions()))
                         ->visible(fn (): bool => $rowCourseId === null)
@@ -647,7 +657,7 @@ trait InteractsWithEnrollmentAdjustmentsAndLateAuthority
                                 : $this->registrationLateAuthoritySnapshot('drop', $this->dropLateAuthorityContext($courseId), $options);
                             $set('late_authority_id', count($options) === 1 ? array_key_first($options) : null);
                         }),
-                    SchemaView::make('filament.admin.enrollments.course-drop-context')->viewData(fn (Get $get): array => ['case' => $this->getRecord(), 'course' => $this->getRecord()->courseEnrollments()->with(['proposalItem', 'section'])->find($get('course_enrollment_id')), 'remaining' => count($this->currentCourseOptions()) - 1]),
+                    SchemaView::make('filament.admin.enrollments.course-drop-context')->viewData(fn (Get $get): array => ['case' => $this->getRecord(), 'course' => $this->getRecord()->courseEnrollments()->with(['proposalItem', 'section', 'termOffering.curriculumEntry.courseSpecification.course'])->find($get('course_enrollment_id')), 'remaining' => count($this->currentCourseOptions()) - 1]),
                     Textarea::make('reason')->label('Reason for Course Drop')->required()->maxLength(2000),
                     Hidden::make('late_authority_id')->required()
                         ->in(fn (Get $get): array => array_keys($this->dropLateAuthorities(filled($get('course_enrollment_id')) ? (int) $get('course_enrollment_id') : null)))

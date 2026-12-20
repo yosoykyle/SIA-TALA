@@ -320,7 +320,10 @@ class ApplyRegistrationAdjustment
                     'room_id' => $meeting->room_id,
                 ])->all(),
             ];
+            $locked->loadMissing('studentSection');
             $snapshot = $currentCor->snapshot;
+            $snapshot['student_section_id'] = $locked->student_section_id;
+            $snapshot['student_section_reference'] = $locked->studentSection?->reference;
             $courses = collect($snapshot['courses'] ?? []);
             $snapshot['courses'] = $beforeCourse instanceof CourseEnrollment
                 ? $courses->map(fn (array $row): array => (int) $row['course_enrollment_id'] === (int) $beforeCourse->id ? $replacementSnapshot : $row)->values()->all()
