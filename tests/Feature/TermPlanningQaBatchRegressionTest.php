@@ -232,7 +232,7 @@ final class TermPlanningQaBatchRegressionTest extends TestCase
 
         $service = app(ManageFacultySubstitution::class);
         $starts = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
-        $ends = $starts->addDays(3);
+        $ends = $starts->addDays(6);
 
         // 1. Hard block: unqualified substitute
         try {

@@ -11,6 +11,7 @@ use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
 use App\Models\CourseSpecification;
 use App\Models\Enrollment;
+use App\Models\FacultySubstitution;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
@@ -24,6 +25,7 @@ use App\Support\DisplayDateTime;
 use App\Support\FacultyScheduleFilters;
 use App\Support\TeachingWeekSummary;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -53,9 +55,60 @@ class BuildOfficialScheduleOutput
 
         $requestedVersionId = $request->integer('timetable_version');
         $requestedTermId = $request->integer('term_id');
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $facultySubstitutions = FacultySubstitution::query()
+            ->currentOrUpcoming($today)
+            ->where(function (Builder $query) use ($faculty): void {
+                $query->where('original_faculty_user_id', $faculty->id)
+                    ->orWhere('substitute_faculty_user_id', $faculty->id);
+            })
+            ->with([
+                'originalFaculty:id,name',
+                'substituteFaculty:id,name',
+            ])
+            ->orderBy('starts_on')
+            ->orderBy('id')
+            ->get();
+
+        /** @var array<int, list<array{section_id:int,original_faculty_user_id:int}>> $coveringPairsByTerm */
+        $coveringPairsByTerm = $facultySubstitutions
+            ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === (int) $faculty->id)
+            ->groupBy('term_id')
+            ->map(fn (Collection $subs): array => $subs
+                ->map(fn (FacultySubstitution $sub): array => [
+                    'section_id' => (int) $sub->section_id,
+                    'original_faculty_user_id' => (int) $sub->original_faculty_user_id,
+                ])
+                ->unique(fn (array $pair): string => $pair['section_id'].':'.$pair['original_faculty_user_id'])
+                ->values()
+                ->all())
+            ->all();
+
         $availableVersions = PublishedTimetableVersion::query()
-            ->whereHas('meetings', fn ($query) => $query->where('faculty_user_id', $faculty->id))
             ->where('state', PublishedTimetableVersion::StatePublished)
+            ->where(function (Builder $query) use ($faculty, $coveringPairsByTerm): void {
+                $query->whereHas('meetings', fn (Builder $meetings): Builder => $meetings->where('faculty_user_id', $faculty->id));
+
+                if ($coveringPairsByTerm !== []) {
+                    $query->orWhere(function (Builder $subVersionQuery) use ($coveringPairsByTerm): void {
+                        foreach ($coveringPairsByTerm as $termId => $pairs) {
+                            $subVersionQuery->orWhere(function (Builder $termVersionQuery) use ($termId, $pairs): void {
+                                $termVersionQuery
+                                    ->where('term_id', (int) $termId)
+                                    ->whereHas('meetings', function (Builder $meetings) use ($pairs): void {
+                                        foreach ($pairs as $pair) {
+                                            $meetings->orWhere(function (Builder $pairQuery) use ($pair): void {
+                                                $pairQuery
+                                                    ->where('section_id', $pair['section_id'])
+                                                    ->where('faculty_user_id', $pair['original_faculty_user_id']);
+                                            });
+                                        }
+                                    });
+                            });
+                        }
+                    });
+                }
+            })
             ->latest('published_at')
             ->get();
         $version = $requestedVersionId > 0
@@ -65,6 +118,10 @@ class BuildOfficialScheduleOutput
             ? (int) $version->term_id
             : ($requestedTermId > 0 ? $requestedTermId : null);
         $resolvedTerm = $resolvedTermId !== null ? Term::query()->find($resolvedTermId) : null;
+        $termSubstitutions = $resolvedTermId !== null
+            ? $facultySubstitutions->filter(fn (FacultySubstitution $sub): bool => (int) $sub->term_id === $resolvedTermId)->values()
+            : collect();
+        $termCoveringPairs = $resolvedTermId !== null ? ($coveringPairsByTerm[$resolvedTermId] ?? []) : [];
 
         if ($version instanceof PublishedTimetableVersion) {
             $meetingsQuery = OfficialTimetableImpactGuard::officialMeetingsQuery((int) $version->term_id)
@@ -81,7 +138,21 @@ class BuildOfficialScheduleOutput
                     'room',
                 ])
                 ->where('published_timetable_version_id', $version->id)
-                ->where('faculty_user_id', $faculty->id)
+                ->where(function (Builder $query) use ($faculty, $termCoveringPairs): void {
+                    $query->where('faculty_user_id', $faculty->id);
+
+                    if ($termCoveringPairs !== []) {
+                        $query->orWhere(function (Builder $subQuery) use ($termCoveringPairs): void {
+                            foreach ($termCoveringPairs as $pair) {
+                                $subQuery->orWhere(function (Builder $pairQuery) use ($pair): void {
+                                    $pairQuery
+                                        ->where('section_id', $pair['section_id'])
+                                        ->where('faculty_user_id', $pair['original_faculty_user_id']);
+                                });
+                            }
+                        });
+                    }
+                })
                 ->orderBy('day_of_week')
                 ->orderBy('starts_at')
                 ->orderBy('meeting_sequence')
@@ -214,7 +285,11 @@ class BuildOfficialScheduleOutput
                 default => 'Unavailable',
             },
             'rows' => $meetings
-                ->map(fn (PublishedTimetableMeeting|SectionMeeting $meeting): array => $this->meetingRow($meeting))
+                ->map(fn (PublishedTimetableMeeting|SectionMeeting $meeting): array => $this->meetingRow(
+                    $meeting,
+                    $this->matchFacultySubstitution($meeting, $termSubstitutions, $faculty),
+                    $faculty,
+                ))
                 ->values()
                 ->all(),
             'externally_arranged' => $externallyArranged,
@@ -639,10 +714,49 @@ class BuildOfficialScheduleOutput
     }
 
     /**
+     * @param  Collection<int, FacultySubstitution>  $substitutions
+     */
+    private function matchFacultySubstitution(
+        PublishedTimetableMeeting|SectionMeeting $meeting,
+        Collection $substitutions,
+        User $viewer,
+    ): ?FacultySubstitution {
+        if ($substitutions->isEmpty()) {
+            return null;
+        }
+
+        $sectionId = $meeting instanceof PublishedTimetableMeeting
+            ? (int) ($meeting->section_id ?? $meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0)
+            : (int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
+        $meetingFacultyId = (int) ($meeting->faculty_user_id ?? 0);
+
+        if ($sectionId <= 0 || $meetingFacultyId <= 0) {
+            return null;
+        }
+
+        $viewerId = (int) $viewer->id;
+
+        return $substitutions->first(function (FacultySubstitution $sub) use ($sectionId, $meetingFacultyId, $viewerId): bool {
+            if ((int) $sub->section_id !== $sectionId || (int) $sub->original_faculty_user_id !== $meetingFacultyId) {
+                return false;
+            }
+
+            if ($meetingFacultyId === $viewerId) {
+                return (int) $sub->original_faculty_user_id === $viewerId;
+            }
+
+            return (int) $sub->substitute_faculty_user_id === $viewerId;
+        });
+    }
+
+    /**
      * @return array<string, string>
      */
-    private function meetingRow(PublishedTimetableMeeting|SectionMeeting $meeting): array
-    {
+    private function meetingRow(
+        PublishedTimetableMeeting|SectionMeeting $meeting,
+        ?FacultySubstitution $substitution = null,
+        ?User $viewer = null,
+    ): array {
         $room = $meeting->getRelation('room');
         $faculty = $meeting->getRelation('faculty');
         $demand = $meeting->relationLoaded('schedulingDemand') || $meeting->scheduling_demand_id !== null
@@ -660,7 +774,7 @@ class BuildOfficialScheduleOutput
             : $demand?->termOffering?->term?->label;
         $componentType = $demand?->courseComponent?->component_type;
 
-        return [
+        $row = [
             'term' => (string) $termLabel,
             'course' => (string) ($spec?->course?->code ?? ''),
             'description' => (string) ($spec?->title ?? ''),
@@ -672,6 +786,23 @@ class BuildOfficialScheduleOutput
             'modality' => SectionMeeting::modalityOptions()[$meeting->modality] ?? str((string) $meeting->modality)->headline()->toString(),
             'faculty' => $faculty instanceof User ? $faculty->name : '',
         ];
+
+        if ($substitution instanceof FacultySubstitution && $viewer instanceof User) {
+            $dateRange = $substitution->dateRangeLabel();
+            if ((int) $substitution->substitute_faculty_user_id === (int) $viewer->id) {
+                $origName = $substitution->originalFaculty instanceof User
+                    ? (string) $substitution->originalFaculty->name
+                    : 'assigned teacher';
+                $row['revision_marker'] = "Substituting for {$origName} ({$dateRange})";
+            } else {
+                $subName = $substitution->substituteFaculty instanceof User
+                    ? (string) $substitution->substituteFaculty->name
+                    : 'Substitute';
+                $row['revision_marker'] = "Covered by sub: {$subName} ({$dateRange})";
+            }
+        }
+
+        return $row;
     }
 
     private function timeRange(SectionMeeting $meeting): string

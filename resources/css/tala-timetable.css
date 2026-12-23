@@ -16,6 +16,19 @@
 :is(.tala-timetable, .tala-timetable-master, .tala-term-workspace, .tala-studio-details) [data-course-color="3"] { --meeting-bg:var(--guide-course-3-bg); --meeting-ink:var(--guide-course-3-ink); --meeting-edge:var(--guide-course-3-edge); }
 :is(.tala-timetable, .tala-timetable-master, .tala-term-workspace, .tala-studio-details) [data-course-color="4"] { --meeting-bg:var(--guide-course-4-bg); --meeting-ink:var(--guide-course-4-ink); --meeting-edge:var(--guide-course-4-edge); }
 
+:is(.tala-timetable, .tala-meeting-inspector, .tala-schedule-surface, .tala-inspector-drawer) {
+    --tala-meeting-accent-sub: #8a2d5a;
+    --tala-sub-badge-bg: #f9eaf1;
+    --tala-sub-badge-fg: #6b1d45;
+    --tala-sub-badge-border: #c98aa8;
+}
+.dark :is(.tala-timetable, .tala-meeting-inspector, .tala-schedule-surface, .tala-inspector-drawer) {
+    --tala-meeting-accent-sub: #df82b0;
+    --tala-sub-badge-bg: #3b1c2c;
+    --tala-sub-badge-fg: #fbd5e6;
+    --tala-sub-badge-border: #9f4b74;
+}
+
 .tala-timetable {
     --timetable-slot-height: 3.75rem;
     --tala-meeting-accent-lec: var(--tala-brand);
@@ -154,6 +167,15 @@
 .tala-timetable-meeting.tala-timetable-laboratory {
     --meeting-accent: var(--tala-meeting-accent-lab);
 }
+.tala-timetable-meeting.is-substitution {
+    --meeting-accent: var(--tala-meeting-accent-sub);
+    border: 1.5px dashed color-mix(in srgb, var(--tala-meeting-accent-sub) 62%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 9%, var(--tala-surface));
+}
+.dark .tala-timetable-meeting.is-substitution {
+    border-color: color-mix(in srgb, var(--tala-meeting-accent-sub) 65%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 13%, var(--tala-surface));
+}
 .tala-timetable-meeting.is-conflict,
 .tala-timetable-meeting[data-status="conflict"] {
     --meeting-accent: var(--tala-meeting-accent-conflict);
@@ -207,6 +229,10 @@ body.tala-timetable-dragging * {
         border-color:color-mix(in srgb, var(--meeting-accent) 48%, var(--tala-edge-strong));
         box-shadow:var(--tala-material-raised);
         z-index:3;
+    }
+    .tala-timetable-meeting.is-substitution:hover {
+        background:color-mix(in srgb, var(--tala-meeting-accent-sub) 15%, var(--tala-surface-sunken));
+        border-color:color-mix(in srgb, var(--tala-meeting-accent-sub) 78%, var(--tala-edge-strong));
     }
 }
 .tala-timetable-meeting:active { box-shadow:var(--tala-control-pressed); }
@@ -342,6 +368,39 @@ body.tala-timetable-dragging * {
     background:var(--tala-status-warning-bg);
     color:var(--tala-status-warning-fg);
     border:1px solid var(--tala-status-warning-border);
+}
+.tala-timetable-sub-badge {
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    padding:.06rem .4rem;
+    border-radius:999px;
+    font-size:.6875rem;
+    font-weight:700;
+    letter-spacing:.01em;
+    line-height:1.25;
+    white-space:nowrap;
+    background:var(--tala-sub-badge-bg);
+    color:var(--tala-sub-badge-fg);
+    border:1px solid var(--tala-sub-badge-border);
+}
+.tala-timetable-tile-subnote {
+    display:block;
+    min-inline-size:0;
+    overflow:hidden;
+    text-overflow:ellipsis;
+    white-space:nowrap;
+    font-size:.7rem;
+    font-weight:600;
+    line-height:1.24;
+    color:var(--tala-sub-badge-fg);
+    font-variant-numeric:tabular-nums;
+}
+.tala-timetable-list-subnote {
+    font-size:.75rem;
+    font-weight:600;
+    color:var(--tala-sub-badge-fg);
+    font-variant-numeric:tabular-nums;
 }
 .tala-timetable-pin-badge {
     display:inline-flex;
@@ -1161,7 +1220,11 @@ body.tala-timetable-dragging * {
 
 @media (forced-colors:active) {
     .tala-timetable-meeting { border-color:ButtonText; background:ButtonFace; color:ButtonText; box-shadow:none; }
+    .tala-timetable-meeting.is-substitution { border-style:dashed; }
     .tala-timetable-tile-subline { color:ButtonText; }
+    .tala-timetable-tile-subnote,
+    .tala-timetable-list-subnote,
+    .tala-timetable-sub-badge { color:ButtonText; border-color:ButtonText; background:ButtonFace; }
 }
 .tala-timetable-mobile-meeting { display:grid; grid-template-columns:9rem minmax(0,1fr) minmax(7rem,.5fr); align-items:center; gap:1rem; inline-size:100%; padding-block:1rem; text-align:start; font-size:.875rem; color:var(--tala-text); cursor:pointer; }
 .tala-timetable-meeting-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -3223,6 +3286,17 @@ body.tala-timetable-dragging * {
 .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting.is-lab {
     --list-meeting-accent: var(--tala-meeting-accent-lab);
 }
+.tala-timetable-mobile-meeting.is-substitution,
+.fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting.is-substitution {
+    --list-meeting-accent: var(--tala-meeting-accent-sub);
+    border: 1.5px dashed color-mix(in srgb, var(--tala-meeting-accent-sub) 60%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 8%, var(--tala-surface));
+}
+.dark .tala-timetable-mobile-meeting.is-substitution,
+.dark .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting.is-substitution {
+    border-color: color-mix(in srgb, var(--tala-meeting-accent-sub) 65%, var(--tala-edge));
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 12%, var(--tala-surface));
+}
 @media (hover: hover) {
     .tala-timetable-mobile-meeting:hover,
     .fi-body .tala-term-workspace .tala-timetable .tala-timetable-mobile-meeting:hover {
@@ -3337,6 +3411,9 @@ body.tala-timetable-dragging * {
 @media (forced-colors:active) {
     .tala-timetable-mobile-meeting {
         background:ButtonFace; color:ButtonText; border:1px solid ButtonText; box-shadow:none;
+    }
+    .tala-timetable-mobile-meeting.is-substitution {
+        border-style:dashed;
     }
 }
 
@@ -3900,4 +3977,54 @@ body.tala-timetable-dragging * {
 .tala-substitution-assignments-repeater .fi-fo-repeater-item-content > .fi-grid {
     align-items: center;
     gap: 0.75rem 1rem;
+}
+
+/* Faculty Meeting Details modal callout & Faculty List view substitution highlight (Zero-Blue plum) */
+.tala-meeting-substitution-callout {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.75rem 0.875rem;
+    border: 1.5px dashed var(--tala-sub-badge-border);
+    border-radius: 0.625rem;
+    background: color-mix(in srgb, var(--tala-sub-badge-bg) 72%, var(--tala-surface));
+    color: var(--tala-text);
+    font-size: 0.8125rem;
+    line-height: 1.4;
+}
+.dark .tala-meeting-substitution-callout {
+    background: color-mix(in srgb, var(--tala-sub-badge-bg) 78%, var(--tala-surface));
+}
+.tala-meeting-substitution-callout__head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.375rem 0.625rem;
+}
+.tala-meeting-substitution-callout__dates {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--tala-sub-badge-fg);
+}
+.tala-meeting-substitution-callout__summary {
+    margin: 0;
+    color: var(--tala-text);
+}
+.tala-meeting-substitution-callout__reason {
+    margin: 0;
+    font-size: 0.785rem;
+    color: var(--tala-muted);
+}
+.tala-schedule-surface tr.tala-faculty-list-substitution {
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 7%, var(--tala-surface));
+    box-shadow: inset 3px 0 0 0 var(--tala-meeting-accent-sub);
+}
+.dark .tala-schedule-surface tr.tala-faculty-list-substitution {
+    background: color-mix(in srgb, var(--tala-meeting-accent-sub) 12%, var(--tala-surface));
+}
+.tala-schedule-surface .tala-faculty-list-sub-badge-cell .fi-badge {
+    background: var(--tala-sub-badge-bg);
+    color: var(--tala-sub-badge-fg);
+    border: 1px solid var(--tala-sub-badge-border);
+    box-shadow: none;
 }

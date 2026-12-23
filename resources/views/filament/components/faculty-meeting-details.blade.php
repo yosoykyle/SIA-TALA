@@ -7,6 +7,14 @@
         default => collect([$courseCode !== '' ? $courseCode : null, $hasClassLabel ? $classLabel : null])->filter()->implode(' · '),
     };
     $showStatus = filled($meeting['status'] ?? null) && $meeting['status'] !== 'Published';
+    $activeSub = is_array($meeting['activeSubstitution'] ?? null) ? $meeting['activeSubstitution'] : null;
+    $subRole = $activeSub !== null ? (string) ($activeSub['role'] ?? 'leaving') : null;
+    $isSubViewer = $subRole === 'substitute';
+    $subName = $activeSub !== null ? trim((string) ($activeSub['substitute_name'] ?? 'Substitute')) : '';
+    $origName = $activeSub !== null ? trim((string) ($activeSub['original_name'] ?? '')) : '';
+    $subDateRange = $activeSub !== null ? trim((string) ($activeSub['date_range'] ?? '')) : '';
+    $subReason = $activeSub !== null ? trim((string) ($activeSub['reason'] ?? '')) : '';
+    $subIsActiveToday = (bool) ($activeSub['is_active_today'] ?? false);
 @endphp
 <div class="tala-meeting-inspector">
     <div class="tala-meeting-header">
@@ -15,6 +23,28 @@
             <p class="tala-meeting-subtitle">{{ $subtitle }}</p>
         @endif
     </div>
+    @if ($activeSub !== null)
+        <div class="tala-meeting-substitution-callout" role="status">
+            <div class="tala-meeting-substitution-callout__head">
+                <span class="tala-timetable-sub-badge {{ $isSubViewer ? 'is-covering' : 'is-covered' }}">
+                    {{ $isSubViewer ? 'Substituting' : 'Covered by sub' }}
+                </span>
+                <span class="tala-meeting-substitution-callout__dates tabular-nums">
+                    {{ $subDateRange }}{{ $subDateRange !== '' ? ' · ' : '' }}{{ $subIsActiveToday ? 'Active now' : 'Scheduled' }}
+                </span>
+            </div>
+            <p class="tala-meeting-substitution-callout__summary">
+                @if ($isSubViewer)
+                    Substituting for <strong>{{ $origName !== '' ? $origName : 'assigned teacher' }}</strong>
+                @else
+                    Sub: <strong>{{ $subName }}</strong>
+                @endif
+            </p>
+            @if ($subReason !== '')
+                <p class="tala-meeting-substitution-callout__reason">Reason: {{ $subReason }}</p>
+            @endif
+        </div>
+    @endif
     <div class="tala-meeting-when">
         <x-filament::icon icon="heroicon-o-calendar-days" aria-hidden="true" />
         <div>
@@ -32,6 +62,17 @@
             <div>
                 <x-filament::icon icon="heroicon-o-user" aria-hidden="true" />
                 <div><dt>Teacher</dt><dd>{{ $meeting['faculty'] }}</dd></div>
+            </div>
+        @endif
+        @if ($activeSub !== null && $isSubViewer && $origName !== '')
+            <div>
+                <x-filament::icon icon="heroicon-o-user" aria-hidden="true" />
+                <div><dt>Original teacher</dt><dd>{{ $origName }}</dd></div>
+            </div>
+        @elseif ($activeSub !== null && ! $isSubViewer && $subName !== '')
+            <div>
+                <x-filament::icon icon="heroicon-o-user-plus" aria-hidden="true" />
+                <div><dt>Temporary substitute</dt><dd>{{ $subName }}{{ $subDateRange !== '' ? ' ('.$subDateRange.')' : '' }}</dd></div>
             </div>
         @endif
     </dl>

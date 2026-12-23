@@ -10,6 +10,7 @@ use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseSpecification;
 use App\Models\FacultyAvailabilityDeadline;
 use App\Models\FacultyAvailabilityDeclaration;
+use App\Models\FacultySubstitution;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
@@ -26,6 +27,7 @@ use App\Support\FacultyGradeWork;
 use App\Support\TimetablePresentation;
 use App\Support\WorkspaceNotificationMeta;
 use BackedEnum;
+use Carbon\CarbonImmutable;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Builder;
@@ -194,6 +196,32 @@ class FacultyOverview extends Page
             ? $deadlineSource->due_at->copy()->timezone($tz)->format('M j, Y')
             : null;
 
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $activeSubstitutions = FacultySubstitution::query()
+            ->where('term_id', $term->id)
+            ->currentOrUpcoming($today)
+            ->where(function (Builder $query) use ($user): void {
+                $query->where('original_faculty_user_id', $user->id)
+                    ->orWhere('substitute_faculty_user_id', $user->id);
+            })
+            ->with([
+                'originalFaculty:id,name',
+                'substituteFaculty:id,name',
+            ])
+            ->orderBy('starts_on')
+            ->orderBy('id')
+            ->get();
+
+        $coveringPairs = $activeSubstitutions
+            ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === (int) $user->id)
+            ->map(fn (FacultySubstitution $sub): array => [
+                'section_id' => (int) $sub->section_id,
+                'original_faculty_user_id' => (int) $sub->original_faculty_user_id,
+            ])
+            ->unique(fn (array $pair): string => $pair['section_id'].':'.$pair['original_faculty_user_id'])
+            ->values()
+            ->all();
+
         $officialMeetings = SectionMeeting::query()
             ->activeOfficial()
             ->with([
@@ -205,7 +233,24 @@ class FacultyOverview extends Page
                 'faculty',
                 'room',
             ])
-            ->where('faculty_user_id', $user->id)
+            ->where(function (Builder $query) use ($user, $coveringPairs): void {
+                $query->where('faculty_user_id', $user->id);
+
+                if ($coveringPairs !== []) {
+                    $query->orWhere(function (Builder $subQuery) use ($coveringPairs): void {
+                        foreach ($coveringPairs as $pair) {
+                            $subQuery->orWhere(function (Builder $pairQuery) use ($pair): void {
+                                $pairQuery
+                                    ->where('faculty_user_id', $pair['original_faculty_user_id'])
+                                    ->whereHas(
+                                        'schedulingDemand.sectionDeliveryGroup',
+                                        fn (Builder $groupQuery): Builder => $groupQuery->where('section_id', $pair['section_id']),
+                                    );
+                            });
+                        }
+                    });
+                }
+            })
             ->whereHas('schedulingDemand.termOffering', fn (Builder $query): Builder => $query->where('term_id', $term->id))
             ->orderBy('day_of_week')
             ->orderBy('starts_at')
@@ -221,6 +266,52 @@ class FacultyOverview extends Page
         $schedulePresentation = ($publishedVersion instanceof PublishedTimetableVersion && $officialMeetings->isNotEmpty())
             ? TimetablePresentation::forPublished($publishedVersion, $officialMeetings, onlyPopulatedDays: true)
             : null;
+
+        if ($schedulePresentation !== null && $activeSubstitutions->isNotEmpty() && is_array($schedulePresentation['meetings'] ?? null)) {
+            $viewerId = (int) $user->id;
+            $schedulePresentation['meetings'] = array_map(function (array $meeting) use ($activeSubstitutions, $today, $viewerId): array {
+                $sectionId = isset($meeting['sectionId']) ? (int) $meeting['sectionId'] : 0;
+                $meetingFacultyId = isset($meeting['facultyId']) ? (int) $meeting['facultyId'] : 0;
+
+                if ($sectionId <= 0 || $meetingFacultyId <= 0) {
+                    return $meeting;
+                }
+
+                /** @var FacultySubstitution|null $sub */
+                $sub = $activeSubstitutions->first(function (FacultySubstitution $candidate) use ($sectionId, $meetingFacultyId, $viewerId): bool {
+                    if ((int) $candidate->section_id !== $sectionId || (int) $candidate->original_faculty_user_id !== $meetingFacultyId) {
+                        return false;
+                    }
+
+                    if ($meetingFacultyId === $viewerId) {
+                        return (int) $candidate->original_faculty_user_id === $viewerId;
+                    }
+
+                    return (int) $candidate->substitute_faculty_user_id === $viewerId;
+                });
+
+                if (! $sub instanceof FacultySubstitution) {
+                    return $meeting;
+                }
+
+                $subFac = $sub->substituteFaculty;
+                $origFac = $sub->originalFaculty;
+                $isSubstitute = (int) $sub->substitute_faculty_user_id === $viewerId;
+
+                $meeting['activeSubstitution'] = [
+                    'id' => (int) $sub->id,
+                    'role' => $isSubstitute ? 'substitute' : 'leaving',
+                    'substitute_name' => $subFac instanceof User ? (string) $subFac->name : 'Substitute',
+                    'original_name' => $origFac instanceof User ? (string) $origFac->name : '',
+                    'date_range' => $sub->dateRangeLabel(),
+                    'short_date_range' => FacultySchedule::shortSubstitutionDateRange($sub),
+                    'is_active_today' => $sub->isCurrentlyActive($today),
+                    'reason' => (string) $sub->reason,
+                ];
+
+                return $meeting;
+            }, $schedulePresentation['meetings']);
+        }
 
         $scheduleMeetingCount = $officialMeetings->count();
         $scheduleClassCount = $officialMeetings

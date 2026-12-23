@@ -4,8 +4,8 @@ namespace App\Actions\Authentication;
 
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Models\User;
+use App\Notifications\ResetPasswordNotification;
 use Filament\Actions\Action;
-use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
 use Filament\Facades\Filament;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Notifications\Notification;

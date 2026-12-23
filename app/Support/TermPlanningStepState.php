@@ -99,7 +99,8 @@ final class TermPlanningStepState
             && $recurringConfirmedCount === 0
             && $externallyArrangedConfirmedCount > 0;
         $allExternallyArrangedOpened = $hasOnlyExternallyArrangedClasses
-            && $externallyArrangedOpenCount === $externallyArrangedConfirmedCount;
+            && $externallyArrangedOpenCount === $externallyArrangedConfirmedCount
+            && ($hasPublishedVersion || $isClosedMode);
 
         $classesDone = $isLiveOrClosed || (
             $cohortCount > 0

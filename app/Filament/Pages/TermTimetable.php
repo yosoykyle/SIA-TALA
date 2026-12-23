@@ -6,11 +6,11 @@ use App\Actions\Scheduling\AdjustCandidateMeeting;
 use App\Actions\Scheduling\FacultyAvailabilityStatusProjection;
 use App\Actions\Scheduling\GenerateSchedulingDemand;
 use App\Actions\Scheduling\ManageFacultySubstitution;
+use App\Actions\Scheduling\OpenExternallyArrangedClasses;
 use App\Actions\Scheduling\PublishedScheduleRevisionService;
 use App\Actions\Scheduling\RevertCandidateRun;
 use App\Actions\Scheduling\ReviewTimetableCandidate;
 use App\Actions\Scheduling\ScheduleGenerationService;
-use App\Actions\Scheduling\ScheduleReleaseNotificationService;
 use App\Actions\Scheduling\TermCoverageProjection;
 use App\Actions\Scheduling\TimetableConflictDiagnosticService;
 use App\Actions\Scheduling\TimetableFailureLanguage;
@@ -343,53 +343,17 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     ]);
                 }
 
-                $openedCount = DB::transaction(function () use ($term, $actor): int {
-                    $externalSections = Section::query()
-                        ->whereHas('termOffering', fn ($query) => $query
-                            ->where('term_id', $term->id)
-                            ->where('state', '!=', TermOffering::StateCancelled))
-                        ->whereNotNull('confirmed_at')
-                        ->whereNotIn('state', [Section::StateCancelled, Section::StateClosed])
-                        ->externallyArranged()
-                        ->lockForUpdate()
-                        ->get(['id', 'term_offering_id', 'state']);
+                $result = app(OpenExternallyArrangedClasses::class)->execute($term, $actor);
+                $openedCount = $result['opened_count'];
 
-                    if ($externalSections->isEmpty()) {
-                        return 0;
-                    }
+                if ($result['version'] instanceof PublishedTimetableVersion) {
+                    $this->selectedVersionId = $result['version']->id;
+                    $this->timetableState = 'official';
+                }
 
-                    $offeringIds = $externalSections
-                        ->pluck('term_offering_id')
-                        ->filter()
-                        ->unique()
-                        ->values();
-
-                    TermOffering::query()
-                        ->whereKey($offeringIds)
-                        ->where('state', TermOffering::StatePendingScheduling)
-                        ->update(['state' => TermOffering::StateScheduled]);
-
-                    Section::query()
-                        ->whereKey($externalSections->pluck('id'))
-                        ->where('state', Section::StatePlanned)
-                        ->update(['state' => Section::StateOpen]);
-
-                    activity()
-                        ->causedBy($actor)
-                        ->performedOn($term)
-                        ->withProperties([
-                            'term_id' => $term->id,
-                            'section_count' => $externalSections->count(),
-                            'section_ids' => $externalSections->pluck('id')->values()->all(),
-                        ])
-                        ->log('externally_arranged_classes_opened');
-
-                    DB::afterCommit(static fn () => app(ScheduleReleaseNotificationService::class)->recordExternallyArrangedOpened($term, $externalSections));
-
-                    return $externalSections->count();
-                });
-
+                $this->resetPlanningRuntimeCaches();
                 $this->meetingDetailsViewData = [];
+                $this->resetTable();
 
                 Notification::make()
                     ->title('Classes opened for enrollment')
@@ -1165,7 +1129,10 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 ->all()
             : [];
 
-        if ($official && ($data['selectedVersion'] ?? null) instanceof PublishedTimetableVersion && $allMeetings !== []) {
+        if ($official
+            && ($data['selectedVersion'] ?? null) instanceof PublishedTimetableVersion
+            && $data['selectedVersion']->schedule_run_id !== null
+            && $allMeetings !== []) {
             $activeSectionMeetings = SectionMeeting::query()
                 ->where('schedule_run_id', $data['selectedVersion']->schedule_run_id)
                 ->where('state', SectionMeeting::StateActive)
@@ -2851,8 +2818,12 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
         ];
     }
 
-    public function timetableReviewUrl(int $runId): string
+    public function timetableReviewUrl(?int $runId): ?string
     {
+        if ($runId === null) {
+            return null;
+        }
+
         return ScheduleGenerationRunResource::getUrl('view', [
             'record' => $runId, 'termId' => $this->termId,
             'timetableContext' => $this->reviewReturnContext(),
@@ -3405,8 +3376,13 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                                         return [];
                                     }
 
-                                    $starts = filled($get('../../starts_on')) ? CarbonImmutable::parse((string) $get('../../starts_on')) : null;
-                                    $ends = filled($get('../../ends_on')) ? CarbonImmutable::parse((string) $get('../../ends_on')) : null;
+                                    try {
+                                        $starts = filled($get('../../starts_on')) ? CarbonImmutable::parse((string) $get('../../starts_on')) : null;
+                                        $ends = filled($get('../../ends_on')) ? CarbonImmutable::parse((string) $get('../../ends_on')) : null;
+                                    } catch (Throwable) {
+                                        $starts = null;
+                                        $ends = null;
+                                    }
 
                                     return app(ManageFacultySubstitution::class)->availableSubstitutesForSection(
                                         $version,
@@ -3417,6 +3393,81 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                                     );
                                 })
                                 ->live(),
+                            Placeholder::make('unavailable_substitutes_notice')
+                                ->hiddenLabel()
+                                ->columnSpanFull()
+                                ->visible(function (Get $get) use ($version): bool {
+                                    if (! $version instanceof PublishedTimetableVersion) {
+                                        return false;
+                                    }
+                                    $sectionId = (int) ($get('section_id') ?? 0);
+                                    $origId = (int) ($get('../../original_faculty_user_id') ?? 0);
+                                    if ($sectionId <= 0 || $origId <= 0) {
+                                        return false;
+                                    }
+
+                                    try {
+                                        $starts = filled($get('../../starts_on')) ? CarbonImmutable::parse((string) $get('../../starts_on')) : null;
+                                        $ends = filled($get('../../ends_on')) ? CarbonImmutable::parse((string) $get('../../ends_on')) : null;
+                                    } catch (Throwable) {
+                                        $starts = null;
+                                        $ends = null;
+                                    }
+
+                                    return app(ManageFacultySubstitution::class)->unavailableSubstitutesForSection(
+                                        $version,
+                                        $sectionId,
+                                        $origId,
+                                        $starts,
+                                        $ends,
+                                    ) !== [];
+                                })
+                                ->content(function (Get $get) use ($version): HtmlString {
+                                    if (! $version instanceof PublishedTimetableVersion) {
+                                        return new HtmlString('');
+                                    }
+                                    $sectionId = (int) ($get('section_id') ?? 0);
+                                    $origId = (int) ($get('../../original_faculty_user_id') ?? 0);
+                                    if ($sectionId <= 0 || $origId <= 0) {
+                                        return new HtmlString('');
+                                    }
+
+                                    try {
+                                        $starts = filled($get('../../starts_on')) ? CarbonImmutable::parse((string) $get('../../starts_on')) : null;
+                                        $ends = filled($get('../../ends_on')) ? CarbonImmutable::parse((string) $get('../../ends_on')) : null;
+                                    } catch (Throwable) {
+                                        $starts = null;
+                                        $ends = null;
+                                    }
+
+                                    $unavailable = app(ManageFacultySubstitution::class)->unavailableSubstitutesForSection(
+                                        $version,
+                                        $sectionId,
+                                        $origId,
+                                        $starts,
+                                        $ends,
+                                    );
+
+                                    if ($unavailable === []) {
+                                        return new HtmlString('');
+                                    }
+
+                                    $visible = array_slice($unavailable, 0, 5);
+                                    $remainingCount = count($unavailable) - count($visible);
+                                    $items = collect($visible)
+                                        ->map(fn (array $entry): string => '<li><span class="font-medium">'.e($entry['teacher_name']).'</span> — '.e($entry['reason']).'</li>')
+                                        ->implode('');
+                                    $moreNote = $remainingCount > 0
+                                        ? '<li class="text-amber-800/80 dark:text-amber-300/80">+'.e((string) $remainingCount).' more qualified '.e(Str::plural('teacher', $remainingCount)).' unavailable due to schedule conflicts.</li>'
+                                        : '';
+
+                                    return new HtmlString(
+                                        '<div class="rounded-md border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-950 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">'
+                                        .'<p class="font-semibold">Unavailable qualified '.e(Str::plural('teacher', count($unavailable))).':</p>'
+                                        .'<ul class="mt-0.5 space-y-0.5">'.$items.$moreNote.'</ul>'
+                                        .'</div>'
+                                    );
+                                }),
                         ]),
                     Placeholder::make('overload_warning_banner')
                         ->hiddenLabel()
@@ -3574,6 +3625,58 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                                 endsOn: $sub->ends_on,
                                 excludeSubstitutionId: (int) $sub->id,
                                 excludeFacultyId: (int) $sub->substitute_faculty_user_id,
+                            );
+                        }),
+                    Placeholder::make('replace_unavailable_substitutes_notice')
+                        ->hiddenLabel()
+                        ->visible(function () use ($version, $sub): bool {
+                            if (! $version instanceof PublishedTimetableVersion || ! $sub instanceof FacultySubstitution) {
+                                return false;
+                            }
+
+                            return app(ManageFacultySubstitution::class)->unavailableSubstitutesForSection(
+                                version: $version,
+                                sectionId: (int) $sub->section_id,
+                                originalFacultyId: (int) $sub->original_faculty_user_id,
+                                startsOn: $sub->starts_on,
+                                endsOn: $sub->ends_on,
+                                excludeSubstitutionId: (int) $sub->id,
+                                excludeFacultyId: (int) $sub->substitute_faculty_user_id,
+                            ) !== [];
+                        })
+                        ->content(function () use ($version, $sub): HtmlString {
+                            if (! $version instanceof PublishedTimetableVersion || ! $sub instanceof FacultySubstitution) {
+                                return new HtmlString('');
+                            }
+
+                            $unavailable = app(ManageFacultySubstitution::class)->unavailableSubstitutesForSection(
+                                version: $version,
+                                sectionId: (int) $sub->section_id,
+                                originalFacultyId: (int) $sub->original_faculty_user_id,
+                                startsOn: $sub->starts_on,
+                                endsOn: $sub->ends_on,
+                                excludeSubstitutionId: (int) $sub->id,
+                                excludeFacultyId: (int) $sub->substitute_faculty_user_id,
+                            );
+
+                            if ($unavailable === []) {
+                                return new HtmlString('');
+                            }
+
+                            $visible = array_slice($unavailable, 0, 5);
+                            $remainingCount = count($unavailable) - count($visible);
+                            $items = collect($visible)
+                                ->map(fn (array $entry): string => '<li><span class="font-medium">'.e($entry['teacher_name']).'</span> — '.e($entry['reason']).'</li>')
+                                ->implode('');
+                            $moreNote = $remainingCount > 0
+                                ? '<li class="text-amber-800/80 dark:text-amber-300/80">+'.e((string) $remainingCount).' more qualified '.e(Str::plural('teacher', $remainingCount)).' unavailable due to schedule conflicts.</li>'
+                                : '';
+
+                            return new HtmlString(
+                                '<div class="rounded-md border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-950 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200">'
+                                .'<p class="font-semibold">Unavailable qualified '.e(Str::plural('teacher', count($unavailable))).':</p>'
+                                .'<ul class="mt-0.5 space-y-0.5">'.$items.$moreNote.'</ul>'
+                                .'</div>'
                             );
                         }),
                     Placeholder::make('replace_overload_warning')

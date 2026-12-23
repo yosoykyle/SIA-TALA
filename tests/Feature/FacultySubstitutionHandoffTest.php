@@ -417,6 +417,359 @@ final class FacultySubstitutionHandoffTest extends TestCase
         ]);
     }
 
+    public function test_date_range_aware_substitution_eligibility_excludes_only_active_weekday_conflicts_and_explains_reasons(): void
+    {
+        $registrar = $this->registrar();
+        [$term, $baseCourse, $baseSection, $baseDemand, $run, $version, $room, $original] = $this->createPublishedClassScenario($registrar);
+
+        $term->forceFill([
+            'starts_on' => '2026-11-01',
+            'ends_on' => '2027-03-31',
+            'default_max_units' => 24.0,
+        ])->save();
+
+        $otherProf = $this->faculty('Prof. Other Faculty');
+        $emma = $this->namedFaculty('Emma', 'E.', 'Carrillo');
+        $backupSub = $this->faculty('Prof. Backup Free');
+
+        // Target class HMX1206 (Tue/Fri 8:00-9:30 AM) taught by $original
+        [$hmxCourse, $hmxSection] = $this->createAdditionalPublishedSection(
+            term: $term,
+            baseSection: $baseSection,
+            run: $run,
+            version: $version,
+            room: $room,
+            faculty: $original,
+            courseCode: 'HMX1206',
+            creditUnits: 3.0,
+            meetings: [
+                ['day' => 2, 'start' => '08:00:00', 'end' => '09:30:00'],
+                ['day' => 5, 'start' => '08:00:00', 'end' => '09:30:00'],
+            ],
+        );
+
+        // ACCT103 (Fri 8:00-9:30 AM) taught by $otherProf
+        [$acctCourse, $acctSection] = $this->createAdditionalPublishedSection(
+            term: $term,
+            baseSection: $baseSection,
+            run: $run,
+            version: $version,
+            room: $room,
+            faculty: $otherProf,
+            courseCode: 'ACCT103',
+            creditUnits: 3.0,
+            meetings: [
+                ['day' => 5, 'start' => '08:00:00', 'end' => '09:30:00'],
+            ],
+        );
+
+        // Emma's own non-conflicting base class MGT101 (Wed 1:00-4:00 PM, 3 units)
+        $this->createAdditionalPublishedSection(
+            term: $term,
+            baseSection: $baseSection,
+            run: $run,
+            version: $version,
+            room: $room,
+            faculty: $emma,
+            courseCode: 'MGT101',
+            creditUnits: 3.0,
+            meetings: [
+                ['day' => 3, 'start' => '13:00:00', 'end' => '16:00:00'],
+            ],
+        );
+
+        FacultyQualification::factory()->create(['faculty_user_id' => $emma->id, 'course_id' => $hmxCourse->id, 'is_active' => true]);
+        FacultyQualification::factory()->create(['faculty_user_id' => $emma->id, 'course_id' => $acctCourse->id, 'is_active' => true]);
+        FacultyQualification::factory()->create(['faculty_user_id' => $backupSub->id, 'course_id' => $hmxCourse->id, 'is_active' => true]);
+
+        $service = app(ManageFacultySubstitution::class);
+        $mon = CarbonImmutable::parse('2026-12-21');
+        $wed = CarbonImmutable::parse('2026-12-23');
+        $fri = CarbonImmutable::parse('2026-12-25');
+
+        // Emma is temporarily substituting ACCT103 (Fri 8:00-9:30 AM) across Mon Dec 21 - Fri Dec 25, 2026
+        $emmaAcctSub = $service->createBatch($version, $registrar, $otherProf->id, $mon, $fri, 'Seminar', [
+            ['section_id' => $acctSection->id, 'substitute_faculty_user_id' => $emma->id],
+        ])->first();
+        $this->assertInstanceOf(FacultySubstitution::class, $emmaAcctSub);
+
+        // 1. Single-day Monday leave (12/21/2026) does NOT exclude Emma (conflict is on Friday only)
+        $monAvailable = $service->availableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $mon);
+        $monUnavailable = $service->unavailableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $mon);
+
+        $this->assertArrayHasKey($emma->id, $monAvailable);
+        $this->assertSame('Emma E. Carrillo (6 / 24 units · 18 left)', $monAvailable[$emma->id]);
+        $this->assertSame([], $monUnavailable);
+
+        // 2. Partial-week Mon-Wed leave (includes HMX1206 Tuesday meeting, excludes Friday) also keeps Emma eligible
+        $monWedAvailable = $service->availableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $wed);
+        $this->assertArrayHasKey($emma->id, $monWedAvailable);
+        $this->assertSame([], $service->unavailableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $wed));
+
+        // 3. Multi-day Friday-including leave (Mon-Fri) DOES exclude Emma and surfaces structured conflict reason
+        $weekAvailable = $service->availableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $fri);
+        $weekUnavailable = $service->unavailableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $fri);
+
+        $this->assertArrayNotHasKey($emma->id, $weekAvailable);
+        $this->assertArrayHasKey($backupSub->id, $weekAvailable);
+        $this->assertCount(1, $weekUnavailable);
+        $this->assertSame($emma->id, $weekUnavailable[0]['faculty_id']);
+        $this->assertSame('Emma E. Carrillo', $weekUnavailable[0]['teacher_name']);
+        $this->assertStringContainsString('conflicts Fri 8:00–9:30 AM with ACCT103', $weekUnavailable[0]['reason']);
+
+        // 4. TermTimetable record modal renders Emma's inline conflict explanation when Friday is in range
+        $this->actingAs($registrar);
+
+        Livewire::test(TermTimetable::class, [
+            'termId' => $term->id,
+            'timetableState' => 'official',
+            'subFacultyId' => $original->id,
+            'subStartsOn' => $mon->toDateString(),
+            'subEndsOn' => $fri->toDateString(),
+        ])
+            ->assertOk()
+            ->mountAction('recordFacultySubstitution')
+            ->assertMountedActionModalSee('Unavailable qualified teacher')
+            ->assertMountedActionModalSee('Emma E. Carrillo')
+            ->assertMountedActionModalSee('conflicts Fri 8:00–9:30 AM with ACCT103');
+
+        // 5. Sub-range intersection: if Emma's ACCT103 sub only spans Mon-Wed, Fri-including leave does NOT conflict
+        $emmaAcctSub->forceFill(['ends_on' => $wed->toDateString()])->save();
+
+        $subRangeAvailable = $service->availableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $fri);
+        $this->assertArrayHasKey($emma->id, $subRangeAvailable);
+        $this->assertSame([], $service->unavailableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $fri));
+
+        // Restore Mon-Fri on Emma's ACCT103 sub for remaining assertions
+        $emmaAcctSub->forceFill(['ends_on' => $fri->toDateString()])->save();
+
+        // 6. Overload unit readout includes base + active overlapping temp sub units consistently with projectedOverloadWarnings
+        $term->forceFill(['default_max_units' => 6.0])->save();
+        $overloadAvailable = $service->availableSubstitutesForSection($version, $hmxSection->id, $original->id, $mon, $mon);
+        $this->assertSame('Emma E. Carrillo (6 / 6 units · Overload warning +3)', $overloadAvailable[$emma->id]);
+
+        $warnings = $service->projectedOverloadWarnings(
+            version: $version,
+            term: $term->fresh(),
+            batchSectionsBySubstitute: [$emma->id => [$hmxSection->id]],
+            overlappingSubstitutions: FacultySubstitution::query()->where('term_id', $term->id)->overlappingRange($mon, $mon)->get(),
+        );
+        $this->assertCount(1, $warnings);
+        $this->assertStringContainsString('9 / 6 units (+3 over cap)', $warnings[0]);
+    }
+
+    public function test_create_batch_and_replace_enforce_active_weekday_conflict_rules_and_replace_modal_shows_reasons(): void
+    {
+        $registrar = $this->registrar();
+        [$term, $baseCourse, $baseSection, $baseDemand, $run, $version, $room, $original] = $this->createPublishedClassScenario($registrar);
+
+        $term->forceFill([
+            'starts_on' => '2026-11-01',
+            'ends_on' => '2027-03-31',
+            'default_max_units' => 24.0,
+        ])->save();
+
+        $emma = $this->namedFaculty('Emma', 'E.', 'Carrillo');
+        $backupSub = $this->faculty('Prof. Backup Cover');
+
+        // Target class HMX1206 (Tue/Fri 8:00-9:30 AM)
+        [$hmxCourse, $hmxSection] = $this->createAdditionalPublishedSection(
+            term: $term,
+            baseSection: $baseSection,
+            run: $run,
+            version: $version,
+            room: $room,
+            faculty: $original,
+            courseCode: 'HMX1206',
+            creditUnits: 3.0,
+            meetings: [
+                ['day' => 2, 'start' => '08:00:00', 'end' => '09:30:00'],
+                ['day' => 5, 'start' => '08:00:00', 'end' => '09:30:00'],
+            ],
+        );
+
+        // Emma teaches ACCT103 on Friday 8:00-9:30 AM as a base class
+        $this->createAdditionalPublishedSection(
+            term: $term,
+            baseSection: $baseSection,
+            run: $run,
+            version: $version,
+            room: $room,
+            faculty: $emma,
+            courseCode: 'ACCT103',
+            creditUnits: 3.0,
+            meetings: [
+                ['day' => 5, 'start' => '08:00:00', 'end' => '09:30:00'],
+            ],
+        );
+
+        FacultyQualification::factory()->create(['faculty_user_id' => $emma->id, 'course_id' => $hmxCourse->id, 'is_active' => true]);
+        FacultyQualification::factory()->create(['faculty_user_id' => $backupSub->id, 'course_id' => $hmxCourse->id, 'is_active' => true]);
+
+        $service = app(ManageFacultySubstitution::class);
+        $mon = CarbonImmutable::parse('2026-12-21');
+        $tue = CarbonImmutable::parse('2026-12-22');
+        $fri = CarbonImmutable::parse('2026-12-25');
+
+        // 1. createBatch allows Emma on Mon-Tue leave (no Friday in range)
+        /** @var FacultySubstitution $monTueSub */
+        $monTueSub = $service->createBatch($version, $registrar, $original->id, $mon, $tue, 'Short leave', [
+            ['section_id' => $hmxSection->id, 'substitute_faculty_user_id' => $emma->id],
+        ])->first();
+        $this->assertSame($emma->id, (int) $monTueSub->substitute_faculty_user_id);
+
+        // 2. replace allows swapping to Emma on a Mon-only sub
+        $service->endEarly($monTueSub, $registrar);
+        /** @var FacultySubstitution $monBackupSub */
+        $monBackupSub = $service->createBatch($version, $registrar, $original->id, $mon, $mon, 'Single-day leave', [
+            ['section_id' => $hmxSection->id, 'substitute_faculty_user_id' => $backupSub->id],
+        ])->first();
+        $replacedMon = $service->replace($monBackupSub, $version, $registrar, $emma->id, 'Emma can cover Monday');
+        $this->assertSame($emma->id, (int) $replacedMon->substitute_faculty_user_id);
+        $service->endEarly($replacedMon, $registrar);
+
+        // 3. createBatch blocks Emma when Friday is inside the range
+        try {
+            $service->createBatch($version, $registrar, $original->id, $mon, $fri, 'Full-week leave', [
+                ['section_id' => $hmxSection->id, 'substitute_faculty_user_id' => $emma->id],
+            ]);
+            $this->fail('Expected ValidationException when Friday conflict falls within date range.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('timetable conflict', collect($exception->errors())->flatten()->implode(' '));
+            $this->assertStringContainsString('ACCT103', collect($exception->errors())->flatten()->implode(' '));
+        }
+
+        // 4. replace blocks Emma when Friday is inside the existing substitution range, and replace modal surfaces the reason
+        /** @var FacultySubstitution $weekBackupSub */
+        $weekBackupSub = $service->createBatch($version, $registrar, $original->id, $mon, $fri, 'Full-week leave', [
+            ['section_id' => $hmxSection->id, 'substitute_faculty_user_id' => $backupSub->id],
+        ])->first();
+
+        try {
+            $service->replace($weekBackupSub, $version, $registrar, $emma->id, 'Attempt conflicting swap');
+            $this->fail('Expected ValidationException in replace() when Friday conflict falls within range.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('timetable conflict', collect($exception->errors())->flatten()->implode(' '));
+            $this->assertStringContainsString('ACCT103', collect($exception->errors())->flatten()->implode(' '));
+        }
+
+        $this->actingAs($registrar);
+
+        Livewire::test(TermTimetable::class, ['termId' => $term->id, 'timetableState' => 'official'])
+            ->assertOk()
+            ->mountAction('replaceFacultySubstitution', arguments: ['substitutionId' => $weekBackupSub->id])
+            ->assertMountedActionModalSee('Unavailable qualified teacher')
+            ->assertMountedActionModalSee('Emma E. Carrillo')
+            ->assertMountedActionModalSee('conflicts Fri 8:00–9:30 AM with ACCT103');
+    }
+
+    private function namedFaculty(string $firstName, ?string $middleName, string $lastName): User
+    {
+        $role = Role::findOrCreate(User::StaffRoleFaculty, 'web');
+        $user = User::factory()->create([
+            ...User::staffNamePayload($firstName, $middleName, $lastName),
+            'status' => User::StatusActive,
+        ]);
+        $user->assignRole($role);
+
+        return $user;
+    }
+
+    /**
+     * @param  list<array{day: int, start: string, end: string}>  $meetings
+     * @return array{0: Course, 1: Section}
+     */
+    private function createAdditionalPublishedSection(
+        Term $term,
+        Section $baseSection,
+        ScheduleGenerationRun $run,
+        PublishedTimetableVersion $version,
+        Room $room,
+        User $faculty,
+        string $courseCode,
+        float $creditUnits,
+        array $meetings,
+    ): array {
+        $course = Course::factory()->create(['code' => $courseCode.'-'.fake()->unique()->numerify('###')]);
+        $spec = CourseSpecification::factory()->for($course)->create([
+            'credit_units' => $creditUnits,
+            'state' => CourseSpecification::StateActive,
+        ]);
+        $component = CourseComponent::factory()->for($spec, 'courseSpecification')->create([
+            'component_type' => CourseComponent::TypeLecture,
+            'weekly_contact_hours' => 3.0,
+            'meeting_pattern' => count($meetings).'x90',
+            'room_type_default' => Room::TypeLectureRoom,
+        ]);
+        $cv = $baseSection->termOffering->curriculumEntry->curriculumVersion;
+        $entry = CurriculumEntry::factory()->for($cv, 'curriculumVersion')->for($spec, 'courseSpecification')->create([
+            'year_level' => '1',
+            'term_type' => Term::TypeFirstSemester,
+        ]);
+        $offering = TermOffering::factory()->for($term)->for($entry, 'curriculumEntry')->create([
+            'modality' => TermOffering::ModalityFaceToFace,
+            'state' => TermOffering::StateScheduled,
+        ]);
+        $section = Section::factory()->for($offering, 'termOffering')->create([
+            'term_calendar_package_id' => $baseSection->term_calendar_package_id,
+            'course_specification_id' => $spec->id,
+            'capacity' => 40,
+            'delivery_mode' => TermOffering::ModalityFaceToFace,
+            'confirmed_at' => now(),
+            'state' => Section::StateOpen,
+        ]);
+        $group = SectionDeliveryGroup::factory()->for($section)->create([
+            'expected_count' => 30,
+            'modality' => TermOffering::ModalityFaceToFace,
+            'state' => SectionDeliveryGroup::StateReady,
+        ]);
+        $demand = SchedulingDemand::factory()->create([
+            'term_offering_id' => $offering->id,
+            'course_component_id' => $component->id,
+            'section_delivery_group_id' => $group->id,
+            'validation_state' => SchedulingDemand::ValidationReadyForReview,
+            'readiness_findings' => [],
+        ]);
+        FacultyQualification::factory()->create([
+            'faculty_user_id' => $faculty->id,
+            'course_id' => $course->id,
+            'is_active' => true,
+        ]);
+
+        foreach (array_values($meetings) as $index => $slot) {
+            SectionMeeting::query()->create([
+                'schedule_run_id' => $run->id,
+                'published_timetable_version_id' => $version->id,
+                'scheduling_demand_id' => $demand->id,
+                'meeting_sequence' => $index + 1,
+                'faculty_user_id' => $faculty->id,
+                'room_id' => $room->id,
+                'day_of_week' => $slot['day'],
+                'starts_at' => $slot['start'],
+                'ends_at' => $slot['end'],
+                'modality' => TermOffering::ModalityFaceToFace,
+                'state' => SectionMeeting::StateActive,
+                'published_at' => now(),
+            ]);
+
+            PublishedTimetableMeeting::query()->create([
+                'published_timetable_version_id' => $version->id,
+                'section_id' => $section->id,
+                'scheduling_demand_id' => $demand->id,
+                'meeting_sequence' => $index + 1,
+                'faculty_user_id' => $faculty->id,
+                'room_id' => $room->id,
+                'day_of_week' => $slot['day'],
+                'starts_at' => $slot['start'],
+                'ends_at' => $slot['end'],
+                'modality' => TermOffering::ModalityFaceToFace,
+                'location_label' => $room->code,
+            ]);
+        }
+
+        return [$course, $section];
+    }
+
     private function registrar(): User
     {
         $role = Role::findOrCreate(User::StaffRoleRegistrar, 'web');

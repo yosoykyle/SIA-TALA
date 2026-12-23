@@ -232,6 +232,11 @@ class BuildCorOutput
             ], true))
             ->values()
             ->all();
+        $coursesCollection = collect($snapshot['courses'] ?? []);
+        $allExternallyArranged = $coursesCollection->isNotEmpty()
+            && $coursesCollection->every(fn (array $course): bool => ($course['scheduling_treatment'] ?? null) === 'ExternallyArranged');
+        $courseDeliveryMix = 'Published timetable version #'.($snapshot['published_timetable_version_id'] ?? 'not recorded')
+            .($allExternallyArranged ? ' (Externally arranged)' : '');
         $studentSectionReference = $snapshot['student_section_reference'] ?? $enrollment->studentSection?->reference;
         $state = [
             'availability_status' => 'Available',
@@ -245,7 +250,7 @@ class BuildCorOutput
             'term' => $snapshot['term_label'] ?? 'Not recorded',
             'registration_date' => $corVersion->issued_at?->toFormattedDateString(),
             'payment_status' => $financeSatisfaction,
-            'course_delivery_mix' => 'Published timetable version #'.($snapshot['published_timetable_version_id'] ?? 'not recorded'),
+            'course_delivery_mix' => $courseDeliveryMix,
             'selection_basis' => $snapshot['selection_basis'] ?? 'Not recorded',
             'total_units' => number_format($totalUnits, 2, '.', ''),
             'subjects' => $subjects,
@@ -289,7 +294,7 @@ class BuildCorOutput
                 'assessment_authority_date' => $snapshot['assessment_authority_date'] ?? null,
                 'accounting_review_pending' => (data_get($snapshot, 'change.finance_state') ?? data_get($snapshot, 'change.financial_effect')) === 'AccountingReviewPending',
                 'term_account_reference' => isset($snapshot['term_account_id']) ? 'Term Account #'.$snapshot['term_account_id'] : 'Not recorded',
-                'course_delivery_mix' => 'Published timetable version #'.($snapshot['published_timetable_version_id'] ?? 'not recorded'),
+                'course_delivery_mix' => $courseDeliveryMix,
                 'total_units' => number_format($totalUnits, 2, '.', ''),
                 'status' => 'Available',
                 'notice' => $state['notice'],
