@@ -684,6 +684,26 @@
     .tala-record-page-header .fi-header-subheading { max-inline-size:38ch; }
 }
 .tala-inc-page :is(.fi-page-header-main-ctn, .fi-page-main, .fi-page-content) { row-gap:1rem; }
+@media (min-width:48rem) {
+    .tala-registrar-class-grades-table .fi-ta-table { inline-size:100%; table-layout:fixed; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell,
+    .tala-registrar-class-grades-table .fi-ta-cell { padding-inline:.625rem; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:first-child,
+    .tala-registrar-class-grades-table .fi-ta-cell:first-child { padding-inline-start:.875rem; inline-size:32%; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:nth-child(2),
+    .tala-registrar-class-grades-table .fi-ta-cell:nth-child(2) { inline-size:17%; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:nth-child(3),
+    .tala-registrar-class-grades-table .fi-ta-cell:nth-child(3) { inline-size:16%; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:nth-child(4),
+    .tala-registrar-class-grades-table .fi-ta-cell:nth-child(4) { inline-size:10%; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:nth-child(5),
+    .tala-registrar-class-grades-table .fi-ta-cell:nth-child(5) { inline-size:15%; }
+    .tala-registrar-class-grades-table .fi-ta-header-cell:last-child,
+    .tala-registrar-class-grades-table .fi-ta-cell:last-child { padding-inline-end:.875rem; inline-size:10%; }
+    .tala-registrar-class-grades-table .fi-ta-cell :is(.fi-ta-text-item-label, .fi-ta-text-description) { white-space:normal; overflow-wrap:anywhere; }
+    .tala-registrar-class-grades-table .fi-ta-cell .fi-badge,
+    .tala-registrar-class-grades-table .fi-ta-actions .fi-btn { white-space:nowrap; }
+}
 .tala-inc-queue { display:grid; gap:1rem; min-inline-size:0; }
 .tala-record-query { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.5rem .75rem; align-items:center; min-inline-size:0; }
 .tala-record-query .fi-ta-search-field { min-inline-size:0; }

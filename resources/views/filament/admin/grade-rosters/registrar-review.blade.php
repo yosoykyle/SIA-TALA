@@ -3,6 +3,29 @@
         <x-filament::section>
             <x-slot name="heading">{{ $roster->state === \App\Models\GradeRoster::StateReturned ? 'Returned grades' : ($version || $roster->state === \App\Models\GradeRoster::StateSubmitted ? 'Submitted grades' : 'Awaiting Faculty submission') }}</x-slot>
             <x-slot name="description">{{ $version ? collect([$reviewRows->count().' students', $roster->teachingAssignment?->faculty?->getFilamentName() ?? 'Faculty not recorded', $version->submitted_at ? 'Submitted '.$version->submitted_at->timezone('Asia/Manila')->format('M j, Y') : null])->filter()->implode(' · ') : ($roster->state === \App\Models\GradeRoster::StateSubmitted ? 'Submitted by Faculty and awaiting Registrar review. Refresh the class list if rows are out of sync.' : 'The designated Faculty member records and submits the complete class.') }}</x-slot>
+            @if (($openReopeningRequest ?? null) instanceof \App\Models\GradeChangeRequest && auth()->user()?->hasRole(\App\Models\User::StaffRoleRegistrar))
+                <div class="tala-review-feedback mb-4">
+                    <x-filament::icon icon="heroicon-o-arrow-path-rounded-square" class="size-5" />
+                    <div class="space-y-2">
+                        <h3>Faculty requested grade reopening</h3>
+                        <p>
+                            <strong>{{ $openReopeningRequest->faculty?->getFilamentName() ?? 'Designated faculty' }}</strong>
+                            @if ($openReopeningRequest->requested_at)
+                                · {{ $openReopeningRequest->requested_at->timezone('Asia/Manila')->format('M j, Y g:i A') }}
+                            @endif
+                        </p>
+                        <p>{{ $openReopeningRequest->reason }}</p>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            @if ($roster->state === \App\Models\GradeRoster::StateSubmitted)
+                                <span class="text-xs text-gray-600 dark:text-gray-300">Use <strong>Return for changes</strong> below to reopen specific student rows, or decline this request.</span>
+                            @else
+                                <span class="text-xs text-gray-600 dark:text-gray-300">Use <strong>Reopen grade entry</strong> above to grant a late-entry window, or decline this request.</span>
+                            @endif
+                            {{ $getLivewire()->declineReopeningRequestAction }}
+                        </div>
+                    </div>
+                </div>
+            @endif
             @if ($roster->state === \App\Models\GradeRoster::StateReturned)
                 @php($returnedCount = $version?->returnedRows->whereNull('resolved_at')->count() ?? 0)
                 <div class="tala-review-feedback mb-4">

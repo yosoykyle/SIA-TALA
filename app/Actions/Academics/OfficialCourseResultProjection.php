@@ -192,6 +192,8 @@ class OfficialCourseResultProjection
                 $result['average_exclusion'] = $code.': PE/NSTP-equivalent course excluded.';
             } elseif ($classification === CourseSpecification::AcademicClassificationNonCredit) {
                 $result['average_exclusion'] = $code.': Non-credit/bridging course excluded.';
+            } elseif (GradeOutcomePresenter::isFailingNumericResult($result['result'])) {
+                $result['average_exclusion'] = $code.': failed grade (5.00) excluded from GPA/GWA.';
             } elseif (GradeOutcomePresenter::isNonNumericRegistrarOutcome($result['result'])) {
                 $result['average_exclusion'] = $code.': nonnumeric Registrar outcome excluded.';
             }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Grades;
 
+use App\Models\GradeChangeRequest;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\Section;
@@ -136,6 +137,62 @@ class FacultyGradeNotifications
                 ['classes' => 1],
             );
         }
+    }
+
+    public function gradeCorrectionRequestResolved(GradeChangeRequest $request, User $registrar, string $recordedCode): void
+    {
+        $request->loadMissing(['roster.section.courseRevision.course', 'row.courseEnrollment.enrollment.studentProfile', 'faculty']);
+        $roster = $request->roster;
+        $faculty = $request->faculty;
+
+        if (! $roster instanceof GradeRoster || ! $faculty instanceof User) {
+            return;
+        }
+
+        $label = $this->classLabel($roster);
+        $student = $request->row?->courseEnrollment?->enrollment?->studentProfile;
+        $studentName = collect([$student?->last_name, $student?->first_name])->filter()->implode(', ');
+        $subjectContext = collect([$studentName !== '' ? $studentName : null, $label !== '' ? $label : null])->filter()->implode(' · ');
+
+        $this->send(
+            $faculty,
+            Notification::make()
+                ->title('Grade correction recorded')
+                ->body(trim(($subjectContext !== '' ? "{$registrar->getFilamentName()} recorded the official grade correction ({$recordedCode}) for {$subjectContext}." : "{$registrar->getFilamentName()} recorded the official grade correction ({$recordedCode}).")))
+                ->success(),
+            ['roster' => $roster->id],
+        );
+    }
+
+    public function gradeChangeRequestDeclined(GradeChangeRequest $request, User $registrar): void
+    {
+        $request->loadMissing(['roster.section.courseRevision.course', 'row.courseEnrollment.enrollment.studentProfile', 'faculty']);
+        $roster = $request->roster;
+        $faculty = $request->faculty;
+
+        if (! $roster instanceof GradeRoster || ! $faculty instanceof User) {
+            return;
+        }
+
+        $label = $this->classLabel($roster);
+        $student = $request->row?->courseEnrollment?->enrollment?->studentProfile;
+        $studentName = collect([$student?->last_name, $student?->first_name])->filter()->implode(', ');
+        $isCorrection = $request->request_type === GradeChangeRequest::TypeCorrection;
+        $title = $isCorrection ? 'Grade correction request declined' : 'Grade reopening request declined';
+        $context = collect([
+            $isCorrection && $studentName !== '' ? $studentName : null,
+            $label !== '' ? $label : null,
+        ])->filter()->implode(' · ');
+        $reply = trim((string) ($request->reply ?? ''));
+
+        $this->send(
+            $faculty,
+            Notification::make()
+                ->title($title)
+                ->body(trim(($context !== '' ? "{$context} — " : '')."{$registrar->getFilamentName()}: {$reply}"))
+                ->info(),
+            ['roster' => $roster->id],
+        );
     }
 
     private function classLabel(GradeRoster $roster): string
