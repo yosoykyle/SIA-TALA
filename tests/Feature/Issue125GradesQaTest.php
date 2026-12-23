@@ -360,6 +360,32 @@ class Issue125GradesQaTest extends TestCase
             ->assertSee('Open');
     }
 
+    #[Test]
+    public function faculty_released_inc_remarks_render_compact_stacked_follow_up_handoff(): void
+    {
+        $class = $this->openClass(students: 1, courseCode: 'HMX1103', sectionCode: 'HMX1103-DHM11');
+        $row = $class['roster']->rows()->firstOrFail();
+        $longNote = 'DID NOT TAKE THE FINAL EXAM. COMPLETE_REQUIREMENT_WITH_LONG_UNSPACED_REFERENCE_TOKEN_BEFORE_DEADLINE.';
+
+        $this->saveGradeRosterDraft($class['roster'], $class['faculty'], [
+            $row->id => ['final_result' => 'INC', 'inc_completion_note' => $longNote],
+        ]);
+        $submitted = app(SubmitGradeRoster::class)->execute($class['roster']->fresh(), $class['faculty']);
+        $released = app(PostAndReleaseGradeRoster::class)->execute($submitted, $class['registrar']);
+
+        Livewire::withQueryParams(['roster' => $released->id])
+            ->actingAs($class['faculty'])
+            ->test(FacultyGradeRoster::class)
+            ->assertSeeHtml('faculty-grade-sheet-col--remarks')
+            ->assertSeeHtml('faculty-grade-sheet-inc-follow-up')
+            ->assertSeeHtml('tala-inc-follow-up--compact')
+            ->assertSeeHtml('tala-workflow-handoff--compact')
+            ->assertSeeHtml('tala-workflow-handoff--stacked')
+            ->assertSee($longNote)
+            ->assertSee('INC completion')
+            ->assertSee('INC review and release');
+    }
+
     /**
      * @return array{registrar: User, faculty: User, term: Term, section: Section, roster: GradeRoster}
      */

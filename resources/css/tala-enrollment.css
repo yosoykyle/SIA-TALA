@@ -1696,13 +1696,29 @@ tfoot > tr.accounting-fee-plan-table-total:last-child :is(th,td){border-block-en
 .tala-data-table.faculty-grade-sheet-native .fi-ta-header-cell.faculty-grade-sheet-col--num{text-align:center;}
 .faculty-grade-sheet-col--result{inline-size:11.5rem;min-inline-size:0;}
 .faculty-grade-sheet-col--remarks{inline-size:auto;min-inline-size:0;white-space:normal!important;overflow-wrap:anywhere;word-break:break-word;}
-.faculty-grade-sheet-col--remarks :is(.fi-ta-col-wrp,.fi-ta-view){min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;}
-.faculty-grade-sheet-inc-requirement{margin:0;font-size:.8125rem;line-height:1.45;color:var(--tala-text);white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+.faculty-grade-sheet-col--remarks :is(.fi-ta-col-wrp,.fi-ta-view){inline-size:100%;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;}
+.faculty-grade-sheet-inc-requirement{inline-size:100%;min-inline-size:0;margin:0;font-size:.8125rem;line-height:1.45;color:var(--tala-text);white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
 .faculty-grade-sheet-return-note{display:grid;gap:.25rem;margin-block-start:.375rem;}
 .faculty-grade-sheet-return-note p{margin:0;font-size:.8125rem;color:var(--tala-status-warning-fg);white-space:normal;overflow-wrap:anywhere;}
-.faculty-grade-sheet-inc-input,.faculty-grade-sheet-inc-follow-up,.faculty-grade-sheet-released-follow-up,.faculty-grade-sheet-correction-status{display:grid;gap:.375rem;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-inc-input,.faculty-grade-sheet-inc-follow-up,.faculty-grade-sheet-released-follow-up,.faculty-grade-sheet-correction-status{display:grid;grid-template-columns:minmax(0,1fr);gap:.375rem;inline-size:100%;min-inline-size:0;max-inline-size:100%;}
 .faculty-grade-sheet-inc-follow-up,.faculty-grade-sheet-released-follow-up,.faculty-grade-sheet-correction-status{justify-items:start;}
-.faculty-grade-sheet-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.375rem .5rem;}
+.faculty-grade-sheet-inc-follow-up{gap:.5rem;}
+.faculty-grade-sheet-inc-follow-up .tala-inc-follow-up{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;margin-block:0;inline-size:100%;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-inc-follow-up .tala-profile-muted{margin:0;font-size:.8125rem;line-height:1.45;white-space:normal;overflow-wrap:anywhere;word-break:break-word;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-inc-follow-up .tala-review-feedback{padding:.625rem .75rem;gap:.5rem;font-size:.8125rem;line-height:1.45;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+.faculty-grade-sheet-inc-follow-up .tala-review-feedback>div{min-inline-size:0;max-inline-size:100%;overflow-wrap:anywhere;word-break:break-word;}
+.faculty-grade-sheet-inc-follow-up .tala-review-feedback p{margin-block-start:.25rem;max-inline-size:none;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff{grid-template-columns:minmax(0,1fr);gap:1.75rem;margin:0;inline-size:100%;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff>li{padding:.625rem .75rem;gap:.5rem;align-items:flex-start;border-radius:.625rem;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff .tala-handoff-current{border:1px solid var(--tala-selected-edge);}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff li>div{flex:1 1 auto;min-inline-size:0;max-inline-size:100%;white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff .tala-handoff-icon{inline-size:1.75rem;block-size:1.75rem;padding:.3125rem;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff .tala-handoff-phase{font-size:.75rem;line-height:1.35;margin-block-end:.125rem;white-space:normal;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff strong{font-size:.875rem;line-height:1.35;white-space:normal;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff li p{font-size:.8125rem;line-height:1.4;margin-block-start:.125rem;white-space:normal;}
+.faculty-grade-sheet-inc-follow-up .tala-workflow-handoff .tala-handoff-arrow{inset-inline-start:50%;inset-block-start:-1.5rem;inline-size:1.25rem;block-size:1.25rem;transform:translateX(-50%) rotate(90deg);}
+.faculty-grade-sheet-row-actions{display:flex;flex-wrap:wrap;align-items:center;gap:.375rem .5rem;inline-size:100%;min-inline-size:0;max-inline-size:100%;}
+.faculty-grade-sheet-row-actions :is(.fi-btn,.fi-badge){max-inline-size:100%;white-space:normal;}
 .faculty-grade-sheet-lock{display:inline-flex;align-items:center;gap:.375rem;font-size:.8125rem;color:var(--tala-muted);}
 .faculty-grade-sheet-note{display:block;margin:0;font-size:.8125rem;line-height:1.45;color:var(--tala-text);white-space:normal;overflow-wrap:anywhere;word-break:break-word;}
 .faculty-grade-sheet-muted{color:var(--tala-muted);}
