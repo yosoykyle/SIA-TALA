@@ -30,7 +30,7 @@ final class SchemaConformanceTest extends TestCase
         'external_competency_requirements', 'external_competency_results',
         'faculty_qualifications', 'faculty_substitutions', 'faculty_term_load_overrides', 'faq_entries', 'fee_rules',
         'faculty_availability_change_requests', 'faculty_availability_deadlines', 'faculty_availability_declarations', 'fee_plan_charges', 'fee_plan_obligations', 'fee_plans',
-        'finance_exports', 'financial_accommodations', 'grade_outcome_events', 'grade_roster_returned_rows', 'grade_roster_rows',
+        'finance_exports', 'financial_accommodations', 'grade_change_requests', 'grade_outcome_events', 'grade_roster_returned_rows', 'grade_roster_rows',
         'grade_roster_version_rows', 'grade_roster_versions', 'grade_rosters', 'graduation_applications', 'graduation_review_batches', 'graduation_review_members',
         'graduation_snapshots', 'holds', 'identity_match_reviews', 'inc_completion_submissions', 'irregular_enrollment_requests',
         'inc_deadline_amendments', 'late_grade_authorizations',
@@ -70,9 +70,9 @@ final class SchemaConformanceTest extends TestCase
         $expected = [...self::APPLICATION_TABLES, ...self::PLATFORM_TABLES];
         sort($expected);
 
-        $this->assertCount(135, self::APPLICATION_TABLES);
+        $this->assertCount(136, self::APPLICATION_TABLES);
         $this->assertCount(16, self::PLATFORM_TABLES);
-        $this->assertCount(151, $actual);
+        $this->assertCount(152, $actual);
         $this->assertSame($expected, $actual);
     }
 
@@ -127,6 +127,8 @@ final class SchemaConformanceTest extends TestCase
         $this->assertForeignKey('accounting_adjustments', 'source_ledger_entry_id', 'ledger_entries', 'RESTRICT');
         $this->assertForeignKey('grade_roster_rows', 'course_enrollment_id', 'course_enrollments', 'RESTRICT');
         $this->assertForeignKey('grade_outcome_events', 'grade_roster_row_id', 'grade_roster_rows', 'RESTRICT');
+        $this->assertForeignKey('grade_change_requests', 'grade_roster_id', 'grade_rosters', 'RESTRICT');
+        $this->assertForeignKey('grade_change_requests', 'faculty_user_id', 'users', 'RESTRICT');
         $this->assertForeignKey('holds', 'student_profile_id', 'student_profiles', 'RESTRICT');
         $this->assertForeignKey('output_access_logs', 'student_profile_id', 'student_profiles', 'RESTRICT');
         $this->assertForeignKey('public_notices', 'previous_version_id', 'public_notices', 'RESTRICT');

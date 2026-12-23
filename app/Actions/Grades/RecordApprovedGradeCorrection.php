@@ -26,6 +26,7 @@ class RecordApprovedGradeCorrection
         private readonly SupersedeTranscriptSnapshots $transcriptSupersession,
         private readonly CompletionReadinessProjection $completionReadiness,
         private readonly ReconcileStudentAcademicStanding $reconcileStanding,
+        private readonly GradeChangeRequestService $changeRequests,
     ) {}
 
     public function execute(GradeRosterRow $row, string $correctedCode, string $reason, User $actor, ?string $commandKey = null, ?int $expectedEventId = null): GradeRosterRow
@@ -97,6 +98,7 @@ class RecordApprovedGradeCorrection
                 'current_outcome_category' => $this->policy->category($code),
             ]);
             $this->impactReviews->execute($locked, $event, $actor);
+            $this->changeRequests->resolveForRow($locked, $actor, $code, $reason);
             $this->notifications->recordAfterCommit($event, 'An authorized academic result correction');
             $student = $locked->courseEnrollment?->enrollment?->studentProfile;
             if ($student !== null) {

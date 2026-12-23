@@ -5,6 +5,7 @@ namespace App\Filament\Resources\GradeRosters\Pages;
 use App\Actions\Academics\AcademicRecordNotificationService;
 use App\Actions\Grades\AuthorizeLateGradeEncoding;
 use App\Actions\Grades\CurrentClassRosterOutput;
+use App\Actions\Grades\GradeChangeRequestService;
 use App\Actions\Grades\ManageTeachingAssignment;
 use App\Actions\Grades\PostAndReleaseGradeRoster;
 use App\Actions\Grades\ReturnGradeRoster;
@@ -16,6 +17,7 @@ use App\Filament\Resources\GradeRosters\Actions\ExportClassRosterAction;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
 use App\Filament\Resources\GradeRosters\Schemas\GradeRosterInfolist;
 use App\Filament\Resources\GradeRosters\Tables\GradeRostersTable;
+use App\Models\GradeChangeRequest;
 use App\Models\GradeRoster;
 use App\Models\LateGradeAuthorization;
 use App\Models\OperationalEvent;
@@ -642,6 +644,52 @@ class ViewGradeRoster extends ViewRecord
                 $url = GradeRosterResource::getUrl('view', ['record' => $this->record, 'viewTab' => $this->viewTab, 'queue' => GradesAndCompletion::classQueueParameters($this->queue, $this->viewTab)]);
                 $this->redirect($url, navigate: FilamentView::hasSpaMode($url));
                 Notification::make()->title('Grade roster posted and released')->success()->send();
+            });
+    }
+
+    public function declineReopeningRequestAction(): Action
+    {
+        return Action::make('declineReopeningRequest')
+            ->label('Decline request')
+            ->color('gray')
+            ->outlined()
+            ->size('sm')
+            ->modalHeading('Decline grade reopening request')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalDescription('Explain why grade entry will not be reopened. The Faculty member will be notified with your reply.')
+            ->modalSubmitActionLabel('Decline request')
+            ->visible(fn (): bool => $this->isRegistrar()
+                && app(GradeChangeRequestService::class)->openReopeningRequest($this->gradeRoster()) instanceof GradeChangeRequest)
+            ->authorize(fn (): bool => $this->isRegistrar())
+            ->schema([
+                Textarea::make('reply')
+                    ->label('Reply to Faculty')
+                    ->required()
+                    ->minLength(10)
+                    ->maxLength(1000)
+                    ->rows(3),
+            ])
+            ->action(function (array $data): void {
+                $actor = auth()->user();
+                $openRequest = app(GradeChangeRequestService::class)->openReopeningRequest($this->gradeRoster());
+
+                if (! $actor instanceof User || ! $openRequest instanceof GradeChangeRequest) {
+                    Notification::make()->title('No pending request found')->warning()->send();
+
+                    return;
+                }
+
+                try {
+                    app(GradeChangeRequestService::class)->decline($openRequest, $actor, (string) ($data['reply'] ?? ''));
+                } catch (AuthorizationException|RuntimeException $exception) {
+                    Notification::make()->title('Request was not declined')->body($exception->getMessage())->danger()->send();
+
+                    throw new Halt;
+                }
+
+                Notification::make()->title('Grade reopening request declined')->info()->send();
             });
     }
 

@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Actions\Calendar\CalendarPhaseGateService;
 use App\Actions\Grades\CurrentClassRosterOutput;
 use App\Actions\Grades\FinalResultPolicy;
+use App\Actions\Grades\GradeChangeRequestService;
 use App\Actions\Grades\GradeRosterLockedException;
 use App\Actions\Grades\GradeWindowService;
 use App\Actions\Grades\IncDeadlineService;
@@ -16,6 +17,7 @@ use App\Filament\Resources\GradeRosters\Tables\ReleasedResultsTable;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\CourseEnrollment;
 use App\Models\Enrollment;
+use App\Models\GradeChangeRequest;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
@@ -341,10 +343,24 @@ class FacultyGradeRoster extends Page implements HasTable
         }
 
         $membership = $this->classMembership();
+        $selectedRoster = $membership['roster'] ?? null;
+        $changeRequestService = app(GradeChangeRequestService::class);
+        $openReopeningRequest = $selectedRoster instanceof GradeRoster
+            ? $changeRequestService->openReopeningRequest($selectedRoster)
+            : null;
+        $latestReopeningRequest = $selectedRoster instanceof GradeRoster
+            ? ($openReopeningRequest ?? $changeRequestService->latestReopeningRequest($selectedRoster))
+            : null;
+        $canRequestReopening = $selectedRoster instanceof GradeRoster
+            && ! $openReopeningRequest instanceof GradeChangeRequest
+            && $changeRequestService->canRequestReopening($selectedRoster, $this->authenticatedUser());
 
         return [
             'entryWindow' => $membership ? app(GradeWindowService::class)->entryContext($membership['roster']) : null,
             'membership' => $membership,
+            'openReopeningRequest' => $openReopeningRequest,
+            'latestReopeningRequest' => $latestReopeningRequest,
+            'canRequestReopening' => $canRequestReopening,
             'classRows' => $classRows,
             'classPaginator' => $classPaginator,
             'classTerms' => $terms,
@@ -748,7 +764,9 @@ class FacultyGradeRoster extends Page implements HasTable
                     ->extraCellAttributes(['class' => 'faculty-grade-sheet-col--result']),
                 ViewColumn::make('remarks')
                     ->label('Remarks & follow-up')
-                    ->view('filament.components.faculty-grade-sheet-remarks'),
+                    ->view('filament.components.faculty-grade-sheet-remarks')
+                    ->extraHeaderAttributes(['class' => 'faculty-grade-sheet-col--remarks'])
+                    ->extraCellAttributes(['class' => 'faculty-grade-sheet-col--remarks']),
             ])
             ->recordClasses(fn (GradeRosterRow $record): ?string => $record->returned_at !== null ? 'faculty-grade-sheet-row--returned' : null)
             ->recordUrl(null)
@@ -778,6 +796,7 @@ class FacultyGradeRoster extends Page implements HasTable
                 'outcomeEvents.completionSubmissions',
                 'outcomeEvents.deadlineAmendments',
                 'latestReleasedOutcome.completionSubmissions',
+                'changeRequests' => fn (Relation $requests): Builder => $requests->getQuery()->where('request_type', GradeChangeRequest::TypeCorrection)->latest('id'),
             ];
         }
 
@@ -1068,6 +1087,14 @@ class FacultyGradeRoster extends Page implements HasTable
         $resultError = $rowKey !== null ? $errors->first('data.rows.'.$rowKey.'.final_result') : null;
         $noteError = $rowKey !== null ? $errors->first('data.rows.'.$rowKey.'.inc_completion_note') : null;
         $this->cachedFinalResultOptions ??= app(FinalResultPolicy::class)->options();
+        $correctionRequests = $isReleased && $record->relationLoaded('changeRequests')
+            ? $record->changeRequests->where('request_type', GradeChangeRequest::TypeCorrection)
+            : collect();
+        $openCorrectionRequest = $correctionRequests->first(fn (GradeChangeRequest $req): bool => $req->isOpen());
+        $latestCorrectionRequest = $openCorrectionRequest ?? $correctionRequests->first();
+        $canRequestCorrection = $isReleased
+            && ! $openCorrectionRequest instanceof GradeChangeRequest
+            && app(GradeChangeRequestService::class)->canRequestCorrection($record, $this->authenticatedUser());
 
         return $this->rowPresentationCache[$record->id] = [
             'key' => $rowKey,
@@ -1084,6 +1111,9 @@ class FacultyGradeRoster extends Page implements HasTable
             'is_released' => $isReleased,
             'inc_context' => $incContext,
             'can_submit_inc' => $isReleased && array_key_exists($record->id, $this->cachedIncCompletionOptions ?? []),
+            'open_correction_request' => $openCorrectionRequest,
+            'latest_correction_request' => $latestCorrectionRequest,
+            'can_request_correction' => $canRequestCorrection,
             'result_error' => $resultError,
             'note_error' => $noteError,
             'final_result_options' => $this->cachedFinalResultOptions,
@@ -1156,6 +1186,12 @@ class FacultyGradeRoster extends Page implements HasTable
         $this->mountAction('submitIncCompletion');
     }
 
+    public function openGradeCorrectionRequestForRow(int $rowId): void
+    {
+        $this->selectStudent($rowId);
+        $this->mountAction('requestGradeCorrection');
+    }
+
     /** @return array<string, mixed> */
     private function studentWorkspace(): array
     {
@@ -1192,6 +1228,62 @@ class FacultyGradeRoster extends Page implements HasTable
         }
 
         return [
+            Action::make('requestGradeReopening')
+                ->label(fn (): string => $this->selectedRoster()?->state === GradeRoster::StateSubmitted
+                    ? 'Request return for changes'
+                    : 'Request grade reopening')
+                ->color('warning')
+                ->outlined()
+                ->icon(Heroicon::OutlinedArrowPathRoundedSquare)
+                ->modalHeading(fn (): string => $this->selectedRoster()?->state === GradeRoster::StateSubmitted
+                    ? 'Request return for grade updates'
+                    : 'Request grade entry reopening')
+                ->modalWidth(Width::TwoExtraLarge)
+                ->stickyModalHeader()
+                ->stickyModalFooter()
+                ->modalDescription('Ask the Registrar to reopen grade entry or return this class so you can update student grades. You will be notified once the Registrar reopens entry or responds.')
+                ->modalSubmitActionLabel('Send request to Registrar')
+                ->visible(fn (): bool => $this->canRequestGradeReopening())
+                ->schema([
+                    View::make('filament.components.auto-attribution-strip')
+                        ->viewData(['label' => 'Requested automatically by']),
+                    Textarea::make('reason')
+                        ->label('Reason for reopening or updating grades')
+                        ->placeholder('Explain which student grade(s) need updating and why.')
+                        ->required()
+                        ->minLength(10)
+                        ->maxLength(1000)
+                        ->rows(4),
+                ])
+                ->action(function (array $data): void {
+                    $roster = $this->selectedRoster();
+                    if (! $roster instanceof GradeRoster) {
+                        return;
+                    }
+
+                    try {
+                        app(GradeChangeRequestService::class)->submitReopeningRequest(
+                            $roster,
+                            $this->authenticatedUser(),
+                            (string) ($data['reason'] ?? ''),
+                        );
+                    } catch (AuthorizationException|RuntimeException $exception) {
+                        Notification::make()
+                            ->title('Request was not sent')
+                            ->body($exception->getMessage())
+                            ->danger()
+                            ->send();
+
+                        throw new Halt;
+                    }
+
+                    $this->membershipSnapshots = [];
+                    Notification::make()
+                        ->title('Grade reopening request sent')
+                        ->body('The Registrar has been notified and will review your request.')
+                        ->success()
+                        ->send();
+                }),
             Action::make('importGrades')
                 ->label('Import grades')
                 ->color('gray')
@@ -1295,6 +1387,128 @@ class FacultyGradeRoster extends Page implements HasTable
                 $this->rowPresentationCache = [];
                 $this->flushCachedTableRecords();
                 Notification::make()->title('INC completion submitted for Registrar review')->success()->send();
+            });
+    }
+
+    public function canRequestGradeReopening(): bool
+    {
+        $roster = $this->selectedRoster();
+        if (! $roster instanceof GradeRoster) {
+            return false;
+        }
+
+        $service = app(GradeChangeRequestService::class);
+
+        return ! $service->openReopeningRequest($roster) instanceof GradeChangeRequest
+            && $service->canRequestReopening($roster, $this->authenticatedUser());
+    }
+
+    private function selectedCorrectionRow(): ?GradeRosterRow
+    {
+        $roster = $this->selectedRoster();
+        if (! $roster instanceof GradeRoster || $roster->state !== GradeRoster::StateReleased || $this->selectedStudentId === null) {
+            return null;
+        }
+
+        $row = GradeRosterRow::query()
+            ->with(['roster.termOffering.term', 'roster.teachingAssignment', 'courseEnrollment.enrollment.studentProfile'])
+            ->where('grade_roster_id', $roster->id)
+            ->where('is_current_membership', true)
+            ->find($this->selectedStudentId);
+
+        if (! $row instanceof GradeRosterRow) {
+            return null;
+        }
+
+        $service = app(GradeChangeRequestService::class);
+
+        return $service->canRequestCorrection($row, $this->authenticatedUser())
+            && ! $service->openCorrectionRequest($row) instanceof GradeChangeRequest
+            ? $row
+            : null;
+    }
+
+    public function requestGradeCorrectionAction(): Action
+    {
+        return Action::make('requestGradeCorrection')
+            ->label('Request grade correction')
+            ->modalHeading('Request grade correction')
+            ->modalWidth(Width::TwoExtraLarge)
+            ->stickyModalHeader()
+            ->stickyModalFooter()
+            ->modalDescription(function (): ?string {
+                $row = $this->selectedCorrectionRow();
+                if (! $row instanceof GradeRosterRow) {
+                    return null;
+                }
+
+                $student = $row->courseEnrollment?->enrollment?->studentProfile;
+                $studentLabel = collect([
+                    collect([$student?->last_name, $student?->first_name])->filter()->implode(', '),
+                    $student?->student_number,
+                ])->filter()->implode(' · ');
+
+                return collect([
+                    $studentLabel !== '' ? "Student: {$studentLabel}" : null,
+                    filled($row->current_outcome_code) ? 'Current official result: '.$row->current_outcome_code : null,
+                    'The Registrar reviews this request before recording an official grade correction.',
+                ])->filter()->implode(' · ');
+            })
+            ->modalSubmitActionLabel('Send correction request')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->visible(fn (): bool => $this->selectedCorrectionRow() instanceof GradeRosterRow)
+            ->schema([
+                View::make('filament.components.auto-attribution-strip')
+                    ->viewData(['label' => 'Requested automatically by']),
+                Select::make('proposed_result')
+                    ->label('Proposed corrected result')
+                    ->options(fn (): array => app(FinalResultPolicy::class)->options())
+                    ->required(),
+                Textarea::make('reason')
+                    ->label('Reason for grade correction')
+                    ->placeholder('Explain the encoding error or verified grade adjustment.')
+                    ->required()
+                    ->minLength(10)
+                    ->maxLength(1000)
+                    ->rows(4),
+            ])
+            ->action(function (array $data): void {
+                $row = $this->selectedCorrectionRow();
+                if (! $row instanceof GradeRosterRow) {
+                    Notification::make()
+                        ->title('Request was not sent')
+                        ->body('Select an eligible released student grade before requesting a correction.')
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                try {
+                    app(GradeChangeRequestService::class)->submitCorrectionRequest(
+                        $row,
+                        $this->authenticatedUser(),
+                        (string) ($data['proposed_result'] ?? ''),
+                        (string) ($data['reason'] ?? ''),
+                    );
+                } catch (AuthorizationException|RuntimeException $exception) {
+                    Notification::make()
+                        ->title('Request was not sent')
+                        ->body($exception->getMessage())
+                        ->danger()
+                        ->send();
+
+                    throw new Halt;
+                }
+
+                $this->membershipSnapshots = [];
+                $this->rowPresentationCache = [];
+                $this->flushCachedTableRecords();
+                Notification::make()
+                    ->title('Grade correction request sent')
+                    ->body('The Registrar has been notified to review and record the correction.')
+                    ->success()
+                    ->send();
             });
     }
 

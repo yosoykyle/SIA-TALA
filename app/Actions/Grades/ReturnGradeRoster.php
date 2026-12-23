@@ -17,6 +17,7 @@ class ReturnGradeRoster
     public function __construct(
         private readonly AcademicRecordNotificationService $notifications,
         private readonly GradeRosterSourceGuard $sources,
+        private readonly GradeChangeRequestService $changeRequests,
     ) {}
 
     /** @param list<int> $rowIds */
@@ -77,6 +78,7 @@ class ReturnGradeRoster
                 'reviewed_at' => now(),
                 'return_reason' => $reason,
             ]);
+            $this->changeRequests->resolveForRoster($locked, $actor, $reason);
             $this->notifications->recordRosterReturnedAfterCommit($locked->fresh('teachingAssignment'));
 
             return $locked->fresh(['rows', 'versions.returnedRows']);

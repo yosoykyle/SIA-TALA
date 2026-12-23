@@ -2,6 +2,7 @@
 
 namespace App\Actions\Enrollment;
 
+use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Academics\IrregularStudentReasons;
 use App\Models\AcademicDecision;
 use App\Models\Course;
@@ -379,7 +380,7 @@ class AcademicProgressionService
         $scaledWeighted = 0;
 
         foreach ($allRows as $row) {
-            if ($row->released_at === null || ! is_numeric($row->current_outcome_code)) {
+            if ($row->released_at === null || ! GradeOutcomePresenter::isPassingNumericResult($row->current_outcome_code)) {
                 continue;
             }
 
@@ -403,7 +404,7 @@ class AcademicProgressionService
                 continue;
             }
 
-            if (in_array($priorCredit->result_status, [PriorAcademicCredit::ResultInc, PriorAcademicCredit::ResultDropped], true)) {
+            if (in_array($priorCredit->result_status, [PriorAcademicCredit::ResultFailed, PriorAcademicCredit::ResultInc, PriorAcademicCredit::ResultDropped], true)) {
                 continue;
             }
 
@@ -413,7 +414,7 @@ class AcademicProgressionService
             }
 
             $code = $priorCredit->effectiveResultCode();
-            if (! is_numeric($code)) {
+            if (! GradeOutcomePresenter::isPassingNumericResult($code)) {
                 continue;
             }
 
@@ -431,7 +432,7 @@ class AcademicProgressionService
         foreach ($shiftCredits as $shiftCredit) {
             if ($shiftCredit->source_grade_outcome_event_id !== null
                 || $shiftCredit->source_prior_academic_credit_id !== null
-                || ! is_numeric($shiftCredit->numeric_grade)) {
+                || ! GradeOutcomePresenter::isPassingNumericResult($shiftCredit->numeric_grade)) {
                 continue;
             }
 

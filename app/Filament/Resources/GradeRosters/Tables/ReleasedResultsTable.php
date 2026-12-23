@@ -5,11 +5,13 @@ namespace App\Filament\Resources\GradeRosters\Tables;
 use App\Actions\Academics\GradeOutcomePresenter;
 use App\Actions\Grades\AmendIncDeadline;
 use App\Actions\Grades\FinalResultPolicy;
+use App\Actions\Grades\GradeChangeRequestService;
 use App\Actions\Grades\IncDeadlineService;
 use App\Actions\Grades\RecordApprovedGradeCorrection;
 use App\Actions\Grades\ReleaseIncCompletion;
 use App\Actions\Grades\ReturnIncCompletion;
 use App\Filament\Resources\GradeRosters\GradeRosterResource;
+use App\Models\GradeChangeRequest;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRosterRow;
 use App\Models\IncCompletionSubmission;
@@ -32,6 +34,7 @@ use Filament\Support\Exceptions\Halt;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\ViewColumn;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Carbon;
@@ -47,6 +50,7 @@ class ReleasedResultsTable
                 'courseEnrollment.enrollment.studentProfile.user', 'courseEnrollment.enrollment.studentProfile.program',
                 'outcomeEvents' => fn (Relation $events): Builder => $events->getQuery()->whereNotNull('released_at')->latest('id')->limit(1),
                 'outcomeEvents.completionSubmissions', 'outcomeEvents.deadlineAmendments',
+                'changeRequests' => fn (Relation $requests): Builder => $requests->getQuery()->whereNull('closed_at')->where('request_type', GradeChangeRequest::TypeCorrection)->with('faculty')->latest('id'),
                 ...($includeClass ? ['roster.section', 'roster.termOffering.term.academicYear', 'roster.termOffering.curriculumEntry.courseSpecification.course'] : []),
             ]))
             ->columns([
@@ -73,8 +77,34 @@ class ReleasedResultsTable
                     ->color(fn (?string $state): string => GradeOutcomePresenter::badgeColor($state)),
                 TextColumn::make('inc_state')
                     ->label('INC status')
-                    ->state(fn (GradeRosterRow $record): ?string => self::followUp($record)['completion_status'] ?? null)
-                    ->description(fn (GradeRosterRow $record): ?string => ($followUp = self::followUp($record)) ? $followUp['state'].' · Until '.$followUp['deadline'] : null)
+                    ->state(function (GradeRosterRow $record): ?string {
+                        $incStatus = self::followUp($record)['completion_status'] ?? null;
+                        $openCorrection = self::openCorrectionRequest($record);
+
+                        if ($openCorrection instanceof GradeChangeRequest) {
+                            $correctionText = 'Correction requested ('.$openCorrection->current_result.' → '.$openCorrection->proposed_result.')';
+
+                            return $incStatus !== null ? $incStatus.' · '.$correctionText : $correctionText;
+                        }
+
+                        return $incStatus;
+                    })
+                    ->description(function (GradeRosterRow $record): ?string {
+                        $followUp = self::followUp($record);
+                        $openCorrection = self::openCorrectionRequest($record);
+
+                        if ($openCorrection instanceof GradeChangeRequest) {
+                            $facultyName = $openCorrection->faculty?->getFilamentName() ?? 'Faculty';
+                            $reasonPreview = str($openCorrection->reason)->limit(90)->toString();
+                            $requestLine = $facultyName.': '.$reasonPreview;
+
+                            return $followUp !== null
+                                ? $followUp['state'].' · Until '.$followUp['deadline'].' · '.$requestLine
+                                : $requestLine;
+                        }
+
+                        return $followUp ? $followUp['state'].' · Until '.$followUp['deadline'] : null;
+                    })
                     ->placeholder('—')
                     ->wrap(),
                 TextColumn::make('released_at')->label('Released')->dateTime()->visible(! $includeClass),
@@ -227,14 +257,33 @@ class ReleasedResultsTable
                         ->modalWidth(Width::TwoExtraLarge)
                         ->stickyModalHeader()
                         ->stickyModalFooter()
-                        ->modalDescription(fn (GradeRosterRow $record): string => 'Current official result: '.$record->current_outcome_code.'. The corrected result becomes a new result. Your name, time and reason are recorded; the previous result stays in history.')
+                        ->modalDescription(function (GradeRosterRow $record): string {
+                            $base = 'Current official result: '.$record->current_outcome_code.'. The corrected result becomes a new result. Your name, time and reason are recorded; the previous result stays in history.';
+                            $openRequest = self::openCorrectionRequest($record);
+                            if ($openRequest instanceof GradeChangeRequest) {
+                                $faculty = $openRequest->faculty?->getFilamentName() ?? 'Faculty';
+
+                                return $base.' Faculty request ('.$faculty.'): proposed '.$openRequest->proposed_result.' — “'.$openRequest->reason.'”';
+                            }
+
+                            return $base;
+                        })
                         ->modalSubmitActionLabel('Record correction')
                         ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar) && $record->released_at !== null)
                         ->schema([
                             Hidden::make('command_key')->default(fn (): string => (string) Str::uuid()),
                             Hidden::make('expected_event_id')->required()->default(fn (GradeRosterRow $record): ?int => $record->outcomeEvents->whereNotNull('released_at')->max('id')),
-                            Select::make('corrected_code')->label('Corrected final result')->options(fn (): array => app(FinalResultPolicy::class)->options())->required(),
-                            Textarea::make('reason')->label('Reason for correction')->helperText('Explain what was wrong and why this is the correct result.')->required()->maxLength(2000),
+                            Select::make('corrected_code')
+                                ->label('Corrected final result')
+                                ->options(fn (): array => app(FinalResultPolicy::class)->options())
+                                ->default(fn (GradeRosterRow $record): ?string => self::openCorrectionRequest($record)?->proposed_result)
+                                ->required(),
+                            Textarea::make('reason')
+                                ->label('Reason for correction')
+                                ->helperText('Explain what was wrong and why this is the correct result.')
+                                ->default(fn (GradeRosterRow $record): ?string => self::openCorrectionRequest($record)?->reason)
+                                ->required()
+                                ->maxLength(2000),
                         ])
                         ->action(function (array $data, GradeRosterRow $record): void {
                             $actor = auth()->user();
@@ -255,6 +304,52 @@ class ReleasedResultsTable
                                 }
                                 Notification::make()->title('Authorized correction recorded')->success()->send();
                             }
+                        }),
+                    Action::make('declineCorrectionRequest')
+                        ->label('Decline correction request')->color('gray')->icon('heroicon-o-x-circle')
+                        ->modalHeading('Decline Faculty grade correction request')
+                        ->modalWidth(Width::TwoExtraLarge)
+                        ->stickyModalHeader()
+                        ->stickyModalFooter()
+                        ->modalDescription(function (GradeRosterRow $record): ?string {
+                            $openRequest = self::openCorrectionRequest($record);
+                            if (! $openRequest instanceof GradeChangeRequest) {
+                                return null;
+                            }
+
+                            $faculty = $openRequest->faculty?->getFilamentName() ?? 'Faculty';
+
+                            return "Keep the current official result ({$record->current_outcome_code}) and notify {$faculty} why the requested change ({$openRequest->current_result} → {$openRequest->proposed_result}) was declined.";
+                        })
+                        ->modalSubmitActionLabel('Decline request')
+                        ->visible(fn (GradeRosterRow $record): bool => auth()->user()?->hasRole(User::StaffRoleRegistrar)
+                            && self::openCorrectionRequest($record) instanceof GradeChangeRequest)
+                        ->schema([
+                            Textarea::make('reply')
+                                ->label('Reply to Faculty')
+                                ->required()
+                                ->minLength(10)
+                                ->maxLength(1000)
+                                ->rows(3),
+                        ])
+                        ->action(function (array $data, GradeRosterRow $record): void {
+                            $actor = auth()->user();
+                            $openRequest = self::openCorrectionRequest($record);
+
+                            if (! $actor instanceof User || ! $openRequest instanceof GradeChangeRequest) {
+                                Notification::make()->title('No pending correction request found')->warning()->send();
+
+                                return;
+                            }
+
+                            try {
+                                app(GradeChangeRequestService::class)->decline($openRequest, $actor, (string) ($data['reply'] ?? ''));
+                            } catch (AuthorizationException|RuntimeException $exception) {
+                                Notification::make()->title('Request was not declined')->body($exception->getMessage())->danger()->send();
+                                throw new Halt;
+                            }
+
+                            Notification::make()->title('Grade correction request declined')->info()->send();
                         }),
                 ])
                     ->icon('heroicon-o-ellipsis-vertical')
@@ -315,6 +410,21 @@ class ReleasedResultsTable
         $latest = $events->first();
 
         return $latest?->result_code === 'INC' ? $latest : null;
+    }
+
+    private static function openCorrectionRequest(GradeRosterRow $row): ?GradeChangeRequest
+    {
+        if ($row->relationLoaded('changeRequests')) {
+            return $row->changeRequests
+                ->first(fn (GradeChangeRequest $request): bool => $request->isOpen() && $request->request_type === GradeChangeRequest::TypeCorrection);
+        }
+
+        return $row->changeRequests()
+            ->open()
+            ->where('request_type', GradeChangeRequest::TypeCorrection)
+            ->with('faculty')
+            ->latest('id')
+            ->first();
     }
 
     private static function submittedCompletion(GradeRosterRow $row): ?IncCompletionSubmission

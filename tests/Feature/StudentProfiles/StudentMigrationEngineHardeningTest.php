@@ -342,10 +342,10 @@ final class StudentMigrationEngineHardeningTest extends TestCase
         $this->assertSame('1.75', $settled->final_grade);
         $this->assertSame(PriorAcademicCredit::ResultPassed, $settled->result_status);
 
-        // Cumulative GWA is now available (1.75*3 + 5.00*3) / 6 = 3.38.
+        // Cumulative GWA is now available with failed 5.00 excluded (1.75*3) / 3 = 1.75 (#125).
         $gwaAfter = app(CumulativeGwaProjection::class)->forStudent($profile->fresh());
         $this->assertSame(AcademicAverageReadiness::Available, $gwaAfter['state']);
-        $this->assertSame('3.38', $gwaAfter['value']);
+        $this->assertSame('1.75', $gwaAfter['value']);
 
         // CompletionReadinessVersion persisted without INC blocker and TOR snapshot superseded.
         $latestReadiness = $profile->completionReadinessVersions()->latest('version')->first();
