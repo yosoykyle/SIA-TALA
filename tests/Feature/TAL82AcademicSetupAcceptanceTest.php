@@ -84,6 +84,8 @@ class TAL82AcademicSetupAcceptanceTest extends TestCase
     #[Test]
     public function registrar_can_create_programs_academic_years_and_terms_with_clean_schema_fields(): void
     {
+        $this->travelTo('2026-08-15');
+
         $this->actingAs($this->staff(User::StaffRoleRegistrar));
         Filament::setCurrentPanel(Filament::getPanel('admin'));
 

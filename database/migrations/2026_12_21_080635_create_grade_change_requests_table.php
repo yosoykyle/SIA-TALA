@@ -10,9 +10,9 @@ return new class extends Migration
     {
         Schema::create('grade_change_requests', function (Blueprint $table): void {
             $table->id();
-            $table->foreignId('grade_roster_id')->constrained('grade_rosters')->cascadeOnDelete();
+            $table->foreignId('grade_roster_id')->constrained('grade_rosters')->restrictOnDelete();
             $table->foreignId('grade_roster_row_id')->nullable()->constrained('grade_roster_rows')->nullOnDelete();
-            $table->foreignId('faculty_user_id')->constrained('users')->cascadeOnDelete();
+            $table->foreignId('faculty_user_id')->constrained('users')->restrictOnDelete();
             $table->string('request_type', 32);
             $table->string('current_result', 16)->nullable();
             $table->string('proposed_result', 16)->nullable();
