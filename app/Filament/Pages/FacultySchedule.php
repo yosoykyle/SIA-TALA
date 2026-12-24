@@ -897,7 +897,7 @@ class FacultySchedule extends Page implements HasTable
 
     private function substitutionForMeeting(SectionMeeting $record): ?FacultySubstitution
     {
-        $sectionId = (int) ($record->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
+        $sectionId = (int) ($record->schedulingDemand?->sectionDeliveryGroup->section_id ?? 0);
         $meetingFacultyId = (int) ($record->faculty_user_id ?? 0);
 
         if ($sectionId <= 0 || $meetingFacultyId <= 0) {

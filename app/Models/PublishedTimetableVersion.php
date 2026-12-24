@@ -8,6 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * @property array<string, mixed> $source_versions
+ * @property array<string, mixed>|null $impact_summary
+ */
 class PublishedTimetableVersion extends Model
 {
     /** @use HasFactory<PublishedTimetableVersionFactory> */
@@ -23,6 +27,7 @@ class PublishedTimetableVersion extends Model
         'content_hash', 'published_by', 'published_at',
     ];
 
+    /** @return array<string, string> */
     protected function casts(): array
     {
         return [

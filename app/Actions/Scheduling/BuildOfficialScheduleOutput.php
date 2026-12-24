@@ -726,8 +726,8 @@ class BuildOfficialScheduleOutput
         }
 
         $sectionId = $meeting instanceof PublishedTimetableMeeting
-            ? (int) ($meeting->section_id ?? $meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0)
-            : (int) ($meeting->schedulingDemand?->sectionDeliveryGroup?->section_id ?? 0);
+            ? (int) ($meeting->section_id ?? $meeting->schedulingDemand?->sectionDeliveryGroup->section_id ?? 0)
+            : (int) ($meeting->schedulingDemand?->sectionDeliveryGroup->section_id ?? 0);
         $meetingFacultyId = (int) ($meeting->faculty_user_id ?? 0);
 
         if ($sectionId <= 0 || $meetingFacultyId <= 0) {
