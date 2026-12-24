@@ -318,8 +318,8 @@ final class CanonicalSpecialTermJourneyTest extends TestCase
         $this->assertNull($partial['value']);
         $partialCumulative = app(CumulativeGwaProjection::class)->forStudent($profile);
         $this->assertSame(AcademicAverageReadiness::GradesNotComplete, $partialCumulative['state']);
-        $this->assertSame('2.00', $partialCumulative['value']);
-        $this->assertSame(30, $partialCumulative['included_attempts']);
+        $this->assertSame('1.90', $partialCumulative['value']);
+        $this->assertSame(29, $partialCumulative['included_attempts']);
         $this->assertNotSame($term->label, $partialCumulative['through']);
 
         $this->releaseRoster($retakeRoster, '2.50', $faculty, $registrar, 'RELEASE-IT201-ST');
@@ -332,8 +332,8 @@ final class CanonicalSpecialTermJourneyTest extends TestCase
 
         $this->assertSame(AcademicAverageReadiness::Available, $termAverage['state']);
         $this->assertSame('2.13', $termAverage['value']);
-        $this->assertSame('2.01', $cumulative['value']);
-        $this->assertSame(32, $cumulative['included_attempts']);
+        $this->assertSame('1.91', $cumulative['value']);
+        $this->assertSame(31, $cumulative['included_attempts']);
         $this->assertSame('Completed', $retakeEvaluation['status']);
         $this->assertSame(2, $retakeEvaluation['attempt_count']);
         $this->assertTrue(GradeOutcomeEvent::query()->where('result_code', '5.00')->whereHas(
@@ -359,7 +359,7 @@ final class CanonicalSpecialTermJourneyTest extends TestCase
         );
         $this->assertSame(ExternalCompetencyResult::OutcomeCompetent, $externalResult->outcome);
         $this->assertSame('2.13', app(TermWeightedAverageProjection::class)->forStudentAndTerm($profile, $term)['value']);
-        $this->assertSame('2.01', app(CumulativeGwaProjection::class)->forStudent($profile)['value']);
+        $this->assertSame('1.91', app(CumulativeGwaProjection::class)->forStudent($profile)['value']);
         $this->assertSame($evaluation['completed_units'], app(CurriculumEvaluation::class)->forStudent($profile)['completed_units']);
         $this->assertSame($prerequisiteCredits, app(RegistrationAcademicEligibilityQuery::class)->satisfiedCourseIds($profile)->sort()->values()->all());
         $this->assertSame($assessmentBefore, $assessment->fresh()->getAttributes());

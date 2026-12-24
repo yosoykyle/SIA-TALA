@@ -26,12 +26,14 @@ class GradeRostersTable
         }
 
         return $table
+            ->extraAttributes(['class' => 'tala-registrar-class-grades-table'])
             ->modifyQueryUsing(fn (Builder $query): Builder => $query
                 ->with(['termOffering.term.academicYear', 'termOffering.curriculumEntry.courseSpecification.course', 'section', 'faculty', 'teachingAssignment.faculty'])
                 ->withCount([
                     'rows as current_members_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true),
                     'rows as incomplete_results_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true)->where('final_result', 'INC'),
                     'rows as recorded_results_count' => fn (Builder $rows): Builder => $rows->where('is_current_membership', true)->whereNotNull('final_result'),
+                    'changeRequests as open_change_requests_count' => fn (Builder $requests): Builder => $requests->whereNull('closed_at'),
                 ]))
             ->columns([
                 TextColumn::make('termOffering.curriculumEntry.courseSpecification.title')
@@ -42,28 +44,40 @@ class GradeRostersTable
                             ->where('title', 'like', '%'.$search.'%')
                             ->orWhereHas('course', fn (Builder $course): Builder => $course->where('code', 'like', '%'.$search.'%'))))
                     ->wrap()
-                    ->description(fn (GradeRoster $record): string => collect([$record->termOffering?->curriculumEntry?->courseSpecification?->course?->code, $record->section?->code])->filter()->implode(' · ')),
+                    ->extraCellAttributes(['class' => 'tala-class-grades-col--subject'])
+                    ->description(fn (GradeRoster $record): string => self::subjectClassSubtitle($record)),
                 TextColumn::make('section.code')
                     ->label('Term')
                     ->searchable()
-                    ->formatStateUsing(fn (GradeRoster $record): string => collect([$record->termOffering?->term?->label, $record->termOffering?->term?->academicYear?->label])->filter()->implode(' · '))
+                    ->formatStateUsing(function (GradeRoster $record): string {
+                        $term = $record->termOffering?->term;
+
+                        return $term !== null ? (string) $term->label : '—';
+                    })
+                    ->description(fn (GradeRoster $record): ?string => $record->termOffering?->term?->academicYear?->label)
                     ->color('gray')
+                    ->extraCellAttributes(['class' => 'tala-class-grades-col--term'])
                     ->wrap(),
                 TextColumn::make('faculty.name')
                     ->label('Faculty')
                     ->searchable()
                     ->placeholder('Unassigned')
+                    ->extraCellAttributes(['class' => 'tala-class-grades-col--faculty'])
                     ->wrap(),
                 TextColumn::make('completion')
                     ->label('Results')
                     ->state(fn (GradeRoster $record): string => sprintf('%d of %d', $record->recorded_results_count, $record->current_members_count))
                     ->description(fn (GradeRoster $record): ?string => $record->incomplete_results_count > 0 ? $record->incomplete_results_count.' INC' : null)
-                    ->extraCellAttributes(['class' => 'tabular-nums']),
+                    ->extraCellAttributes(['class' => 'tabular-nums tala-class-grades-col--results']),
                 TextColumn::make('state')
                     ->label('Status')
                     ->badge()
                     ->color(fn (GradeRoster $record): string => self::stateColor($record->state))
-                    ->formatStateUsing(fn (string $state): string => self::stateLabel($state)),
+                    ->formatStateUsing(fn (string $state): string => self::stateLabel($state))
+                    ->description(fn (GradeRoster $record): ?string => ($record->open_change_requests_count ?? 0) > 0
+                        ? $record->open_change_requests_count.' '.str('request')->plural((int) $record->open_change_requests_count).' pending'
+                        : null)
+                    ->extraCellAttributes(['class' => 'tala-class-grades-col--status']),
             ])
             ->filters([
                 SelectFilter::make('term')->label('Term')->searchable()
@@ -71,6 +85,15 @@ class GradeRostersTable
                     ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                         fn (Builder $scope, mixed $termId): Builder => $scope->whereHas('termOffering', fn (Builder $offering): Builder => $offering->where('term_id', $termId)))),
                 SelectFilter::make('state')->label('Show')->placeholder('All class states')->default($defaultState)->options(self::registrarStateOptions()),
+                SelectFilter::make('requests')
+                    ->label('Faculty requests')
+                    ->placeholder('All classes')
+                    ->options([
+                        'open' => 'Pending Faculty request',
+                    ])
+                    ->query(fn (Builder $query, array $data): Builder => ($data['value'] ?? null) === 'open'
+                        ? $query->whereHas('changeRequests', fn (Builder $requests): Builder => $requests->whereNull('closed_at'))
+                        : $query),
             ])
             ->recordActions([
                 ViewAction::make()
@@ -130,6 +153,20 @@ class GradeRostersTable
             GradeRoster::StateReleased => self::stateLabel(GradeRoster::StateReleased),
             GradeRoster::StateLateNotSubmitted => self::stateLabel(GradeRoster::StateLateNotSubmitted),
         ];
+    }
+
+    private static function subjectClassSubtitle(GradeRoster $record): string
+    {
+        $course = $record->termOffering?->curriculumEntry?->courseSpecification?->course;
+        $section = $record->section;
+        $courseCode = $course !== null ? trim((string) $course->code) : '';
+        $sectionCode = $section !== null ? trim((string) $section->code) : '';
+
+        if ($courseCode !== '' && $sectionCode !== '' && str_starts_with(strtoupper($sectionCode), strtoupper($courseCode))) {
+            return $sectionCode;
+        }
+
+        return collect([$courseCode, $sectionCode])->filter()->implode(' · ');
     }
 
     private static function rosterUrl(GradeRoster $record, HasTable $livewire): string

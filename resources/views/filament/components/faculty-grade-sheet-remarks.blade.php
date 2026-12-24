@@ -7,6 +7,9 @@
     $rowKey = $context['key'];
     $finalResult = $context['final_result'];
     $noteError = $context['note_error'];
+    $openCorrectionRequest = $context['open_correction_request'] ?? null;
+    $latestCorrectionRequest = $context['latest_correction_request'] ?? null;
+    $canRequestCorrection = (bool) ($context['can_request_correction'] ?? false);
 @endphp
 
 @if ($context['editable'] && $rowKey !== null && $finalResult === 'INC')
@@ -32,18 +35,71 @@
             <p class="faculty-grade-sheet-inc-requirement"><strong>INC requirement:</strong> {{ $context['inc_completion_note'] }}</p>
         @endif
 
-        <x-inc-follow-up :context="$context['inc_context']" :compact="true" :show-deadline="true" />
+        <x-inc-follow-up :context="$context['inc_context']" :compact="true" :stacked="true" :show-deadline="true" />
 
-        @if ($context['can_submit_inc'])
-            <x-filament::button
-                type="button"
-                size="sm"
-                color="primary"
-                icon="heroicon-o-check-circle"
-                wire:click="openIncCompletionForRow({{ $record->id }})"
-            >
-                Submit INC completion
-            </x-filament::button>
+        <div class="faculty-grade-sheet-row-actions">
+            @if ($context['can_submit_inc'])
+                <x-filament::button
+                    type="button"
+                    size="sm"
+                    color="primary"
+                    icon="heroicon-o-check-circle"
+                    wire:click="openIncCompletionForRow({{ $record->id }})"
+                >
+                    Submit INC completion
+                </x-filament::button>
+            @endif
+
+            @if ($openCorrectionRequest instanceof \App\Models\GradeChangeRequest)
+                <x-filament::badge color="warning">
+                    Correction requested · {{ $openCorrectionRequest->current_result }} → {{ $openCorrectionRequest->proposed_result }}
+                </x-filament::badge>
+            @elseif ($canRequestCorrection)
+                <x-filament::button
+                    type="button"
+                    size="sm"
+                    color="gray"
+                    outlined
+                    icon="heroicon-o-pencil-square"
+                    wire:click="openGradeCorrectionRequestForRow({{ $record->id }})"
+                >
+                    Request correction
+                </x-filament::button>
+            @endif
+        </div>
+    </div>
+@elseif ($context['is_released'])
+    <div class="faculty-grade-sheet-released-follow-up">
+        @if (filled($context['inc_completion_note']))
+            <p class="faculty-grade-sheet-note">{{ $context['inc_completion_note'] }}</p>
+        @endif
+
+        @if ($openCorrectionRequest instanceof \App\Models\GradeChangeRequest)
+            <div class="faculty-grade-sheet-correction-status">
+                <x-filament::badge color="warning">
+                    Correction requested · {{ $openCorrectionRequest->current_result }} → {{ $openCorrectionRequest->proposed_result }}
+                </x-filament::badge>
+                <p class="faculty-grade-sheet-note">{{ $openCorrectionRequest->reason }}</p>
+            </div>
+        @else
+            @if ($latestCorrectionRequest instanceof \App\Models\GradeChangeRequest && $latestCorrectionRequest->outcome === \App\Models\GradeChangeRequest::OutcomeDeclined && filled($latestCorrectionRequest->reply))
+                <p class="faculty-grade-sheet-note"><strong>Last request declined:</strong> {{ $latestCorrectionRequest->reply }}</p>
+            @endif
+
+            @if ($canRequestCorrection)
+                <x-filament::button
+                    type="button"
+                    size="sm"
+                    color="gray"
+                    outlined
+                    icon="heroicon-o-pencil-square"
+                    wire:click="openGradeCorrectionRequestForRow({{ $record->id }})"
+                >
+                    Request correction
+                </x-filament::button>
+            @elseif (blank($context['inc_completion_note']))
+                <span class="faculty-grade-sheet-muted">—</span>
+            @endif
         @endif
     </div>
 @elseif ($context['can_edit_roster'] && ! $context['editable'])

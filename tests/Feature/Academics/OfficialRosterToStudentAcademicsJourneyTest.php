@@ -684,7 +684,7 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
     {
         $this->travelTo(Carbon::parse('2026-10-26 12:00:00', 'Asia/Manila'));
         $first = $this->fixture(termEndsOn: '2025-05-31');
-        $this->releaseResult($first, '5.00');
+        $this->releaseResult($first, '3.00');
         $second = $this->fixture(student: $first['student'], termEndsOn: '2026-05-31');
         $this->releaseResult($second, '1.00');
         $missing = $this->fixture(term: $second['term'], student: $first['student']);
@@ -694,12 +694,12 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $partial = app(CumulativeGwaProjection::class)->forStudent($first['student']);
 
         $this->assertSame(AcademicAverageReadiness::GradesNotComplete, $partial['state']);
-        $this->assertSame('5.00', $partial['value']);
+        $this->assertSame('3.00', $partial['value']);
         $this->assertSame($first['term']->label, $partial['through']);
         $this->assertSame(1, $partial['included_attempts']);
         $this->assertSame('Cumulative GWA', $partial['label']);
         $summary = view('components.academic-average', ['average' => $partial, 'attributes' => new ComponentAttributeBag])->render();
-        $this->assertStringContainsString('5.00', $summary);
+        $this->assertStringContainsString('3.00', $summary);
         $this->assertStringContainsString('Through '.$first['term']->label, $summary);
         $this->assertStringContainsString($partial['reason'], $summary);
         $this->assertStringNotContainsString('GradesNotComplete', $summary);
@@ -710,10 +710,10 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
         $historical = app(CumulativeGwaProjection::class)->forStudent($first['student'], $second['term']);
 
         $this->assertSame(AcademicAverageReadiness::Available, $complete['state']);
-        $this->assertSame('2.81', $complete['value']);
+        $this->assertSame('2.31', $complete['value']);
         $this->assertSame($third['term']->label, $complete['through']);
         $this->assertSame(4, $complete['included_attempts']);
-        $this->assertSame('3.33', $historical['value']);
+        $this->assertSame('2.67', $historical['value']);
         $this->assertSame($second['term']->label, $historical['through']);
         $this->assertSame(3, $historical['included_attempts']);
     }
@@ -875,8 +875,8 @@ class OfficialRosterToStudentAcademicsJourneyTest extends TestCase
 
         $this->assertSame([$released->id, $replacement['course_enrollment']->gradeRosterRow->outcomeEvents->sole()->id], $results->pluck('event.id')->all());
         $this->assertSame(AcademicAverageReadiness::Available, $average['state']);
-        $this->assertSame('3.00', $average['value']);
-        $this->assertSame(2, app(CumulativeGwaProjection::class)->forStudent($first['student'])['included_attempts']);
+        $this->assertSame('1.00', $average['value']);
+        $this->assertSame(1, app(CumulativeGwaProjection::class)->forStudent($first['student'])['included_attempts']);
     }
 
     #[Test]

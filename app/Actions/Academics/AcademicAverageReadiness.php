@@ -39,7 +39,7 @@ class AcademicAverageReadiness
      */
     public function includedResults(Collection $results): Collection
     {
-        return $results->filter(fn (array $result): bool => is_numeric($result['result'])
+        return $results->filter(fn (array $result): bool => GradeOutcomePresenter::isPassingNumericResult($result['result'])
             && ! ($result['is_external_transfer'] ?? false)
             && ! $this->excludedClassification($result)
             && $result['course_specification']?->academic_classification !== null

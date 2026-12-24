@@ -100,7 +100,7 @@
                         ($entryWindow['basis'] ?? '') === 'Term is closed' => 'This term is closed. Grades can no longer be changed here.',
                         ($entryWindow['basis'] ?? '') === 'Grade Entry dates not configured' => 'Grade entry has not opened yet. The Registrar sets the dates; you will be notified when it opens.',
                         $opensAt !== null && now()->lt($opensAt) => 'Grade entry opens '.$opensAt->copy()->timezone('Asia/Manila')->format('M j, Y').'. You will be notified when it opens.',
-                        default => 'Grade entry has closed. If you still need to enter or update results, ask the Registrar to authorize late grade entry for this class.',
+                        default => 'Grade entry has closed. If you still need to enter or update results, request grade reopening above and the Registrar will notify you once reopened.',
                     };
                 @endphp
                 <div class="faculty-class-handoff">
@@ -115,6 +115,37 @@
                         badge-color="warning"
                         :note="$changesRequested && filled($roster->return_reason) ? $roster->return_reason : null"
                         note-label="Registrar note"
+                    />
+                </div>
+            @endif
+
+            @if ($designated && $openReopeningRequest instanceof \App\Models\GradeChangeRequest)
+                <div class="faculty-class-handoff">
+                    <x-servitech-task-state
+                        heading="Grade reopening requested"
+                        description="Your request has been sent to the Registrar. You will be notified as soon as grade entry is reopened or returned for updates."
+                        scope="Pending Registrar review"
+                        office="Registrar · Class grades"
+                        icon="heroicon-o-clock"
+                        :attention="true"
+                        badge="Pending Registrar"
+                        badge-color="warning"
+                        :note="$openReopeningRequest->reason"
+                        note-label="Your request"
+                    />
+                </div>
+            @elseif ($designated && $latestReopeningRequest instanceof \App\Models\GradeChangeRequest && $latestReopeningRequest->outcome === \App\Models\GradeChangeRequest::OutcomeDeclined && $roster->state !== \App\Models\GradeRoster::StateReleased)
+                <div class="faculty-class-handoff">
+                    <x-servitech-task-state
+                        heading="Previous reopening request declined"
+                        description="The Registrar reviewed your earlier request and kept the current class status. You may submit a new request if circumstances changed."
+                        scope="Registrar response"
+                        office="Registrar · Class grades"
+                        icon="heroicon-o-information-circle"
+                        badge="Declined"
+                        badge-color="gray"
+                        :note="$latestReopeningRequest->reply"
+                        note-label="Registrar reply"
                     />
                 </div>
             @endif

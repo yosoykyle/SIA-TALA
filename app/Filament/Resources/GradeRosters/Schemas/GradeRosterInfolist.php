@@ -4,6 +4,7 @@ namespace App\Filament\Resources\GradeRosters\Schemas;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Grades\CurrentClassRosterOutput;
+use App\Actions\Grades\GradeChangeRequestService;
 use App\Models\GradeOutcomeEvent;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterVersion;
@@ -49,6 +50,7 @@ class GradeRosterInfolist
                         'roster' => $record,
                         'version' => $version,
                         'reviewRows' => $version?->rows ?? collect(),
+                        'openReopeningRequest' => app(GradeChangeRequestService::class)->openReopeningRequest($record)?->loadMissing('faculty'),
                         'submissionHistory' => self::submissionHistory($record, $schema->getLivewire()->submissionHistoryPage),
                         'notifications' => $record->state === GradeRoster::StateReleased ? collect() : self::notificationQuery($record)->latest('occurred_at')->get(),
                     ];

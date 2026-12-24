@@ -13,6 +13,7 @@ use App\Filament\Resources\StudentLifecycleChanges\StudentLifecycleChangeResourc
 use App\Filament\Resources\StudentProfiles\StudentOnboardingActions;
 use App\Filament\Resources\StudentProfiles\StudentProfileResource;
 use App\Models\Enrollment;
+use App\Models\GradeChangeRequest;
 use App\Models\GradeRoster;
 use App\Models\GradeRosterRow;
 use App\Models\Program;
@@ -302,9 +303,18 @@ class GradesAndCompletion extends Page implements HasTable
                 ->defaultSort('id')
                 ->filters([
                     SelectFilter::make('result_scope')->label('Work')->selectablePlaceholder(false)->default('inc')
-                        ->options(['inc' => 'INC follow-up', 'all' => 'Grade correction'])
-                        ->query(fn (Builder $query, array $data): Builder => $query->when(($data['value'] ?? 'inc') === 'inc',
-                            fn (Builder $results): Builder => $results->where('current_outcome_code', 'INC'))),
+                        ->options([
+                            'inc' => 'INC follow-up',
+                            'correction_requests' => 'Faculty correction requests',
+                            'all' => 'Grade correction',
+                        ])
+                        ->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? 'inc') {
+                            'inc' => $query->where('current_outcome_code', 'INC'),
+                            'correction_requests' => $query->whereHas('changeRequests', fn (Builder $requests): Builder => $requests
+                                ->whereNull('closed_at')
+                                ->where('request_type', GradeChangeRequest::TypeCorrection)),
+                            default => $query,
+                        }),
                     SelectFilter::make('term')->label('Term')->placeholder('All terms')->options(fn (): array => GradeRostersTable::termOptions())
                         ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
                             fn (Builder $results, mixed $termId): Builder => $results->whereHas('roster.termOffering', fn (Builder $offerings): Builder => $offerings->where('term_id', $termId)))),
@@ -330,6 +340,7 @@ class GradesAndCompletion extends Page implements HasTable
             ->filtersFormSchema(fn (array $filters): array => [
                 $filters['state'],
                 $filters['term'],
+                $filters['requests'],
             ])
             ->deferFilters(false)
             ->defaultPaginationPageOption(15)
@@ -402,7 +413,8 @@ class GradesAndCompletion extends Page implements HasTable
     {
         return filled(trim((string) $this->getTableSearch()))
             || filled($this->getTableFilterState('term')['value'] ?? null)
-            || filled($this->getTableFilterState('state')['value'] ?? null);
+            || filled($this->getTableFilterState('state')['value'] ?? null)
+            || filled($this->getTableFilterState('requests')['value'] ?? null);
     }
 
     private function resultReviewUrl(GradeRosterRow $record): string
@@ -450,6 +462,14 @@ class GradesAndCompletion extends Page implements HasTable
 
             if (is_scalar($value) || $value === null) {
                 $parameters['filters'][$filter]['value'] = $value ?? '';
+            }
+        }
+
+        if ($viewTab !== 'inc-corrections') {
+            $requestsValue = $context['filters']['requests']['value'] ?? null;
+
+            if (is_scalar($requestsValue) && (string) $requestsValue !== '') {
+                $parameters['filters']['requests']['value'] = $requestsValue;
             }
         }
 

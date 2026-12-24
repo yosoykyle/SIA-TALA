@@ -17,6 +17,7 @@ class AuthorizeLateGradeEncoding
     public function __construct(
         private readonly GradeWindowService $windows,
         private readonly FacultyGradeNotifications $facultyNotifications,
+        private readonly GradeChangeRequestService $changeRequests,
     ) {}
 
     /**
@@ -101,6 +102,7 @@ class AuthorizeLateGradeEncoding
                 'state' => LateGradeAuthorization::StateActive,
             ]);
 
+            $this->changeRequests->resolveForRoster($roster, $approver, $reason);
             $this->facultyNotifications->lateEntryApproved($authorization);
 
             return $authorization;

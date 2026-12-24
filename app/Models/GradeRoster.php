@@ -111,6 +111,12 @@ class GradeRoster extends Model
         return $this->hasMany(LateGradeAuthorization::class);
     }
 
+    /** @return HasMany<GradeChangeRequest, $this> */
+    public function changeRequests(): HasMany
+    {
+        return $this->hasMany(GradeChangeRequest::class);
+    }
+
     public function isReleased(): bool
     {
         return $this->state === self::StateReleased && $this->released_at !== null;

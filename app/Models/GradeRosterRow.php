@@ -92,4 +92,10 @@ class GradeRosterRow extends Model
     {
         return $this->hasMany(GradeRosterVersionRow::class);
     }
+
+    /** @return HasMany<GradeChangeRequest, $this> */
+    public function changeRequests(): HasMany
+    {
+        return $this->hasMany(GradeChangeRequest::class);
+    }
 }
