@@ -176,6 +176,7 @@ class AuthWordingsAndValidationTest extends TestCase
 
         try {
             URL::forceRootUrl('https://portal.servitech.edu.ph');
+            URL::forceScheme('https');
             $panel = Filament::getPanel($panelId);
             Filament::setCurrentPanel($panel);
 
@@ -198,6 +199,7 @@ class AuthWordingsAndValidationTest extends TestCase
             Filament::setCurrentPanel(null);
             config(['app.url' => 'http://localhost']);
             URL::forceRootUrl('http://localhost');
+            URL::forceScheme('http');
 
             $mail = $queuedNotification->toMail($user);
             $rendered = (string) $mail->render();
@@ -213,6 +215,7 @@ class AuthWordingsAndValidationTest extends TestCase
             $this->assertStringNotContainsString('Hello!', $rendered);
             $this->assertStringNotContainsString('Regards, Laravel', $rendered);
         } finally {
+            URL::forceScheme(null);
             URL::forceRootUrl(null);
             Filament::setCurrentPanel(null);
         }

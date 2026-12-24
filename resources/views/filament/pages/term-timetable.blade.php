@@ -1175,9 +1175,9 @@
                                     </dl>
                                     <p class="tala-work-footnote">Changes are prepared and reviewed separately so active student enrollments stay protected.</p>
                                 </section>
-                                @if ($scopeMeetingCount > 0 || $selectedVersion->schedule_run_id !== null || $canGenerateInline)
+                                @if (! $isExternallyArrangedVersion || $selectedVersion->schedule_run_id !== null || $canGenerateInline)
                                     <div class="tala-evidence-actions">
-                                        @if ($scopeMeetingCount > 0)
+                                        @if (! $isExternallyArrangedVersion)
                                             <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-printer" :href="route('timetable.version.print', ['version' => $selectedVersion, 'timetableView' => $timetableView, 'timetableFormat' => $timetableFormat, 'viewFilter' => $viewFilter, 'programFilter' => $programFilter, 'yearFilter' => $yearFilter, 'tableSearch' => $tableSearch])" target="_blank">Print whole term</x-filament::button>
                                         @endif
                                         @if ($selectedVersion->schedule_run_id !== null)
