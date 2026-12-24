@@ -27,12 +27,23 @@
             $isStaleLatestDraft = ! $showOfficial && ! $pendingGeneration && (bool) ($isLatestStaleDraft ?? ($interactiveContext['isStaleDraft'] ?? false));
             $isPastAttempt = ! $showOfficial && $activeRun && ! $pendingGeneration && ! $isEditableDraft && ! $isStaleLatestDraft;
             $publishedVersionNumber = $selectedVersion?->version ?: ($activeRun?->publication_version ?: 1);
+            $isExternallyArrangedVersion = $showOfficial
+                && $selectedVersion instanceof \App\Models\PublishedTimetableVersion
+                && $selectedVersion->schedule_run_id === null
+                && (($selectedVersion->source_versions['mode'] ?? null) === \App\Actions\Scheduling\OpenExternallyArrangedClasses::SourceModeExternallyArrangedOnly
+                    || ($scopeMeetingCount === 0 && ! empty($allExternallyArranged)));
             $workspaceStatusLabel = $showOfficial && $selectedVersion
-                ? ($isOfficialPublished
-                    ? ($isTermClosed
-                        ? "Official Rev {$publishedVersionNumber} · Archived · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount)
-                        : "Official Rev {$publishedVersionNumber} · Active · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount))
-                    : "Official Rev {$publishedVersionNumber} · Historical · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount))
+                ? ($isExternallyArrangedVersion
+                    ? ($isOfficialPublished
+                        ? ($isTermClosed
+                            ? "Official Rev {$publishedVersionNumber} · Archived · Externally arranged"
+                            : "Official Rev {$publishedVersionNumber} · Open for enrollment · Externally arranged")
+                        : "Official Rev {$publishedVersionNumber} · Historical · Externally arranged")
+                    : ($isOfficialPublished
+                        ? ($isTermClosed
+                            ? "Official Rev {$publishedVersionNumber} · Archived · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount)
+                            : "Official Rev {$publishedVersionNumber} · Active · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount))
+                        : "Official Rev {$publishedVersionNumber} · Historical · {$scopeMeetingCount} ".\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount)))
                 : ($pendingGeneration
                     ? 'Generating · Attempt #'.$activeRun->id
                     : (! $showOfficial && $activeRun && $isEditableDraft
@@ -257,7 +268,7 @@
                                         </x-filament::dropdown.list.item>
                                     @endif
                                 @endif
-                                @if ($showOfficial && $selectedVersion)
+                                @if ($showOfficial && $selectedVersion && $selectedVersion->schedule_run_id !== null)
                                     <x-filament::dropdown.list.item
                                         tag="a"
                                         icon="heroicon-o-document-text"
@@ -337,7 +348,7 @@
                         </div>
                         <x-filament::button color="gray" size="sm" wire:click="chooseTimetable('official:{{ $currentVersion->id }}')">View official</x-filament::button>
                     </section>
-                @elseif ($isOfficialPublished && ! $isTermClosed && $isPostEnrollmentLocked)
+                @elseif ($isOfficialPublished && ! $isTermClosed && $isPostEnrollmentLocked && ! $isExternallyArrangedVersion)
                     <section class="tala-studio-context-strip is-neutral" aria-label="Whole-term draft generation locked">
                         <div class="tala-studio-context-strip__body">
                             <x-filament::icon icon="heroicon-o-lock-closed" aria-hidden="true" />
@@ -352,7 +363,7 @@
                         </div>
                         <x-filament::button color="gray" size="sm" wire:click="chooseTimetable('draft:{{ $activeDraftOption['id'] }}')">Open draft</x-filament::button>
                     </section>
-                @elseif ($isOfficialPublished && ! $isTermClosed && ! $isPostEnrollmentLocked && ! $hasActiveDraft && ($canStartNewDraftAttempt ?? false))
+                @elseif ($isOfficialPublished && ! $isTermClosed && ! $isPostEnrollmentLocked && ! $hasActiveDraft && ($canStartNewDraftAttempt ?? false) && ! $isExternallyArrangedVersion && empty($allExternallyArranged))
                     <section class="tala-studio-context-strip is-neutral" aria-label="Pre-enrollment draft option">
                         <div class="tala-studio-context-strip__body">
                             <x-filament::icon icon="heroicon-o-sparkles" aria-hidden="true" />
@@ -404,7 +415,7 @@
                     </div>
                     @if ($canReviseOfficial)
                         {{ $this->publishPendingRevisionAction->size('sm') }}
-                    @else
+                    @elseif ($selectedVersion->schedule_run_id !== null)
                         <x-filament::button
                             tag="a"
                             size="sm"
@@ -893,7 +904,7 @@
                                     </x-servitech-empty-state>
                                 @endif
 
-                                @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && ! $readiness['ready'] && $readinessBlockers !== [])
+                                @if ($canStartFreshAttempt && ! $readOnly && ! $this->isTermClosed() && ! $readiness['ready'] && $readinessBlockers !== [] && empty($allExternallyArranged))
                                     @php
                                         $groupedBlockers = collect($readinessBlockers)
                                             ->groupBy(fn (array $blocker): string => ($blocker['code'] ?? $blocker['label']).'|'.($blocker['url'] ?? ''))
@@ -1019,30 +1030,34 @@
                             } : null;
                             $outcomeExplainer = $pendingGeneration
                                 ? 'Timetable generation is still running. Constraint verification checks will complete automatically once the solver finishes.'
-                                : ($hardChecksPassed
-                                    ? match ($outcomeCode) {
-                                        'Optimal' => 'Optimal means every hard rule passed (zero teacher, room, or section overlaps) and the solver proved no cleaner arrangement exists for minimizing student idle gaps and mode switches.',
-                                        'Feasible' => 'Feasible means every hard rule passed with zero overlaps, though the solver stopped before proving whether an even tighter arrangement exists.',
-                                        'Local adjustment' => 'Manually adjusted schedule verified against all hard rules (zero overlaps, valid rooms, and qualified teachers).',
-                                        default => 'Issued official schedule verified against recorded term teaching hours, rooms, and faculty assignments.',
-                                    }
-                                    : ($needsCurrentSources
-                                        ? 'Term inputs changed after this attempt was recorded, or a newer timetable attempt superseded it. Revalidate against current term sources before publishing.'
-                                        : match ($outcomeCode) {
-                                            'Infeasible' => 'Infeasible means at least two recorded requirements conflict (for example, more classes than eligible teacher units or rooms). Fix the flagged source and generate again.',
-                                            default => 'This attempt does not establish a conflict-free whole-term schedule under current term sources.',
-                                        }));
+                                : ($isExternallyArrangedVersion
+                                    ? 'All confirmed classes in this term are externally arranged (OJT / practicum) and were opened for student enrollment without weekly classroom meetings.'
+                                    : ($hardChecksPassed
+                                        ? match ($outcomeCode) {
+                                            'Optimal' => 'Optimal means every hard rule passed (zero teacher, room, or section overlaps) and the solver proved no cleaner arrangement exists for minimizing student idle gaps and mode switches.',
+                                            'Feasible' => 'Feasible means every hard rule passed with zero overlaps, though the solver stopped before proving whether an even tighter arrangement exists.',
+                                            'Local adjustment' => 'Manually adjusted schedule verified against all hard rules (zero overlaps, valid rooms, and qualified teachers).',
+                                            default => 'Issued official schedule verified against recorded term teaching hours, rooms, and faculty assignments.',
+                                        }
+                                        : ($needsCurrentSources
+                                            ? 'Term inputs changed after this attempt was recorded, or a newer timetable attempt superseded it. Revalidate against current term sources before publishing.'
+                                            : match ($outcomeCode) {
+                                                'Infeasible' => 'Infeasible means at least two recorded requirements conflict (for example, more classes than eligible teacher units or rooms). Fix the flagged source and generate again.',
+                                                default => 'This attempt does not establish a conflict-free whole-term schedule under current term sources.',
+                                            })));
                             $runtimeLabel = match (true) {
                                 $evidenceRun?->runtime_ms === null => 'Not measured',
                                 $evidenceRun->runtime_ms < 1000 => $evidenceRun->runtime_ms.' ms (< 1 second)',
                                 $evidenceRun->runtime_ms < 60000 => number_format($evidenceRun->runtime_ms / 1000, 1).' seconds',
                                 default => floor($evidenceRun->runtime_ms / 60000).'m '.floor(($evidenceRun->runtime_ms % 60000) / 1000).'s',
                             };
-                            $completenessText = $showOfficial && $selectedVersion
-                                ? $scopeMeetingCount.' official '.\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount).' issued for this term.'
-                                : (str_contains($evidenceSummary['coverage'] ?? '', 'not established')
-                                    ? \App\Actions\Scheduling\TimetableFailureLanguage::meetingCompletenessNotEstablished()
-                                    : ($evidenceSummary['coverage'] ?? 'Not established for current term sources.'));
+                            $completenessText = $isExternallyArrangedVersion
+                                ? 'Externally arranged term · no weekly classroom meetings required.'
+                                : ($showOfficial && $selectedVersion
+                                    ? $scopeMeetingCount.' official '.\Illuminate\Support\Str::plural('meeting', $scopeMeetingCount).' issued for this term.'
+                                    : (str_contains($evidenceSummary['coverage'] ?? '', 'not established')
+                                        ? \App\Actions\Scheduling\TimetableFailureLanguage::meetingCompletenessNotEstablished()
+                                        : ($evidenceSummary['coverage'] ?? 'Not established for current term sources.')));
                             $conflictStatusText = str_contains($evidenceSummary['conflicts'] ?? '', 'not established')
                                 ? \App\Actions\Scheduling\TimetableFailureLanguage::conflictChecksNotEstablished()
                                 : ($evidenceSummary['conflicts'] ?? 'Revalidate with current term sources before publishing.');
@@ -1051,6 +1066,8 @@
                                 && ! $isPostEnrollmentLocked
                                 && ! $hasActiveDraft
                                 && ! $pendingGeneration
+                                && ! $isExternallyArrangedVersion
+                                && empty($allExternallyArranged)
                                 && ! $this->retainedCandidateNextStep()
                                 && ($activeRun || $versions->isNotEmpty() || ($generationReadiness ?? $this->generationReadiness())['ready']);
                         @endphp
@@ -1090,7 +1107,16 @@
                                     </div>
                                 </div>
                                 <ul class="tala-evidence-checklist">
-                                    @if ($hardChecksPassed)
+                                    @if ($isExternallyArrangedVersion)
+                                        <li class="is-pass">
+                                            <x-filament::icon icon="heroicon-m-check-circle" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                            <span><strong>Externally arranged delivery:</strong> All confirmed classes are OJT / practicum offerings opened for enrollment without weekly classroom slots.</span>
+                                        </li>
+                                        <li class="is-pass">
+                                            <x-filament::icon icon="heroicon-m-check-circle" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                            <span><strong>Meeting completeness:</strong> {{ $completenessText }}</span>
+                                        </li>
+                                    @elseif ($hardChecksPassed)
                                         <li class="is-pass">
                                             <x-filament::icon icon="heroicon-m-check-circle" class="h-4 w-4 shrink-0" aria-hidden="true" />
                                             <span><strong>Zero teacher overlaps:</strong> No faculty member is scheduled for two classes at the same time.</span>
@@ -1130,10 +1156,12 @@
                                             <span><strong>Independent conflict status:</strong> {{ $conflictStatusText }}</span>
                                         </li>
                                     @endif
-                                    <li class="is-neutral">
-                                        <x-filament::icon icon="heroicon-o-clock" class="h-4 w-4 shrink-0" aria-hidden="true" />
-                                        <span><strong>Solver runtime:</strong> {{ $runtimeLabel }}</span>
-                                    </li>
+                                    @if (! $isExternallyArrangedVersion)
+                                        <li class="is-neutral">
+                                            <x-filament::icon icon="heroicon-o-clock" class="h-4 w-4 shrink-0" aria-hidden="true" />
+                                            <span><strong>Solver runtime:</strong> {{ $runtimeLabel }}</span>
+                                        </li>
+                                    @endif
                                 </ul>
                             </section>
 
@@ -1147,13 +1175,19 @@
                                     </dl>
                                     <p class="tala-work-footnote">Changes are prepared and reviewed separately so active student enrollments stay protected.</p>
                                 </section>
-                                <div class="tala-evidence-actions">
-                                    <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-printer" :href="route('timetable.version.print', ['version' => $selectedVersion, 'timetableView' => $timetableView, 'timetableFormat' => $timetableFormat, 'viewFilter' => $viewFilter, 'programFilter' => $programFilter, 'yearFilter' => $yearFilter, 'tableSearch' => $tableSearch])" target="_blank">Print whole term</x-filament::button>
-                                    <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-arrow-top-right-on-square" :href="$this->timetableReviewUrl($selectedVersion->schedule_run_id)">Open solver report</x-filament::button>
-                                    @if ($canGenerateInline)
-                                        <x-filament::button color="gray" size="sm" icon="heroicon-o-sparkles" wire:click="openGenerateFromDetails">New draft</x-filament::button>
-                                    @endif
-                                </div>
+                                @if (! $isExternallyArrangedVersion || $selectedVersion->schedule_run_id !== null || $canGenerateInline)
+                                    <div class="tala-evidence-actions">
+                                        @if (! $isExternallyArrangedVersion)
+                                            <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-printer" :href="route('timetable.version.print', ['version' => $selectedVersion, 'timetableView' => $timetableView, 'timetableFormat' => $timetableFormat, 'viewFilter' => $viewFilter, 'programFilter' => $programFilter, 'yearFilter' => $yearFilter, 'tableSearch' => $tableSearch])" target="_blank">Print whole term</x-filament::button>
+                                        @endif
+                                        @if ($selectedVersion->schedule_run_id !== null)
+                                            <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-arrow-top-right-on-square" :href="$this->timetableReviewUrl($selectedVersion->schedule_run_id)">Open solver report</x-filament::button>
+                                        @endif
+                                        @if ($canGenerateInline)
+                                            <x-filament::button color="gray" size="sm" icon="heroicon-o-sparkles" wire:click="openGenerateFromDetails">New draft</x-filament::button>
+                                        @endif
+                                    </div>
+                                @endif
                             @elseif ($activeRun)
                                 <div class="tala-evidence-actions">
                                     <x-filament::button tag="a" color="gray" size="sm" icon="heroicon-o-arrow-top-right-on-square" :href="$this->timetableReviewUrl($activeRun->id)">

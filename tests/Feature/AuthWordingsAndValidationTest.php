@@ -2,15 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Authentication\DispatchPasswordRecovery;
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Filament\Pages\Auth\ContextualLogin;
 use App\Models\StudentProfile;
 use App\Models\User;
-use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
+use App\Notifications\ResetPasswordNotification;
+use App\Notifications\StudentAccountActivationNotification;
+use Filament\Auth\Notifications\ResetPassword as FilamentResetPasswordNotification;
+use Filament\Auth\Notifications\VerifyEmail as FilamentVerifyEmailNotification;
 use Filament\Facades\Filament;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\Validator;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -134,10 +140,11 @@ class AuthWordingsAndValidationTest extends TestCase
         $user = User::factory()->create(['email' => 'learner@example.test']);
         Filament::setCurrentPanel(Filament::getPanel('student'));
 
-        $notification = app(ResetPasswordNotification::class, ['token' => 'synthetic-reset-token']);
+        $notification = app(FilamentResetPasswordNotification::class, ['token' => 'synthetic-reset-token']);
         $mail = $notification->toMail($user);
         $rendered = (string) $mail->render();
 
+        $this->assertInstanceOf(ResetPasswordNotification::class, $notification);
         $this->assertSame('Servitech Institute Asia Inc. — Reset your password', $mail->subject);
         $this->assertSame('Reset your password', $mail->greeting);
         $this->assertSame('Reset password', $mail->actionText);
@@ -148,6 +155,118 @@ class AuthWordingsAndValidationTest extends TestCase
         $this->assertStringNotContainsString('Hello!', $rendered);
         $this->assertStringNotContainsString('Regards, Laravel', $rendered);
         $this->assertStringNotContainsString('via TALA', $rendered);
+    }
+
+    #[DataProvider('queuedPasswordResetPanels')]
+    public function test_queued_password_reset_email_preserves_request_time_url_and_panel_in_cli_worker(string $panelId, string $role): void
+    {
+        config([
+            'institution.name' => 'Servitech Institute Asia Inc.',
+            'app.url' => 'https://portal.servitech.edu.ph',
+        ]);
+
+        Role::findOrCreate($role, 'web');
+        $user = User::factory()->create([
+            'email' => "queued-reset-{$panelId}@example.test",
+            'status' => User::StatusActive,
+        ]);
+        $user->assignRole($role);
+
+        Notification::fake()->serializeAndRestore();
+
+        try {
+            URL::forceRootUrl('https://portal.servitech.edu.ph');
+            URL::forceScheme('https');
+            $panel = Filament::getPanel($panelId);
+            Filament::setCurrentPanel($panel);
+
+            $status = app(DispatchPasswordRecovery::class)->sendViaBroker(
+                ['email' => $user->email],
+                $panel,
+            );
+
+            $this->assertSame(Password::RESET_LINK_SENT, $status);
+
+            Notification::assertSentToTimes($user, ResetPasswordNotification::class, 1);
+            $queuedNotification = Notification::sent($user, ResetPasswordNotification::class)->sole();
+            $this->assertInstanceOf(ResetPasswordNotification::class, $queuedNotification);
+
+            $expectedUrl = $queuedNotification->url;
+            $this->assertStringStartsWith("https://portal.servitech.edu.ph/{$panelId}/password-reset/reset", $expectedUrl);
+            $this->assertStringContainsString('signature=', $expectedUrl);
+
+            // Simulate CLI queue:work with no active Filament panel and a differing APP_URL.
+            Filament::setCurrentPanel(null);
+            config(['app.url' => 'http://localhost']);
+            URL::forceRootUrl('http://localhost');
+            URL::forceScheme('http');
+
+            $mail = $queuedNotification->toMail($user);
+            $rendered = (string) $mail->render();
+
+            $this->assertSame($expectedUrl, $mail->actionUrl);
+            $this->assertStringNotContainsString('http://localhost', (string) $mail->actionUrl);
+            $this->assertSame('Servitech Institute Asia Inc. — Reset your password', $mail->subject);
+            $this->assertSame('Reset your password', $mail->greeting);
+            $this->assertSame('Reset password', $mail->actionText);
+            $this->assertStringContainsString('expires in 60 minutes', $rendered);
+            $this->assertStringContainsString('contact support', $rendered);
+            $this->assertStringContainsString('Servitech Institute Asia Inc.', $rendered);
+            $this->assertStringNotContainsString('Hello!', $rendered);
+            $this->assertStringNotContainsString('Regards, Laravel', $rendered);
+        } finally {
+            URL::forceScheme(null);
+            URL::forceRootUrl(null);
+            Filament::setCurrentPanel(null);
+        }
+    }
+
+    /** @return array<string, array{string, string}> */
+    public static function queuedPasswordResetPanels(): array
+    {
+        return [
+            'admin' => ['admin', User::StaffRoleAccounting],
+            'student' => ['student', 'student'],
+            'applicant' => ['applicant', 'applicant'],
+        ];
+    }
+
+    public function test_verify_email_and_student_activation_notifications_retain_branding_and_serialized_urls_in_cli_worker(): void
+    {
+        config([
+            'institution.name' => 'Servitech Institute Asia Inc.',
+            'app.url' => 'http://localhost',
+        ]);
+
+        $user = User::factory()->create([
+            'first_name' => 'Elena',
+            'email' => 'verify-and-activate@example.test',
+        ]);
+
+        Filament::setCurrentPanel(null);
+
+        $verifyUrl = 'https://portal.servitech.edu.ph/applicant/email-verification/verify/1/hash?signature=verify-sig';
+        $verifyNotification = app(FilamentVerifyEmailNotification::class);
+        $verifyNotification->url = $verifyUrl;
+        $restoredVerify = unserialize(serialize($verifyNotification));
+        $verifyMail = $restoredVerify->toMail($user);
+
+        $this->assertSame($verifyUrl, $verifyMail->actionUrl);
+        $this->assertSame('Servitech Institute Asia Inc. — Verify your email address', $verifyMail->subject);
+        $this->assertSame('Verify email address', $verifyMail->actionText);
+
+        $activationUrl = 'https://portal.servitech.edu.ph/student/password-reset/reset?purpose=activation&token=tok&signature=act-sig';
+        $activationNotification = new StudentAccountActivationNotification(
+            token: 'tok',
+            url: $activationUrl,
+            studentNumber: '2026-0001',
+        );
+        $restoredActivation = unserialize(serialize($activationNotification));
+        $activationMail = $restoredActivation->toMail($user);
+
+        $this->assertSame($activationUrl, $activationMail->actionUrl);
+        $this->assertSame('Activate your Servitech Student Hub account', $activationMail->subject);
+        $this->assertSame('Activate your Student Hub account', $activationMail->actionText);
     }
 
     public function test_centralized_validation_messages_and_attributes_read_naturally(): void

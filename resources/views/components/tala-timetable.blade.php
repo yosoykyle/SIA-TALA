@@ -637,6 +637,8 @@
                     meeting.time,
                     meeting.component,
                     meeting.componentBadge,
+                    meeting.activeSubstitution?.substitute_name,
+                    meeting.activeSubstitution?.original_name,
                 ].filter(Boolean).join(' ').toLowerCase();
                 if (!haystack.includes(q)) return false;
             }
@@ -2477,6 +2479,34 @@
                                         $isPinned = (bool) ($meeting['isPinned'] ?? false);
                                         $isLateImpact = (bool) ($meeting['isLateImpact'] ?? false);
                                         $hasConflict = ($meeting['status'] ?? '') === 'Conflict recorded' || (bool) ($meeting['offGrid'] ?? false);
+                                        $activeSub = is_array($meeting['activeSubstitution'] ?? null) ? $meeting['activeSubstitution'] : null;
+                                        $subRole = $activeSub !== null ? (string) ($activeSub['role'] ?? 'observer') : null;
+                                        $subName = $activeSub !== null ? trim((string) ($activeSub['substitute_name'] ?? 'Substitute')) : '';
+                                        $subOrigName = $activeSub !== null ? trim((string) ($activeSub['original_name'] ?? '')) : '';
+                                        $subDateShort = $activeSub !== null ? trim((string) ($activeSub['short_date_range'] ?? $activeSub['date_range'] ?? '')) : '';
+                                        $subDateFull = $activeSub !== null ? trim((string) ($activeSub['date_range'] ?? $subDateShort)) : '';
+                                        $subBadgeLabel = match ($subRole) {
+                                            'substitute' => 'Substituting',
+                                            'leaving' => 'Covered by sub',
+                                            'observer' => 'Sub',
+                                            default => null,
+                                        };
+                                        $subLine = match ($subRole) {
+                                            'substitute' => collect([
+                                                $subOrigName !== '' ? 'Substituting for '.$subOrigName : 'Substituting',
+                                                $subDateShort !== '' ? $subDateShort : null,
+                                            ])->filter()->implode(' · '),
+                                            'leaving', 'observer' => collect([
+                                                'Sub: '.$subName,
+                                                $subDateShort !== '' ? $subDateShort : null,
+                                            ])->filter()->implode(' · '),
+                                            default => '',
+                                        };
+                                        $subTooltip = match ($subRole) {
+                                            'substitute' => trim('Substituting for '.($subOrigName !== '' ? $subOrigName : 'assigned teacher').($subDateFull !== '' ? ' ('.$subDateFull.')' : '')),
+                                            'leaving', 'observer' => trim('Temporary substitute: '.$subName.($subDateFull !== '' ? ' ('.$subDateFull.')' : '')),
+                                            default => '',
+                                        };
                                         $teacherLabel = filled($meeting['faculty'] ?? null) && ! in_array($meeting['faculty'], ['Faculty unassigned', 'Faculty unavailable'], true)
                                             ? $meeting['faculty']
                                             : null;
@@ -2490,7 +2520,8 @@
                                         data-meeting-id="{{ $meeting['id'] }}"
                                         data-status="{{ $hasConflict ? 'conflict' : 'ok' }}"
                                         @if ($isLateImpact) data-late-impact="true" @endif
-                                        class="tala-timetable-meeting tala-timetable-tile {{ $componentBadge === 'LAB' || ($meeting['component'] ?? '') === 'Laboratory' ? 'tala-timetable-laboratory' : 'tala-timetable-lecture' }} {{ $durationMins > 0 && $durationMins < 60 ? 'tala-timetable-short-meeting' : ($durationMins <= 60 ? 'tala-timetable-compact-meeting' : '') }} {{ $isPinned ? 'is-pinned' : '' }} {{ $hasConflict ? 'is-conflict' : '' }} {{ $isLateImpact ? 'is-late-impact' : '' }}"
+                                        @if ($activeSub !== null) data-substitution="true" data-substitution-role="{{ $subRole }}" @endif
+                                        class="tala-timetable-meeting tala-timetable-tile {{ $componentBadge === 'LAB' || ($meeting['component'] ?? '') === 'Laboratory' ? 'tala-timetable-laboratory' : 'tala-timetable-lecture' }} {{ $durationMins > 0 && $durationMins < 60 ? 'tala-timetable-short-meeting' : ($durationMins <= 60 ? 'tala-timetable-compact-meeting' : '') }} {{ $isPinned ? 'is-pinned' : '' }} {{ $hasConflict ? 'is-conflict' : '' }} {{ $isLateImpact ? 'is-late-impact' : '' }} {{ $activeSub !== null ? 'is-substitution is-substitution-'.($subRole === 'substitute' ? 'covering' : 'covered') : '' }}"
                                         style="top: {{ $meeting['top'] }}%; height: {{ $meeting['height'] }}%; inset-inline-start: {{ $meeting['lane'] / $meeting['lanes'] * 100 }}%; width: {{ 100 / $meeting['lanes'] }}%;"
                                         :style="meetingStyle({{ \Illuminate\Support\Js::from($meeting['id']) }}, {{ $meeting['top'] }}, {{ $meeting['height'] }}, {{ $meeting['lane'] }}, {{ $meeting['lanes'] }})"
                                         x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))"
@@ -2512,7 +2543,7 @@
                                             aria-controls="{{ $inspectorId }}"
                                             :aria-expanded="inspectorOpen && selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} ? 'true' : 'false'"
                                         @endif
-                                        aria-label="{{ $meeting['courseCode'] }}, {{ $meeting['courseTitle'] }}, {{ $meeting['class'] }}, {{ $day['label'] }} {{ $meeting['time'] }}, {{ $meeting['faculty'] }}, {{ $meeting['room'] }}, {{ $meeting['component'] }} ({{ $componentBadge }}), {{ $meeting['modality'] }}{{ $isPinned ? ', Locked' : '' }}{{ $isLateImpact ? ', Late availability impact' : '' }}{{ $meeting['offGrid'] ? ', outside recorded teaching grid' : '' }}"
+                                        aria-label="{{ $meeting['courseCode'] }}, {{ $meeting['courseTitle'] }}, {{ $meeting['class'] }}, {{ $day['label'] }} {{ $meeting['time'] }}, {{ $meeting['faculty'] }}, {{ $meeting['room'] }}, {{ $meeting['component'] }} ({{ $componentBadge }}), {{ $meeting['modality'] }}{{ $isPinned ? ', Locked' : '' }}{{ $isLateImpact ? ', Late availability impact' : '' }}{{ $activeSub !== null ? ', '.$subTooltip : '' }}{{ $meeting['offGrid'] ? ', outside recorded teaching grid' : '' }}"
                                     >
                                         @php
                                             $coursePrefixPattern = '/^'.preg_quote(str_replace(' ', '', (string) $meeting['courseCode']), '/').'[-_\s]+/i';
@@ -2562,11 +2593,12 @@
                                                         <x-filament::icon icon="heroicon-m-exclamation-circle" />
                                                         <span class="sr-only">Late impact</span>
                                                     </span>
-                                                @elseif (is_array($meeting['activeSubstitution'] ?? null))
-                                                    <span class="tala-timetable-status-dot is-warning" title="Temporary substitute: {{ $meeting['activeSubstitution']['substitute_name'] }} ({{ $meeting['activeSubstitution']['date_range'] }})">
-                                                        <x-filament::icon icon="heroicon-m-user-plus" />
-                                                        <span class="sr-only">Temporary substitute</span>
-                                                    </span>
+                                                @endif
+                                                @if ($activeSub !== null && $subBadgeLabel !== null)
+                                                    <span
+                                                        class="tala-timetable-sub-badge {{ $subRole === 'substitute' ? 'is-covering' : 'is-covered' }}"
+                                                        title="{{ $subTooltip }}"
+                                                    >{{ $subBadgeLabel }}</span>
                                                 @endif
                                                 @if ($isMixedComponent)
                                                     <span class="tala-timetable-component-badge {{ $componentBadge === 'LAB' ? 'is-lab' : 'is-lec' }}">{{ $componentBadge }}</span>
@@ -2597,6 +2629,9 @@
                                                     >{{ $teacherLabel }}</span>
                                                 @endif
                                             </span>
+                                            @if ($activeSub !== null && $subLine !== '')
+                                                <span class="tala-timetable-tile-subnote" title="{{ $subTooltip }}">{{ $subLine }}</span>
+                                            @endif
                                         </span>
                                         @if ($meeting['offGrid'])<span class="tala-timetable-attention" title="Outside recorded teaching grid">Outside grid</span>@endif
                                     </button>
@@ -2659,6 +2694,34 @@
                     $isLab = $componentBadge === 'LAB' || ($meeting['component'] ?? '') === 'Laboratory';
                     $isPinned = (bool) ($meeting['isPinned'] ?? false);
                     $isLateImpact = (bool) ($meeting['isLateImpact'] ?? false);
+                    $listActiveSub = is_array($meeting['activeSubstitution'] ?? null) ? $meeting['activeSubstitution'] : null;
+                    $listSubRole = $listActiveSub !== null ? (string) ($listActiveSub['role'] ?? 'observer') : null;
+                    $listSubName = $listActiveSub !== null ? trim((string) ($listActiveSub['substitute_name'] ?? 'Substitute')) : '';
+                    $listSubOrigName = $listActiveSub !== null ? trim((string) ($listActiveSub['original_name'] ?? '')) : '';
+                    $listSubDateShort = $listActiveSub !== null ? trim((string) ($listActiveSub['short_date_range'] ?? $listActiveSub['date_range'] ?? '')) : '';
+                    $listSubDateFull = $listActiveSub !== null ? trim((string) ($listActiveSub['date_range'] ?? $listSubDateShort)) : '';
+                    $listSubBadgeLabel = match ($listSubRole) {
+                        'substitute' => 'Substituting',
+                        'leaving' => 'Covered by sub',
+                        'observer' => 'Sub',
+                        default => null,
+                    };
+                    $listSubLine = match ($listSubRole) {
+                        'substitute' => collect([
+                            $listSubOrigName !== '' ? 'Substituting for '.$listSubOrigName : 'Substituting',
+                            $listSubDateShort !== '' ? $listSubDateShort : null,
+                        ])->filter()->implode(' · '),
+                        'leaving', 'observer' => collect([
+                            'Sub: '.$listSubName,
+                            $listSubDateShort !== '' ? $listSubDateShort : null,
+                        ])->filter()->implode(' · '),
+                        default => '',
+                    };
+                    $listSubTooltip = match ($listSubRole) {
+                        'substitute' => trim('Substituting for '.($listSubOrigName !== '' ? $listSubOrigName : 'assigned teacher').($listSubDateFull !== '' ? ' ('.$listSubDateFull.')' : '')),
+                        'leaving', 'observer' => trim('Temporary substitute: '.$listSubName.($listSubDateFull !== '' ? ' ('.$listSubDateFull.')' : '')),
+                        default => '',
+                    };
                     $rawListClass = trim((string) ($meeting['class'] ?? ''));
                     $rawListCode = trim((string) ($meeting['courseCode'] ?? ''));
                     $cleanListClass = ($rawListClass !== '' && $rawListClass !== 'Class unavailable' && strcasecmp($rawListClass, $rawListCode) !== 0)
@@ -2671,7 +2734,7 @@
                 @endphp
                 @if ($nativeDetails)
                     <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))@if ($interactive) && isListRowOnCurrentPage({{ \Illuminate\Support\Js::from($meeting['id']) }})@endif" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
-                        <button type="button" aria-haspopup="dialog" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
+                        <button type="button" aria-haspopup="dialog" class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }} {{ $listActiveSub !== null ? 'is-substitution is-substitution-'.($listSubRole === 'substitute' ? 'covering' : 'covered') : '' }}" data-component="{{ $componentBadge }}" @if ($isLateImpact) data-late-impact="true" @endif @if ($listActiveSub !== null) data-substitution="true" data-substitution-role="{{ $listSubRole }}" @endif wire:click="mountAction('viewMeeting', {}, { table: true, recordKey: '{{ $meeting['id'] }}' })">
                             <span class="tala-timetable-list-time">
                                 <strong class="tala-timetable-list-day">{{ $meeting['dayLabel'] }}</strong>
                                 <span class="tala-timetable-list-clock">{{ $meeting['time'] }}</span>
@@ -2689,6 +2752,12 @@
                                     @if ($isLateImpact)
                                         <span class="tala-timetable-late-badge">Late impact</span>
                                     @endif
+                                    @if ($listActiveSub !== null && $listSubBadgeLabel !== null)
+                                        <span class="tala-timetable-sub-badge {{ $listSubRole === 'substitute' ? 'is-covering' : 'is-covered' }}" title="{{ $listSubTooltip }}">{{ $listSubBadgeLabel }}</span>
+                                    @endif
+                                    @if ($listActiveSub !== null && $listSubLine !== '')
+                                        <span class="tala-timetable-list-subnote">{{ $listSubLine }}</span>
+                                    @endif
                                 </span>
                             </span>
                             <span class="tala-timetable-meeting-room">
@@ -2703,9 +2772,10 @@
                 <div wire:key="list-meeting-{{ $meeting['id'] }}" class="tala-timetable-list-meeting {{ ! $meeting['plottable'] ? 'tala-timetable-unplaced' : '' }}" x-show="matches(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))@if ($interactive) && isListRowOnCurrentPage({{ \Illuminate\Support\Js::from($meeting['id']) }})@endif" :hidden="mode === 'list' && !matchesListDay(meetings.find(meeting => meeting.id === {{ \Illuminate\Support\Js::from($meeting['id']) }}))">
                     <button
                         type="button"
-                        class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }}"
+                        class="tala-timetable-mobile-meeting {{ $isLab ? 'is-lab' : 'is-lec' }} {{ $isLateImpact ? 'is-late-impact' : '' }} {{ $listActiveSub !== null ? 'is-substitution is-substitution-'.($listSubRole === 'substitute' ? 'covering' : 'covered') : '' }}"
                         data-component="{{ $componentBadge }}"
                         @if ($isLateImpact) data-late-impact="true" @endif
+                        @if ($listActiveSub !== null) data-substitution="true" data-substitution-role="{{ $listSubRole }}" @endif
                         :class="{ 'is-selected': selected === {{ \Illuminate\Support\Js::from($meeting['id']) }} }"
                         aria-haspopup="dialog"
                         aria-controls="{{ $inspectorId }}"
@@ -2728,6 +2798,12 @@
                                 @endif
                                 @if ($isLateImpact)
                                     <span class="tala-timetable-late-badge">Late impact</span>
+                                @endif
+                                @if ($listActiveSub !== null && $listSubBadgeLabel !== null)
+                                    <span class="tala-timetable-sub-badge {{ $listSubRole === 'substitute' ? 'is-covering' : 'is-covered' }}" title="{{ $listSubTooltip }}">{{ $listSubBadgeLabel }}</span>
+                                @endif
+                                @if ($listActiveSub !== null && $listSubLine !== '')
+                                    <span class="tala-timetable-list-subnote">{{ $listSubLine }}</span>
                                 @endif
                                 <span @if (! $isPinned) x-cloak @endif x-show="isMeetingPinned({{ \Illuminate\Support\Js::from($meeting['id']) }})" class="tala-timetable-pin-inline">· Locked</span>
                             </span>

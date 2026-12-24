@@ -64,7 +64,11 @@
                         <span class="tala-timetable-late-badge">Late impact</span>
                     </template>
                     <template x-if="selectedMeeting?.activeSubstitution">
-                        <span class="tala-timetable-late-badge" x-text="'Sub: ' + selectedMeeting.activeSubstitution.substitute_name"></span>
+                        <span
+                            class="tala-timetable-sub-badge"
+                            :class="selectedMeeting.activeSubstitution.role === 'substitute' ? 'is-covering' : 'is-covered'"
+                            x-text="selectedMeeting.activeSubstitution.role === 'substitute' ? 'Substituting' : (selectedMeeting.activeSubstitution.role === 'leaving' ? 'Covered by sub' : 'Sub: ' + selectedMeeting.activeSubstitution.substitute_name)"
+                        ></span>
                     </template>
                     <template x-if="selectedMeeting?.isPinned">
                         <span class="tala-inspector-pinned-pill">
@@ -93,12 +97,27 @@
 
         <div class="tala-inspector-drawer__body">
             <template x-if="selectedMeeting?.activeSubstitution">
-                <div class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950 dark:border-amber-500/40 dark:bg-amber-950/40 dark:text-amber-200" role="status">
-                    <p class="font-semibold">
-                        Temporary substitute: <span x-text="selectedMeeting.activeSubstitution.substitute_name"></span>
-                        (<span x-text="selectedMeeting.activeSubstitution.date_range"></span>)
+                <div class="tala-meeting-substitution-callout mb-3" role="status">
+                    <div class="tala-meeting-substitution-callout__head">
+                        <span
+                            class="tala-timetable-sub-badge"
+                            :class="selectedMeeting.activeSubstitution.role === 'substitute' ? 'is-covering' : 'is-covered'"
+                            x-text="selectedMeeting.activeSubstitution.role === 'substitute' ? 'Substituting' : (selectedMeeting.activeSubstitution.role === 'leaving' ? 'Covered by sub' : 'Temporary sub')"
+                        ></span>
+                        <span
+                            class="tala-meeting-substitution-callout__dates tabular-nums"
+                            x-text="selectedMeeting.activeSubstitution.date_range + (selectedMeeting.activeSubstitution.is_active_today ? ' · Active now' : ' · Scheduled')"
+                        ></span>
+                    </div>
+                    <p class="tala-meeting-substitution-callout__summary">
+                        <template x-if="selectedMeeting.activeSubstitution.role === 'substitute'">
+                            <span>Substituting for <strong x-text="selectedMeeting.activeSubstitution.original_name || 'assigned teacher'"></strong></span>
+                        </template>
+                        <template x-if="selectedMeeting.activeSubstitution.role !== 'substitute'">
+                            <span>Temporary substitute: <strong x-text="selectedMeeting.activeSubstitution.substitute_name"></strong></span>
+                        </template>
                     </p>
-                    <p class="mt-0.5 opacity-90" x-show="selectedMeeting.activeSubstitution.reason" x-text="'Reason: ' + selectedMeeting.activeSubstitution.reason"></p>
+                    <p class="tala-meeting-substitution-callout__reason" x-show="selectedMeeting.activeSubstitution.reason" x-text="'Reason: ' + selectedMeeting.activeSubstitution.reason"></p>
                 </div>
             </template>
             <dl class="tala-inspector-facts">

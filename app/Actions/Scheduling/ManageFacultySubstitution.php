@@ -141,6 +141,7 @@ final class ManageFacultySubstitution
             ->groupBy('faculty_user_id')
             ->map(fn (Collection $items): array => $items->pluck('course_id')->map(fn (mixed $id): int => (int) $id)->unique()->all());
 
+        $activeWeekdays = $this->activeIsoWeekdays($startsOn, $endsOn);
         $batchMeetingsBySubstitute = [];
         $batchSectionsBySubstitute = [];
 
@@ -191,32 +192,34 @@ final class ManageFacultySubstitution
                 ]);
             }
 
+            $activeSectionMeetings = $this->filterMeetingsToActiveWeekdays($sectionMeetings, $activeWeekdays);
             $substituteBaseMeetings = $meetingsByFaculty->get($substituteId, collect());
-            foreach ($sectionMeetings as $targetMeeting) {
-                $baseConflict = $this->firstOverlappingMeeting($targetMeeting, $substituteBaseMeetings);
-                if ($baseConflict instanceof PublishedTimetableMeeting) {
+            $conflict = $this->firstCandidateConflict(
+                candidateFacultyId: $substituteId,
+                activeSectionMeetings: $activeSectionMeetings,
+                candidateBaseMeetings: $substituteBaseMeetings,
+                overlappingSubstitutions: $overlappingSubstitutions,
+                meetingsBySection: $meetingsBySection,
+                startsOn: $startsOn,
+                endsOn: $endsOn,
+            );
+
+            if ($conflict !== null) {
+                $targetMeeting = $conflict['target_meeting'];
+                $conflictMeeting = $conflict['conflict_meeting'];
+
+                if ($conflict['type'] === 'base') {
                     throw ValidationException::withMessages([
-                        'assignments' => "{$substitute->name} has a timetable conflict on ".$this->meetingSlotLabel($targetMeeting)." with {$this->meetingClassLabel($baseConflict)}.",
+                        'assignments' => "{$substitute->name} has a timetable conflict on ".$this->meetingSlotLabel($targetMeeting)." with {$this->meetingClassLabel($conflictMeeting)}.",
                     ]);
                 }
 
-                $otherSubSectionIds = $overlappingSubstitutions
-                    ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $substituteId)
-                    ->pluck('section_id')
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->unique()
-                    ->values();
+                throw ValidationException::withMessages([
+                    'assignments' => "{$substitute->name} is already substituting for {$this->meetingClassLabel($conflictMeeting)} at ".$this->meetingSlotLabel($targetMeeting).' during these dates.',
+                ]);
+            }
 
-                foreach ($otherSubSectionIds as $otherSectionId) {
-                    $otherSubMeetings = $meetingsBySection->get($otherSectionId, collect());
-                    $subConflict = $this->firstOverlappingMeeting($targetMeeting, $otherSubMeetings);
-                    if ($subConflict instanceof PublishedTimetableMeeting) {
-                        throw ValidationException::withMessages([
-                            'assignments' => "{$substitute->name} is already substituting for {$this->meetingClassLabel($subConflict)} at ".$this->meetingSlotLabel($targetMeeting).' during these dates.',
-                        ]);
-                    }
-                }
-
+            foreach ($activeSectionMeetings as $targetMeeting) {
                 $batchConflict = $this->firstOverlappingMeeting($targetMeeting, collect($batchMeetingsBySubstitute[$substituteId] ?? []));
                 if ($batchConflict instanceof PublishedTimetableMeeting) {
                     throw ValidationException::withMessages([
@@ -225,7 +228,7 @@ final class ManageFacultySubstitution
                 }
             }
 
-            foreach ($sectionMeetings as $targetMeeting) {
+            foreach ($activeSectionMeetings as $targetMeeting) {
                 $batchMeetingsBySubstitute[$substituteId][] = $targetMeeting;
             }
             $batchSectionsBySubstitute[$substituteId][] = $sectionId;
@@ -476,31 +479,32 @@ final class ManageFacultySubstitution
             ->with(['section', 'substituteFaculty', 'originalFaculty'])
             ->get();
 
+        $activeWeekdays = $this->activeIsoWeekdays($substitution->starts_on, $substitution->ends_on);
+        $activeSectionMeetings = $this->filterMeetingsToActiveWeekdays($sectionMeetings, $activeWeekdays);
         $substituteBaseMeetings = $meetingsByFaculty->get($newSubstituteFacultyId, collect());
-        foreach ($sectionMeetings as $targetMeeting) {
-            $baseConflict = $this->firstOverlappingMeeting($targetMeeting, $substituteBaseMeetings);
-            if ($baseConflict instanceof PublishedTimetableMeeting) {
+        $conflict = $this->firstCandidateConflict(
+            candidateFacultyId: $newSubstituteFacultyId,
+            activeSectionMeetings: $activeSectionMeetings,
+            candidateBaseMeetings: $substituteBaseMeetings,
+            overlappingSubstitutions: $overlappingSubstitutions,
+            meetingsBySection: $meetingsBySection,
+            startsOn: $substitution->starts_on,
+            endsOn: $substitution->ends_on,
+        );
+
+        if ($conflict !== null) {
+            $targetMeeting = $conflict['target_meeting'];
+            $conflictMeeting = $conflict['conflict_meeting'];
+
+            if ($conflict['type'] === 'base') {
                 throw ValidationException::withMessages([
-                    'substitute_faculty_user_id' => "{$newSubstitute->name} has a timetable conflict on ".$this->meetingSlotLabel($targetMeeting)." with {$this->meetingClassLabel($baseConflict)}.",
+                    'substitute_faculty_user_id' => "{$newSubstitute->name} has a timetable conflict on ".$this->meetingSlotLabel($targetMeeting)." with {$this->meetingClassLabel($conflictMeeting)}.",
                 ]);
             }
 
-            $otherSubSectionIds = $overlappingSubstitutions
-                ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $newSubstituteFacultyId)
-                ->pluck('section_id')
-                ->map(fn (mixed $id): int => (int) $id)
-                ->unique()
-                ->values();
-
-            foreach ($otherSubSectionIds as $otherSectionId) {
-                $otherSubMeetings = $meetingsBySection->get($otherSectionId, collect());
-                $subConflict = $this->firstOverlappingMeeting($targetMeeting, $otherSubMeetings);
-                if ($subConflict instanceof PublishedTimetableMeeting) {
-                    throw ValidationException::withMessages([
-                        'substitute_faculty_user_id' => "{$newSubstitute->name} is already substituting for {$this->meetingClassLabel($subConflict)} at ".$this->meetingSlotLabel($targetMeeting).' during these dates.',
-                    ]);
-                }
-            }
+            throw ValidationException::withMessages([
+                'substitute_faculty_user_id' => "{$newSubstitute->name} is already substituting for {$this->meetingClassLabel($conflictMeeting)} at ".$this->meetingSlotLabel($targetMeeting).' during these dates.',
+            ]);
         }
 
         $overloadWarnings = $this->projectedOverloadWarnings(
@@ -906,6 +910,59 @@ final class ManageFacultySubstitution
         ?int $excludeSubstitutionId = null,
         ?int $excludeFacultyId = null,
     ): array {
+        return $this->substituteEligibilityForSection(
+            version: $version,
+            sectionId: $sectionId,
+            originalFacultyId: $originalFacultyId,
+            startsOn: $startsOn,
+            endsOn: $endsOn,
+            excludeSubstitutionId: $excludeSubstitutionId,
+            excludeFacultyId: $excludeFacultyId,
+        )['available'];
+    }
+
+    /**
+     * List qualified faculty excluded due to active timetable conflicts for a given section and date range.
+     *
+     * @return list<array{faculty_id: int, teacher_name: string, reason: string, conflict_type: string, conflicting_class: string, slot: string}>
+     */
+    public function unavailableSubstitutesForSection(
+        PublishedTimetableVersion $version,
+        int $sectionId,
+        int $originalFacultyId,
+        ?CarbonImmutable $startsOn = null,
+        ?CarbonImmutable $endsOn = null,
+        ?int $excludeSubstitutionId = null,
+        ?int $excludeFacultyId = null,
+    ): array {
+        return $this->substituteEligibilityForSection(
+            version: $version,
+            sectionId: $sectionId,
+            originalFacultyId: $originalFacultyId,
+            startsOn: $startsOn,
+            endsOn: $endsOn,
+            excludeSubstitutionId: $excludeSubstitutionId,
+            excludeFacultyId: $excludeFacultyId,
+        )['unavailable'];
+    }
+
+    /**
+     * Evaluate both available substitute options and structured conflict explanations for qualified faculty.
+     *
+     * @return array{
+     *     available: array<int, string>,
+     *     unavailable: list<array{faculty_id: int, teacher_name: string, reason: string, conflict_type: string, conflicting_class: string, slot: string}>
+     * }
+     */
+    public function substituteEligibilityForSection(
+        PublishedTimetableVersion $version,
+        int $sectionId,
+        int $originalFacultyId,
+        ?CarbonImmutable $startsOn = null,
+        ?CarbonImmutable $endsOn = null,
+        ?int $excludeSubstitutionId = null,
+        ?int $excludeFacultyId = null,
+    ): array {
         $versionMeetings = $this->versionMeetings($version);
         $meetingsBySection = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->section_id);
         $meetingsByFaculty = $versionMeetings->groupBy(fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->faculty_user_id);
@@ -916,12 +973,12 @@ final class ManageFacultySubstitution
             ->values();
 
         if ($sectionMeetings->isEmpty()) {
-            return [];
+            return ['available' => [], 'unavailable' => []];
         }
 
         $courseId = $this->meetingCourseId($sectionMeetings->first());
         if ($courseId === null) {
-            return [];
+            return ['available' => [], 'unavailable' => []];
         }
 
         $qualifiedFaculty = FacultyQualification::query()
@@ -943,7 +1000,7 @@ final class ManageFacultySubstitution
             ->sort();
 
         if ($qualifiedFaculty->isEmpty()) {
-            return [];
+            return ['available' => [], 'unavailable' => []];
         }
 
         $term = Term::query()->find($version->term_id);
@@ -970,45 +1027,61 @@ final class ManageFacultySubstitution
                 ->get()
             : collect();
 
-        $sectionUnits = $this->sectionCreditUnits($sectionMeetings->first());
-        $options = [];
+        $activeWeekdays = $this->activeIsoWeekdays($startsOn, $endsOn);
+        $activeSectionMeetings = $this->filterMeetingsToActiveWeekdays($sectionMeetings, $activeWeekdays);
+
+        $available = [];
+        $unavailable = [];
 
         foreach ($qualifiedFaculty as $facultyId => $name) {
             $baseMeetings = $meetingsByFaculty->get($facultyId, collect());
-            $hasConflict = false;
+            $conflict = $this->firstCandidateConflict(
+                candidateFacultyId: $facultyId,
+                activeSectionMeetings: $activeSectionMeetings,
+                candidateBaseMeetings: $baseMeetings,
+                overlappingSubstitutions: $overlappingSubs,
+                meetingsBySection: $meetingsBySection,
+                startsOn: $startsOn,
+                endsOn: $endsOn,
+            );
 
-            foreach ($sectionMeetings as $targetMeeting) {
-                if ($this->firstOverlappingMeeting($targetMeeting, $baseMeetings) instanceof PublishedTimetableMeeting) {
-                    $hasConflict = true;
-                    break;
-                }
+            if ($conflict !== null) {
+                $conflictMeeting = $conflict['conflict_meeting'];
+                $slot = $this->compactSlotLabel($conflictMeeting);
+                $conflictingClass = $this->meetingClassLabel($conflictMeeting);
 
-                $otherSubSectionIds = $overlappingSubs
-                    ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $facultyId)
-                    ->pluck('section_id')
-                    ->map(fn (mixed $id): int => (int) $id)
-                    ->unique();
+                $unavailable[] = [
+                    'faculty_id' => $facultyId,
+                    'teacher_name' => $name,
+                    'reason' => $this->formatConflictReason($conflict),
+                    'conflict_type' => $conflict['type'],
+                    'conflicting_class' => $conflictingClass,
+                    'slot' => $slot,
+                ];
 
-                foreach ($otherSubSectionIds as $otherSectionId) {
-                    if ($this->firstOverlappingMeeting($targetMeeting, $meetingsBySection->get($otherSectionId, collect())) instanceof PublishedTimetableMeeting) {
-                        $hasConflict = true;
-                        break 2;
-                    }
-                }
-            }
-
-            if ($hasConflict) {
                 continue;
             }
 
-            $currentUnits = $this->currentPublishedUnitsForFaculty($facultyId, $versionMeetings);
+            $baseUnits = $this->currentPublishedUnitsForFaculty($facultyId, $versionMeetings);
+            $existingSubSectionIds = $overlappingSubs
+                ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $facultyId)
+                ->pluck('section_id')
+                ->map(fn (mixed $id): int => (int) $id)
+                ->unique()
+                ->values()
+                ->all();
+
+            $activeSubUnits = $this->creditUnitsForSectionIds($existingSubSectionIds, $meetingsBySection);
+            $currentUnits = round($baseUnits + $activeSubUnits, 2);
+            $projectedExtraSectionIds = array_values(array_unique(array_merge($existingSubSectionIds, [$sectionId])));
+            $projected = round($baseUnits + $this->creditUnitsForSectionIds($projectedExtraSectionIds, $meetingsBySection), 2);
+
             /** @var FacultyTermLoadOverride|null $override */
             $override = $overrides->get($facultyId);
             $limit = $override instanceof FacultyTermLoadOverride ? round($override->allowedLoadUnits(), 2) : $defaultLimit;
-            $projected = round($currentUnits + $sectionUnits, 2);
 
             if ($limit > 0 && $projected > $limit + 0.0001) {
-                $options[$facultyId] = sprintf(
+                $available[$facultyId] = sprintf(
                     '%s (%s / %s units · Overload warning +%s)',
                     $name,
                     $this->formatUnits($currentUnits),
@@ -1017,7 +1090,7 @@ final class ManageFacultySubstitution
                 );
             } else {
                 $remaining = max(0.0, round($limit - $currentUnits, 2));
-                $options[$facultyId] = sprintf(
+                $available[$facultyId] = sprintf(
                     '%s (%s / %s units · %s left)',
                     $name,
                     $this->formatUnits($currentUnits),
@@ -1027,7 +1100,10 @@ final class ManageFacultySubstitution
             }
         }
 
-        return $options;
+        return [
+            'available' => $available,
+            'unavailable' => $unavailable,
+        ];
     }
 
     /**
@@ -1074,13 +1150,7 @@ final class ManageFacultySubstitution
                 ->all();
 
             $extraSectionIds = array_values(array_unique(array_merge($existingSubSectionIds, $addedSectionIds)));
-            $extraUnits = 0.0;
-            foreach ($extraSectionIds as $secId) {
-                $first = $meetingsBySection->get($secId, collect())->first();
-                if ($first instanceof PublishedTimetableMeeting) {
-                    $extraUnits += $this->sectionCreditUnits($first);
-                }
-            }
+            $extraUnits = $this->creditUnitsForSectionIds($extraSectionIds, $meetingsBySection);
 
             $projected = round($baseUnits + $extraUnits, 2);
             /** @var FacultyTermLoadOverride|null $override */
@@ -1425,6 +1495,185 @@ final class ManageFacultySubstitution
     }
 
     /**
+     * Return the distinct ISO weekdays (1 = Monday .. 7 = Sunday) occurring within [$startsOn, $endsOn].
+     * Returns null when no date range is provided (all weekdays apply).
+     *
+     * @return list<int>|null
+     */
+    private function activeIsoWeekdays(?CarbonImmutable $startsOn, ?CarbonImmutable $endsOn): ?array
+    {
+        if ($startsOn === null || $endsOn === null) {
+            return null;
+        }
+
+        $start = $startsOn->startOfDay();
+        $end = $endsOn->startOfDay();
+
+        if ($end->lt($start)) {
+            return [];
+        }
+
+        if ($start->addDays(6)->lte($end)) {
+            return [1, 2, 3, 4, 5, 6, 7];
+        }
+
+        $weekdays = [];
+        for ($cursor = $start; $cursor->lte($end); $cursor = $cursor->addDay()) {
+            $weekdays[] = $cursor->dayOfWeekIso;
+        }
+
+        return array_values(array_unique($weekdays));
+    }
+
+    /**
+     * Return the ISO weekdays occurring in the intersection of [$startsOn, $endsOn] and [$otherStartsOn, $otherEndsOn].
+     *
+     * @return list<int>|null
+     */
+    private function overlappingIsoWeekdays(
+        ?CarbonImmutable $startsOn,
+        ?CarbonImmutable $endsOn,
+        CarbonImmutable $otherStartsOn,
+        CarbonImmutable $otherEndsOn,
+    ): ?array {
+        if ($startsOn === null || $endsOn === null) {
+            return $this->activeIsoWeekdays($otherStartsOn, $otherEndsOn);
+        }
+
+        $startA = $startsOn->startOfDay();
+        $endA = $endsOn->startOfDay();
+        $startB = $otherStartsOn->startOfDay();
+        $endB = $otherEndsOn->startOfDay();
+
+        $overlapStart = $startA->gt($startB) ? $startA : $startB;
+        $overlapEnd = $endA->lt($endB) ? $endA : $endB;
+
+        return $this->activeIsoWeekdays($overlapStart, $overlapEnd);
+    }
+
+    /**
+     * Filter published meetings to those whose day_of_week occurs within $activeWeekdays (or all when null),
+     * ordered deterministically by day_of_week and starts_at.
+     *
+     * @param  Collection<int, PublishedTimetableMeeting>  $meetings
+     * @param  list<int>|null  $activeWeekdays
+     * @return Collection<int, PublishedTimetableMeeting>
+     */
+    private function filterMeetingsToActiveWeekdays(Collection $meetings, ?array $activeWeekdays): Collection
+    {
+        return $meetings
+            ->when(
+                $activeWeekdays !== null,
+                fn (Collection $items): Collection => $items->filter(
+                    fn (PublishedTimetableMeeting $meeting): bool => in_array((int) $meeting->day_of_week, $activeWeekdays, true),
+                ),
+            )
+            ->sortBy([
+                fn (PublishedTimetableMeeting $meeting): int => (int) $meeting->day_of_week,
+                fn (PublishedTimetableMeeting $meeting): string => (string) $meeting->starts_at,
+            ])
+            ->values();
+    }
+
+    /**
+     * Inspect whether a candidate substitute conflicts with any active target meeting on base classes or overlapping temporary substitutions.
+     *
+     * @param  Collection<int, PublishedTimetableMeeting>  $activeSectionMeetings
+     * @param  Collection<int, PublishedTimetableMeeting>  $candidateBaseMeetings
+     * @param  Collection<int, FacultySubstitution>  $overlappingSubstitutions
+     * @param  Collection<int, Collection<int, PublishedTimetableMeeting>>  $meetingsBySection
+     * @return array{type: 'base'|'substitution', target_meeting: PublishedTimetableMeeting, conflict_meeting: PublishedTimetableMeeting, substitution: FacultySubstitution|null}|null
+     */
+    private function firstCandidateConflict(
+        int $candidateFacultyId,
+        Collection $activeSectionMeetings,
+        Collection $candidateBaseMeetings,
+        Collection $overlappingSubstitutions,
+        Collection $meetingsBySection,
+        ?CarbonImmutable $startsOn,
+        ?CarbonImmutable $endsOn,
+    ): ?array {
+        if ($activeSectionMeetings->isEmpty()) {
+            return null;
+        }
+
+        $candidateSubs = $overlappingSubstitutions
+            ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === $candidateFacultyId)
+            ->values();
+
+        foreach ($activeSectionMeetings as $targetMeeting) {
+            $baseConflict = $this->firstOverlappingMeeting($targetMeeting, $candidateBaseMeetings);
+            if ($baseConflict instanceof PublishedTimetableMeeting) {
+                return [
+                    'type' => 'base',
+                    'target_meeting' => $targetMeeting,
+                    'conflict_meeting' => $baseConflict,
+                    'substitution' => null,
+                ];
+            }
+
+            foreach ($candidateSubs as $otherSub) {
+                $subOverlapWeekdays = $this->overlappingIsoWeekdays(
+                    $startsOn,
+                    $endsOn,
+                    $otherSub->starts_on,
+                    $otherSub->ends_on,
+                );
+
+                if ($subOverlapWeekdays !== null && ! in_array((int) $targetMeeting->day_of_week, $subOverlapWeekdays, true)) {
+                    continue;
+                }
+
+                $otherSubMeetings = $meetingsBySection->get((int) $otherSub->section_id, collect());
+                $subConflict = $this->firstOverlappingMeeting($targetMeeting, $otherSubMeetings);
+                if ($subConflict instanceof PublishedTimetableMeeting) {
+                    return [
+                        'type' => 'substitution',
+                        'target_meeting' => $targetMeeting,
+                        'conflict_meeting' => $subConflict,
+                        'substitution' => $otherSub,
+                    ];
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  array{type: 'base'|'substitution', target_meeting: PublishedTimetableMeeting, conflict_meeting: PublishedTimetableMeeting, substitution: FacultySubstitution|null}  $conflict
+     */
+    private function formatConflictReason(array $conflict): string
+    {
+        $conflictMeeting = $conflict['conflict_meeting'];
+        $slot = $this->compactSlotLabel($conflictMeeting);
+        $conflictClass = $this->meetingClassLabel($conflictMeeting);
+
+        if ($conflict['type'] === 'substitution' && $conflict['substitution'] instanceof FacultySubstitution) {
+            return "conflicts {$slot} with {$conflictClass} (temp sub {$conflict['substitution']->dateRangeLabel()})";
+        }
+
+        return "conflicts {$slot} with {$conflictClass}";
+    }
+
+    /**
+     * @param  list<int>  $sectionIds
+     * @param  Collection<int, Collection<int, PublishedTimetableMeeting>>  $meetingsBySection
+     */
+    private function creditUnitsForSectionIds(array $sectionIds, Collection $meetingsBySection): float
+    {
+        $units = 0.0;
+        foreach (array_values(array_unique($sectionIds)) as $sectionId) {
+            $first = $meetingsBySection->get($sectionId, collect())->first();
+            if ($first instanceof PublishedTimetableMeeting) {
+                $units += $this->sectionCreditUnits($first);
+            }
+        }
+
+        return round($units, 2);
+    }
+
+    /**
      * @param  Collection<int, PublishedTimetableMeeting>  $candidates
      */
     private function firstOverlappingMeeting(PublishedTimetableMeeting $target, Collection $candidates): ?PublishedTimetableMeeting
@@ -1523,6 +1772,25 @@ final class ManageFacultySubstitution
         }
 
         return $meeting->schedulingDemand?->termOffering?->courseSpecification();
+    }
+
+    private function compactSlotLabel(PublishedTimetableMeeting $meeting): string
+    {
+        $dayName = SectionMeeting::dayOptions()[(int) $meeting->day_of_week] ?? 'Day '.$meeting->day_of_week;
+        $day = substr($dayName, 0, 3);
+
+        try {
+            $start = CarbonImmutable::parse((string) $meeting->starts_at);
+            $end = CarbonImmutable::parse((string) $meeting->ends_at);
+
+            $timeRange = $start->format('A') === $end->format('A')
+                ? $start->format('g:i').'–'.$end->format('g:i A')
+                : $start->format('g:i A').'–'.$end->format('g:i A');
+        } catch (\Throwable) {
+            $timeRange = substr((string) $meeting->starts_at, 0, 5).'–'.substr((string) $meeting->ends_at, 0, 5);
+        }
+
+        return "{$day} {$timeRange}";
     }
 
     private function meetingSlotLabel(PublishedTimetableMeeting $meeting): string

@@ -81,6 +81,11 @@ class FacultySchedule extends Page implements HasTable
 
     private bool $resolvedCurrentVersion = false;
 
+    /** @var Collection<int, FacultySubstitution>|null */
+    private ?Collection $cachedActiveTermSubstitutions = null;
+
+    private bool $resolvedActiveTermSubstitutions = false;
+
     /** @var list<array{course_code:string,course_title:string,section_code:string,role:string,units:string,enrolled_count:int,note:string}>|null */
     private ?array $cachedExternallyArrangedClasses = null;
 
@@ -418,6 +423,7 @@ class FacultySchedule extends Page implements HasTable
         return $table
             ->extraAttributes(['class' => 'tala-data-table'])
             ->query($this->meetingsQuery())
+            ->recordClasses(fn (SectionMeeting $record): ?string => $this->substitutionForMeeting($record) !== null ? 'tala-faculty-list-substitution' : null)
             ->paginated(fn (): bool => $this->scheduleView === 'list')
             ->content(function (): ?View {
                 if ($this->scheduleView !== 'week') {
@@ -437,7 +443,9 @@ class FacultySchedule extends Page implements HasTable
                 }
 
                 return view('filament.components.faculty-schedule-week', [
-                    'presentation' => TimetablePresentation::forPublished($version, $meetings, onlyPopulatedDays: true),
+                    'presentation' => $this->enrichPresentationWithSubstitutions(
+                        TimetablePresentation::forPublished($version, $meetings, onlyPopulatedDays: true),
+                    ),
                 ]);
             })
             ->toolbarActions([])
@@ -454,7 +462,9 @@ class FacultySchedule extends Page implements HasTable
                             ? (CourseComponent::typeOptions()[$componentType] ?? str((string) $componentType)->headline()->toString())
                             : null;
 
-                        return collect([$code, $component])->filter()->implode(' · ') ?: null;
+                        $substitutionSummary = $this->substitutionSummaryLineForMeeting($record);
+
+                        return collect([$code, $component, $substitutionSummary])->filter()->implode(' · ') ?: null;
                     })
                     ->wrap()
                     ->searchable(),
@@ -472,6 +482,24 @@ class FacultySchedule extends Page implements HasTable
                 TextColumn::make('modality')
                     ->badge()
                     ->formatStateUsing(fn (?string $state): string => SectionMeeting::modalityOptions()[$state] ?? str((string) $state)->headline()->toString()),
+                TextColumn::make('substitution_coverage')
+                    ->label('Coverage')
+                    ->visible(fn (): bool => $this->activeTermSubstitutions()->isNotEmpty())
+                    ->state(function (SectionMeeting $record): ?string {
+                        $sub = $this->substitutionForMeeting($record);
+                        if (! $sub instanceof FacultySubstitution) {
+                            return null;
+                        }
+
+                        return (int) $sub->substitute_faculty_user_id === (int) auth()->id()
+                            ? 'Substituting'
+                            : 'Covered by sub';
+                    })
+                    ->badge()
+                    ->extraAttributes(fn (SectionMeeting $record): array => $this->substitutionForMeeting($record) !== null
+                        ? ['class' => 'tala-faculty-list-sub-badge-cell']
+                        : [])
+                    ->placeholder('—'),
             ])
             ->filters([
                 SelectFilter::make('day_of_week')
@@ -514,8 +542,13 @@ class FacultySchedule extends Page implements HasTable
                 $version = $this->currentVersion();
                 abort_unless($version, 404);
                 $owned = $this->meetingsQuery()->where('published_timetable_version_id', $version->id)->whereKey($record)->firstOrFail();
+                $enrichedPresentation = $this->enrichPresentationWithSubstitutions(
+                    TimetablePresentation::forPublished($version, collect([$owned])),
+                );
 
-                return view('filament.components.faculty-meeting-details', ['meeting' => TimetablePresentation::forPublished($version, collect([$owned]))['meetings'][0]]);
+                return view('filament.components.faculty-meeting-details', [
+                    'meeting' => $enrichedPresentation['meetings'][0],
+                ]);
             })
             ->modalSubmitAction(false)->modalCancelActionLabel('Close');
     }
@@ -558,21 +591,7 @@ class FacultySchedule extends Page implements HasTable
 
         $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
         $activeSubstitutions = ($term instanceof Term && $faculty instanceof User)
-            ? FacultySubstitution::query()
-                ->where('term_id', $term->id)
-                ->currentOrUpcoming($today)
-                ->where(function (Builder $query) use ($faculty): void {
-                    $query->where('original_faculty_user_id', $faculty->id)
-                        ->orWhere('substitute_faculty_user_id', $faculty->id);
-                })
-                ->with([
-                    'section.courseRevision.course',
-                    'section.termOffering.curriculumEntry.courseSpecification.course',
-                    'originalFaculty:id,name',
-                    'substituteFaculty:id,name',
-                ])
-                ->orderBy('starts_on')
-                ->get()
+            ? $this->activeTermSubstitutions()
                 ->map(function (FacultySubstitution $sub) use ($faculty, $today): array {
                     $section = $sub->section;
                     $spec = null;
@@ -611,7 +630,9 @@ class FacultySchedule extends Page implements HasTable
             'scheduleAlerts' => $faculty instanceof User ? WorkspaceNotificationMeta::unreadFacultyScheduleAlerts($faculty) : [],
             'academicCalendarUrl' => FacultyAcademicCalendar::getUrl(),
             'version' => $version,
-            'presentation' => $version ? TimetablePresentation::forPublished($version, $meetings) : null,
+            'presentation' => $version
+                ? $this->enrichPresentationWithSubstitutions(TimetablePresentation::forPublished($version, $meetings))
+                : null,
             'assignmentCount' => $assignedMeetings->count(),
             'isTermPublished' => $term instanceof Term && PublishedTimetableVersion::query()
                 ->where('term_id', $term->id)
@@ -730,6 +751,9 @@ class FacultySchedule extends Page implements HasTable
      */
     private function meetingsQuery(): Builder
     {
+        $facultyId = auth()->id();
+        $coveringPairs = $this->coveringSubstitutionPairs();
+
         return SectionMeeting::query()
             ->activeOfficial()
             ->with([
@@ -741,7 +765,24 @@ class FacultySchedule extends Page implements HasTable
                 'faculty',
                 'room',
             ])
-            ->where('faculty_user_id', auth()->id())
+            ->where(function (Builder $query) use ($facultyId, $coveringPairs): void {
+                $query->where('faculty_user_id', $facultyId);
+
+                if ($coveringPairs !== []) {
+                    $query->orWhere(function (Builder $subQuery) use ($coveringPairs): void {
+                        foreach ($coveringPairs as $pair) {
+                            $subQuery->orWhere(function (Builder $pairQuery) use ($pair): void {
+                                $pairQuery
+                                    ->where('faculty_user_id', $pair['original_faculty_user_id'])
+                                    ->whereHas(
+                                        'schedulingDemand.sectionDeliveryGroup',
+                                        fn (Builder $groupQuery): Builder => $groupQuery->where('section_id', $pair['section_id']),
+                                    );
+                            });
+                        }
+                    });
+                }
+            })
             ->when(
                 $this->termId !== null,
                 fn (Builder $query): Builder => $query->whereHas(
@@ -767,13 +808,211 @@ class FacultySchedule extends Page implements HasTable
             return $this->cachedCurrentVersion = null;
         }
 
+        $facultyId = auth()->id();
+        $coveringPairs = $this->coveringSubstitutionPairs();
+
         return $this->cachedCurrentVersion = PublishedTimetableVersion::query()
             ->with(['scheduleRun', 'term.academicYear'])
             ->where('term_id', $this->termId)
             ->where('state', PublishedTimetableVersion::StatePublished)
-            ->whereHas('meetings', fn (Builder $query): Builder => $query->where('faculty_user_id', auth()->id()))
+            ->whereHas('meetings', function (Builder $query) use ($facultyId, $coveringPairs): void {
+                $query->where('faculty_user_id', $facultyId);
+
+                if ($coveringPairs !== []) {
+                    $query->orWhere(function (Builder $subQuery) use ($coveringPairs): void {
+                        foreach ($coveringPairs as $pair) {
+                            $subQuery->orWhere(function (Builder $pairQuery) use ($pair): void {
+                                $pairQuery
+                                    ->where('faculty_user_id', $pair['original_faculty_user_id'])
+                                    ->where('section_id', $pair['section_id']);
+                            });
+                        }
+                    });
+                }
+            })
             ->latest('version')
             ->first();
+    }
+
+    /**
+     * Active or upcoming temporary substitutions involving the logged-in faculty for the selected term.
+     *
+     * @return Collection<int, FacultySubstitution>
+     */
+    private function activeTermSubstitutions(): Collection
+    {
+        if ($this->resolvedActiveTermSubstitutions) {
+            return $this->cachedActiveTermSubstitutions ?? collect();
+        }
+
+        $this->resolvedActiveTermSubstitutions = true;
+        $facultyId = auth()->id();
+
+        if ($this->termId === null || ! is_numeric($facultyId)) {
+            return $this->cachedActiveTermSubstitutions = collect();
+        }
+
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+
+        return $this->cachedActiveTermSubstitutions = FacultySubstitution::query()
+            ->where('term_id', $this->termId)
+            ->currentOrUpcoming($today)
+            ->where(function (Builder $query) use ($facultyId): void {
+                $query->where('original_faculty_user_id', (int) $facultyId)
+                    ->orWhere('substitute_faculty_user_id', (int) $facultyId);
+            })
+            ->with([
+                'section.courseRevision.course',
+                'section.termOffering.curriculumEntry.courseSpecification.course',
+                'originalFaculty:id,name',
+                'substituteFaculty:id,name',
+            ])
+            ->orderBy('starts_on')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Pairs of (section_id, original_faculty_user_id) the logged-in faculty is temporarily covering.
+     *
+     * @return list<array{section_id:int,original_faculty_user_id:int}>
+     */
+    private function coveringSubstitutionPairs(): array
+    {
+        $facultyId = auth()->id();
+        if (! is_numeric($facultyId)) {
+            return [];
+        }
+
+        return $this->activeTermSubstitutions()
+            ->filter(fn (FacultySubstitution $sub): bool => (int) $sub->substitute_faculty_user_id === (int) $facultyId)
+            ->map(fn (FacultySubstitution $sub): array => [
+                'section_id' => (int) $sub->section_id,
+                'original_faculty_user_id' => (int) $sub->original_faculty_user_id,
+            ])
+            ->unique(fn (array $pair): string => $pair['section_id'].':'.$pair['original_faculty_user_id'])
+            ->values()
+            ->all();
+    }
+
+    private function substitutionForMeeting(SectionMeeting $record): ?FacultySubstitution
+    {
+        $sectionId = (int) ($record->schedulingDemand?->sectionDeliveryGroup->section_id ?? 0);
+        $meetingFacultyId = (int) ($record->faculty_user_id ?? 0);
+
+        if ($sectionId <= 0 || $meetingFacultyId <= 0) {
+            return null;
+        }
+
+        return $this->matchSubstitution($sectionId, $meetingFacultyId);
+    }
+
+    private function matchSubstitution(int $sectionId, int $meetingFacultyId): ?FacultySubstitution
+    {
+        $facultyId = auth()->id();
+        if (! is_numeric($facultyId)) {
+            return null;
+        }
+
+        $viewerId = (int) $facultyId;
+
+        return $this->activeTermSubstitutions()->first(function (FacultySubstitution $sub) use ($sectionId, $meetingFacultyId, $viewerId): bool {
+            if ((int) $sub->section_id !== $sectionId || (int) $sub->original_faculty_user_id !== $meetingFacultyId) {
+                return false;
+            }
+
+            if ($meetingFacultyId === $viewerId) {
+                return (int) $sub->original_faculty_user_id === $viewerId;
+            }
+
+            return (int) $sub->substitute_faculty_user_id === $viewerId;
+        });
+    }
+
+    private function substitutionSummaryLineForMeeting(SectionMeeting $record): ?string
+    {
+        $sub = $this->substitutionForMeeting($record);
+        if (! $sub instanceof FacultySubstitution) {
+            return null;
+        }
+
+        $dateLabel = self::shortSubstitutionDateRange($sub);
+        $isSubstitute = (int) $sub->substitute_faculty_user_id === (int) auth()->id();
+
+        if ($isSubstitute) {
+            $origName = $sub->originalFaculty instanceof User ? (string) $sub->originalFaculty->name : 'assigned teacher';
+
+            return "Substituting for {$origName} · {$dateLabel}";
+        }
+
+        $subName = $sub->substituteFaculty instanceof User ? (string) $sub->substituteFaculty->name : 'Substitute';
+
+        return "Sub: {$subName} · {$dateLabel}";
+    }
+
+    /**
+     * @param  array<string, mixed>  $presentation
+     * @return array<string, mixed>
+     */
+    private function enrichPresentationWithSubstitutions(array $presentation): array
+    {
+        $substitutions = $this->activeTermSubstitutions();
+        if ($substitutions->isEmpty() || ! is_array($presentation['meetings'] ?? null)) {
+            return $presentation;
+        }
+
+        $today = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $viewerId = (int) (auth()->id() ?? 0);
+
+        $presentation['meetings'] = array_map(function (array $meeting) use ($today, $viewerId): array {
+            $sectionId = isset($meeting['sectionId']) ? (int) $meeting['sectionId'] : 0;
+            $meetingFacultyId = isset($meeting['facultyId']) ? (int) $meeting['facultyId'] : 0;
+
+            if ($sectionId <= 0 || $meetingFacultyId <= 0) {
+                return $meeting;
+            }
+
+            $sub = $this->matchSubstitution($sectionId, $meetingFacultyId);
+            if (! $sub instanceof FacultySubstitution) {
+                return $meeting;
+            }
+
+            $subFac = $sub->substituteFaculty;
+            $origFac = $sub->originalFaculty;
+            $isSubstitute = (int) $sub->substitute_faculty_user_id === $viewerId;
+
+            $meeting['activeSubstitution'] = [
+                'id' => (int) $sub->id,
+                'role' => $isSubstitute ? 'substitute' : 'leaving',
+                'substitute_name' => $subFac instanceof User ? (string) $subFac->name : 'Substitute',
+                'original_name' => $origFac instanceof User ? (string) $origFac->name : '',
+                'date_range' => $sub->dateRangeLabel(),
+                'short_date_range' => self::shortSubstitutionDateRange($sub),
+                'is_active_today' => $sub->isCurrentlyActive($today),
+                'reason' => (string) $sub->reason,
+            ];
+
+            return $meeting;
+        }, $presentation['meetings']);
+
+        return $presentation;
+    }
+
+    public static function shortSubstitutionDateRange(FacultySubstitution $sub): string
+    {
+        if ($sub->starts_on->isSameDay($sub->ends_on)) {
+            return $sub->starts_on->format('M j');
+        }
+
+        if ($sub->starts_on->year === $sub->ends_on->year && $sub->starts_on->month === $sub->ends_on->month) {
+            return $sub->starts_on->format('M j').'–'.$sub->ends_on->format('j');
+        }
+
+        if ($sub->starts_on->year === $sub->ends_on->year) {
+            return $sub->starts_on->format('M j').'–'.$sub->ends_on->format('M j');
+        }
+
+        return $sub->dateRangeLabel();
     }
 
     /**

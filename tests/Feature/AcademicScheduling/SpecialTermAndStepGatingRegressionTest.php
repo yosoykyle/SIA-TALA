@@ -4,6 +4,7 @@ namespace Tests\Feature\AcademicScheduling;
 
 use App\Actions\Authentication\WorkspaceContextResolver;
 use App\Actions\Scheduling\ConfirmClassOffering;
+use App\Actions\Scheduling\OpenExternallyArrangedClasses;
 use App\Actions\Scheduling\RecordFacultyAvailabilityDeclaration;
 use App\Actions\Scheduling\SchedulePublishService;
 use App\Actions\Scheduling\TermCoverageProjection;
@@ -19,6 +20,8 @@ use App\Models\CurriculumVersion;
 use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\Program;
+use App\Models\PublishedTimetableMeeting;
+use App\Models\PublishedTimetableVersion;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
 use App\Models\SchedulingDemand;
@@ -140,6 +143,31 @@ class SpecialTermAndStepGatingRegressionTest extends TestCase
 
         $this->assertSame(Section::StateOpen, $section->fresh()->state);
         $this->assertSame(TermOffering::StateScheduled, $offering->fresh()->state);
+
+        $publishedVersion = PublishedTimetableVersion::query()
+            ->where('term_id', $term->id)
+            ->where('state', PublishedTimetableVersion::StatePublished)
+            ->sole();
+        $this->assertNull($publishedVersion->schedule_run_id);
+        $this->assertSame(
+            OpenExternallyArrangedClasses::SourceModeExternallyArrangedOnly,
+            $publishedVersion->source_versions['mode'] ?? null,
+        );
+        $this->assertSame([$offering->id], $publishedVersion->source_versions['term_offering_ids'] ?? null);
+        $this->assertSame([$section->id], $publishedVersion->source_versions['section_ids'] ?? null);
+        $this->assertSame(
+            0,
+            PublishedTimetableMeeting::query()->where('published_timetable_version_id', $publishedVersion->id)->count(),
+        );
+
+        // Fresh page render with null schedule_run_id must not throw TypeError and keeps the clean opened state.
+        Livewire::withQueryParams(['termId' => $term->id])
+            ->test(TermTimetable::class)
+            ->assertOk()
+            ->assertSee('Classes are open for enrollment')
+            ->assertSee('Open enrollments')
+            ->assertDontSee('Open solver report')
+            ->assertActionHidden('openExternallyArrangedClasses');
 
         $openedState = TermPlanningStepState::evaluate($term->fresh(), readOnly: false);
         $this->assertTrue($openedState['all_externally_arranged_opened']);

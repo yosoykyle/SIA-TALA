@@ -16,7 +16,7 @@ use App\Models\AdmissionCycle;
 use App\Models\Program;
 use App\Models\Term;
 use App\Models\User;
-use Filament\Auth\Notifications\ResetPassword as ResetPasswordNotification;
+use App\Notifications\ResetPasswordNotification;
 use Filament\Auth\Notifications\VerifyEmail;
 use Filament\Facades\Filament;
 use Filament\Notifications\Notification as FilamentNotification;
