@@ -75,7 +75,7 @@ One `GradeRoster` exists per official `ClassOffering`, including internships or 
 
 - Only officially enrolled learners appear.
 - One designated Faculty owns submission; other assigned Faculty may view.
-- Replacing the submitter requires an authorized teaching-assignment change.
+- Replacing the submitter requires an authorized teaching-assignment change. Optional grade-encoding delegation for a temporary faculty substitution (`ManageFacultySubstitution` `delegate_grades` mode) transfers sole `RoleDesignated` ownership through `ManageTeachingAssignment::designate()` rather than sharing submission rights: all Clinic 5 single-submitter guards (`SaveGradeRosterDraft`, `GradeRosterSourceGuard`, `SubmitIncCompletion`, `GradeRosterSpreadsheetService`, `FacultyGradeRoster`, `FacultyOverview`, and `GradeChangeRequestService`) remain strictly single-owner, any un-released `Submitted` roster returns to `Draft` for review and resubmission with an upfront warning, temporary `CO_FACULTY` access is revoked cleanly when a substitution ends or is replaced, and ending a delegated substitution offers an explicit Registrar handback control back to the original Faculty without silently invalidating submitted work.
 - No collaborative gradebook is created.
 - Roster state is `Draft`, `Submitted`, `Returned`, or `Released`.
 - A roster is released completely or not at all.

@@ -15,6 +15,9 @@ class RecordOperationalMailSent
         if (! is_numeric($operationalEventId)
             || ! is_string($operationalEventType)
             || ! in_array($operationalEventType, [
+                OperationalEvent::TypeScheduleReleasedEmail,
+                OperationalEvent::TypeScheduleRevisionEmail,
+                OperationalEvent::TypeFacultySubstitutionEmail,
                 OperationalEvent::TypePaymentPostedEmail,
                 OperationalEvent::TypeApplicantActionRequiredEmail,
                 OperationalEvent::TypeApplicantApprovedEmail,

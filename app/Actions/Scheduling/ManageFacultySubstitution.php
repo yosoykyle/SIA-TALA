@@ -3,6 +3,7 @@
 namespace App\Actions\Scheduling;
 
 use App\Actions\Grades\ManageTeachingAssignment;
+use App\Mail\FacultySubstitutionMail;
 use App\Models\ClassOfferingTeachingAssignment;
 use App\Models\Course;
 use App\Models\CourseEnrollment;
@@ -12,6 +13,8 @@ use App\Models\FacultyAvailabilityDeclaration;
 use App\Models\FacultyQualification;
 use App\Models\FacultySubstitution;
 use App\Models\FacultyTermLoadOverride;
+use App\Models\GradeRoster;
+use App\Models\OperationalEvent;
 use App\Models\PublishedTimetableMeeting;
 use App\Models\PublishedTimetableVersion;
 use App\Models\ScheduleRevisionEvent;
@@ -29,7 +32,10 @@ use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 final class ManageFacultySubstitution
 {
@@ -53,8 +59,11 @@ final class ManageFacultySubstitution
         array $sectionSubstitutes,
         bool $confirmOverload = false,
         bool $addCoFaculty = false,
+        ?string $accessMode = null,
     ): EloquentCollection {
         Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
+
+        $resolvedAccessMode = $this->resolveAccessMode($accessMode, $addCoFaculty);
 
         $term = Term::query()->findOrFail($version->term_id);
         if ($term->state === Term::StateClosed) {
@@ -260,7 +269,7 @@ final class ManageFacultySubstitution
             $substituteUsers,
             $overloadWarnings,
             $confirmOverload,
-            $addCoFaculty,
+            $resolvedAccessMode,
         ): EloquentCollection {
             $records = [];
 
@@ -275,22 +284,26 @@ final class ManageFacultySubstitution
                     'ends_on' => $endsOn->toDateString(),
                     'reason' => $trimmedReason,
                     'status' => FacultySubstitution::StatusActive,
-                    'add_co_faculty' => $addCoFaculty,
+                    'add_co_faculty' => $resolvedAccessMode === FacultySubstitution::AccessModeCoFaculty,
+                    'access_mode' => $resolvedAccessMode,
+                    'delegated_grade_encoding' => $resolvedAccessMode === FacultySubstitution::AccessModeDelegateGrades,
+                    'teaching_assignment_id' => null,
                     'overload_confirmed' => $confirmOverload && $overloadWarnings !== [],
                     'created_by' => $actor->id,
                 ]);
 
-                if ($addCoFaculty) {
+                if ($resolvedAccessMode !== FacultySubstitution::AccessModeCoverageOnly) {
                     $section = Section::query()->find($entry['section_id']);
                     $substitute = $substituteUsers->get($entry['substitute_faculty_user_id']);
-                    if ($section instanceof Section && $substitute instanceof User) {
-                        $this->teachingAssignment->addCoFaculty(
-                            $section,
-                            $substitute,
-                            $actor,
-                            'Temporary substitution ('.$record->dateRangeLabel().'): '.$trimmedReason,
-                        );
-                    }
+                    $this->applyAccessMode(
+                        record: $record,
+                        section: $section,
+                        substitute: $substitute,
+                        actor: $actor,
+                        accessMode: $resolvedAccessMode,
+                        authorityPrefix: 'Temporary substitution',
+                        reason: $trimmedReason,
+                    );
                 }
 
                 activity()
@@ -305,6 +318,10 @@ final class ManageFacultySubstitution
                         'substitute_faculty_user_id' => $entry['substitute_faculty_user_id'],
                         'starts_on' => $startsOn->toDateString(),
                         'ends_on' => $endsOn->toDateString(),
+                        'access_mode' => $resolvedAccessMode,
+                        'add_co_faculty' => $resolvedAccessMode === FacultySubstitution::AccessModeCoFaculty,
+                        'delegated_grade_encoding' => $resolvedAccessMode === FacultySubstitution::AccessModeDelegateGrades,
+                        'teaching_assignment_id' => $record->teaching_assignment_id,
                         'overload_confirmed' => $confirmOverload && $overloadWarnings !== [],
                     ])
                     ->log('Recorded temporary faculty substitution');
@@ -322,11 +339,14 @@ final class ManageFacultySubstitution
         return $created;
     }
 
-    public function endEarly(FacultySubstitution $substitution, User $actor): FacultySubstitution
-    {
+    public function endEarly(
+        FacultySubstitution $substitution,
+        User $actor,
+        bool $restoreOriginalGradeOwner = false,
+    ): FacultySubstitution {
         Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
 
-        $updated = DB::transaction(function () use ($substitution, $actor): FacultySubstitution {
+        [$updated, $gradeOwnerRestored] = DB::transaction(function () use ($substitution, $actor, $restoreOriginalGradeOwner): array {
             $locked = FacultySubstitution::query()
                 ->whereKey($substitution->id)
                 ->lockForUpdate()
@@ -351,6 +371,10 @@ final class ManageFacultySubstitution
                 'ended_by' => $actor->id,
             ])->save();
 
+            $coFacultyRevoked = $this->revokeTemporaryCoFaculty($locked, $actor);
+            $restoredGradeOwner = $restoreOriginalGradeOwner
+                && $this->restoreOriginalGradeOwnerIfDelegated($locked, $actor, 'Temporary substitution ended early');
+
             activity()
                 ->performedOn($locked)
                 ->causedBy($actor)
@@ -360,14 +384,20 @@ final class ManageFacultySubstitution
                     'section_id' => $locked->section_id,
                     'original_faculty_user_id' => $locked->original_faculty_user_id,
                     'substitute_faculty_user_id' => $locked->substitute_faculty_user_id,
+                    'access_mode' => $locked->resolvedAccessMode(),
+                    'co_faculty_revoked' => $coFacultyRevoked,
+                    'grade_owner_restored' => $restoredGradeOwner,
                 ])
                 ->log('Ended temporary faculty substitution early');
 
-            return $locked->fresh(['term', 'section.courseRevision.course', 'section.termOffering.curriculumEntry.courseSpecification.course', 'originalFaculty', 'substituteFaculty']);
+            return [
+                $locked->fresh(['term', 'section.courseRevision.course', 'section.termOffering.curriculumEntry.courseSpecification.course', 'originalFaculty', 'substituteFaculty']),
+                $restoredGradeOwner,
+            ];
         }, attempts: 3);
 
-        DB::afterCommit(function () use ($updated): void {
-            $this->notifySubstitutionEnded($updated);
+        DB::afterCommit(function () use ($updated, $gradeOwnerRestored): void {
+            $this->notifySubstitutionEnded($updated, $gradeOwnerRestored);
         });
 
         return $updated;
@@ -384,8 +414,12 @@ final class ManageFacultySubstitution
         string $reason,
         bool $confirmOverload = false,
         bool $addCoFaculty = false,
+        ?string $accessMode = null,
+        bool $restoreOriginalGradeOwner = false,
     ): FacultySubstitution {
         Gate::forUser($actor)->authorize('revise', SectionMeeting::class);
+
+        $resolvedAccessMode = $this->resolveAccessMode($accessMode, $addCoFaculty);
 
         $term = Term::query()->findOrFail($substitution->term_id);
         if ($term->state === Term::StateClosed) {
@@ -531,7 +565,9 @@ final class ManageFacultySubstitution
             $sectionId,
             $trimmedReason,
             $confirmOverload,
-            $addCoFaculty,
+            $overloadWarnings,
+            $resolvedAccessMode,
+            $restoreOriginalGradeOwner,
             $newSubstitute,
         ): array {
             $locked = FacultySubstitution::query()
@@ -552,6 +588,8 @@ final class ManageFacultySubstitution
                 'ended_by' => $actor->id,
             ])->save();
 
+            $coFacultyRevoked = $this->revokeTemporaryCoFaculty($locked, $actor);
+
             $created = FacultySubstitution::query()->create([
                 'term_id' => $term->id,
                 'published_timetable_version_id' => $version->id,
@@ -562,30 +600,30 @@ final class ManageFacultySubstitution
                 'ends_on' => $locked->ends_on->toDateString(),
                 'reason' => $trimmedReason,
                 'status' => FacultySubstitution::StatusActive,
-                'add_co_faculty' => $addCoFaculty,
-                'overload_confirmed' => $confirmOverload,
+                'add_co_faculty' => $resolvedAccessMode === FacultySubstitution::AccessModeCoFaculty,
+                'access_mode' => $resolvedAccessMode,
+                'delegated_grade_encoding' => $resolvedAccessMode === FacultySubstitution::AccessModeDelegateGrades,
+                'teaching_assignment_id' => null,
+                'overload_confirmed' => $confirmOverload && $overloadWarnings !== [],
                 'created_by' => $actor->id,
             ]);
 
-            if ($addCoFaculty) {
-                $section = Section::query()->find($sectionId);
-                if ($section instanceof Section) {
-                    $isAlreadyDesignated = ClassOfferingTeachingAssignment::query()
-                        ->where('section_id', $section->id)
-                        ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
-                        ->where('state', ClassOfferingTeachingAssignment::StateActive)
-                        ->where('faculty_user_id', $newSubstitute->id)
-                        ->exists();
+            $gradeOwnerRestored = false;
+            if ($resolvedAccessMode !== FacultySubstitution::AccessModeDelegateGrades && $restoreOriginalGradeOwner) {
+                $gradeOwnerRestored = $this->restoreOriginalGradeOwnerIfDelegated($locked, $actor, 'Temporary substitute replaced');
+            }
 
-                    if (! $isAlreadyDesignated) {
-                        $this->teachingAssignment->addCoFaculty(
-                            section: $section,
-                            faculty: $newSubstitute,
-                            actor: $actor,
-                            authorityReference: 'Temporary substitution replacement ('.$created->dateRangeLabel().'): '.$trimmedReason,
-                        );
-                    }
-                }
+            if ($resolvedAccessMode !== FacultySubstitution::AccessModeCoverageOnly) {
+                $section = Section::query()->find($sectionId);
+                $this->applyAccessMode(
+                    record: $created,
+                    section: $section,
+                    substitute: $newSubstitute,
+                    actor: $actor,
+                    accessMode: $resolvedAccessMode,
+                    authorityPrefix: 'Temporary substitution replacement',
+                    reason: $trimmedReason,
+                );
             }
 
             activity()
@@ -598,6 +636,8 @@ final class ManageFacultySubstitution
                     'previous_substitute_faculty_user_id' => $locked->substitute_faculty_user_id,
                     'successor_substitution_id' => $created->id,
                     'new_substitute_faculty_user_id' => $newSubstituteFacultyId,
+                    'co_faculty_revoked' => $coFacultyRevoked,
+                    'grade_owner_restored' => $gradeOwnerRestored,
                     'reason' => $trimmedReason,
                 ])
                 ->log('Replaced temporary faculty substitution');
@@ -615,8 +655,11 @@ final class ManageFacultySubstitution
                     'replaced_substitution_id' => $locked->id,
                     'starts_on' => $created->starts_on->toDateString(),
                     'ends_on' => $created->ends_on->toDateString(),
-                    'overload_confirmed' => $confirmOverload,
-                    'add_co_faculty' => $addCoFaculty,
+                    'overload_confirmed' => $confirmOverload && $overloadWarnings !== [],
+                    'access_mode' => $resolvedAccessMode,
+                    'add_co_faculty' => $resolvedAccessMode === FacultySubstitution::AccessModeCoFaculty,
+                    'delegated_grade_encoding' => $resolvedAccessMode === FacultySubstitution::AccessModeDelegateGrades,
+                    'teaching_assignment_id' => $created->teaching_assignment_id,
                 ])
                 ->log('Recorded replacement temporary faculty substitution');
 
@@ -726,6 +769,8 @@ final class ManageFacultySubstitution
                     'ended_by' => $actor->id,
                 ])->save();
 
+                $coFacultyRevoked = $this->revokeTemporaryCoFaculty($sub, $actor);
+
                 activity()
                     ->performedOn($sub)
                     ->causedBy($actor)
@@ -735,6 +780,7 @@ final class ManageFacultySubstitution
                         'section_id' => $sub->section_id,
                         'successor_version_id' => $successorVersion->id,
                         'change_type' => $changeType,
+                        'co_faculty_revoked' => $coFacultyRevoked,
                         'reason' => $reason,
                     ])
                     ->log('Ended temporary faculty substitution after published timetable revision');
@@ -1173,6 +1219,255 @@ final class ManageFacultySubstitution
     }
 
     /**
+     * Check whether the temporary substitute is still the active sole designated grading faculty for this section.
+     */
+    public function isSubstituteCurrentlyDesignated(FacultySubstitution $substitution): bool
+    {
+        return ClassOfferingTeachingAssignment::query()
+            ->where('section_id', $substitution->section_id)
+            ->where('faculty_user_id', $substitution->substitute_faculty_user_id)
+            ->where('role', ClassOfferingTeachingAssignment::RoleDesignated)
+            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+            ->exists();
+    }
+
+    /**
+     * Inspect existing grade rosters for target sections so callers can warn before transferring or returning
+     * sole designated grade-encoding ownership.
+     *
+     * @param  list<int>  $sectionIds
+     * @return array{
+     *     submitted_unreleased: list<array{section_id: int, label: string, current_owner: string|null}>,
+     *     released: list<array{section_id: int, label: string}>
+     * }
+     */
+    public function gradeDelegationImpactForSections(array $sectionIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $sectionIds), fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return ['submitted_unreleased' => [], 'released' => []];
+        }
+
+        $rosters = GradeRoster::query()
+            ->whereIn('section_id', $ids)
+            ->whereIn('state', [GradeRoster::StateSubmitted, GradeRoster::StateReleased])
+            ->with([
+                'section.courseRevision.course',
+                'section.termOffering.curriculumEntry.courseSpecification.course',
+                'faculty:id,name',
+            ])
+            ->get();
+
+        $submittedUnreleased = [];
+        $released = [];
+
+        foreach ($rosters as $roster) {
+            $section = $roster->section;
+            $spec = null;
+            if ($section instanceof Section) {
+                $spec = $section->courseRevision;
+                if (! $spec instanceof CourseSpecification && $section->termOffering instanceof TermOffering) {
+                    $spec = $section->termOffering->courseSpecification();
+                }
+            }
+            $course = $spec?->course;
+            $courseCode = $course instanceof Course ? (string) $course->code : 'Class';
+            $sectionCode = $section instanceof Section ? (string) $section->code : '#'.$roster->section_id;
+            $label = "{$courseCode} ({$sectionCode})";
+
+            if ($roster->state === GradeRoster::StateSubmitted) {
+                $submittedUnreleased[] = [
+                    'section_id' => (int) $roster->section_id,
+                    'label' => $label,
+                    'current_owner' => $roster->faculty instanceof User ? (string) $roster->faculty->name : null,
+                ];
+            } elseif ($roster->state === GradeRoster::StateReleased) {
+                $released[] = [
+                    'section_id' => (int) $roster->section_id,
+                    'label' => $label,
+                ];
+            }
+        }
+
+        return [
+            'submitted_unreleased' => $submittedUnreleased,
+            'released' => $released,
+        ];
+    }
+
+    private function resolveAccessMode(?string $accessMode, bool $addCoFaculty): string
+    {
+        if ($accessMode === null || trim($accessMode) === '') {
+            return $addCoFaculty
+                ? FacultySubstitution::AccessModeCoFaculty
+                : FacultySubstitution::AccessModeCoverageOnly;
+        }
+
+        $normalized = trim($accessMode);
+        if (! array_key_exists($normalized, FacultySubstitution::accessModeOptions())) {
+            throw ValidationException::withMessages([
+                'access_mode' => 'Choose a valid class list and grade access option.',
+            ]);
+        }
+
+        return $normalized;
+    }
+
+    private function applyAccessMode(
+        FacultySubstitution $record,
+        ?Section $section,
+        ?User $substitute,
+        User $actor,
+        string $accessMode,
+        string $authorityPrefix,
+        string $reason,
+    ): ?ClassOfferingTeachingAssignment {
+        if (! $section instanceof Section || ! $substitute instanceof User) {
+            return null;
+        }
+
+        if ($accessMode === FacultySubstitution::AccessModeCoFaculty) {
+            $alreadyAssigned = ClassOfferingTeachingAssignment::query()
+                ->where('section_id', $section->id)
+                ->where('faculty_user_id', $substitute->id)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->whereIn('role', [
+                    ClassOfferingTeachingAssignment::RoleDesignated,
+                    ClassOfferingTeachingAssignment::RoleCoFaculty,
+                ])
+                ->exists();
+
+            if ($alreadyAssigned) {
+                return null;
+            }
+
+            $assignment = $this->teachingAssignment->addCoFaculty(
+                section: $section,
+                faculty: $substitute,
+                actor: $actor,
+                authorityReference: "{$authorityPrefix} ({$record->dateRangeLabel()}): {$reason}",
+            );
+
+            $record->forceFill(['teaching_assignment_id' => $assignment->id])->save();
+
+            return $assignment;
+        }
+
+        if ($accessMode === FacultySubstitution::AccessModeDelegateGrades) {
+            $existingCoFaculty = ClassOfferingTeachingAssignment::query()
+                ->where('section_id', $section->id)
+                ->where('faculty_user_id', $substitute->id)
+                ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->get();
+
+            foreach ($existingCoFaculty as $coAssignment) {
+                $this->teachingAssignment->endCoFaculty($coAssignment, $actor);
+            }
+
+            $assignment = $this->teachingAssignment->designate(
+                section: $section,
+                faculty: $substitute,
+                actor: $actor,
+                authorityReference: "{$authorityPrefix} grade delegation ({$record->dateRangeLabel()}): {$reason}",
+            );
+
+            $record->forceFill(['teaching_assignment_id' => $assignment->id])->save();
+
+            return $assignment;
+        }
+
+        return null;
+    }
+
+    private function revokeTemporaryCoFaculty(FacultySubstitution $locked, User $actor): bool
+    {
+        if ($locked->teaching_assignment_id !== null && $locked->hasCoFacultyAccess()) {
+            $assignment = ClassOfferingTeachingAssignment::query()
+                ->whereKey($locked->teaching_assignment_id)
+                ->where('section_id', $locked->section_id)
+                ->where('faculty_user_id', $locked->substitute_faculty_user_id)
+                ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->first();
+
+            if ($assignment instanceof ClassOfferingTeachingAssignment) {
+                $this->teachingAssignment->endCoFaculty($assignment, $actor);
+
+                return true;
+            }
+
+            return false;
+        }
+
+        if ($locked->teaching_assignment_id === null && $locked->add_co_faculty) {
+            $legacyAssignments = ClassOfferingTeachingAssignment::query()
+                ->where('section_id', $locked->section_id)
+                ->where('faculty_user_id', $locked->substitute_faculty_user_id)
+                ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty)
+                ->where('state', ClassOfferingTeachingAssignment::StateActive)
+                ->where('authority_reference', 'like', 'Temporary substitution%')
+                ->get();
+
+            if ($legacyAssignments->isEmpty()) {
+                return false;
+            }
+
+            foreach ($legacyAssignments as $assignment) {
+                $this->teachingAssignment->endCoFaculty($assignment, $actor);
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
+    private function restoreOriginalGradeOwnerIfDelegated(
+        FacultySubstitution $locked,
+        User $actor,
+        string $reasonPrefix,
+    ): bool {
+        if (! $locked->hasDelegatedGradeEncoding()) {
+            return false;
+        }
+
+        if (! $this->isSubstituteCurrentlyDesignated($locked)) {
+            return false;
+        }
+
+        $section = Section::query()->find($locked->section_id);
+        $originalFaculty = User::query()
+            ->whereKey($locked->original_faculty_user_id)
+            ->whereHas('roles', fn (Builder $query): Builder => $query->where('name', User::StaffRoleFaculty))
+            ->first();
+
+        if (! $section instanceof Section || ! $originalFaculty instanceof User) {
+            return false;
+        }
+
+        $existingCoFaculty = ClassOfferingTeachingAssignment::query()
+            ->where('section_id', $section->id)
+            ->where('faculty_user_id', $originalFaculty->id)
+            ->where('role', ClassOfferingTeachingAssignment::RoleCoFaculty)
+            ->where('state', ClassOfferingTeachingAssignment::StateActive)
+            ->get();
+
+        foreach ($existingCoFaculty as $coAssignment) {
+            $this->teachingAssignment->endCoFaculty($coAssignment, $actor);
+        }
+
+        $this->teachingAssignment->designate(
+            section: $section,
+            faculty: $originalFaculty,
+            actor: $actor,
+            authorityReference: "{$reasonPrefix} — grade encoding returned to original professor ({$locked->dateRangeLabel()})",
+        );
+
+        return true;
+    }
+
+    /**
      * @param  EloquentCollection<int, FacultySubstitution>  $substitutions
      */
     private function notifySubstitutionRecorded(EloquentCollection $substitutions, Term $term): void
@@ -1184,53 +1479,100 @@ final class ManageFacultySubstitution
         $substitutions->load([
             'section.courseRevision.course',
             'section.termOffering.curriculumEntry.courseSpecification.course',
-            'originalFaculty',
-            'substituteFaculty',
+            'originalFaculty.roles',
+            'substituteFaculty.roles',
         ]);
 
         $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $term->id]);
+        $facultyEmailScheduleUrl = route('filament.admin.pages.faculty-schedule', ['termId' => (int) $term->id]);
         $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
 
         $originalFaculty = $substitutions->first()?->originalFaculty;
-        $firstRange = $substitutions->first()?->dateRangeLabel() ?? '';
+        $firstSubstitution = $substitutions->first();
+        $firstRange = $firstSubstitution?->dateRangeLabel() ?? '';
+        $termLabel = trim((string) $term->label);
+        $batchIds = $substitutions->modelKeys();
+        sort($batchIds);
+        $batchHash = hash('sha256', implode(',', $batchIds));
 
-        if ($originalFaculty instanceof User) {
-            $classList = $substitutions
+        if ($originalFaculty instanceof User && $firstSubstitution instanceof FacultySubstitution) {
+            $classSummaries = $substitutions
                 ->map(function (FacultySubstitution $sub): string {
                     $subFac = $sub->substituteFaculty;
                     $subName = $subFac instanceof User ? (string) $subFac->name : 'Substitute';
 
                     return $this->substitutionClassSummary($sub).' → '.$subName;
                 })
-                ->implode('; ');
+                ->values()
+                ->all();
+            $classList = implode('; ', $classSummaries);
+            $delegatedGradeNote = $substitutions->contains(fn (FacultySubstitution $sub): bool => $sub->hasDelegatedGradeEncoding())
+                ? ' Designated grade-encoding ownership was delegated to the substitute.'
+                : '';
             $this->sendBellNotification(
                 recipient: $originalFaculty,
                 title: 'Temporary substitute assigned',
-                body: "Your classes ({$firstRange}) are covered: {$classList}.",
+                body: "Your classes ({$firstRange}) are covered: {$classList}.{$delegatedGradeNote}",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $originalFaculty,
+                externalId: "faculty-substitution:assigned:{$batchHash}:original:{$originalFaculty->id}",
+                relatedRecordId: (int) $firstSubstitution->id,
+                eventAction: FacultySubstitutionMail::ActionAssigned,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleOriginal,
+                termId: (int) $term->id,
+                termLabel: $termLabel,
+                dateRange: $firstRange,
+                classSummaries: $classSummaries,
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: null,
+                reason: $firstSubstitution->reason,
+                accessNote: trim($delegatedGradeNote) !== '' ? trim($delegatedGradeNote) : null,
+            );
         }
 
         foreach ($substitutions->groupBy('substitute_faculty_user_id') as $group) {
             $substitute = $group->first()?->substituteFaculty;
-            if (! $substitute instanceof User) {
+            $firstSub = $group->first();
+            if (! $substitute instanceof User || ! $firstSub instanceof FacultySubstitution) {
                 continue;
             }
-            $classList = $group->map(fn (FacultySubstitution $sub): string => $this->substitutionClassSummary($sub))->implode(', ');
-            $firstSub = $group->first();
+            $classSummaries = $group->map(fn (FacultySubstitution $sub): string => $this->substitutionClassSummary($sub))->values()->all();
+            $classList = implode(', ', $classSummaries);
             $origFac = $firstSub->originalFaculty;
             $origName = $origFac instanceof User ? (string) $origFac->name : 'assigned instructor';
+            $accessNote = $group->contains(fn (FacultySubstitution $sub): bool => $sub->hasDelegatedGradeEncoding())
+                ? ' Designated grade-encoding access is active for this coverage.'
+                : ($group->contains(fn (FacultySubstitution $sub): bool => $sub->hasCoFacultyAccess())
+                    ? ' Read-only class list access (co-faculty) is active for this coverage.'
+                    : '');
             $this->sendBellNotification(
                 recipient: $substitute,
                 title: 'Substitute teaching assignment',
-                body: "You are assigned to substitute for {$origName} ({$firstRange}): {$classList}.",
+                body: "You are assigned to substitute for {$origName} ({$firstRange}): {$classList}.{$accessNote}",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $substitute,
+                externalId: "faculty-substitution:assigned:{$batchHash}:substitute:{$substitute->id}",
+                relatedRecordId: (int) $firstSub->id,
+                eventAction: FacultySubstitutionMail::ActionAssigned,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleSubstitute,
+                termId: (int) $term->id,
+                termLabel: $termLabel,
+                dateRange: $firstRange,
+                classSummaries: $classSummaries,
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $origName,
+                reason: $firstSub->reason,
+                accessNote: trim($accessNote) !== '' ? trim($accessNote) : null,
             );
         }
 
@@ -1277,24 +1619,55 @@ final class ManageFacultySubstitution
         }
     }
 
-    private function notifySubstitutionEnded(FacultySubstitution $substitution): void
+    private function notifySubstitutionEnded(FacultySubstitution $substitution, bool $gradeOwnerRestored = false): void
     {
+        $substitution->loadMissing(['term', 'originalFaculty.roles', 'substituteFaculty.roles']);
         $termId = (int) $substitution->term_id;
+        $termLabel = $substitution->term instanceof Term ? trim((string) $substitution->term->label) : '';
         $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
+        $facultyEmailScheduleUrl = route('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
         $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
         $classSummary = $this->substitutionClassSummary($substitution);
+        $range = $substitution->dateRangeLabel();
         $origFac = $substitution->originalFaculty;
         $origName = $origFac instanceof User ? (string) $origFac->name : 'the original instructor';
+        $subFac = $substitution->substituteFaculty;
+        $subName = $subFac instanceof User ? (string) $subFac->name : null;
+
+        $origGradeNote = '';
+        $subGradeNote = '';
+        if ($gradeOwnerRestored) {
+            $origGradeNote = ' Designated grade-encoding ownership has been returned to you.';
+            $subGradeNote = ' Designated grade-encoding ownership has been returned to the original instructor.';
+        } elseif ($substitution->hasDelegatedGradeEncoding()) {
+            $origGradeNote = ' Designated grade-encoding ownership remains with the substitute until reassigned.';
+            $subGradeNote = ' You remain the designated grading instructor until ownership is reassigned.';
+        }
 
         if ($substitution->originalFaculty instanceof User) {
             $this->sendBellNotification(
                 recipient: $substitution->originalFaculty,
                 title: 'Temporary substitution ended',
-                body: "Temporary coverage for {$classSummary} has ended early. You have resumed the class.",
+                body: "Temporary coverage for {$classSummary} has ended early. You have resumed the class.{$origGradeNote}",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $substitution->originalFaculty,
+                externalId: "faculty-substitution:ended:{$substitution->id}:original:{$substitution->originalFaculty->id}",
+                relatedRecordId: (int) $substitution->id,
+                eventAction: FacultySubstitutionMail::ActionEnded,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleOriginal,
+                termId: $termId,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $subName,
+                reason: $substitution->reason,
+                accessNote: trim($origGradeNote) !== '' ? trim($origGradeNote) : null,
             );
         }
 
@@ -1302,11 +1675,26 @@ final class ManageFacultySubstitution
             $this->sendBellNotification(
                 recipient: $substitution->substituteFaculty,
                 title: 'Substitute assignment ended',
-                body: "Your temporary substitute assignment for {$classSummary} has ended early ({$origName} resumed).",
+                body: "Your temporary substitute assignment for {$classSummary} has ended early ({$origName} resumed).{$subGradeNote}",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $substitution->substituteFaculty,
+                externalId: "faculty-substitution:ended:{$substitution->id}:substitute:{$substitution->substituteFaculty->id}",
+                relatedRecordId: (int) $substitution->id,
+                eventAction: FacultySubstitutionMail::ActionEnded,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleSubstitute,
+                termId: $termId,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $origName,
+                reason: $substitution->reason,
+                accessNote: trim($subGradeNote) !== '' ? trim($subGradeNote) : null,
             );
         }
 
@@ -1337,10 +1725,14 @@ final class ManageFacultySubstitution
         FacultySubstitution $successor,
         Term $term,
     ): void {
+        $previous->loadMissing(['substituteFaculty.roles']);
+        $successor->loadMissing(['originalFaculty.roles', 'substituteFaculty.roles']);
         $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $term->id]);
+        $facultyEmailScheduleUrl = route('filament.admin.pages.faculty-schedule', ['termId' => (int) $term->id]);
         $studentScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.student.pages.schedule-view');
         $classSummary = $this->substitutionClassSummary($successor);
         $range = $successor->dateRangeLabel();
+        $termLabel = trim((string) $term->label);
         $origName = $successor->originalFaculty instanceof User ? (string) $successor->originalFaculty->name : 'assigned instructor';
         $newSubName = $successor->substituteFaculty instanceof User ? (string) $successor->substituteFaculty->name : 'Substitute';
 
@@ -1354,21 +1746,59 @@ final class ManageFacultySubstitution
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $previous->substituteFaculty,
+                externalId: "faculty-substitution:replaced:{$previous->id}:{$successor->id}:previous_substitute:{$previous->substituteFaculty->id}",
+                relatedRecordId: (int) $successor->id,
+                eventAction: FacultySubstitutionMail::ActionReplaced,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RolePreviousSubstitute,
+                termId: (int) $term->id,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $newSubName,
+                reason: $successor->reason,
+                accessNote: null,
+            );
         }
 
         if ($successor->substituteFaculty instanceof User) {
+            $accessNote = $successor->hasDelegatedGradeEncoding()
+                ? ' Designated grade-encoding access is active for this coverage.'
+                : ($successor->hasCoFacultyAccess()
+                    ? ' Read-only class list access (co-faculty) is active for this coverage.'
+                    : '');
             $this->sendBellNotification(
                 recipient: $successor->substituteFaculty,
                 title: 'Substitute teaching assignment',
-                body: "You are assigned to substitute for {$origName} ({$range}): {$classSummary}.",
+                body: "You are assigned to substitute for {$origName} ({$range}): {$classSummary}.{$accessNote}",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $successor->substituteFaculty,
+                externalId: "faculty-substitution:replaced:{$previous->id}:{$successor->id}:substitute:{$successor->substituteFaculty->id}",
+                relatedRecordId: (int) $successor->id,
+                eventAction: FacultySubstitutionMail::ActionReplaced,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleSubstitute,
+                termId: (int) $term->id,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $origName,
+                reason: $successor->reason,
+                accessNote: trim($accessNote) !== '' ? trim($accessNote) : null,
+            );
         }
 
         if ($successor->originalFaculty instanceof User) {
+            $origAccessNote = $successor->hasDelegatedGradeEncoding()
+                ? 'Designated grade-encoding ownership is delegated to the replacement substitute.'
+                : null;
             $this->sendBellNotification(
                 recipient: $successor->originalFaculty,
                 title: 'Temporary substitute updated',
@@ -1377,6 +1807,21 @@ final class ManageFacultySubstitution
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $successor->originalFaculty,
+                externalId: "faculty-substitution:replaced:{$previous->id}:{$successor->id}:original:{$successor->originalFaculty->id}",
+                relatedRecordId: (int) $successor->id,
+                eventAction: FacultySubstitutionMail::ActionReplaced,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleOriginal,
+                termId: (int) $term->id,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $newSubName,
+                reason: $successor->reason,
+                accessNote: $origAccessNote,
             );
         }
 
@@ -1404,22 +1849,42 @@ final class ManageFacultySubstitution
 
     private function notifySubstitutionEndedByRevision(FacultySubstitution $substitution, string $changeType): void
     {
+        $substitution->loadMissing(['term', 'originalFaculty.roles', 'substituteFaculty.roles']);
         $termId = (int) $substitution->term_id;
+        $termLabel = $substitution->term instanceof Term ? trim((string) $substitution->term->label) : '';
         $facultyScheduleUrl = WorkspaceNotificationMeta::relativeUrl('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
+        $facultyEmailScheduleUrl = route('filament.admin.pages.faculty-schedule', ['termId' => $termId]);
         $classSummary = $this->substitutionClassSummary($substitution);
+        $range = $substitution->dateRangeLabel();
         $cause = $changeType === ScheduleRevisionEvent::ChangeSectionCancellation
             ? 'the class was cancelled'
             : 'the class was officially reassigned';
+        $revisionReason = "Temporary coverage ended because {$cause}.";
 
         if ($substitution->substituteFaculty instanceof User) {
             $this->sendBellNotification(
                 recipient: $substitution->substituteFaculty,
                 title: 'Substitute assignment ended',
-                body: "Your temporary substitute coverage for {$classSummary} ({$substitution->dateRangeLabel()}) has ended because {$cause}.",
+                body: "Your temporary substitute coverage for {$classSummary} ({$range}) has ended because {$cause}.",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
+            );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $substitution->substituteFaculty,
+                externalId: "faculty-substitution:ended-by-revision:{$substitution->id}:substitute:{$substitution->substituteFaculty->id}",
+                relatedRecordId: (int) $substitution->id,
+                eventAction: FacultySubstitutionMail::ActionEndedByRevision,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleSubstitute,
+                termId: $termId,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $substitution->originalFaculty instanceof User ? (string) $substitution->originalFaculty->name : null,
+                reason: $revisionReason,
+                accessNote: null,
             );
         }
 
@@ -1427,12 +1892,168 @@ final class ManageFacultySubstitution
             $this->sendBellNotification(
                 recipient: $substitution->originalFaculty,
                 title: 'Temporary substitution ended',
-                body: "Temporary coverage for {$classSummary} ({$substitution->dateRangeLabel()}) has ended because {$cause}.",
+                body: "Temporary coverage for {$classSummary} ({$range}) has ended because {$cause}.",
                 url: $facultyScheduleUrl,
                 actionLabel: 'Open My Schedule',
                 workspaceContext: User::StaffRoleFaculty,
                 category: WorkspaceNotificationMeta::CategoryFacultySchedule,
             );
+            $this->recordAndQueueSubstitutionEmail(
+                recipient: $substitution->originalFaculty,
+                externalId: "faculty-substitution:ended-by-revision:{$substitution->id}:original:{$substitution->originalFaculty->id}",
+                relatedRecordId: (int) $substitution->id,
+                eventAction: FacultySubstitutionMail::ActionEndedByRevision,
+                recipientRoleInSubstitution: FacultySubstitutionMail::RoleOriginal,
+                termId: $termId,
+                termLabel: $termLabel,
+                dateRange: $range,
+                classSummaries: [$classSummary],
+                scheduleUrl: $facultyEmailScheduleUrl,
+                counterpartName: $substitution->substituteFaculty instanceof User ? (string) $substitution->substituteFaculty->name : null,
+                reason: $revisionReason,
+                accessNote: null,
+            );
+        }
+    }
+
+    /**
+     * @param  list<string>  $classSummaries
+     */
+    private function recordAndQueueSubstitutionEmail(
+        User $recipient,
+        string $externalId,
+        int $relatedRecordId,
+        string $eventAction,
+        string $recipientRoleInSubstitution,
+        int $termId,
+        string $termLabel,
+        string $dateRange,
+        array $classSummaries,
+        string $scheduleUrl,
+        ?string $counterpartName,
+        ?string $reason,
+        ?string $accessNote,
+    ): void {
+        $recipient->loadMissing('roles');
+
+        if (! $recipient->hasRole(User::StaffRoleFaculty)) {
+            return;
+        }
+
+        $deliveryEvent = OperationalEvent::query()->firstOrCreate(
+            [
+                'event_domain' => OperationalEvent::DomainNotifications,
+                'external_id' => $externalId,
+            ],
+            [
+                'integration' => OperationalEvent::IntegrationMail,
+                'channel' => OperationalEvent::ChannelEmail,
+                'direction' => OperationalEvent::DirectionOutbound,
+                'event_type' => OperationalEvent::TypeFacultySubstitutionEmail,
+                'event_version' => '1',
+                'user_id' => $recipient->id,
+                'recipient_snapshot' => [
+                    'user_id' => (int) $recipient->id,
+                    'email' => (string) $recipient->email,
+                ],
+                'status' => OperationalEvent::StatusPending,
+                'occurred_at' => now(),
+                'processed_at' => null,
+                'sent_at' => null,
+                'failed_at' => null,
+                'related_record_type' => FacultySubstitution::class,
+                'related_record_id' => $relatedRecordId,
+                'diagnostics' => null,
+                'payload' => [
+                    'action' => $eventAction,
+                    'recipient_role' => $recipientRoleInSubstitution,
+                    'term_id' => $termId,
+                    'term_label' => $termLabel,
+                    'date_range' => $dateRange,
+                    'class_summaries' => $classSummaries,
+                    'counterpart_name' => $counterpartName,
+                    'reason' => $reason,
+                    'access_note' => $accessNote,
+                    'schedule_url' => $scheduleUrl,
+                    'delivery_attempts' => [],
+                ],
+            ],
+        );
+
+        if (! $deliveryEvent->wasRecentlyCreated) {
+            return;
+        }
+
+        $email = trim((string) $recipient->email);
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $timestamp = now();
+            $deliveryEvent->forceFill([
+                'status' => OperationalEvent::StatusFailed,
+                'processed_at' => $timestamp,
+                'sent_at' => null,
+                'failed_at' => $timestamp,
+                'diagnostics' => ['reason' => 'Recipient email is missing or invalid.'],
+            ])->save();
+
+            return;
+        }
+
+        $attemptId = (string) Str::uuid();
+        $payload = is_array($deliveryEvent->payload) ? $deliveryEvent->payload : [];
+        $attempts = is_array($payload['delivery_attempts'] ?? null) ? $payload['delivery_attempts'] : [];
+        $attempts[] = [
+            'attempt_id' => $attemptId,
+            'status' => OperationalEvent::StatusPending,
+            'recipient_email' => $email,
+            'queued_at' => now()->toIso8601String(),
+        ];
+        $payload['delivery_attempts'] = $attempts;
+        $deliveryEvent->forceFill(['payload' => $payload])->save();
+
+        try {
+            Mail::to($recipient)->queue(new FacultySubstitutionMail(
+                operationalEventId: (int) $deliveryEvent->id,
+                recipientName: (string) $recipient->name,
+                eventAction: $eventAction,
+                recipientRoleInSubstitution: $recipientRoleInSubstitution,
+                termLabel: $termLabel,
+                dateRange: $dateRange,
+                classSummaries: $classSummaries,
+                scheduleUrl: $scheduleUrl,
+                counterpartName: $counterpartName,
+                reason: $reason,
+                accessNote: $accessNote,
+                deliveryAttemptId: $attemptId,
+            ));
+        } catch (Throwable $exception) {
+            $timestamp = now();
+            $payload['delivery_attempts'] = collect($payload['delivery_attempts'])
+                ->map(function (mixed $attempt) use ($attemptId, $timestamp, $exception): mixed {
+                    if (! is_array($attempt) || ($attempt['attempt_id'] ?? null) !== $attemptId) {
+                        return $attempt;
+                    }
+
+                    return [
+                        ...$attempt,
+                        'status' => OperationalEvent::StatusFailed,
+                        'failed_at' => $timestamp->toIso8601String(),
+                        'reason' => 'Mail could not be queued.',
+                        'exception_type' => class_basename($exception),
+                    ];
+                })
+                ->all();
+
+            $deliveryEvent->forceFill([
+                'status' => OperationalEvent::StatusFailed,
+                'processed_at' => $timestamp,
+                'sent_at' => null,
+                'failed_at' => $timestamp,
+                'diagnostics' => [
+                    'reason' => 'Mail could not be queued.',
+                    'exception_type' => class_basename($exception),
+                ],
+                'payload' => $payload,
+            ])->save();
         }
     }
 
@@ -1786,7 +2407,7 @@ final class ManageFacultySubstitution
             $timeRange = $start->format('A') === $end->format('A')
                 ? $start->format('g:i').'–'.$end->format('g:i A')
                 : $start->format('g:i A').'–'.$end->format('g:i A');
-        } catch (\Throwable) {
+        } catch (Throwable) {
             $timeRange = substr((string) $meeting->starts_at, 0, 5).'–'.substr((string) $meeting->ends_at, 0, 5);
         }
 

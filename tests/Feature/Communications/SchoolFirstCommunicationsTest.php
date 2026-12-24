@@ -5,8 +5,11 @@ namespace Tests\Feature\Communications;
 use App\Actions\Enrollment\RegistrationNotificationLedger;
 use App\Mail\AdmissionsTransactionalMail;
 use App\Mail\ApplicantStatusChangedMail;
+use App\Mail\FacultySubstitutionMail;
 use App\Mail\OfficialEnrollmentMail;
 use App\Mail\PaymentPostedMail;
+use App\Mail\ScheduleReleasedMail;
+use App\Mail\ScheduleRevisionMail;
 use App\Mail\TestConnectionMail;
 use App\Models\ApplicantIntake;
 use App\Models\OperationalEvent;
@@ -279,6 +282,77 @@ class SchoolFirstCommunicationsTest extends TestCase
             financeUrl: 'https://example.com/finance',
         );
         $this->assertSame("{$institution} — Payment posted to your student ledger", $paymentPostedMail->envelope()->subject);
+
+        $app = (string) config('app.name', 'TALA');
+
+        $scheduleReleasedMail = new ScheduleReleasedMail(
+            operationalEventId: 4,
+            recipientName: 'Prof. Juan',
+            termLabel: 'First Semester',
+            scheduleUrl: 'https://example.com/admin/faculty-schedule?termId=1',
+            versionNumber: 1,
+            classCount: 2,
+            meetingCount: 4,
+        );
+        $this->assertSame("{$institution} — Your teaching schedule for First Semester is ready", $scheduleReleasedMail->envelope()->subject);
+        $renderedScheduleReleased = $scheduleReleasedMail->render();
+        $this->assertStringContainsString('Open My Schedule', $renderedScheduleReleased);
+        $this->assertStringContainsString('Staff Workspace', $renderedScheduleReleased);
+        $this->assertStringContainsString('Office of the Registrar', $renderedScheduleReleased);
+        $this->assertStringContainsString($institution, $renderedScheduleReleased);
+        $this->assertStringNotContainsString('Hello!', $renderedScheduleReleased);
+        $this->assertStringNotContainsString('Regards, Laravel', $renderedScheduleReleased);
+        $this->assertStringNotContainsString("via {$app}", $renderedScheduleReleased);
+        $this->assertStringNotContainsString('Student Hub', $renderedScheduleReleased);
+
+        $externalOpenedMail = new ScheduleReleasedMail(
+            operationalEventId: 5,
+            recipientName: 'Prof. Juan',
+            termLabel: 'Special Term',
+            scheduleUrl: 'https://example.com/admin/faculty-schedule?termId=2',
+            isExternallyArranged: true,
+            classCount: 1,
+        );
+        $this->assertSame("{$institution} — Externally arranged classes open for Special Term", $externalOpenedMail->envelope()->subject);
+        $renderedExternal = $externalOpenedMail->render();
+        $this->assertStringContainsString('Externally arranged classes open', $renderedExternal);
+        $this->assertStringNotContainsString('Hello!', $renderedExternal);
+        $this->assertStringNotContainsString('Regards, Laravel', $renderedExternal);
+        $this->assertStringNotContainsString("via {$app}", $renderedExternal);
+
+        $scheduleRevisionMail = new ScheduleRevisionMail(
+            operationalEventId: 6,
+            recipientName: 'Prof. Juan',
+            revisionPayload: ['term_label' => 'First Semester', 'changes' => []],
+        );
+        $this->assertSame("{$institution} — Class schedule updated — First Semester", $scheduleRevisionMail->envelope()->subject);
+        $renderedRevision = $scheduleRevisionMail->render();
+        $this->assertStringContainsString('Open My Schedule', $renderedRevision);
+        $this->assertStringContainsString('Staff Workspace', $renderedRevision);
+        $this->assertStringNotContainsString('Hello!', $renderedRevision);
+        $this->assertStringNotContainsString('Regards, Laravel', $renderedRevision);
+        $this->assertStringNotContainsString("via {$app}", $renderedRevision);
+
+        $substitutionMail = new FacultySubstitutionMail(
+            operationalEventId: 7,
+            recipientName: 'Prof. Ana',
+            eventAction: FacultySubstitutionMail::ActionAssigned,
+            recipientRoleInSubstitution: FacultySubstitutionMail::RoleSubstitute,
+            termLabel: 'First Semester',
+            dateRange: 'Oct 1–3, 2026',
+            classSummaries: ['CS101 (BSCS-1A)'],
+            scheduleUrl: 'https://example.com/admin/faculty-schedule?termId=1',
+            counterpartName: 'Prof. Juan',
+            reason: 'Medical leave',
+        );
+        $this->assertSame("{$institution} — Substitute teaching assignment — First Semester", $substitutionMail->envelope()->subject);
+        $renderedSubstitution = $substitutionMail->render();
+        $this->assertStringContainsString('Substitute teaching assignment', $renderedSubstitution);
+        $this->assertStringContainsString('Open My Schedule', $renderedSubstitution);
+        $this->assertStringContainsString('Office of the Registrar', $renderedSubstitution);
+        $this->assertStringNotContainsString('Hello!', $renderedSubstitution);
+        $this->assertStringNotContainsString('Regards, Laravel', $renderedSubstitution);
+        $this->assertStringNotContainsString("via {$app}", $renderedSubstitution);
     }
 
     public function test_registration_notification_ledger_subjects_lead_with_institution_name(): void

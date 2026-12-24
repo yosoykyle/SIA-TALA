@@ -29,6 +29,7 @@ use App\Filament\Pages\TermOverview;
 use App\Filament\Pages\TermResources;
 use App\Filament\Pages\TermTimetable;
 use App\Filament\Resources\Programs\ProgramResource;
+use App\Mail\ScheduleReleasedMail;
 use App\Models\CalendarEvent;
 use App\Models\CandidateScheduleRow;
 use App\Models\Course;
@@ -269,7 +270,7 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
 
         $this->assertSame(PublishedTimetableVersion::StatePublished, $publishedVersion->state);
         $this->assertSame($faculty->id, $publishedMeeting->faculty_user_id);
-        Mail::assertNothingQueued();
+        Mail::assertQueued(ScheduleReleasedMail::class, 1);
         $this->assertSame(1, $faculty->notifications()->count());
 
         $this->actingAs($registrar)
@@ -292,9 +293,9 @@ final class AcademicAuthorityToPublishedTimetableJourneyTest extends TestCase
             'failed_at' => now(),
         ])->save();
         app(ScheduleReleaseNotificationService::class)->resend($failedDelivery, $registrar);
-        Mail::assertNothingQueued();
-        $this->assertSame(OperationalEvent::StatusProcessed, $failedDelivery->fresh()->status);
-        $this->assertSame(2, $faculty->notifications()->count());
+        Mail::assertQueued(ScheduleReleasedMail::class, 2);
+        $this->assertSame(OperationalEvent::StatusPending, $failedDelivery->fresh()->status);
+        $this->assertSame(1, $faculty->notifications()->count());
 
         $successorVersion = app(RevisePublishedTimetable::class)->execute(
             $publishedVersion,

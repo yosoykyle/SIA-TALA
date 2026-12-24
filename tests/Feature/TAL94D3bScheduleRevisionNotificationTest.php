@@ -2,11 +2,14 @@
 
 namespace Tests\Feature;
 
+use App\Actions\Scheduling\ManageFacultySubstitution;
 use App\Actions\Scheduling\PublishedScheduleRevisionService;
 use App\Actions\Scheduling\ResolveTimetableRevisionRegistrationImpact;
 use App\Actions\Scheduling\ScheduleRevisionNotificationService;
 use App\Actions\SystemAdministration\GovernanceEvidenceProjection;
 use App\Filament\Pages\GovernanceAudit;
+use App\Mail\FacultySubstitutionMail;
+use App\Mail\ScheduleRevisionMail;
 use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
@@ -15,8 +18,11 @@ use App\Models\CurriculumEntry;
 use App\Models\CurriculumVersion;
 use App\Models\Enrollment;
 use App\Models\FacultyQualification;
+use App\Models\FacultySubstitution;
 use App\Models\OperationalEvent;
 use App\Models\Program;
+use App\Models\PublishedTimetableMeeting;
+use App\Models\PublishedTimetableVersion;
 use App\Models\RegistrationCaseEvent;
 use App\Models\Room;
 use App\Models\ScheduleGenerationRun;
@@ -31,6 +37,7 @@ use App\Models\TermCalendarPackage;
 use App\Models\TermOffering;
 use App\Models\TimetableRevision;
 use App\Models\User;
+use Carbon\CarbonImmutable;
 use Filament\Facades\Filament;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
@@ -92,7 +99,23 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             $reason,
         );
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(ScheduleRevisionMail::class, function (ScheduleRevisionMail $mail) use ($context): bool {
+            $rendered = $mail->render();
+            $this->assertStringContainsString($context['course']->code, $rendered);
+            $this->assertStringContainsString('Open My Schedule', $rendered);
+            $this->assertStringContainsString('Staff Workspace', $rendered);
+            $this->assertStringContainsString('Office of the Registrar', $rendered);
+            $this->assertStringNotContainsString('Hello!', $rendered);
+            $this->assertStringNotContainsString('Regards, Laravel', $rendered);
+            $this->assertStringNotContainsString('via TALA', $rendered);
+
+            return $mail->hasTo($context['faculty']->email);
+        });
+        foreach ([$firstStudent, $secondStudent, $registrar, $academicHead, $superAdmin, $unrelatedFaculty, $inactiveStudent] as $nonEmailRecipient) {
+            Mail::assertNotQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($nonEmailRecipient->email));
+        }
+
         foreach ([$context['faculty'], $firstStudent, $secondStudent] as $recipient) {
             $this->assertSame(1, $recipient->notifications()->count());
         }
@@ -100,23 +123,32 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             $this->assertSame(0, $nonRecipient->notifications()->count());
         }
 
-        $deliveryEvents = OperationalEvent::query()->where('event_type', 'schedule_revision_email')->get();
+        $deliveryEvents = OperationalEvent::query()->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)->get();
         $this->assertCount(3, $deliveryEvents);
         $this->assertSame(
             collect([$context['faculty']->id, $firstStudent->id, $secondStudent->id])->sort()->values()->all(),
             $deliveryEvents->pluck('user_id')->sort()->values()->all(),
         );
-        $this->assertSame([OperationalEvent::ChannelInApp], $deliveryEvents->pluck('channel')->unique()->values()->all());
-        $this->assertSame([OperationalEvent::StatusProcessed], $deliveryEvents->pluck('status')->unique()->values()->all());
+        $facultyEvent = $deliveryEvents->firstWhere('user_id', $context['faculty']->id);
+        $this->assertNotNull($facultyEvent);
+        $this->assertSame(OperationalEvent::ChannelEmail, $facultyEvent->channel);
+        $this->assertSame(OperationalEvent::StatusPending, $facultyEvent->status);
+
+        foreach ([$firstStudent, $secondStudent] as $student) {
+            $studentEvent = $deliveryEvents->firstWhere('user_id', $student->id);
+            $this->assertNotNull($studentEvent);
+            $this->assertSame(OperationalEvent::ChannelInApp, $studentEvent->channel);
+            $this->assertSame(OperationalEvent::StatusProcessed, $studentEvent->status);
+        }
         $this->assertSame(3, $deliveryEvents->pluck('external_id')->unique()->count());
         $this->assertStringContainsString($reason, $deliveryEvents->toJson());
         $this->assertStringNotContainsString($academicHead->email, $deliveryEvents->toJson());
 
         app(ScheduleRevisionNotificationService::class)->recordAndQueue($events);
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(1);
         $this->assertSame(1, $context['faculty']->notifications()->count());
-        $this->assertSame(3, OperationalEvent::query()->where('event_type', 'schedule_revision_email')->count());
+        $this->assertSame(3, OperationalEvent::query()->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)->count());
     }
 
     public function test_faculty_reassignment_notifies_previous_and_replacement_faculty_once(): void
@@ -142,7 +174,9 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             'Approved faculty reassignment.',
         );
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(2);
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($context['faculty']->email));
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($replacementFaculty->email));
         $this->assertSame(1, $context['faculty']->notifications()->count());
         $this->assertSame(1, $replacementFaculty->notifications()->count());
     }
@@ -183,7 +217,9 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             'Approved modality correction.',
         );
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(2);
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($timeContext['faculty']->email));
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($modalityContext['faculty']->email));
         $this->assertSame(1, $timeContext['faculty']->notifications()->count());
         $this->assertSame(1, $modalityContext['faculty']->notifications()->count());
     }
@@ -233,7 +269,14 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             $reason,
         );
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(ScheduleRevisionMail::class, function (ScheduleRevisionMail $mail) use ($context, $otherStudent): bool {
+            $rendered = $mail->render();
+            $this->assertStringNotContainsString($otherStudent->email, $rendered);
+
+            return $mail->hasTo($context['faculty']->email);
+        });
+        Mail::assertNotQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($student->email) || $mail->hasTo($otherStudent->email));
 
         $studentNotice = $student->notifications()->latest('created_at')->first();
         $this->assertNotNull($studentNotice);
@@ -250,6 +293,184 @@ class TAL94D3bScheduleRevisionNotificationTest extends TestCase
             data_get($facultyNotice->data, 'actions.0.url'),
         );
         $this->assertStringContainsString($context['course']->code, (string) data_get($facultyNotice->data, 'body'));
+    }
+
+    public function test_invalid_faculty_email_does_not_roll_back_revision_and_failed_faculty_revision_email_is_resendable_while_student_stays_in_app_only(): void
+    {
+        Mail::fake();
+
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $context = $this->context();
+        $context['faculty']->forceFill(['email' => 'not-an-email'])->save();
+        $student = $this->activeBinding($context, [$context['meetings'][0]]);
+
+        $events = $this->publishPreparedRevision(
+            $context['run'],
+            $registrar,
+            ScheduleRevisionEvent::ChangeRoom,
+            [[
+                'section_meeting_id' => $context['meetings'][0]->id,
+                'room_id' => $context['replacementRoom']->id,
+            ]],
+            'Room change with invalid faculty email.',
+        );
+
+        $this->assertCount(1, $events);
+        Mail::assertNothingQueued();
+
+        $facultyEvent = OperationalEvent::query()
+            ->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)
+            ->where('user_id', $context['faculty']->id)
+            ->sole();
+        $this->assertSame(OperationalEvent::ChannelEmail, $facultyEvent->channel);
+        $this->assertSame(OperationalEvent::StatusFailed, $facultyEvent->status);
+        $this->assertSame(1, $context['faculty']->notifications()->count());
+        $this->assertSame(1, $student->notifications()->count());
+
+        // Fixing faculty email allows Registrar resend to queue the email.
+        $context['faculty']->forceFill(['email' => 'repaired.faculty@servitech.example'])->save();
+        $resent = app(ScheduleRevisionNotificationService::class)->resend($facultyEvent->fresh(), $registrar);
+        $this->assertSame(OperationalEvent::ChannelEmail, $resent->channel);
+        $this->assertSame(OperationalEvent::StatusPending, $resent->status);
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo('repaired.faculty@servitech.example'));
+
+        // Student revision resend never emails students.
+        $studentEvent = OperationalEvent::query()
+            ->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)
+            ->where('user_id', $student->id)
+            ->sole();
+        $studentEvent->forceFill(['status' => OperationalEvent::StatusFailed, 'failed_at' => now()])->save();
+        $studentResent = app(ScheduleRevisionNotificationService::class)->resend($studentEvent->fresh(), $registrar);
+        $this->assertSame(OperationalEvent::ChannelInApp, $studentResent->channel);
+        $this->assertSame(OperationalEvent::StatusProcessed, $studentResent->status);
+        Mail::assertQueuedCount(1);
+    }
+
+    public function test_temporary_faculty_substitution_assigned_replaced_and_ended_queue_school_first_faculty_emails_only(): void
+    {
+        Mail::fake();
+
+        $registrar = $this->staff(User::StaffRoleRegistrar);
+        $context = $this->context();
+        $term = $context['term'];
+        $term->forceFill([
+            'starts_on' => now()->subDays(5)->toDateString(),
+            'ends_on' => now()->addDays(60)->toDateString(),
+        ])->save();
+
+        $student = $this->activeBinding($context, [$context['meetings'][0]]);
+        $firstSub = $this->staff(User::StaffRoleFaculty);
+        $secondSub = $this->staff(User::StaffRoleFaculty);
+        foreach ([$firstSub, $secondSub] as $sub) {
+            FacultyQualification::factory()
+                ->for($sub, 'faculty')
+                ->for($context['course'])
+                ->create(['is_active' => true]);
+        }
+
+        $version = PublishedTimetableVersion::query()->create([
+            'term_id' => $term->id,
+            'schedule_run_id' => $context['run']->id,
+            'version' => 1,
+            'state' => PublishedTimetableVersion::StatePublished,
+            'source_versions' => [],
+            'content_hash' => hash('sha256', 'sub-email-test-'.$term->id),
+            'published_by' => $registrar->id,
+            'published_at' => now(),
+        ]);
+        PublishedTimetableMeeting::query()->create([
+            'published_timetable_version_id' => $version->id,
+            'section_id' => $context['section']->id,
+            'scheduling_demand_id' => $context['demand']->id,
+            'meeting_sequence' => 1,
+            'faculty_user_id' => $context['faculty']->id,
+            'room_id' => $context['room']->id,
+            'day_of_week' => 1,
+            'starts_at' => '08:00:00',
+            'ends_at' => '11:00:00',
+            'modality' => TermOffering::ModalityFaceToFace,
+            'location_label' => $context['room']->code,
+        ]);
+
+        $startsOn = CarbonImmutable::now((string) config('app.timezone', 'Asia/Manila'));
+        $endsOn = $startsOn->addDays(3);
+        $service = app(ManageFacultySubstitution::class);
+
+        // 1) Assigned -> original faculty + first substitute get queued school-first email; student gets In-App only.
+        $created = $service->createBatch(
+            version: $version,
+            actor: $registrar,
+            originalFacultyId: (int) $context['faculty']->id,
+            startsOn: $startsOn,
+            endsOn: $endsOn,
+            reason: 'Medical leave coverage.',
+            sectionSubstitutes: [[
+                'section_id' => (int) $context['section']->id,
+                'substitute_faculty_user_id' => (int) $firstSub->id,
+            ]],
+        );
+        $initial = $created->sole();
+
+        Mail::assertQueued(FacultySubstitutionMail::class, 2);
+        Mail::assertQueued(FacultySubstitutionMail::class, function (FacultySubstitutionMail $mail) use ($firstSub): bool {
+            if (! $mail->hasTo($firstSub->email) || $mail->eventAction !== FacultySubstitutionMail::ActionAssigned) {
+                return false;
+            }
+
+            $rendered = $mail->render();
+            $this->assertStringContainsString('Substitute teaching assignment', $rendered);
+            $this->assertStringContainsString('Open My Schedule', $rendered);
+            $this->assertStringContainsString('Office of the Registrar', $rendered);
+            $this->assertStringNotContainsString('Hello!', $rendered);
+            $this->assertStringNotContainsString('Regards, Laravel', $rendered);
+            $this->assertStringNotContainsString('via TALA', $rendered);
+
+            return true;
+        });
+        Mail::assertQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($context['faculty']->email)
+            && $mail->eventAction === FacultySubstitutionMail::ActionAssigned);
+        Mail::assertNotQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($student->email));
+        $this->assertSame(1, $student->notifications()->count());
+
+        // 2) Replaced -> previous sub, new sub, and original faculty get queued email (+3 = 5 total); student still never emailed.
+        $successor = $service->replace(
+            substitution: $initial,
+            version: $version,
+            actor: $registrar,
+            newSubstituteFacultyId: (int) $secondSub->id,
+            reason: 'First substitute had a conflict.',
+        );
+
+        Mail::assertQueued(FacultySubstitutionMail::class, 5);
+        Mail::assertQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($firstSub->email)
+            && $mail->eventAction === FacultySubstitutionMail::ActionReplaced
+            && $mail->recipientRoleInSubstitution === FacultySubstitutionMail::RolePreviousSubstitute);
+        Mail::assertQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($secondSub->email)
+            && $mail->eventAction === FacultySubstitutionMail::ActionReplaced
+            && $mail->recipientRoleInSubstitution === FacultySubstitutionMail::RoleSubstitute);
+        Mail::assertQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($context['faculty']->email)
+            && $mail->eventAction === FacultySubstitutionMail::ActionReplaced
+            && $mail->recipientRoleInSubstitution === FacultySubstitutionMail::RoleOriginal);
+        Mail::assertNotQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($student->email));
+
+        // 3) Ended early with invalid email on second substitute -> does NOT roll back ending; original emailed (+1 = 6 total), second sub recorded FAILED.
+        $secondSub->forceFill(['email' => 'invalid-email'])->save();
+        $ended = $service->endEarly($successor->fresh(), $registrar);
+        $this->assertSame(FacultySubstitution::StatusEnded, $ended->status);
+
+        Mail::assertQueued(FacultySubstitutionMail::class, 6);
+        Mail::assertQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($context['faculty']->email)
+            && $mail->eventAction === FacultySubstitutionMail::ActionEnded);
+        Mail::assertNotQueued(FacultySubstitutionMail::class, fn (FacultySubstitutionMail $mail): bool => $mail->hasTo($student->email));
+
+        $failedSubEvent = OperationalEvent::query()
+            ->where('event_type', OperationalEvent::TypeFacultySubstitutionEmail)
+            ->where('user_id', $secondSub->id)
+            ->where('status', OperationalEvent::StatusFailed)
+            ->sole();
+        $this->assertSame(OperationalEvent::ChannelEmail, $failedSubEvent->channel);
+        $this->assertSame('Recipient email is missing or invalid.', data_get($failedSubEvent->diagnostics, 'reason'));
     }
 
     public function test_governance_system_events_safely_project_delivery_states(): void

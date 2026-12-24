@@ -203,7 +203,7 @@ The owning PRD matrices define each dependency's exact validity, correction and 
 
 ### 3.3 Contextual communication
 
-TALA uses **workspace-scoped in-app notifications** (delivered via a single unified topbar bell in Registrar, Accounting, Faculty, Student, and Applicant workspaces — omitted on read-only Academic Oversight and System Admin) as the primary channel for all daily operational updates, paired with **strictly selective transactional email** reserved only for off-platform security/entry flows and official institutional receipts.
+TALA uses **workspace-scoped in-app notifications** (delivered via a single unified topbar bell in Registrar, Accounting, Faculty, Student, and Applicant workspaces — omitted on read-only Academic Oversight and System Admin) as the primary channel for all daily operational updates, paired with **strictly selective transactional email** reserved for off-platform security/entry flows, official institutional receipts, and assigned Faculty teaching-schedule notices.
 
 The accepted communication boundary is owned event by event by the relevant module PRD. Clinic 1 owns these essential security emails:
 
@@ -224,7 +224,7 @@ Clinic 2 owns these external admissions emails (mirrored as Applicant in-app not
 - Withdrawal confirmation
 - Enrollment-clearance deficiencies, a Registrar's Process evaluation remark, and a re-admission deadline extension (PRD 02 Section 14.2, #96)
 
-Reserve outbound email strictly for off-platform security/entry milestones (Clinic 1 & Clinic 2) and official institutional receipts (Official Enrollment / COR and Verified Payment posted). All internal and daily operational alerts—Faculty availability requests, timetable publications and revisions, routine registration steps, grade/INC/lifecycle updates, and completion readiness/conferral—deliver immediately as workspace-scoped in-app notifications with an idempotent `OperationalEvent` (`channel = in_app`) audit trail and zero SMTP dependency.
+Reserve outbound email strictly for off-platform security/entry milestones (Clinic 1 & Clinic 2), official institutional receipts (Official Enrollment / COR and Verified Payment posted), and assigned Faculty teaching-schedule notices (first/republished official timetable, externally arranged class openings, published revisions/cancellations, and temporary teacher substitutions). Student schedule notices and all other internal/daily operational alerts—Faculty availability reminders, routine registration steps, grade/INC/lifecycle updates, and completion readiness/conferral—deliver immediately as workspace-scoped in-app notifications with an idempotent `OperationalEvent` (`channel = in_app`) audit trail and zero SMTP dependency.
 
 The module-level ownership is:
 
@@ -232,14 +232,14 @@ The module-level ownership is:
 |---|---|---|
 | Clinic 1 | Verification/resend, password recovery, Staff invitation, email-change verification/alerts, account disable/reactivate, Staff-role change | **Email**; credential/access event; failure never changes account state |
 | Clinic 2 | Submission, one consolidated Action Needed request, Admitted, Not Admitted, Ready for Enrollment, withdrawal, clearance deficiencies, process remark, deadline extension | **Email + In-App**; application/decision/readiness reference; workspace remains authoritative |
-| Clinic 3 | Faculty availability request, first timetable publication, externally arranged openings, published revisions, temporary substitutions | **In-App only** (`faculty` / `student`); idempotent `OperationalEvent` audit trail; zero SMTP dependency |
+| Clinic 3 | First/republished official timetable, externally arranged class openings, published revisions/cancellations, and temporary teacher substitutions for **Faculty** (**Email + In-App**); Student schedule revisions/substitutions and Faculty availability reminders (**In-App only**) | Queued school-first Faculty email (`channel = email`, idempotent `OperationalEvent`, failure-safe and resendable without rolling back academic state); Student schedule notices remain In-App only |
 | Clinic 4 | Official enrollment/COR (**Email + In-App**); continuing-Student enrollment window, proposal ready/revised, payment action, reservation release/case expiry, adjustment/Course Drop (**In-App only**) | Owning window/proposal/case/COR/change version; first-enrollment message also announces Student access |
 | Clinic 5 | Grade-roster action/return/release, INC release/deadline and resolution, deadline amendment, correction, progress/lifecycle, completion action, conferral | **In-App only** (`student` / `faculty`); deadline passage alone sends no alert; grade values and attachments are excluded |
 | Clinic 6 | Verified payment posted (**Email + In-App**); receipt submission/rejection, promissory notes, TOR holds (**In-App only**) | Immutable posting reference; exactly one message |
 
 Every message uses its owning record plus recipient identity as the idempotency source. Grade-release alerts contain no grade values or attachment—only a release notice and secure portal link.
 
-No email is sent for ordinary saves, navigation, successful or failed sign-in attempts, solver failure, internal queue movement, export, receipt submission/rejection, payment exception creation, TOR clearance, reversal, System Health change, routine calculation/readiness checks, Faculty schedules/availability, grades/INC/completion, routine registration steps, or recurring reminders. Delivery failure for external emails is logged and retried without rolling back institutional state. Templates remain code-defined; there is no template editor.
+No email is sent for ordinary saves, navigation, successful or failed sign-in attempts, solver failure, internal queue movement, export, receipt submission/rejection, payment exception creation, TOR clearance, reversal, System Health change, routine calculation/readiness checks, Faculty availability reminders, Student schedule updates, grades/INC/completion, routine registration steps, or recurring reminders. Delivery failure for external emails is logged and retried without rolling back institutional state. Templates remain code-defined; there is no template editor.
 
 ### 3.4 Operational views, contextual exports, and public content
 
