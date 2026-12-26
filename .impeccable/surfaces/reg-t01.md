@@ -113,4 +113,4 @@ For each changed page, task view or materially changed dialog/role variant: insp
 
 Reuse meaningful affected regression coverage and batch representative desktop/phone and paired-appearance checks, fix demonstrated defects, then perform a bounded confirmation. Preserve exact-Term switching, staleness, Head read-only, whole-Term command scope and source/output returns. Do not require new copy-only tests, arbitrary design scores or repeated full-suite/browser matrices.
 
-Synthetic data is identified by a compact factual annotation, not review instructions. Fixture presentation is not live policy, solver/deployment proof or human acceptance. Preserve the owning Issue's review/reporting and publication boundary under the [Orchestrator Protocol](../../00_Project_Documents/TALA-Orchestrator-Protocol.md).
+Synthetic data is identified by a compact factual annotation, not review instructions. Fixture presentation is not live policy, solver/deployment proof or human acceptance. Preserve the owning Issue's review/reporting and publication boundary under [TALA-Development-Workflow.md](../../00_Project_Documents/TALA-Development-Workflow.md).

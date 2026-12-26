@@ -26,7 +26,7 @@ When a task requires external services, see [`00_Project_Documents/developer-gui
 
 - [**VPS Production Deployment**](00_Project_Documents/developer-guides/vps-deployment.md): OVHcloud Singapore `VPS-2`, Hostinger Domain & Starter Business Email, Cloudflare R2 encrypted off-host backups, provisioning scripts, and optional OAuth 2.0 deployment MCPs.
 - [**Gmail SMTP Setup & Testing**](00_Project_Documents/developer-guides/smtp-setup.md): App Password setup, `.env` mail variables, and Tinker verification.
-- [**CP-SAT Cloud Run Solver Integration**](00_Project_Documents/developer-guides/cpsat-cloudrun-setup.md): Service account key setup, Google Cloud CLI, and `/health` verification.
+- [**CP-SAT Cloud Run Solver Integration (Optional Fallback)**](00_Project_Documents/developer-guides/cpsat-cloudrun-setup.md): Optional fallback service account key setup, Google Cloud CLI, and `/health` verification (the reference VPS deployment runs CP-SAT locally over loopback).
 
 ---
 
@@ -54,9 +54,10 @@ TALA is **agent- and mode-agnostic**: work solo, in parallel swarms, or with any
      ```bash
      vendor/bin/pint --dirty
      ```
-   - Run the narrowest affected tests:
+   - Run the narrowest affected tests (plus `npm run test:js` and `npm run build` for UI asset changes):
      ```bash
      php artisan test --compact --filter=YourTestName
+     npm run test:js
      ```
    - For documentation-only changes, verify relative links and `git diff --check`.
    - For UI changes, inspect the rendered screen in a browser before handoff.
@@ -68,7 +69,7 @@ TALA is **agent- and mode-agnostic**: work solo, in parallel swarms, or with any
 
 ## 4. CI & Branch Protection
 
-The [TALA CI workflow](.github/workflows/ci.yml) installs dependencies, builds frontend assets, migrates a disposable MySQL database, and runs PHPUnit on Linux.
+The [TALA CI workflow](.github/workflows/ci.yml) runs `composer validate --strict`, Pint (`--test`), PHPStan (`vendor/bin/phpstan analyse`), `php artisan route:cache`, `npm run build`, `npm run test:js`, MySQL migrations, and PHPUnit on Linux.
 
 - For concurrent PRs, ensure CI passes and your branch is up-to-date with `origin/main` before requesting a merge.
 - For solo pushes to `main`, verify CI passes on the published commit before closing the linked Issue.

@@ -138,7 +138,7 @@ flowchart TB
   subgraph GLOBAL["Global Setup-Once Foundations"]
     CATALOG["Registrar: Programs, Subject catalog, Curricula & incoming batches"]
     AY["Registrar: Academic Years (auto-activating on first active term)"]
-    SCHOOL_RES["Registrar: School Resources (campus rooms & cross-term qualified faculty with Program/GE filter)"]
+    SCHOOL_RES["Registrar: School Resources (Faculty | Subjects | Rooms with substitution readiness & peer copy)"]
   end
   subgraph TERM["Per-Term Planning (Steps 1–4)"]
     STEP1["Step 1 Calendar: prepare and activate exact-Term core calendar"]
@@ -147,9 +147,11 @@ flowchart TB
     CHECK{"Whole-Term generation inputs current and valid?"}
     REMEDY["Correct source or retry as outcome requires; preserve class preparation"]
     STEP4["Step 4 Timetable: Generate / Regenerate via OR-Tools CP-SAT"]
-    ADJUST["0ms inline local adjustments, Lock slot, Undo last change / Reset to solver draft"]
+    ADJUST["Pointer DnD + optimistic drop, live draft dock, Lock slot, Undo / Reset, Draft print packet"]
     DECIDE{"Current candidate satisfies every hard constraint?"}
-    PUBLISH["Publish official timetable + read-only Timetable audit record"]
+    OPENEXT["Pure externally-arranged (OJT): Open classes for enrollment (zero-meeting version)"]
+    PUBLISH["Publish official timetable + Solver report / Verification & history"]
+    SUBS["Date-ranged Temporary substitutions (3-mode access, revision sync, Faculty Report unable to teach)"]
     CLOSED["Term::StateClosed: locks Admissions, Enrollment, Grades & new Fee Assessments"]
   end
   CATALOG --> STEP2
@@ -158,6 +160,8 @@ flowchart TB
   SCHOOL_RES --> STEP3
   STEP2 --> CHECK
   STEP3 --> CHECK
+  STEP2 -.->|Zero recurring meetings| OPENEXT
+  OPENEXT --> VIEWS
   CHECK -->|Missing or conflicting| REMEDY
   REMEDY --> CHECK
   CHECK -->|Ready| STEP4
@@ -165,8 +169,10 @@ flowchart TB
   ADJUST --> DECIDE
   DECIDE -->|No or no candidate| REMEDY
   DECIDE -->|Yes| PUBLISH
-  PUBLISH --> VIEWS(["Faculty own Schedule; Head inspection; D4 placement"])
-  PUBLISH -->|Authorized revision| REVISION["Registrar: validate successor and resolve enrollment impacts"]
+  PUBLISH --> VIEWS(["Faculty own + covering Schedule; Head inspection; D4 placement"])
+  PUBLISH -->|Authorized revision| REVISION["Registrar: validate successor, reconcile substitutions & resolve enrollment impacts"]
+  PUBLISH -->|Temporary absence| SUBS
+  SUBS --> VIEWS
   REVISION --> VIEWS
   PUBLISH --> CLOSED
   classDef askBox fill:#F1AC4B,stroke:#000000,color:#000000;
@@ -179,11 +185,11 @@ flowchart TB
 
 The core calendar (Step 1) fixes the grid at 30 minutes and records approved teaching dates, weekly hours, breaks and no-class dates. Core activation does not wait for unrelated operational windows or the Faculty reply deadline. Enrollment and Grade Entry dates govern their own consumers. Missing optional Late Enrollment, Adjustment or Drop dates keep only those actions closed unless the exact authorized late path applies. Faculty reply due belongs to generation readiness. Examination Period is informational on Student Home and Faculty Schedule, with Registrar source editing and authorized Head inspection; arranging exams remains external.
 
-Global setup-once **School Resources** (campus rooms and cross-term qualified faculty with Program/GE filter) and **Academic Years** (auto-activating on the first active term) feed into per-term **Term Planning (Steps 1–4)**. In Step 2, `Load from curriculum` performs 1-step offering generation with capacity headroom. Shared classes count once globally. Curriculum-year coverage findings are advisory; do not require every year in every Term or invent a cohort year/count. Class preparation remains available while Step 3 per-term faculty availability, load caps, and room closures are completed. Existing curriculum import remains available under its source guards.
+Global setup-once **School Resources** (`Faculty | Subjects | Rooms`: campus rooms, cross-term qualified faculty with Program/GE filter & peer copy, and subject-level substitution readiness) and **Academic Years** (auto-activating on the first active term) feed into per-term **Term Planning (Steps 1–4)**. In Step 2, `Load from curriculum` performs 1-step offering generation with capacity headroom. Shared classes count once globally. Curriculum-year coverage findings are advisory; do not require every year in every Term or invent a cohort year/count. Class preparation remains available while Step 3 per-term faculty availability, load caps, and room closures are completed. Existing curriculum import remains available under its source guards.
 
-In Step 4, `Generate` / `Regenerate` runs OR-Tools CP-SAT against **all recorded classes in the exact Term** and a coherent captured source version. Display filters never narrow generation. Distinguish Optimal, Feasible, Infeasible, Unknown, ModelInvalid and TechnicalFailure: an unknown result or technical failure does not prove infeasibility. Show truthful metric units and named source remedies. Registrars can apply 0ms inline local adjustments, `Lock slot`, `Undo last change`, or `Reset to solver draft`. Independent hard-constraint validation governs publication and local adjustments; never waive a hard constraint or silently accept a partial repair.
+For pure externally-arranged (OJT/practicum) terms with zero recurring classroom meetings, Step 4 **`Open classes for enrollment`** publishes an immutable zero-meeting `PublishedTimetableVersion` (`schedule_run_id = null`) to unlock D4 enrollment without invoking CP-SAT. Otherwise, in Step 4, `Generate` / `Regenerate` runs OR-Tools CP-SAT against **all recorded classes in the exact Term** and a coherent captured source version. Display filters never narrow generation. Distinguish Optimal, Feasible, Infeasible, Unknown, ModelInvalid and TechnicalFailure: an unknown result or technical failure does not prove infeasibility. Show truthful metric units and named source remedies. Registrars can drag and drop meetings via Pointer Events (with optimistic drop preview and live draft dock), `Lock slot`, `Undo last change`, `Reset to solver draft`, or print draft packets (`/outputs/schedules/timetable-draft/{run}`). Independent hard-constraint validation governs publication and local adjustments; never waive a hard constraint or silently accept a partial repair.
 
-Candidate and official timetable share one destination (`Publish official timetable`) with a read-only `Timetable audit record`, clearly retaining their different state/version. Print this view and complete-schedule output preserve scope. Faculty sees only own official assignments, availability response/corrections and attributable history; Head reads authorized sources. Revisions preserve prior official snapshots and coordinate affected enrollment placements before changing their current projections. `Term::StateClosed` governs lifecycle closure, locking Admissions, Enrollment, Grades, and new Fee Assessments.
+Candidate and official timetable share one destination (`Publish official timetable`) with **`More -> Solver report`** (for solver-backed runs/versions) and **`More -> Verification & history`**, clearly retaining their different state/version. Post-publish date-ranged **Temporary substitutions** (`coverage_only`, temporary `co_faculty`, or `delegate_grades` with `Replace`, `Make permanent`, and `End now` optional grade-owner handback) reconcile automatically during revisions, and Faculty can send an in-app **`Report unable to teach`** notice without mutating the timetable. Print this view and complete-schedule output preserve scope. Faculty sees own official assignments plus active/upcoming temporary substitute coverage, availability response/corrections, and attributable history; Head reads authorized sources. Revisions preserve prior official snapshots and coordinate affected enrollment placements before changing their current projections. `Term::StateClosed` governs lifecycle closure, locking Admissions, Enrollment, Grades, and new Fee Assessments.
 
 ## D4 — Enrollment: proposal, seats, finalize, Certificate of Registration and changes
 
@@ -298,6 +304,6 @@ Health covers mail and the solver with attributable read-only evidence; unknown 
 
 ## Authority and notation
 
-Use this reader to find the ordinary path, exception owner and connected source. Open the owning PRD for exact guards rather than copying a box into implementation as a complete contract. Sources are the [system baseline](prd_modules/00_system_definition_baseline.md), PRDs linked above, the Blueprint, Architecture and current composition guidance. Delivery order and concern dispositions remain in #48; [the Orchestrator Protocol](TALA-Orchestrator-Protocol.md) owns execution, verification and publication.
+Use this reader to find the ordinary path, exception owner and connected source. Open the owning PRD for exact guards rather than copying a box into implementation as a complete contract. Sources are the [system baseline](prd_modules/00_system_definition_baseline.md), PRDs linked above, the Blueprint, Architecture and current composition guidance. Delivery order and concern dispositions remain in #48; the [Development Workflow](TALA-Development-Workflow.md) owns execution, verification and publication.
 
 Reviewing these diagrams is not rendered usability acceptance, runtime verification or institutional policy evidence. Preserve earlier issued facts and attributable history while applying the current product contract.

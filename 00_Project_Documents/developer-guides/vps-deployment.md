@@ -17,7 +17,7 @@ Everything runs on that one server:
 | **MySQL** | Stores all records |
 | **Queue worker** | Runs background jobs: timetable generation, emails, notifications |
 | **CP-SAT solver** | Python service that builds timetables; reachable only from the server itself |
-| **Cron** | Runs Laravel's scheduled tasks every minute (reservation expiry, late rosters, enrollment notices) |
+| **Cron** | Runs Laravel's 7 scheduled tasks every minute (reservation expiry, enrollment notices, late rosters, grade-entry notices, INC lapsing, stale solver-run reconciliation, read-notification pruning) |
 | **Supervisor** | Keeps the queue worker and solver running and restarts them after a crash or reboot |
 | **Certbot** | Gets and renews the free HTTPS certificate from Let's Encrypt |
 
@@ -180,8 +180,8 @@ Run these checks immediately after first deployment and record the results:
 
 | Check | How | Good result |
 | --- | --- | --- |
-| System status | Admin → System Health | App & Database, Job Queue, Mail, and Scheduling Solver all **Available** |
-| Email delivery | System Health → Mail → Send test email | Arrives in the inbox, not spam (verify SPF/DKIM/DMARC records in Hostinger hPanel if it lands in spam) |
+| System status | Admin → System Health | App & Database, Job Queue, Mail / SMTP, and Scheduling Solver all **Available** |
+| Email delivery | System Health → Mail / SMTP → Send test email | Arrives in the inbox, not spam (verify SPF/DKIM/DMARC records in Hostinger hPanel if it lands in spam) |
 | Off-host encrypted backup | `sudo /usr/local/sbin/tala-backup` | Encrypted generation lands in Cloudflare R2 `tala-sis-backups` and `operational_events` records `outcome: SUCCEEDED` with `off_host_result: PASSED` |
 | Timetable generation | Term Planning → Generate timetable with real term data | Draft appears in about 1–2 minutes |
 | Page speed during generation | While a generation runs, open several pages as another user and note load times | Pages stay responsive (2 vCores remain free for web/DB while `SOLVER_WORKER_COUNT=2` runs on the 4-vCore `VPS-2`) |

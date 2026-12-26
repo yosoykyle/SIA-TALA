@@ -82,12 +82,12 @@ A successful restore claim cannot contain a failed reconciliation check. `DEGRAD
 
 ## Evidence interpretation
 
-System Health may show `Available`, `Attention`, `Unavailable`, or `Unknown` only.
+System Health may show `Available`, `Needs attention`, `Unavailable`, or `Not recently checked` only.
 
 - Accepted current local evidence may be `Available`.
-- Failed, degraded, stale, backlogged, or configured-overdue evidence is `Attention`.
+- Failed, degraded, stale, backlogged, or configured-overdue evidence is `Needs attention`.
 - An invalid required local configuration or a local check that cannot run is `Unavailable`.
-- Missing evidence and facts owned by provider dashboards, primary-host backups, an independent provider, or physical custody remain `Unknown — Not checked by TALA`.
+- Missing evidence and facts owned by provider dashboards, primary-host backups, an independent provider, or physical custody remain `Not recently checked`.
 
 The prospective six-hour RPO and eight-hour RTO are planning targets. Configuration, a retained generation, or one successful drill does not establish achievement across time.
 

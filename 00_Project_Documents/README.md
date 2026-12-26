@@ -51,7 +51,7 @@ Historical manual test cases and UAT documents are demonstration material. Autom
 
 ## Change rule
 
-- Product rules belong to PRDs; interface outcomes to Blueprint; appearance to DESIGN; technical boundaries to Architecture; execution permissions to Protocol.
+- Product rules belong to PRDs; interface outcomes to Blueprint; appearance to DESIGN; technical boundaries to Architecture; execution permissions to [TALA-Development-Workflow.md](TALA-Development-Workflow.md) and [AGENTS.md](../AGENTS.md).
 - Reconcile material product/workflow changes with their owner before depending on them.
 - Record live concerns, delivery order, shared status and acceptance in GitHub; temporary reports never become another task queue.
 - Preserve history with its scope. Delete only proven redundant/recoverable material; preserve ignored/local evidence by default.

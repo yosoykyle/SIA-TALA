@@ -64,6 +64,6 @@ Use a professional, reassuring academic voice, approved artwork, readable hierar
 - Blueprint owns role journeys, navigation, visible states, interactions and outputs.
 - DESIGN owns identity, tokens, typography, material, components and motion; surface briefs apply them to a task.
 - [Architecture](00_Project_Documents/architecture_specification.md) owns technical structure, trust, integrations and operations.
-- GitHub owns live coordination and evidence; the [Protocol](00_Project_Documents/TALA-Orchestrator-Protocol.md) owns execution/reporting permissions.
+- GitHub owns live coordination and evidence; the [Development Workflow](00_Project_Documents/TALA-Development-Workflow.md) owns execution/reporting permissions.
 
 The [documentation guide](00_Project_Documents/README.md) classifies supporting and historical sources.

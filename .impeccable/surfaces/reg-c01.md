@@ -2,7 +2,7 @@
 version: 11
 slug: "reg-c01"
 primary_target: "app/Filament/Resources/CurriculumVersions/Pages/ReviewCurriculumVersion.php"
-related_targets: ["REG-C01", "AHD-001", "app/Filament/Pages/CatalogCurriculaWorkbench.php", "app/Filament/Resources/Programs", "app/Filament/Resources/Courses", "app/Filament/Resources/CurriculumVersions", "public/css/tala-catalog.css", "resources/views/filament/pages/catalog-curricula-workbench.blade.php", "resources/views/filament/resources/curriculum-versions/pages/review-curriculum-version.blade.php"]
+related_targets: ["REG-C01", "AHD-001", "app/Filament/Pages/CatalogCurriculaWorkbench.php", "app/Filament/Resources/Programs", "app/Filament/Resources/Courses", "app/Filament/Resources/CurriculumVersions", "resources/css/tala-catalog.css", "resources/views/filament/pages/catalog-curricula-workbench.blade.php", "resources/views/filament/resources/curriculum-versions/pages/review-curriculum-version.blade.php"]
 ---
 
 # Surface Brief: Catalog and Curricula

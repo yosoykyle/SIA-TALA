@@ -89,7 +89,7 @@ Laravel's task scheduler is separate from the timetable solver. `composer run de
 php artisan schedule:list --no-interaction
 ```
 
-The current schedule releases expired enrollment reservations hourly. When your task needs this behavior, first verify your local database target and authorize the job's effects, then run the [local scheduler](https://laravel.com/framework/docs/12.x/scheduling#running-the-scheduler-locally) in a separate terminal:
+The current schedule runs 7 recurring commands in `routes/console.php` (expired enrollment reservations, enrollment window notices, late grade rosters, grade-entry notices, overdue INC lapsing, stale solver-run reconciliation, and read-notification pruning). When your task needs this behavior, first verify your local database target and authorize the job's effects, then run the [local scheduler](https://laravel.com/framework/docs/12.x/scheduling#running-the-scheduler-locally) in a separate terminal:
 
 ```powershell
 php artisan schedule:work --no-interaction

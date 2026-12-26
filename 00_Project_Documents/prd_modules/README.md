@@ -19,7 +19,7 @@ Baseline Sections 10–12 define cross-module dependencies, coordinated demonstr
 - [Blueprint](../ui_surface_blueprint.md): role capability, navigation, interaction, states, accessibility and output presentation.
 - [PRODUCT](../../PRODUCT.md): product brief. [DESIGN](../../DESIGN.md) and surface briefs: shared visual foundation and task direction.
 - [Architecture](../architecture_specification.md): technical/integration boundaries.
-- [Protocol](../TALA-Orchestrator-Protocol.md): execution and permission boundaries.
+- [Development Workflow](../TALA-Development-Workflow.md): execution and permission boundaries.
 - [Documentation guide](../README.md): authority/evidence/history classification.
 
 PRDs define what must happen. Blueprint and Impeccable guide task-fit interaction. Source records are edited only by their owning role; other surfaces show authorized projections. Computed results remain read-only. Fixed import/export/output contracts create no generic report/mapping/template designer.
