@@ -19,6 +19,9 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $reason
  * @property string $status
  * @property bool $add_co_faculty
+ * @property string $access_mode
+ * @property bool $delegated_grade_encoding
+ * @property int|null $teaching_assignment_id
  * @property bool $overload_confirmed
  * @property CarbonImmutable|null $ended_early_at
  * @property int|null $ended_by
@@ -32,6 +35,20 @@ class FacultySubstitution extends Model
 
     public const StatusCancelled = 'cancelled';
 
+    public const AccessModeCoverageOnly = 'coverage_only';
+
+    public const AccessModeCoFaculty = 'co_faculty';
+
+    public const AccessModeDelegateGrades = 'delegate_grades';
+
+    /** @var array<string, mixed> */
+    protected $attributes = [
+        'access_mode' => self::AccessModeCoverageOnly,
+        'add_co_faculty' => false,
+        'delegated_grade_encoding' => false,
+        'overload_confirmed' => false,
+    ];
+
     protected $fillable = [
         'term_id',
         'published_timetable_version_id',
@@ -43,6 +60,9 @@ class FacultySubstitution extends Model
         'reason',
         'status',
         'add_co_faculty',
+        'access_mode',
+        'delegated_grade_encoding',
+        'teaching_assignment_id',
         'overload_confirmed',
         'ended_early_at',
         'ended_by',
@@ -58,9 +78,62 @@ class FacultySubstitution extends Model
             'starts_on' => 'immutable_date',
             'ends_on' => 'immutable_date',
             'add_co_faculty' => 'boolean',
+            'delegated_grade_encoding' => 'boolean',
             'overload_confirmed' => 'boolean',
             'ended_early_at' => 'immutable_datetime',
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function accessModeOptions(): array
+    {
+        return [
+            self::AccessModeCoverageOnly => 'Schedule coverage only',
+            self::AccessModeCoFaculty => 'Read-only class list access (co-faculty)',
+            self::AccessModeDelegateGrades => 'Delegate grade encoding to substitute',
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public static function accessModeDescriptions(): array
+    {
+        return [
+            self::AccessModeCoverageOnly => 'Original professor keeps designated grading ownership; substitute sees the covered class on their schedule only.',
+            self::AccessModeCoFaculty => 'Substitute gets read-only class list access (co-faculty) for this coverage window; original professor remains the sole designated grading faculty.',
+            self::AccessModeDelegateGrades => 'Transfers sole designated grade-encoding ownership to the substitute via teaching assignment (preserving the single-submitter rule; no collaborative gradebook).',
+        ];
+    }
+
+    public function resolvedAccessMode(): string
+    {
+        if ($this->access_mode === self::AccessModeDelegateGrades || $this->delegated_grade_encoding) {
+            return self::AccessModeDelegateGrades;
+        }
+
+        if ($this->access_mode === self::AccessModeCoFaculty || $this->add_co_faculty) {
+            return self::AccessModeCoFaculty;
+        }
+
+        return self::AccessModeCoverageOnly;
+    }
+
+    public function accessModeLabel(): string
+    {
+        return self::accessModeOptions()[$this->resolvedAccessMode()] ?? 'Schedule coverage only';
+    }
+
+    public function hasDelegatedGradeEncoding(): bool
+    {
+        return $this->resolvedAccessMode() === self::AccessModeDelegateGrades;
+    }
+
+    public function hasCoFacultyAccess(): bool
+    {
+        return $this->resolvedAccessMode() === self::AccessModeCoFaculty;
     }
 
     /**
@@ -179,5 +252,11 @@ class FacultySubstitution extends Model
     public function endedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'ended_by');
+    }
+
+    /** @return BelongsTo<ClassOfferingTeachingAssignment, $this> */
+    public function teachingAssignment(): BelongsTo
+    {
+        return $this->belongsTo(ClassOfferingTeachingAssignment::class);
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Scheduling;
 
+use App\Mail\ScheduleRevisionMail;
 use App\Models\Course;
 use App\Models\CourseComponent;
 use App\Models\CourseEnrollment;
@@ -22,6 +23,8 @@ use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -67,7 +70,12 @@ final class ScheduleRevisionNotificationService
             $recipientRole = isset($kinds['faculty']) && $recipient->hasRole(User::StaffRoleFaculty) && ! isset($kinds['student'])
                 ? 'faculty'
                 : (isset($kinds['student']) && $recipient->hasRole('student') ? 'student' : 'faculty');
+            $sendFacultyEmail = $recipientRole === 'faculty' && $recipient->hasRole(User::StaffRoleFaculty);
             $payload = $this->payload($recipientEvents, $roomLabels, $facultyLabels, $recipient, $recipientRole);
+            if ($sendFacultyEmail) {
+                $payload['delivery_attempts'] = [];
+            }
+
             $externalId = "schedule-revision:{$eventSetHash}:user:{$recipient->id}";
             $timestamp = now();
 
@@ -77,8 +85,8 @@ final class ScheduleRevisionNotificationService
                     'external_id' => $externalId,
                 ],
                 [
-                    'integration' => OperationalEvent::IntegrationInApp,
-                    'channel' => OperationalEvent::ChannelInApp,
+                    'integration' => $sendFacultyEmail ? OperationalEvent::IntegrationMail : OperationalEvent::IntegrationInApp,
+                    'channel' => $sendFacultyEmail ? OperationalEvent::ChannelEmail : OperationalEvent::ChannelInApp,
                     'direction' => OperationalEvent::DirectionOutbound,
                     'event_type' => OperationalEvent::TypeScheduleRevisionEmail,
                     'event_version' => '1',
@@ -87,10 +95,10 @@ final class ScheduleRevisionNotificationService
                         'user_id' => (int) $recipient->id,
                         'email' => (string) $recipient->email,
                     ],
-                    'status' => OperationalEvent::StatusProcessed,
+                    'status' => $sendFacultyEmail ? OperationalEvent::StatusPending : OperationalEvent::StatusProcessed,
                     'occurred_at' => $timestamp,
-                    'processed_at' => $timestamp,
-                    'sent_at' => $timestamp,
+                    'processed_at' => $sendFacultyEmail ? null : $timestamp,
+                    'sent_at' => $sendFacultyEmail ? null : $timestamp,
                     'failed_at' => null,
                     'related_record_type' => ScheduleRevisionEvent::class,
                     'related_record_id' => $eventIds[0],
@@ -101,6 +109,10 @@ final class ScheduleRevisionNotificationService
 
             if (! $deliveryEvent->wasRecentlyCreated) {
                 continue;
+            }
+
+            if ($sendFacultyEmail) {
+                $this->queue($deliveryEvent, $recipient);
             }
 
             $this->sendDatabaseNotification($recipient, $recipientEvents, $payload, $recipientRole, $externalId);
@@ -233,7 +245,7 @@ final class ScheduleRevisionNotificationService
 
     public function resend(OperationalEvent $event, User $actor): OperationalEvent
     {
-        return DB::transaction(function () use ($event, $actor): OperationalEvent {
+        $outcome = DB::transaction(function () use ($event, $actor): array {
             $locked = OperationalEvent::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->event_type !== OperationalEvent::TypeScheduleRevisionEmail
@@ -248,21 +260,128 @@ final class ScheduleRevisionNotificationService
                 abort(403);
             }
 
-            $recipient = User::query()->whereKey($locked->user_id)->firstOrFail();
-            $timestamp = now();
-            $locked->forceFill([
-                'integration' => OperationalEvent::IntegrationInApp,
-                'channel' => OperationalEvent::ChannelInApp,
-                'status' => OperationalEvent::StatusProcessed,
-                'processed_at' => $timestamp,
-                'sent_at' => $timestamp,
-                'failed_at' => null,
-                'diagnostics' => null,
-            ])->save();
-            DB::afterCommit(fn () => $this->deliverInAppFromEvent($locked, $recipient));
+            $recipient = User::query()->with('roles')->whereKey($locked->user_id)->firstOrFail();
+            $payload = is_array($locked->payload) ? $locked->payload : [];
+            $isFacultyEmailRecipient = (($payload['recipient_role'] ?? null) !== 'student')
+                && $recipient->hasRole(User::StaffRoleFaculty);
 
-            return $locked->fresh();
+            if ($isFacultyEmailRecipient) {
+                $locked->forceFill([
+                    'integration' => OperationalEvent::IntegrationMail,
+                    'channel' => OperationalEvent::ChannelEmail,
+                    'recipient_snapshot' => [
+                        'user_id' => (int) $recipient->id,
+                        'email' => (string) $recipient->email,
+                    ],
+                    'status' => OperationalEvent::StatusPending,
+                    'processed_at' => null,
+                    'sent_at' => null,
+                    'failed_at' => null,
+                    'diagnostics' => null,
+                ])->save();
+            } else {
+                $timestamp = now();
+                $locked->forceFill([
+                    'integration' => OperationalEvent::IntegrationInApp,
+                    'channel' => OperationalEvent::ChannelInApp,
+                    'status' => OperationalEvent::StatusProcessed,
+                    'processed_at' => $timestamp,
+                    'sent_at' => $timestamp,
+                    'failed_at' => null,
+                    'diagnostics' => null,
+                ])->save();
+            }
+
+            return [
+                'event' => $locked->fresh(),
+                'recipient' => $recipient,
+                'send_email' => $isFacultyEmailRecipient,
+            ];
         }, 3);
+
+        if ($outcome['send_email']) {
+            $this->queue($outcome['event'], $outcome['recipient']);
+        } else {
+            $this->deliverInAppFromEvent($outcome['event'], $outcome['recipient']);
+        }
+
+        return $outcome['event']->fresh();
+    }
+
+    private function queue(OperationalEvent $event, User $recipient): void
+    {
+        $email = trim((string) $recipient->email);
+
+        if (filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
+            $this->markFailed($event, 'Recipient email is missing or invalid.');
+
+            return;
+        }
+
+        $attemptId = (string) Str::uuid();
+        $payload = is_array($event->payload) ? $event->payload : [];
+        $attempts = is_array($payload['delivery_attempts'] ?? null) ? $payload['delivery_attempts'] : [];
+        $attempts[] = [
+            'attempt_id' => $attemptId,
+            'status' => OperationalEvent::StatusPending,
+            'recipient_email' => $email,
+            'queued_at' => now()->toIso8601String(),
+        ];
+        $payload['delivery_attempts'] = $attempts;
+        $event->forceFill(['payload' => $payload])->save();
+
+        try {
+            Mail::to($recipient)->queue(new ScheduleRevisionMail(
+                operationalEventId: (int) $event->id,
+                recipientName: (string) $recipient->name,
+                revisionPayload: $payload,
+                deliveryAttemptId: $attemptId,
+            ));
+        } catch (Throwable $exception) {
+            $this->markFailed($event, 'Mail could not be queued.', $exception, $attemptId);
+        }
+    }
+
+    private function markFailed(
+        OperationalEvent $event,
+        string $reason,
+        ?Throwable $exception = null,
+        ?string $attemptId = null,
+    ): void {
+        $timestamp = now();
+        $diagnostics = ['reason' => $reason];
+
+        if ($exception instanceof Throwable) {
+            $diagnostics['exception_type'] = class_basename($exception);
+        }
+
+        $payload = is_array($event->payload) ? $event->payload : [];
+        if ($attemptId !== null && is_array($payload['delivery_attempts'] ?? null)) {
+            $payload['delivery_attempts'] = collect($payload['delivery_attempts'])
+                ->map(function (mixed $attempt) use ($attemptId, $timestamp, $reason, $exception): mixed {
+                    if (! is_array($attempt) || ($attempt['attempt_id'] ?? null) !== $attemptId) {
+                        return $attempt;
+                    }
+
+                    return [
+                        ...$attempt,
+                        'status' => OperationalEvent::StatusFailed,
+                        'failed_at' => $timestamp->toIso8601String(),
+                        'reason' => $reason,
+                        'exception_type' => $exception instanceof Throwable ? class_basename($exception) : null,
+                    ];
+                })
+                ->all();
+        }
+
+        $event->forceFill([
+            'status' => OperationalEvent::StatusFailed,
+            'processed_at' => $timestamp,
+            'sent_at' => null,
+            'failed_at' => $timestamp,
+            'diagnostics' => $diagnostics,
+            'payload' => $payload,
+        ])->save();
     }
 
     private function deliverInAppFromEvent(OperationalEvent $event, User $recipient): void

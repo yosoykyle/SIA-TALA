@@ -60,6 +60,7 @@ use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -3262,7 +3263,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     'ends_on' => $end->toDateString(),
                     'assignments' => $prefillAssignments,
                     'confirm_overload' => false,
-                    'add_co_faculty' => false,
+                    'access_mode' => FacultySubstitution::AccessModeCoverageOnly,
                 ];
             })
             ->schema(function (): array {
@@ -3487,10 +3488,46 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                         ->helperText('Required only when a substitute temporarily exceeds their term unit cap during these dates.')
                         ->visible(fn (Get $get): bool => $this->substitutionOverloadWarnings($version, $get) !== [])
                         ->default(false),
-                    Checkbox::make('add_co_faculty')
-                        ->label('Also give substitute read-only class list access (co-faculty)')
-                        ->helperText('Original professor remains the designated grading faculty.')
-                        ->default(false),
+                    Radio::make('access_mode')
+                        ->label('Class list & grade access')
+                        ->options(FacultySubstitution::accessModeOptions())
+                        ->descriptions(FacultySubstitution::accessModeDescriptions())
+                        ->default(FacultySubstitution::AccessModeCoverageOnly)
+                        ->required()
+                        ->live(),
+                    Placeholder::make('delegate_grades_impact_warning')
+                        ->hiddenLabel()
+                        ->visible(fn (Get $get): bool => $get('access_mode') === FacultySubstitution::AccessModeDelegateGrades)
+                        ->content(function (Get $get): HtmlString {
+                            $rows = collect($get('assignments') ?? [])
+                                ->filter(fn (mixed $row): bool => is_array($row) && filled($row['section_id'] ?? null));
+                            $selectedRows = $rows->filter(fn (array $row): bool => filled($row['substitute_faculty_user_id'] ?? null));
+                            $targetRows = $selectedRows->isNotEmpty() ? $selectedRows : $rows;
+                            $sectionIds = $targetRows
+                                ->map(fn (array $row): int => (int) $row['section_id'])
+                                ->values()
+                                ->all();
+
+                            $impact = app(ManageFacultySubstitution::class)->gradeDelegationImpactForSections($sectionIds);
+
+                            if ($impact['submitted_unreleased'] !== []) {
+                                $labels = collect($impact['submitted_unreleased'])->pluck('label')->implode(', ');
+
+                                return new HtmlString(
+                                    '<div class="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200" role="status">'
+                                    .'<p class="font-semibold">Submitted grade roster warning</p>'
+                                    .'<p class="mt-0.5">Delegating grade encoding for <strong>'.e($labels).'</strong> will invalidate the current un-released submission and return the roster to <strong>Draft</strong> so the substitute can review and resubmit. Existing grade entries are preserved.</p>'
+                                    .'</div>'
+                                );
+                            }
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300">'
+                                .'<p class="font-semibold text-zinc-900 dark:text-white">Single designated submitter</p>'
+                                .'<p class="mt-0.5">Transfers sole designated grade-encoding ownership to the substitute via official teaching assignment. When coverage ends early, you can return designated ownership to the original professor from <strong>End now</strong>.</p>'
+                                .'</div>'
+                            );
+                        }),
                 ];
             })
             ->action(function (array $data): void {
@@ -3510,6 +3547,12 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     ->values()
                     ->all();
 
+                $accessMode = filled($data['access_mode'] ?? null)
+                    ? (string) $data['access_mode']
+                    : ((bool) ($data['add_co_faculty'] ?? false)
+                        ? FacultySubstitution::AccessModeCoFaculty
+                        : FacultySubstitution::AccessModeCoverageOnly);
+
                 $created = app(ManageFacultySubstitution::class)->createBatch(
                     version: $version,
                     actor: $actor,
@@ -3519,14 +3562,20 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     reason: (string) ($data['reason'] ?? ''),
                     sectionSubstitutes: $assignments,
                     confirmOverload: (bool) ($data['confirm_overload'] ?? false),
-                    addCoFaculty: (bool) ($data['add_co_faculty'] ?? false),
+                    accessMode: $accessMode,
                 );
 
                 $this->dispatch('close-modal', id: 'timetable-substitutions');
 
+                $accessSummary = match ($accessMode) {
+                    FacultySubstitution::AccessModeDelegateGrades => ' Sole designated grade-encoding ownership was delegated to the substitute.',
+                    FacultySubstitution::AccessModeCoFaculty => ' Temporary read-only class list access (co-faculty) was granted.',
+                    default => '',
+                };
+
                 Notification::make()
                     ->title('Temporary substitution recorded')
-                    ->body($created->count().' '.Str::plural('class', $created->count()).' covered. Affected teachers and enrolled students have been notified.')
+                    ->body($created->count().' '.Str::plural('class', $created->count()).' covered.'.$accessSummary.' Affected teachers and enrolled students have been notified.')
                     ->success()
                     ->send();
             });
@@ -3539,21 +3588,126 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->icon(Heroicon::OutlinedStopCircle)
             ->color('warning')
             ->size('xs')
-            ->requiresConfirmation()
             ->modalHeading('End temporary substitution now?')
             ->modalDescription('The original professor will immediately resume teaching this class on the official schedule, and affected teachers and students will be notified.')
+            ->modalWidth(Width::Large)
             ->modalSubmitActionLabel('End substitution now')
+            ->modalCancelActionLabel('Cancel')
             ->visible(fn (): bool => $this->canReviseOfficialSchedule())
-            ->action(function (array $arguments): void {
+            ->fillForm(function (array $arguments): array {
+                $subId = (int) ($arguments['substitutionId'] ?? 0);
+                $sub = $subId > 0 ? FacultySubstitution::query()->find($subId) : null;
+
+                if (! $sub instanceof FacultySubstitution || ! $sub->hasDelegatedGradeEncoding()) {
+                    return [
+                        'restore_original_grade_owner' => false,
+                    ];
+                }
+
+                $service = app(ManageFacultySubstitution::class);
+                $isStillDesignated = $service->isSubstituteCurrentlyDesignated($sub);
+                if (! $isStillDesignated) {
+                    return [
+                        'restore_original_grade_owner' => false,
+                    ];
+                }
+
+                $impact = $service->gradeDelegationImpactForSections([(int) $sub->section_id]);
+
+                return [
+                    'restore_original_grade_owner' => $impact['submitted_unreleased'] === [],
+                ];
+            })
+            ->schema(function (array $arguments): array {
+                $subId = (int) ($arguments['substitutionId'] ?? 0);
+                $sub = $subId > 0
+                    ? FacultySubstitution::query()
+                        ->with(['section.courseRevision.course', 'originalFaculty:id,name', 'substituteFaculty:id,name'])
+                        ->find($subId)
+                    : null;
+
+                if (! $sub instanceof FacultySubstitution) {
+                    return [];
+                }
+
+                $service = app(ManageFacultySubstitution::class);
+                $origName = $sub->originalFaculty instanceof User ? (string) $sub->originalFaculty->name : 'Original professor';
+                $subName = $sub->substituteFaculty instanceof User ? (string) $sub->substituteFaculty->name : 'Substitute professor';
+                $sectionCode = $sub->section instanceof Section ? (string) $sub->section->code : '#'.$sub->section_id;
+                $canRestoreGradeOwner = $sub->hasDelegatedGradeEncoding() && $service->isSubstituteCurrentlyDesignated($sub);
+                $impact = $canRestoreGradeOwner
+                    ? $service->gradeDelegationImpactForSections([(int) $sub->section_id])
+                    : ['submitted_unreleased' => [], 'released' => []];
+                $hasSubmittedUnreleased = $impact['submitted_unreleased'] !== [];
+                $hasReleased = $impact['released'] !== [];
+
+                $fields = [
+                    Placeholder::make('end_substitution_summary')
+                        ->hiddenLabel()
+                        ->content(function () use ($sub, $origName, $subName, $sectionCode): HtmlString {
+                            $coFacultyNote = $sub->hasCoFacultyAccess()
+                                ? '<p class="mt-1 text-zinc-600 dark:text-zinc-300">Temporary read-only co-faculty class list access granted by this substitution will be automatically revoked.</p>'
+                                : '';
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-white/5">'
+                                .'<p class="font-semibold text-zinc-950 dark:text-white">'.e($sectionCode).' · '.e($sub->dateRangeLabel()).'</p>'
+                                .'<p class="mt-0.5 text-zinc-600 dark:text-zinc-300">Original: <strong>'.e($origName).'</strong> · Substitute: <strong>'.e($subName).'</strong></p>'
+                                .'<p class="mt-0.5 text-zinc-600 dark:text-zinc-300">Access mode: <strong>'.e($sub->accessModeLabel()).'</strong></p>'
+                                .$coFacultyNote
+                                .'</div>'
+                            );
+                        }),
+                ];
+
+                if ($canRestoreGradeOwner) {
+                    if ($hasSubmittedUnreleased) {
+                        $fields[] = Placeholder::make('end_submitted_roster_warning')
+                            ->hiddenLabel()
+                            ->content(new HtmlString(
+                                '<div class="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200" role="status">'
+                                .'<p class="font-semibold">Submitted grade roster warning</p>'
+                                .'<p class="mt-0.5">This class has a submitted, un-released grade roster. Returning designated grade submission to <strong>'.e($origName).'</strong> will invalidate the current submission and return the roster to <strong>Draft</strong> for review and resubmission (saved grade entries are preserved). Leave unchecked to keep the submission ready for Registrar release.</p>'
+                                .'</div>'
+                            ));
+                    }
+
+                    $fields[] = Checkbox::make('restore_original_grade_owner')
+                        ->label("Return designated grade-encoding ownership to {$origName}")
+                        ->helperText($hasSubmittedUnreleased
+                            ? 'Unchecked by default to protect the submitted un-released roster. Check only if you want to return the roster to Draft under the original professor.'
+                            : ($hasReleased
+                                ? 'Released grades stay intact; returning ownership lets the original professor handle future INC completions or grade-change requests.'
+                                : 'Transfers sole designated grade submission back to the original professor via official teaching assignment. Saved draft grades are preserved.'))
+                        ->default(! $hasSubmittedUnreleased);
+                }
+
+                return $fields;
+            })
+            ->action(function (array $data, array $arguments): void {
                 $actor = auth()->user();
                 abort_unless($actor instanceof User && $this->canReviseOfficialSchedule(), 403);
                 $subId = (int) ($arguments['substitutionId'] ?? 0);
                 $substitution = FacultySubstitution::query()->findOrFail($subId);
-                app(ManageFacultySubstitution::class)->endEarly($substitution, $actor);
+                $restoreOriginalGradeOwner = (bool) ($data['restore_original_grade_owner'] ?? false);
+
+                app(ManageFacultySubstitution::class)->endEarly(
+                    substitution: $substitution,
+                    actor: $actor,
+                    restoreOriginalGradeOwner: $restoreOriginalGradeOwner,
+                );
+
+                $body = 'The original professor has resumed teaching this class.';
+                if ($substitution->hasDelegatedGradeEncoding()) {
+                    $body .= $restoreOriginalGradeOwner
+                        ? ' Designated grade-encoding ownership was returned to the original professor.'
+                        : ' Designated grade-encoding ownership remains with the substitute until reassigned.';
+                }
+                $body .= ' Affected teachers and students were notified.';
 
                 Notification::make()
                     ->title('Substitution ended early')
-                    ->body('The original professor has resumed teaching this class. Affected teachers and students were notified.')
+                    ->body($body)
                     ->success()
                     ->send();
             });
@@ -3572,19 +3726,46 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
             ->modalSubmitActionLabel('Save replacement')
             ->modalCancelActionLabel('Cancel')
             ->visible(fn (): bool => $this->canReviseOfficialSchedule() && $this->currentPublishedVersionForTerm() instanceof PublishedTimetableVersion)
-            ->fillForm(fn (array $arguments): array => [
-                'substitution_id' => (int) ($arguments['substitutionId'] ?? 0),
-                'substitute_faculty_user_id' => null,
-                'reason' => '',
-                'confirm_overload' => false,
-                'add_co_faculty' => false,
-            ])
+            ->fillForm(function (array $arguments): array {
+                $subId = (int) ($arguments['substitutionId'] ?? 0);
+                $sub = $subId > 0 ? FacultySubstitution::query()->find($subId) : null;
+                $defaultMode = $sub instanceof FacultySubstitution
+                    ? $sub->resolvedAccessMode()
+                    : FacultySubstitution::AccessModeCoverageOnly;
+
+                $defaultRestore = false;
+                if ($sub instanceof FacultySubstitution && $sub->hasDelegatedGradeEncoding()) {
+                    $service = app(ManageFacultySubstitution::class);
+                    if ($service->isSubstituteCurrentlyDesignated($sub)) {
+                        $impact = $service->gradeDelegationImpactForSections([(int) $sub->section_id]);
+                        $defaultRestore = $impact['submitted_unreleased'] === [];
+                    }
+                }
+
+                return [
+                    'substitution_id' => $subId,
+                    'substitute_faculty_user_id' => null,
+                    'reason' => '',
+                    'confirm_overload' => false,
+                    'access_mode' => $defaultMode,
+                    'restore_original_grade_owner' => $defaultRestore,
+                ];
+            })
             ->schema(function (array $arguments): array {
                 $version = $this->currentPublishedVersionForTerm();
                 $subId = (int) ($arguments['substitutionId'] ?? 0);
                 $sub = $subId > 0
                     ? FacultySubstitution::query()->with(['section.courseRevision.course', 'originalFaculty:id,name', 'substituteFaculty:id,name'])->find($subId)
                     : null;
+
+                $service = app(ManageFacultySubstitution::class);
+                $previousSubHoldsDesignated = $sub instanceof FacultySubstitution
+                    && $sub->hasDelegatedGradeEncoding()
+                    && $service->isSubstituteCurrentlyDesignated($sub);
+                $gradeImpact = $sub instanceof FacultySubstitution
+                    ? $service->gradeDelegationImpactForSections([(int) $sub->section_id])
+                    : ['submitted_unreleased' => [], 'released' => []];
+                $hasSubmittedUnreleased = $gradeImpact['submitted_unreleased'] !== [];
 
                 return [
                     Hidden::make('substitution_id'),
@@ -3603,6 +3784,7 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                                 '<div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs dark:border-white/10 dark:bg-white/5">'
                                 .'<p class="font-semibold text-zinc-950 dark:text-white">'.e($sectionCode).' · '.e($sub->dateRangeLabel()).'</p>'
                                 .'<p class="mt-0.5 text-zinc-600 dark:text-zinc-300">Original: <strong>'.e($origName).'</strong> · Current substitute: <strong>'.e($currSubName).'</strong></p>'
+                                .'<p class="mt-0.5 text-zinc-600 dark:text-zinc-300">Current access: <strong>'.e($sub->accessModeLabel()).'</strong></p>'
                                 .'</div>'
                             );
                         }),
@@ -3701,10 +3883,61 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                         ->placeholder('e.g., Previous substitute became unavailable')
                         ->maxLength(500)
                         ->required(),
-                    Checkbox::make('add_co_faculty')
-                        ->label('Also give new substitute read-only class list access (co-faculty)')
-                        ->helperText('Original professor remains the designated grading faculty.')
-                        ->default(false),
+                    Radio::make('access_mode')
+                        ->label('Class list & grade access')
+                        ->options(FacultySubstitution::accessModeOptions())
+                        ->descriptions(FacultySubstitution::accessModeDescriptions())
+                        ->default($sub instanceof FacultySubstitution ? $sub->resolvedAccessMode() : FacultySubstitution::AccessModeCoverageOnly)
+                        ->required()
+                        ->live(),
+                    Placeholder::make('replace_delegate_grades_warning')
+                        ->hiddenLabel()
+                        ->visible(fn (Get $get): bool => $get('access_mode') === FacultySubstitution::AccessModeDelegateGrades)
+                        ->content(function () use ($hasSubmittedUnreleased): HtmlString {
+                            if ($hasSubmittedUnreleased) {
+                                return new HtmlString(
+                                    '<div class="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200" role="status">'
+                                    .'<p class="font-semibold">Submitted grade roster warning</p>'
+                                    .'<p class="mt-0.5">Transferring designated grade encoding to the replacement substitute will invalidate the current un-released submission and return the roster to <strong>Draft</strong> for review and resubmission. Existing grade entries are preserved.</p>'
+                                    .'</div>'
+                                );
+                            }
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-zinc-200 bg-zinc-50 px-3.5 py-2.5 text-xs text-zinc-700 dark:border-white/10 dark:bg-white/5 dark:text-zinc-300">'
+                                .'<p class="font-semibold text-zinc-900 dark:text-white">Single designated submitter</p>'
+                                .'<p class="mt-0.5">The replacement substitute becomes the sole designated grading faculty for this class via official teaching assignment.</p>'
+                                .'</div>'
+                            );
+                        }),
+                    Placeholder::make('replace_previous_delegation_warning')
+                        ->hiddenLabel()
+                        ->visible(fn (Get $get): bool => $previousSubHoldsDesignated && $hasSubmittedUnreleased && $get('access_mode') !== FacultySubstitution::AccessModeDelegateGrades)
+                        ->content(function () use ($sub): HtmlString {
+                            $origName = $sub instanceof FacultySubstitution && $sub->originalFaculty instanceof User
+                                ? (string) $sub->originalFaculty->name
+                                : 'the original professor';
+
+                            return new HtmlString(
+                                '<div class="rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 dark:border-amber-500/35 dark:bg-amber-500/10 dark:text-amber-200" role="status">'
+                                .'<p class="font-semibold">Submitted grade roster warning</p>'
+                                .'<p class="mt-0.5">The outgoing substitute holds designated grading ownership on a submitted, un-released roster. Returning ownership to <strong>'.e($origName).'</strong> will return the roster to <strong>Draft</strong>.</p>'
+                                .'</div>'
+                            );
+                        }),
+                    Checkbox::make('restore_original_grade_owner')
+                        ->label(function () use ($sub): string {
+                            $origName = $sub instanceof FacultySubstitution && $sub->originalFaculty instanceof User
+                                ? (string) $sub->originalFaculty->name
+                                : 'the original professor';
+
+                            return "Return designated grade-encoding ownership to {$origName}";
+                        })
+                        ->helperText($hasSubmittedUnreleased
+                            ? 'Unchecked by default to protect the submitted un-released roster.'
+                            : 'The outgoing substitute currently holds delegated grade encoding. Check to return sole designated ownership to the original professor.')
+                        ->visible(fn (Get $get): bool => $previousSubHoldsDesignated && $get('access_mode') !== FacultySubstitution::AccessModeDelegateGrades)
+                        ->default(! $hasSubmittedUnreleased),
                 ];
             })
             ->action(function (array $data, array $arguments): void {
@@ -3718,6 +3951,12 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                 $subId = (int) ($data['substitution_id'] ?? $arguments['substitutionId'] ?? 0);
                 $substitution = FacultySubstitution::query()->findOrFail($subId);
 
+                $accessMode = filled($data['access_mode'] ?? null)
+                    ? (string) $data['access_mode']
+                    : ((bool) ($data['add_co_faculty'] ?? false)
+                        ? FacultySubstitution::AccessModeCoFaculty
+                        : FacultySubstitution::AccessModeCoverageOnly);
+
                 app(ManageFacultySubstitution::class)->replace(
                     substitution: $substitution,
                     version: $version,
@@ -3725,7 +3964,8 @@ class TermTimetable extends TermPlanningWorkbench implements HasTable
                     newSubstituteFacultyId: (int) ($data['substitute_faculty_user_id'] ?? 0),
                     reason: (string) ($data['reason'] ?? ''),
                     confirmOverload: (bool) ($data['confirm_overload'] ?? false),
-                    addCoFaculty: (bool) ($data['add_co_faculty'] ?? false),
+                    accessMode: $accessMode,
+                    restoreOriginalGradeOwner: (bool) ($data['restore_original_grade_owner'] ?? false),
                 );
 
                 Notification::make()

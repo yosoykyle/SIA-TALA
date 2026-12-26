@@ -12,6 +12,7 @@ use App\Filament\Pages\SystemHealth;
 use App\Filament\Resources\ScheduleGenerationRuns\Pages\ViewScheduleGenerationRun;
 use App\Filament\Resources\SectionMeetings\Pages\ListSectionMeetings;
 use App\Filament\Student\Pages\ScheduleView;
+use App\Mail\ScheduleReleasedMail;
 use App\Models\CalendarEvent;
 use App\Models\CandidateScheduleRow;
 use App\Models\CorVersion;
@@ -135,9 +136,10 @@ final class TAL94E3b1TaggedRealServiceAcceptanceTest extends TestCase
         $this->assertCount(2, $meetings);
         $this->assertTrue($meetings->every(fn (SectionMeeting $meeting): bool => $meeting->state === SectionMeeting::StateActive));
 
-        Mail::assertNothingQueued();
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(ScheduleReleasedMail::class, fn (ScheduleReleasedMail $mail): bool => $mail->hasTo($faculty->email));
         $this->assertSame(1, $faculty->notifications()->count());
-        $this->assertSame(1, OperationalEvent::query()->where('event_type', 'schedule_released_email')->where('channel', OperationalEvent::ChannelInApp)->where('status', OperationalEvent::StatusProcessed)->count());
+        $this->assertSame(1, OperationalEvent::query()->where('event_type', OperationalEvent::TypeScheduleReleasedEmail)->where('channel', OperationalEvent::ChannelEmail)->where('status', OperationalEvent::StatusPending)->count());
 
         $enrollment = Enrollment::factory()->for($source['term'])->create(['status' => 'capacity_pending']);
         $student = $enrollment->studentProfile->user;

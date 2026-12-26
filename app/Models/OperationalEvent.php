@@ -57,6 +57,8 @@ class OperationalEvent extends Model
 
     public const TypeScheduleReleasedEmail = 'schedule_released_email';
 
+    public const TypeFacultySubstitutionEmail = 'faculty_substitution_email';
+
     public const TypeFacultyAvailabilityRequestedEmail = 'faculty_availability_requested_email';
 
     public const TypePaymentPostedEmail = 'payment_posted_email';

@@ -12,6 +12,7 @@ use App\Actions\Finance\PublishFeePlan;
 use App\Actions\Scheduling\BuildOfficialScheduleOutput;
 use App\Actions\Scheduling\PublishedScheduleRevisionService;
 use App\Actions\Scheduling\RevisePublishedTimetable;
+use App\Mail\ScheduleRevisionMail;
 use App\Models\CorVersion;
 use App\Models\Course;
 use App\Models\CourseComponent;
@@ -379,7 +380,7 @@ final class Issue93SharedGeAndRevisionCorTest extends TestCase
         $subjectAAfterRoom = collect($corOutputAfterRoom['subjects'])->firstWhere('subject_code', $fixture['courseA']->code);
         $this->assertSame($fixture['replacementRoom']->name, $subjectAAfterRoom['room']);
 
-        // In-app schedule revision operational event carries the bumped cor_version_id and cor_url.
+        // In-app schedule revision operational event carries the bumped cor_version_id and cor_url (Student stays In-App only; Faculty gets queued email).
         $emailEvent = OperationalEvent::query()
             ->where('user_id', $fixture['student']->id)
             ->where('event_type', OperationalEvent::TypeScheduleRevisionEmail)
@@ -389,7 +390,9 @@ final class Issue93SharedGeAndRevisionCorTest extends TestCase
         $this->assertNotNull(data_get($emailEvent->payload, 'affected_enrollments.0.cor_url'));
         $this->assertSame(OperationalEvent::ChannelInApp, $emailEvent->channel);
         $this->assertSame(OperationalEvent::StatusProcessed, $emailEvent->status);
-        Mail::assertNothingQueued();
+        $meetingAFaculty = User::query()->findOrFail($fixture['meetingA']->faculty_user_id);
+        Mail::assertQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($meetingAFaculty->email));
+        Mail::assertNotQueued(ScheduleRevisionMail::class, fn (ScheduleRevisionMail $mail): bool => $mail->hasTo($fixture['student']->email));
 
         // 2) Non-conflicting time revision (Tue 09:00-12:00, while Section B is Mon 13:00-16:00) also succeeds without deadlock and bumps COR to v3.
         $currentMeetingA = SectionMeeting::query()->findOrFail($roomEvents->sole()->section_meeting_id);
